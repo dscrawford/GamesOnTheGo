@@ -43,6 +43,8 @@ HANDLER_SINGLE_ARCHIVE = "single_archive"
 HANDLER_WIIU_DECRYPTED = "wiiu_decrypted"
 HANDLER_WIIU_NUS = "wiiu_nus"
 HANDLER_XBOX_SERIES_DUMP = "xbox_series_dump"
+# An extracted PS4 game (eboot.bin, sce_sys/), fetched and placed as its tree.
+HANDLER_PS4_TREE = "ps4_tree"
 
 HANDLERS = frozenset(
     {
@@ -53,6 +55,7 @@ HANDLERS = frozenset(
         HANDLER_WIIU_DECRYPTED,
         HANDLER_WIIU_NUS,
         HANDLER_XBOX_SERIES_DUMP,
+        HANDLER_PS4_TREE,
     }
 )
 
