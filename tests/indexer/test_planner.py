@@ -63,6 +63,38 @@ def test_wiiu_decrypted_plans_a_single_zip(roots):
     assert op.type == "file"
 
 
+def test_an_xbox_series_dump_plans_one_tree(roots):
+    src, games = roots
+    make_dir(
+        src,
+        "Grand Theft Auto VI (USA)",
+        files=("game_scarlett_master.exe", "common.rpf"),
+        subdirs=(("data", ("ttdb_graphics.ttpf",)),),
+    )
+
+    ops = plan_source(src / "Grand Theft Auto VI (USA)", games, RULES)
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action == ACTION_ARCHIVE
+    assert op.platform == "xboxseries"
+    assert op.handler == "xbox_series_dump"
+    assert op.entry_id == "usa.grand_theft_auto_vi"
+    assert ENTRY_RE.match(op.entry_id)
+    assert op.dst == f"{games}/xboxseries/usa.grand_theft_auto_vi"
+    assert list(games.iterdir()) == []
+
+
+def test_an_xbox_series_dump_with_no_title_in_its_name_is_left_for_a_person(roots):
+    src, games = roots
+    make_dir(src, "(USA)", files=("game_scarlett_master.exe",))
+
+    ops = plan_source(src / "(USA)", games, RULES)
+
+    assert [op.action for op in ops] == [ACTION_MANUAL]
+    assert ops[0].dst == ""
+
+
 def test_wiiu_nus_is_deferred_to_manual(roots):
     src, games = roots
     make_dir(

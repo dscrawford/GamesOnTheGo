@@ -13,6 +13,7 @@ from gotg.indexer.classify import (
     HANDLER_SINGLE_FILE,
     HANDLER_WIIU_DECRYPTED,
     HANDLER_WIIU_NUS,
+    HANDLER_XBOX_SERIES_DUMP,
     classify,
 )
 from gotg.indexer.rules import defaults, load
@@ -63,6 +64,34 @@ def test_wiiu_marker_dirs_without_executable_are_not_decrypted():
         "Half Extracted Title (USA)", files=WIIU_NUS_FILES, dirs=("code", "content", "meta"), code_files=("app.xml",)
     )
     assert classify(source, RULES).handler == HANDLER_WIIU_NUS
+
+
+# --- Xbox Series: a dumped title is a tree around its scarlett executable -----
+
+XBOX_SERIES_FILES = ("game_scarlett_master.exe", "common.rpf", "update.rpf")
+
+
+def test_an_xbox_series_dump_is_named_by_its_executable():
+    source = src("Grand Theft Auto VI (USA)", files=XBOX_SERIES_FILES, dirs=("data", "x64"))
+    verdict = classify(source, RULES)
+    assert verdict.handler == HANDLER_XBOX_SERIES_DUMP
+    assert verdict.platform == "xboxseries"
+
+
+def test_a_windows_executable_alone_is_not_an_xbox_series_dump():
+    source = src("Some PC Game (USA)", files=("setup.exe", "Scarlett.exe", "data.bin"))
+    assert classify(source, RULES).handler == HANDLER_MANUAL
+
+
+def test_a_named_set_wins_over_a_scarlett_executable_inside_it():
+    source = src("Nintendo - Nintendo 64 (BigEndian)", files=(*XBOX_SERIES_FILES, "Game (USA).z64"))
+    verdict = classify(source, RULES)
+    assert (verdict.handler, verdict.platform) == (HANDLER_NO_INTRO_SET, "n64")
+
+
+def test_a_lone_scarlett_executable_is_not_a_dump():
+    source = src("game_scarlett_master.exe", is_dir=False)
+    assert classify(source, RULES).handler == HANDLER_MANUAL
 
 
 # --- Scene archive -----------------------------------------------------------

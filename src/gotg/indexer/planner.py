@@ -96,6 +96,9 @@ def _plan_classified(source, verdict, games_root: Path | str, rules: Rules) -> l
     if verdict.handler == cl.HANDLER_WIIU_NUS:
         return [pl.plan_wiiu_nus(games_root, src_dir, source.name)]
 
+    if verdict.handler == cl.HANDLER_XBOX_SERIES_DUMP:
+        return [_plan_tree(verdict.platform, games_root, src_dir, source.name)]
+
     if verdict.handler == cl.HANDLER_SCENE_ARCHIVE:
         region = rules.region_for_release(source.name)
         return [
@@ -144,6 +147,23 @@ def _plan_classified(source, verdict, games_root: Path | str, rules: Rules) -> l
             pl.ACTION_MANUAL, verdict.platform, str(source.path), "", "", reason=f"unknown handler {verdict.handler!r}"
         )
     ]
+
+
+def _plan_tree(platform: str, games_root: str, src_dir: str, dir_name: str) -> pl.Op:
+    """A game that is a directory the client fetches file by file, named by that directory.
+
+    Nothing is written here: the catalog names the tree's files as they are, so
+    each one resumes on its own and the server keeps no second copy.
+    """
+    parsed = pl.parse(dir_name)
+    src = f"{src_dir}/{dir_name}"
+    title = pl._display_title(parsed)
+    if not parsed.valid:
+        return pl.Op(
+            pl.ACTION_MANUAL, platform, src, "", parsed.entry_id, title=title, reason="invalid/low-confidence id"
+        )
+    dst = f"{games_root}/{platform}/{parsed.entry_id}"
+    return pl.Op(pl.ACTION_ARCHIVE, platform, src, dst, parsed.entry_id, title=title, type="dir")
 
 
 def _plan_loose(

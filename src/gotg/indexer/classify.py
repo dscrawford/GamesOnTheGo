@@ -12,13 +12,14 @@ import collections
 import re
 from dataclasses import dataclass
 
-from ..contract import (  # noqa: F401 — re-exported; the wire-legal six live in the contract
+from ..contract import (  # noqa: F401 — re-exported; the wire-legal ones live in the contract
     HANDLER_NO_INTRO_SET,
     HANDLER_SCENE_ARCHIVE,
     HANDLER_SINGLE_ARCHIVE,
     HANDLER_SINGLE_FILE,
     HANDLER_WIIU_DECRYPTED,
     HANDLER_WIIU_NUS,
+    HANDLER_XBOX_SERIES_DUMP,
 )
 from .rules import Rules
 from .scan import VOLUME_RE, WIIU_DECRYPTED_DIRS, Source
@@ -33,6 +34,10 @@ HANDLER_ARCHIVE_SET = "archive_set"
 
 _HEX8_RE = re.compile(r"^[0-9a-f]{8}(\.(app|h3))?$", re.I)
 _TMD_RE = re.compile(r"^(title\.tmd|tmd(\.[0-9a-f]+)?)$", re.I)
+# Scarlett is the Series consoles' build target, and a dumped title keeps it
+# in its executable's name (game_scarlett_master.exe).
+_XBOX_SERIES_EXE_RE = re.compile(r"_scarlett_.*\.exe$", re.I)
+PLATFORM_XBOX_SERIES = "xboxseries"
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,11 @@ def _is_wiiu_nus(source: Source) -> bool:
     has_h3 = source.has_ext("h3")
     has_content = any(_HEX8_RE.match(f) for f in source.files)
     return has_tmd and has_h3 and has_content
+
+
+def _is_xbox_series_dump(source: Source) -> bool:
+    """An unpacked Xbox Series title: its executable at the top of the tree."""
+    return any(_XBOX_SERIES_EXE_RE.search(f) for f in source.files)
 
 
 def _is_scene_archive(source: Source) -> bool:
@@ -128,6 +138,9 @@ def classify(source: Source, rules: Rules) -> Classification:
 
     if _is_wiiu_nus(source):
         return Classification(HANDLER_WIIU_NUS, "wiiu", "raw NUS download; decrypt deferred")
+
+    if _is_xbox_series_dump(source):
+        return Classification(HANDLER_XBOX_SERIES_DUMP, PLATFORM_XBOX_SERIES, "scarlett executable present")
 
     if _is_scene_archive(source):
         # Prefer a ROM already unpacked beside the volumes; otherwise read the

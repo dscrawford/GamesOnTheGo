@@ -155,7 +155,7 @@ def _members(op: pl.Op) -> list[_Member]:
         # else shipped — the client's recipe picks what it needs.
         return [_Member(f.name, f) for f in sorted(src.iterdir()) if f.is_file()]
     if op.action == pl.ACTION_ARCHIVE:
-        # A decrypted WiiU tree, fetched as a tree: names are relative paths.
+        # A game that is a tree, fetched as a tree: names are relative paths.
         return [_Member(f.relative_to(src).as_posix(), f) for f in sorted(src.rglob("*")) if f.is_file()]
     return []
 
