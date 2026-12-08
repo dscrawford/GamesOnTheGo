@@ -52,5 +52,28 @@ in
     # The relay Ship of Harkinian's co-op talks through, run locally so four
     # copies of Ocarina of Time on one sofa need no internet.
     anchor-server = pkgs.callPackage ../pkgs/anchor-server { };
+    # The Xbox Series compatibility layer's Linux release; see the package.
+    larp = pkgs.callPackage ../pkgs/larp { };
+    # nixpkgs pins GE-Proton11-7, and larp's own notes have a GE-Proton 11
+    # before 11-16 crashing RADV once host ray tracing starts.
+    proton-ge = pkgs.proton-ge-bin.overrideAttrs (
+      final: prev: {
+        version = "GE-Proton11-16";
+        __intentionallyOverridingVersion = true;
+        passthru = prev.passthru // {
+          variants = prev.passthru.variants // {
+            x86_64-linux = {
+              toolName = "${final.version}-x86_64";
+              src = pkgs.fetchzip {
+                url =
+                  "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/"
+                  + "${final.version}/${final.version}-x86_64.tar.gz";
+                hash = "sha256-AIv3wdmorDzC0usW8A2slIDKfGvUGHWm1w0TmFEudWo=";
+              };
+            };
+          };
+        };
+      }
+    );
   };
 }

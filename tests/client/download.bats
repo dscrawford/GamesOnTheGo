@@ -181,6 +181,26 @@ make_rom_zip() {
   [ -f "$GOTG_GAMES_DIR/wiiu/usa.title/meta/meta.xml" ]
 }
 
+@test "an xbox series dump arrives as its tree, with no environment built" {
+  mkdir -p "$SERVICE_LIBRARY_DIR/xboxseries/dump/data"
+  echo exe >"$SERVICE_LIBRARY_DIR/xboxseries/dump/game_scarlett_master.exe"
+  echo rpf >"$SERVICE_LIBRARY_DIR/xboxseries/dump/data/common.rpf"
+  local files
+  files="$(jq -n --arg root "$SERVICE_LIBRARY_DIR/xboxseries/dump" '[
+    {name: "game_scarlett_master.exe", path: ($root + "/game_scarlett_master.exe"),
+     size_bytes: 4, mtime: 1, sha256: null},
+    {name: "data/common.rpf", path: ($root + "/data/common.rpf"), size_bytes: 4, mtime: 1, sha256: null}
+  ]')"
+  add_member_game xboxseries usa.title "An Xbox Series Game" xbox_series_dump "$files"
+
+  gotg refresh
+  gotg download usa.title
+
+  [ "$status" -eq 0 ]
+  [ -f "$GOTG_GAMES_DIR/xboxseries/usa.title/game_scarlett_master.exe" ]
+  [ -f "$GOTG_GAMES_DIR/xboxseries/usa.title/data/common.rpf" ]
+}
+
 @test "downloading twice does not re-fetch" {
   add_game n64 "usa.zelda.z64" "rom-content"
   gotg refresh
