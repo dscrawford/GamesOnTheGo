@@ -1,6 +1,6 @@
 # Xbox Series -- larp, a Windows program its own run.sh starts under Proton.
 # {target} is the dump's directory; run.sh finds the executable in it.
-{ gotgPkgs, ... }:
+{ gotgPkgs, helpers, ... }:
 {
   emulator = gotgPkgs.larp;
   bin = "larp";
@@ -22,4 +22,11 @@
     PROTONPATH = "${gotgPkgs.proton-ge.steamcompattool}";
   };
   saves = [ "larp/data/**" ];
+  # A dump that travelled as rar volumes; one that arrived as its tree is
+  # placed by the client with no recipe.
+  recipes.scene_archive = [
+    helpers.steps.verifySfv
+    helpers.steps.unrarTree
+    helpers.steps.placeTree
+  ];
 }

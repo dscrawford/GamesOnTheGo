@@ -67,15 +67,34 @@ def list_archive(path: Path) -> tuple[str, ...]:
     rars = sorted(path.glob("*.rar"))
     if not rars or not shutil.which("unrar"):
         return ()
+    # A volume lists only the files that begin or continue in it, so the one
+    # that identifies the game may be in any of them.
+    names: dict[str, None] = {}
+    for rar in rars:
+        try:
+            listed = _list_rar(rar)
+        except subprocess.TimeoutExpired:
+            # A hundred volumes on a mount that hangs would be a hundred minutes.
+            log.debug("listing %s timed out; not asking the rest", rar)
+            break
+        for name in listed:
+            names.setdefault(name)
+    return tuple(names)
+
+
+def _list_rar(rar: Path) -> tuple[str, ...]:
     try:
         proc = subprocess.run(
-            ["unrar", "lb", str(rars[0])],
+            ["unrar", "lb", "-p-", str(rar)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=ARCHIVE_LIST_TIMEOUT,
         )
+    except subprocess.TimeoutExpired:
+        raise
     except (OSError, subprocess.SubprocessError) as exc:
-        log.debug("could not list %s: %s", rars[0], exc)
+        log.debug("could not list %s: %s", rar, exc)
         return ()
     if proc.returncode != 0:
         return ()

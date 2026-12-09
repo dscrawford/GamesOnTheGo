@@ -89,6 +89,59 @@ def test_a_named_set_wins_over_a_scarlett_executable_inside_it():
     assert (verdict.handler, verdict.platform) == (HANDLER_NO_INTRO_SET, "n64")
 
 
+def test_an_xbox_series_dump_cut_into_numbered_rars_is_one_game():
+    source = src(
+        "Grand Theft Auto VI (USA)",
+        files=("1.rar", "2.rar", "3.rar"),
+        archive_members=("tree/data/common.rpf", "tree/game_scarlett_master.exe"),
+    )
+    verdict = classify(source, RULES)
+    assert (verdict.handler, verdict.platform) == (HANDLER_SCENE_ARCHIVE, "xboxseries")
+
+
+def test_an_xbox_series_dump_in_one_rar_is_a_game_too():
+    source = src("Grand Theft Auto VI (USA)", files=("dump.rar",), archive_members=("game_scarlett_master.exe",))
+    verdict = classify(source, RULES)
+    assert (verdict.handler, verdict.platform) == (HANDLER_SCENE_ARCHIVE, "xboxseries")
+
+
+def test_a_scarlett_executable_deep_inside_an_archive_is_not_the_game():
+    source = src("Some Backup", files=("1.rar", "2.rar"), archive_members=("a/b/c/game_scarlett_master.exe",))
+    assert classify(source, RULES).handler == HANDLER_MANUAL
+
+
+@pytest.mark.parametrize("volumes", [("set.part1.rar", "set.part2.rar"), ("1.rar", "2.rar", "10.rar")])
+def test_numbered_rar_volumes_are_a_set_without_an_sfv(volumes):
+    source = src("Some_Game_NSW-GRP", files=volumes, archive_members=("game.nsp",))
+    verdict = classify(source, RULES)
+    assert (verdict.handler, verdict.platform) == (HANDLER_SCENE_ARCHIVE, "switch")
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ("mario.part1.rar", "zelda.part1.rar"),
+        ("1.rar", "extras.rar"),
+        ("game.rar",),
+    ],
+)
+def test_rars_that_are_not_one_numbered_set_are_left_for_a_person(files):
+    source = src("Assorted", files=files, archive_members=("mario.nsp",))
+    assert classify(source, RULES).handler == HANDLER_MANUAL
+
+
+def test_an_archive_that_lists_with_backslashes_still_names_the_dump():
+    source = src(
+        "Grand Theft Auto VI (USA)", files=("1.rar", "2.rar"), archive_members=("tree\\game_scarlett_master.exe",)
+    )
+    assert classify(source, RULES).platform == "xboxseries"
+
+
+def test_unrelated_rars_in_one_directory_are_not_one_game():
+    source = src("Assorted", files=("mario.rar", "zelda.rar"), archive_members=("mario.nsp", "zelda.nsp"))
+    assert classify(source, RULES).handler == HANDLER_MANUAL
+
+
 def test_a_lone_scarlett_executable_is_not_a_dump():
     source = src("game_scarlett_master.exe", is_dir=False)
     assert classify(source, RULES).handler == HANDLER_MANUAL

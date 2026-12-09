@@ -37,6 +37,11 @@ _TMD_RE = re.compile(r"^(title\.tmd|tmd(\.[0-9a-f]+)?)$", re.I)
 # Scarlett is the Series consoles' build target, and a dumped title keeps it
 # in its executable's name (game_scarlett_master.exe).
 _XBOX_SERIES_EXE_RE = re.compile(r"_scarlett_.*\.exe$", re.I)
+# The same executable as an archive lists it: at the top, or one folder down
+# when the dump was packed from its own directory.
+_XBOX_SERIES_MEMBER_RE = re.compile(r"^(?:[^/\\]+[/\\])?[^/\\]*_scarlett_[^/\\]*\.exe$", re.I)
+_RAR_PART_RE = re.compile(r"(?P<stem>.+)\.part[0-9]+\.rar", re.I)
+_RAR_NUMBER_RE = re.compile(r"[0-9]+\.rar", re.I)
 PLATFORM_XBOX_SERIES = "xboxseries"
 
 
@@ -72,8 +77,20 @@ def _is_xbox_series_dump(source: Source) -> bool:
     return any(_XBOX_SERIES_EXE_RE.search(f) for f in source.files)
 
 
+def _is_rar_set(source: Source) -> bool:
+    """One archive cut into numbered volumes: name.partN.rar, or 1.rar, 2.rar."""
+    rars = source.with_ext("rar")
+    if len(rars) < 2:
+        return False
+    parts = [_RAR_PART_RE.fullmatch(r) for r in rars]
+    if all(parts):
+        # Two stems are two releases that happen to share a directory.
+        return len({m.group("stem").lower() for m in parts}) == 1
+    return all(_RAR_NUMBER_RE.fullmatch(r) for r in rars)
+
+
 def _is_scene_archive(source: Source) -> bool:
-    return source.has_ext("rar") and (source.has_ext("r00") or source.has_ext("sfv"))
+    return source.has_ext("rar") and (source.has_ext("r00") or source.has_ext("sfv") or _is_rar_set(source))
 
 
 def is_rom_name(name: str, rules: Rules) -> bool:
@@ -141,6 +158,9 @@ def classify(source: Source, rules: Rules) -> Classification:
 
     if _is_xbox_series_dump(source):
         return Classification(HANDLER_XBOX_SERIES_DUMP, PLATFORM_XBOX_SERIES, "scarlett executable present")
+
+    if source.has_ext("rar") and any(_XBOX_SERIES_MEMBER_RE.match(m) for m in source.archive_members):
+        return Classification(HANDLER_SCENE_ARCHIVE, PLATFORM_XBOX_SERIES, "scarlett executable in the rar set")
 
     if _is_scene_archive(source):
         # Prefer a ROM already unpacked beside the volumes; otherwise read the
