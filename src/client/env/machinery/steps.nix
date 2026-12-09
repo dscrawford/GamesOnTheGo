@@ -118,6 +118,53 @@ in
     '';
   };
 
+  # A rar set whose game is a tree, so `x`: the paths are the game. `-ol-`
+  # leaves every link in the archive unmade, so nothing can be written through
+  # one. One set, opened at its first volume -- unrar reads on by itself, and
+  # started from a later volume it writes a truncated file over the whole one.
+  unrarTree = {
+    name = "unrar-tree";
+    tools.UNRAR = "${pkgs.unrar}/bin/unrar";
+    script = ''
+      firsts=()
+      unnumbered=()
+      while IFS= read -r -d "" rar; do
+        details="$("$UNRAR" l -c- -p- "$rar" </dev/null 2>/dev/null | sed -n 's/^Details: *//p' | head -n1 || true)"
+        case "$details" in
+          *volume*)
+            volume="$(sed -n 's/.*volume \([0-9]\{1,9\}\).*/\1/p' <<<"$details")"
+            # An older format's header says volume and no number; a name may.
+            [ -n "$volume" ] ||
+              volume="$(basename "$rar" | sed -n 's/.*\.part0*\([0-9]\{1,9\}\)\.rar$/\1/Ip' | head -n1)"
+            ;;
+          *) volume=1 ;;
+        esac
+        if [ -z "$volume" ]; then
+          unnumbered+=("$rar")
+        elif [ "$volume" -eq 1 ]; then
+          firsts+=("$rar")
+        fi
+      done < <(find "$cur" -maxdepth 1 -type f -iname '*.rar' -print0 | sort -z -V)
+      # Volumes nothing numbers: their order by name is all there is to go on.
+      [ "''${#firsts[@]}" -gt 0 ] || firsts=("''${unnumbered[@]:0:1}")
+      [ "''${#firsts[@]}" -eq 1 ] || fail "want one rar set in $cur, found ''${#firsts[@]} first volumes"
+      next="$stage/unrar"
+      mkdir -p "$next"
+      # The catalog hash covers the volumes, not what they expand to.
+      (
+        ulimit -f $((64 * 1024 * 1024))
+        exec "$UNRAR" x -idq -o+ -p- -ol- "''${firsts[0]}" "$next/" </dev/null
+      ) || fail "unrar failed on $(basename "''${firsts[0]}")"
+      # Packed from its own folder, the set holds that folder and the game is in it.
+      while :; do
+        mapfile -d "" -t top < <(find "$next" -mindepth 1 -maxdepth 1 -print0)
+        [ "''${#top[@]}" -eq 1 ] && [ -d "''${top[0]}" ] && [ ! -L "''${top[0]}" ] || break
+        next="''${top[0]}"
+      done
+      cur="$next"
+    '';
+  };
+
   # 7zz, the maintained official 7-Zip, not the long-unmaintained p7zip fork:
   # an archive parser is the largest attacker-controlled surface here.
   extract7z = {

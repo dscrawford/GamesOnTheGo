@@ -20,6 +20,9 @@ log = logging.getLogger("gotg-importer")
 
 MODS_DIR = "mods"
 MOD_ROLE = "mod"
+# Where the game is a directory, so a rar set of one unpacks to a tree named
+# by the release rather than to the one file inside it.
+TREE_PLATFORMS = frozenset({cl.PLATFORM_XBOX_SERIES})
 
 
 def _rom_files(source: Source, rules: Rules) -> list[str]:
@@ -97,7 +100,10 @@ def _plan_classified(source, verdict, games_root: Path | str, rules: Rules) -> l
         return [pl.plan_wiiu_nus(games_root, src_dir, source.name)]
 
     if verdict.handler == cl.HANDLER_XBOX_SERIES_DUMP:
-        return [_plan_tree(verdict.platform, games_root, src_dir, source.name)]
+        return [_plan_tree(verdict.platform, games_root, src_dir, source.name, pl.ACTION_ARCHIVE)]
+
+    if verdict.handler == cl.HANDLER_SCENE_ARCHIVE and verdict.platform in TREE_PLATFORMS:
+        return [_plan_tree(verdict.platform, games_root, src_dir, source.name, pl.ACTION_EXTRACT)]
 
     if verdict.handler == cl.HANDLER_SCENE_ARCHIVE:
         region = rules.region_for_release(source.name)
@@ -149,11 +155,11 @@ def _plan_classified(source, verdict, games_root: Path | str, rules: Rules) -> l
     ]
 
 
-def _plan_tree(platform: str, games_root: str, src_dir: str, dir_name: str) -> pl.Op:
-    """A game that is a directory the client fetches file by file, named by that directory.
+def _plan_tree(platform: str, games_root: str, src_dir: str, dir_name: str, action: str) -> pl.Op:
+    """A game that is a directory, named by the source directory it arrives in.
 
-    Nothing is written here: the catalog names the tree's files as they are, so
-    each one resumes on its own and the server keeps no second copy.
+    Nothing is written here. As ``archive`` the catalog names the tree's own
+    files; as ``extract`` it names the rar volumes, and the client unpacks them.
     """
     parsed = pl.parse(dir_name)
     src = f"{src_dir}/{dir_name}"
@@ -163,7 +169,7 @@ def _plan_tree(platform: str, games_root: str, src_dir: str, dir_name: str) -> p
             pl.ACTION_MANUAL, platform, src, "", parsed.entry_id, title=title, reason="invalid/low-confidence id"
         )
     dst = f"{games_root}/{platform}/{parsed.entry_id}"
-    return pl.Op(pl.ACTION_ARCHIVE, platform, src, dst, parsed.entry_id, title=title, type="dir")
+    return pl.Op(action, platform, src, dst, parsed.entry_id, title=title, type="dir")
 
 
 def _plan_loose(

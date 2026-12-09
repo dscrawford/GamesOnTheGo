@@ -120,6 +120,12 @@ let
               steps.unzip
               steps.placeTree
             ];
+            # A game that is a tree, in rar volumes: the real unrar, since
+            # which volume it is started from is the whole of the step.
+            probe_rar_tree = [
+              steps.unrarTree
+              steps.placeTree
+            ];
             # A composition mistake: unzip leaves a directory
             # cursor, which keep-extension must refuse rather than
             # install <id>.unzip that nothing resolves as installed.
@@ -172,6 +178,7 @@ pkgs.runCommand "check-recipes" {
   nativeBuildInputs = [
     pkgs.zip
     pkgs.jq
+    pkgs.rar
   ];
 } ''
   export HOME=$TMPDIR
@@ -347,6 +354,64 @@ pkgs.runCommand "check-recipes" {
   grep -q 'symlink' $TMPDIR/err-link
   [ ! -e $TMPDIR/out-link/x ]
 
+  # A tree cut into volumes named 1.rar, 2.rar: unpacked once, from the first,
+  # with the folder it was packed from taken off. Started from a later volume
+  # unrar leaves a short file where the whole one was.
+  mkdir -p $TMPDIR/dump/tree/data $TMPDIR/raw-rar-tree
+  head -c 300000 /dev/urandom > $TMPDIR/dump/tree/game_scarlett_master.exe
+  head -c 200000 /dev/urandom > $TMPDIR/dump/tree/data/common.rpf
+  (cd $TMPDIR/dump && rar a -idq -v150k -r $TMPDIR/set.rar tree)
+  n=1
+  for part in $(ls $TMPDIR/set.part*.rar | sort -V); do
+    mv "$part" $TMPDIR/raw-rar-tree/$n.rar
+    n=$((n + 1))
+  done
+  [ "$n" -gt 3 ] || { echo "the probe set must span volumes, got $((n - 1))" >&2; exit 1; }
+  GOTG_UNRAR=${pkgs.unrar}/bin/unrar ${probe}/bin/gotg-recipe probe_rar_tree $TMPDIR/raw-rar-tree $TMPDIR/out/usa.tree
+  cmp $TMPDIR/dump/tree/game_scarlett_master.exe $TMPDIR/out/usa.tree/game_scarlett_master.exe
+  cmp $TMPDIR/dump/tree/data/common.rpf $TMPDIR/out/usa.tree/data/common.rpf
+  [ ! -e $TMPDIR/out/usa.tree/tree ]
+
+  # Two sets in one directory are two games: refused, not merged.
+  raw=$TMPDIR/raw-two-sets && mkdir -p $raw
+  cp $TMPDIR/raw-rar-tree/1.rar $raw/a.part1.rar
+  cp $TMPDIR/raw-rar-tree/1.rar $raw/b.part1.rar
+  if GOTG_UNRAR=${pkgs.unrar}/bin/unrar ${probe}/bin/gotg-recipe probe_rar_tree $raw $TMPDIR/out8/x 2>$TMPDIR/err-sets; then
+    echo "two first volumes must be refused" >&2; exit 1
+  fi
+  grep -q 'found 2 first volumes' $TMPDIR/err-sets
+
+  # A set with its first volume missing is not started from the second.
+  raw=$TMPDIR/raw-headless && mkdir -p $raw
+  cp $TMPDIR/raw-rar-tree/2.rar $TMPDIR/raw-rar-tree/3.rar $raw/
+  if GOTG_UNRAR=${pkgs.unrar}/bin/unrar ${probe}/bin/gotg-recipe probe_rar_tree $raw $TMPDIR/out9/x 2>$TMPDIR/err-headless; then
+    echo "a set without its first volume must be refused" >&2; exit 1
+  fi
+  grep -q 'found 0 first volumes' $TMPDIR/err-headless
+
+  # A set carrying links -- one out of the tree, one to an absolute path -- and
+  # a file addressed through the first: no link is made, nothing lands outside.
+  mkdir -p $TMPDIR/hostile/tree $TMPDIR/raw-hostile
+  printf 'game' > $TMPDIR/hostile/tree/game_scarlett_master.exe
+  ln -s ../../../../escaped $TMPDIR/hostile/tree/d
+  ln -s /etc/passwd $TMPDIR/hostile/tree/abs
+  (cd $TMPDIR/hostile && rar a -idq -ol -r $TMPDIR/raw-hostile/set.rar tree)
+  rm $TMPDIR/hostile/tree/d $TMPDIR/hostile/tree/abs
+  mkdir $TMPDIR/hostile/tree/d && printf 'through' > $TMPDIR/hostile/tree/d/file
+  (cd $TMPDIR/hostile && rar a -idq -r $TMPDIR/raw-hostile/set.rar tree/d/file)
+  GOTG_UNRAR=${pkgs.unrar}/bin/unrar ${probe}/bin/gotg-recipe probe_rar_tree $TMPDIR/raw-hostile $TMPDIR/out/usa.hostile
+  [ "$(cat $TMPDIR/out/usa.hostile/game_scarlett_master.exe)" = game ]
+  [ -z "$(find $TMPDIR/out/usa.hostile -type l)" ]
+  [ ! -e $TMPDIR/out/usa.hostile/abs ]
+  [ -z "$(find $TMPDIR /build -name escaped 2>/dev/null)" ]
+
+  # A directory with no rar in it names the step that wanted one.
+  raw=$TMPDIR/raw-no-rar && mkdir -p $raw
+  if GOTG_UNRAR=${pkgs.unrar}/bin/unrar ${probe}/bin/gotg-recipe probe_rar_tree $raw $TMPDIR/out7/x 2>$TMPDIR/err-rar; then
+    echo "a set with no rar must fail" >&2; exit 1
+  fi
+  grep -q 'gotg-recipe\[unrar-tree\]' $TMPDIR/err-rar
+
   # unzip leaves a directory cursor; keep-extension must refuse it.
   raw=$TMPDIR/raw-dirext && mkdir -p $raw
   cp $TMPDIR/raw-zip/usa.zelda.zip $raw/
@@ -386,6 +451,7 @@ pkgs.runCommand "check-recipes" {
   grep -q '"scene_archive"' ${switch}/share/gotg/recipe.json
   grep -q '"single_archive"' ${gamecube}/share/gotg/recipe.json
   grep -q '"single_file"' ${switch}/share/gotg/recipe.json
+  grep -q '"scene_archive"' ${packages.env-xboxseries}/share/gotg/recipe.json
 
   # An update (rar set) and a DLC (loose nsp) attached under extras/, installed
   # as <id>/<id>.<ext> + extras/. The update's rar goes through the same unrar

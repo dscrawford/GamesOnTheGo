@@ -95,6 +95,23 @@ def test_an_xbox_series_dump_with_no_title_in_its_name_is_left_for_a_person(root
     assert ops[0].dst == ""
 
 
+def test_an_xbox_series_dump_in_rar_volumes_plans_one_tree_from_the_set(roots, monkeypatch):
+    import gotg.indexer.scan as scanmod
+
+    src, games = roots
+    make_dir(src, "Grand Theft Auto VI (USA)", files=("1.rar", "2.rar", "3.rar"))
+    monkeypatch.setattr(scanmod, "list_archive", lambda path: ("tree/game_scarlett_master.exe",))
+
+    ops = plan_source(src / "Grand Theft Auto VI (USA)", games, RULES)
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert (op.action, op.platform, op.handler) == (ACTION_EXTRACT, "xboxseries", "scene_archive")
+    assert op.entry_id == "usa.grand_theft_auto_vi"
+    assert op.dst == f"{games}/xboxseries/usa.grand_theft_auto_vi"
+    assert list(games.iterdir()) == []
+
+
 def test_wiiu_nus_is_deferred_to_manual(roots):
     src, games = roots
     make_dir(
