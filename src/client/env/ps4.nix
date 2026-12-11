@@ -13,6 +13,13 @@
   # CLI11 takes the value in the same word, so a windowed launch passes nothing.
   fullscreenFlag = "--fullscreen=true";
 
+  # Creating user 1000's home is when shadPS4 asks, in a dialog, whether to
+  # migrate saves from the old location, and it waits on that forever. It asks
+  # on any launch that finds the directory missing, users.json or not.
+  preLaunch = ''
+    mkdir -p "$XDG_DATA_HOME/shadPS4/home/1000"/{savedata,trophy,inputs}
+  '';
+
   # A package is unpacked once, on install; the tree is what is kept.
   recipes = {
     single_file = [
