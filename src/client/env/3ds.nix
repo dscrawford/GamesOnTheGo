@@ -43,6 +43,10 @@ in
 
   padEmulator = "azahar";
 
+  # On Qt's Wayland platform Azahar's window stays black and emulation never
+  # starts (QA under cage; melonDS and PCSX2 were fine). Through XWayland it plays.
+  env.QT_QPA_PLATFORM = "xcb";
+
   # Each title's data/, not the installed content beside it. `?` for the
   # space: the client expands these unquoted.
   saves = [
