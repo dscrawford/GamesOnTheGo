@@ -20,6 +20,24 @@ A PS3 `.pkg` (`\x7fPKG`) is never filed as PS4.
 Updates (`gp`) and DLC (`ac`) are not attached yet: they land in the
 importer's manual list.
 
+### Updates, by hand
+
+shadPS4 lays a game's update over it from the folder beside it named
+`<game>-UPDATE`. Until updates are attached, put one there yourself: unpack the
+update `.pkg` (same title id) the way the client unpacks a game, and move the
+tree into place:
+
+```
+DOTNET_EnableWriteXorExecute=0 nix shell nixpkgs#liborbispkg-pkgtool -c \
+  pkgtool pkg_makegp4 --passcode 00000000000000000000000000000000 update.pkg out
+rm out/*.gp4 && mv out ~/Games/ps4/<id>-UPDATE
+```
+
+Its `sce_sys/param.sfo` carries the update's `APP_VER`. Some games do not run on
+their base version: **Bloodborne** needs its 1.09 update. On 1.00 it boots, then
+stalls after reading `gxgui.shaderbnd.dcx` ("shaderBinarySize … is not equal to
+Program size") and never draws a frame.
+
 ## System modules
 
 Some games need modules dumped from a console (`libSceNgs2.sprx` and the
