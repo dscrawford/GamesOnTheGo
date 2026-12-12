@@ -73,6 +73,37 @@ moves; two builds at once took all 24 cores and stopped the person typing.
 - Work that does not need this machine's hardware belongs on the cluster
   (`node1-3`) or a remote builder when one exists.
 
+### The server: importing, and shipping an importer or service change
+
+```bash
+gotg admin import --follow                       # run the importer now, not on Sunday
+gotg admin import --follow --match "<regex>"     # only sources whose name matches; seconds, no sweep
+gotg admin scan                                  # what the catalog gained
+```
+
+- **Run the importer with `gotg admin import`**, never a hand-written
+  `kubectl create job`: it clones the CronJob, follows the log and prints
+  what the run flagged and its summary (`src/client/lib/cmd-admin.sh`).
+- **It runs the image the CronJob pins**, so a change under `src/gotg` is not
+  on the server until its image is. Nothing here automates that part:
+
+  ```bash
+  nix build .#importer-image --max-jobs 2 --cores 4 -o result-image   # or proxy-image, web-image
+  skopeo copy --dest-cert-dir /tmp/empty --dest-tls-verify=false \
+    docker-archive:result-image docker://192.168.0.2:30500/gotg-importer:<version>-<rev>
+  skopeo inspect --cert-dir /tmp/empty --tls-verify=false \
+    docker://192.168.0.2:30500/gotg-importer:<version>-<rev> | jq -r .Digest
+  ```
+
+  then that digest goes on the `image:` line in `~/Documents/Kubernetes`
+  (`config/GOTG/importer.yaml`; `api.yaml` for `gotg-proxy` and `gotg-web`),
+  as a PR -- ArgoCD rolls out what merges.
+- **A new catalog handler moves all three images**, built from one commit:
+  the catalog refuses a handler it does not know (`contract.HANDLERS`). A
+  change to how an existing handler is classified is the importer alone.
+- Merging an `api.yaml` pin restarts `gotg-library` and `gotg-api`
+  (`Recreate`), which cuts off downloads in flight.
+
 ## Test
 
 ```bash

@@ -78,8 +78,9 @@ def _is_wiiu_nus(source: Source) -> bool:
 
 
 def _is_xbox_series_dump(source: Source) -> bool:
-    """An unpacked Xbox Series title: its executable at the top of the tree."""
-    return any(_XBOX_SERIES_EXE_RE.search(f) for f in source.files)
+    """An unpacked Xbox Series title: its executable at the top or in game/."""
+    return any(_XBOX_SERIES_EXE_RE.search(f) for f in source.files) or \
+        any(_XBOX_SERIES_EXE_RE.search(f) for f in source.game_files)
 
 
 def _is_rar_set(source: Source) -> bool:
