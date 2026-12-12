@@ -22,13 +22,14 @@ from gotg.indexer.scan import Source
 RULES = defaults()
 
 
-def src(name, *, is_dir=True, files=(), dirs=(), code_files=(), archive_members=()):
+def src(name, *, is_dir=True, files=(), dirs=(), code_files=(), game_files=(), archive_members=()):
     return Source(
         path=Path("/data/Torrents") / name,
         is_dir=is_dir,
         files=tuple(files),
         dirs=tuple(dirs),
         code_files=tuple(code_files),
+        game_files=tuple(game_files),
         archive_members=tuple(archive_members),
     )
 
@@ -145,6 +146,18 @@ def test_unrelated_rars_in_one_directory_are_not_one_game():
 def test_a_lone_scarlett_executable_is_not_a_dump():
     source = src("game_scarlett_master.exe", is_dir=False)
     assert classify(source, RULES).handler == HANDLER_MANUAL
+
+
+def test_a_scarlett_executable_inside_game_subdir_is_an_xbox_series_dump():
+    source = src(
+        "Grand Theft Auto VI",
+        files=("AmericasLauncher.exe", "anim.rpf", "rpf.exe"),
+        dirs=("game", "data", "pack"),
+        game_files=("game_scarlett_master.exe", "common.rpf", "appxmanifest.xml"),
+    )
+    verdict = classify(source, RULES)
+    assert verdict.handler == HANDLER_XBOX_SERIES_DUMP
+    assert verdict.platform == "xboxseries"
 
 
 # --- Scene archive -----------------------------------------------------------

@@ -42,6 +42,7 @@ class Source:
     files: tuple[str, ...] = ()  # immediate child file names
     dirs: tuple[str, ...] = ()  # immediate child directory names
     code_files: tuple[str, ...] = ()  # names inside code/, when that dir exists
+    game_files: tuple[str, ...] = ()  # names inside game/, when that dir exists
     archive_members: tuple[str, ...] = ()  # names inside a .rar set, without unpacking
     ps4: tuple[Ps4Member, ...] = ()  # PS4 packages and extracted games, read from their param.sfo
 
@@ -155,6 +156,11 @@ def scan(path: Path, *, probe_archives: bool = True) -> Source:
         code_dir = path / "code"
         code_files = tuple(sorted(c.name for c in code_dir.iterdir() if c.is_file()))
 
+    game_files: tuple[str, ...] = ()
+    if "game" in dirs:
+        game_dir = path / "game"
+        game_files = tuple(sorted(c.name for c in game_dir.iterdir() if c.is_file()))
+
     members: tuple[str, ...] = ()
     if probe_archives and any(f.lower().endswith(".rar") for f in files):
         members = list_archive(path)
@@ -165,6 +171,7 @@ def scan(path: Path, *, probe_archives: bool = True) -> Source:
         files=tuple(files),
         dirs=tuple(dirs),
         code_files=code_files,
+        game_files=game_files,
         archive_members=members,
         ps4=probe(path, True, tuple(files), tuple(dirs)),
     )
