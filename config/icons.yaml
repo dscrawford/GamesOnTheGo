@@ -24,6 +24,10 @@ fallback: generic
 # name and are left to.
 ids:
   - "28de:1205":          steamdeck
+  # Xbox Series S|X, USB and Bluetooth: their names say "xbox" until
+  # Steam Input or a driver renames them.
+  - "045e:0b12":          xbox
+  - "045e:0b13":          xbox
 
 rules:
   - "steam virtual":      xbox
