@@ -16,13 +16,13 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "larp";
-  version = "1.2.3-linux.1";
+  version = "1.3.1";
 
   src = fetchurl {
     url =
       "https://github.com/larpcity/larp/releases/download/"
-      + "v${finalAttrs.version}/larp-v${finalAttrs.version}-linux-FULL.zip";
-    hash = "sha256-HhaNIaDcaTq9jab8TmPze/yzu6ehY4OxGCtCeevmEd4=";
+      + "v${finalAttrs.version}/larp-v${finalAttrs.version}-linux-linux-FULL.zip";
+    hash = "sha256-8pDLhB6pKHOD47pVl5X/PURHeuJ/DKmdZPfJ5zi+mZ4=";
   };
 
   nativeBuildInputs = [
