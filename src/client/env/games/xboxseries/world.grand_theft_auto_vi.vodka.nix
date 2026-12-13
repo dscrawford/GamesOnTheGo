@@ -13,6 +13,9 @@ base
   ];
   env = base.env // {
     LARP_HOME = "{state}/vodka";
+    LARP_LINUX_DATA = "{state}/vodka";
+    LARP_LINUX_CACHE = "{state}/vodka/cache";
+    WINEPREFIX = "{state}/vodka/pfx";
     LARP_UPSCALER = "dlss";
     LARP_UPSCALER_SCALE = "performance";
     LARP_FRAME_RATE = "60";
