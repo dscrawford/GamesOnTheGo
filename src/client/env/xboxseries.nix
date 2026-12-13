@@ -13,7 +13,7 @@
     "--no-tail"
     "{target}"
   ];
-  path = [ pkgs.winetricks pkgs.cabextract pkgs.curl ];
+  path = [ pkgs.cabextract pkgs.curl ];
   env = {
     # Proton's prefix, the shader cache, the log and the saves, all in {state}.
     LARP_HOME = "{state}/larp";
@@ -23,23 +23,29 @@
     PROTONPATH = "${gotgPkgs.proton-ge.steamcompattool}";
   };
   # Wine's builtin d3dcompiler_47.dll cannot compile SM 5.1 shaders, so host
-  # ray tracing fails. Install the native Microsoft DLL on first launch.
+  # ray tracing fails. Download the native Microsoft DLL on first launch;
+  # winetricks cannot work here because Proton's wine is a dynamically linked
+  # ELF that NixOS refuses to execute directly.
   preLaunch = ''
     _pfx="$LARP_HOME/pfx"
-    _dll="$_pfx/pfx/drive_c/windows/system32/d3dcompiler_47.dll"
+    _sys32="$_pfx/pfx/drive_c/windows/system32"
+    _dll="$_sys32/d3dcompiler_47.dll"
     if [ ! -f "$_dll" ] || [ "$(stat -c '%s' "$_dll" 2>/dev/null || echo 0)" -lt 1000000 ]; then
-      export PATH="$PROTONPATH/files/bin:$PATH"
       printf 'Installing native d3dcompiler_47.dll for host ray tracing...\n'
-      WINEPREFIX="$_pfx/pfx" winetricks -q d3dcompiler_47
-      if [ -f "$_dll" ] && [ "$(sha256sum "$_dll" | cut -d ' ' -f 1)" = "e994847e01a6f1e4cbdc5a864616ac262f67ee4f14db194984661a8d927ab7f4" ]; then
-        printf 'Upgrading d3dcompiler_47.dll from the 2013 version to Windows SDK...\n'
-        _tmp="$(mktemp -d)"
-        curl -fsSL 'https://download.microsoft.com/download/38ab8f6d-3676-4860-ae84-3361308b9d7f/KIT_BUNDLE_WINDOWSSDK_MEDIACREATION/Installers/61d57a7a82309cd161a854a6f4619e52.cab' -o "$_tmp/compiler.cab"
-        cabextract -q -L -F fil3585cb2ea5db13cc0838f8d06b5c9679 -d "$_tmp" "$_tmp/compiler.cab"
-        printf '%s  %s\n' '3e56c1a0867aa04cbca948b3664fcac5d51275865cd044a45a3fd6ce636ee914' "$_tmp/fil3585cb2ea5db13cc0838f8d06b5c9679" | sha256sum -c -
-        cp -n "$_dll" "$_dll.old-2013"
-        cp "$_tmp/fil3585cb2ea5db13cc0838f8d06b5c9679" "$_dll"
-        rm -rf "$_tmp"
+      _tmp="$(mktemp -d)"
+      curl -fsSL 'https://download.microsoft.com/download/38ab8f6d-3676-4860-ae84-3361308b9d7f/KIT_BUNDLE_WINDOWSSDK_MEDIACREATION/Installers/61d57a7a82309cd161a854a6f4619e52.cab' -o "$_tmp/compiler.cab"
+      cabextract -q -L -F fil3585cb2ea5db13cc0838f8d06b5c9679 -d "$_tmp" "$_tmp/compiler.cab"
+      printf '%s  %s\n' '3e56c1a0867aa04cbca948b3664fcac5d51275865cd044a45a3fd6ce636ee914' "$_tmp/fil3585cb2ea5db13cc0838f8d06b5c9679" | sha256sum -c -
+      mkdir -p "$_sys32"
+      cp "$_tmp/fil3585cb2ea5db13cc0838f8d06b5c9679" "$_dll"
+      rm -rf "$_tmp"
+      _reg="$_pfx/pfx/user.reg"
+      if [ -f "$_reg" ] && ! grep -q '"d3dcompiler_47"' "$_reg"; then
+        if grep -q '^\[Software\\\\Wine\\\\DllOverrides\]' "$_reg"; then
+          sed -i '/^\[Software\\\\Wine\\\\DllOverrides\]/a "d3dcompiler_47"="native"' "$_reg"
+        else
+          printf '\n[Software\\\\Wine\\\\DllOverrides]\n"d3dcompiler_47"="native"\n' >> "$_reg"
+        fi
       fi
     fi
   '';
