@@ -13,7 +13,7 @@
     "--no-tail"
     "{target}"
   ];
-  path = [ pkgs.cabextract pkgs.curl ];
+  path = [ pkgs.umu-launcher pkgs.cabextract pkgs.curl ];
   env = {
     # Proton's prefix, the shader cache, the log and the saves, all in {state}.
     LARP_HOME = "{state}/larp";
@@ -23,11 +23,15 @@
     PROTONPATH = "${gotgPkgs.proton-ge.steamcompattool}";
   };
   # Wine's builtin d3dcompiler_47.dll cannot compile SM 5.1 shaders, so host
-  # ray tracing fails. Download the native Microsoft DLL on first launch;
-  # winetricks cannot work here because Proton's wine is a dynamically linked
-  # ELF that NixOS refuses to execute directly.
+  # ray tracing fails. Download the native Microsoft DLL after the Proton
+  # prefix is created; on a fresh prefix umu-run creates it first, otherwise
+  # the DLL is placed into the existing system32.
   preLaunch = ''
     _pfx="$LARP_HOME/pfx"
+    if [ ! -f "$_pfx/pfx/system.reg" ]; then
+      printf 'Initializing Proton prefix...\n'
+      WINEPREFIX="$_pfx" GAMEID=umu-default umu-run cmd /c exit 0 2>&1 || true
+    fi
     _sys32="$_pfx/pfx/drive_c/windows/system32"
     _dll="$_sys32/d3dcompiler_47.dll"
     if [ ! -f "$_dll" ] || [ "$(stat -c '%s' "$_dll" 2>/dev/null || echo 0)" -lt 1000000 ]; then
