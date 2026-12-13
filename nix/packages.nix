@@ -140,6 +140,7 @@ envs
     paperboat
     paperboat-torch
     snowboardkids2recomp
+    vodka
     wiimms-szs-tools
     pyisotools
     ;
