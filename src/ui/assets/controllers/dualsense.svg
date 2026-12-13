@@ -4,7 +4,7 @@
   controls, so one drawing covers PS4 and PS5 pads. Drawn here, CC0, unbranded.
   Anchors are named for danstick's controls; leftstick, rightstick, guide,
   touchpad and misc1 (the mute button) wait on
-  docs/requests/stick-clicks-guide-touchpad.md.
+  danstick#2.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="440" viewBox="0 50 800 440">
   <g id="artwork" fill="none">
