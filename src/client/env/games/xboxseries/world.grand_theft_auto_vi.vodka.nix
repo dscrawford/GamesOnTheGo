@@ -20,8 +20,13 @@ base
     LARP_FRAME_GENERATION = "2x";
     # DLSS FG's NGX init fails under Wine; FSR FG works (larp docs confirm).
     LARP_FRAME_GENERATOR = "fsr";
+    # Vodka doesn't ship FSR DLLs; borrow larp's.
+    LARP_FSR_PATH = "${gotgPkgs.larp}/share/larp/bin/fsr";
     LARP_REFLEX = "boost";
     LARP_TEXTURE_DETAIL = "2 levels down";
+    # GPU hangs during cutscene shader compilation; 120s lets it recover.
+    LARP_CARD_WAIT_BOUND_S = "120";
+    VKD3D_CONFIG = "single_queue";
     # winepulse has no spatial audio; ALSA via PipeWire + this avoids +0x4dcbc9d.
     WINE_AUDIO_DRIVER = "alsa";
     WINEALSA_SPATIAL = "1";
