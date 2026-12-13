@@ -1,9 +1,10 @@
-# vodka's Linux release: a D3D12 Xbox Series compatibility layer, forked from
-# larp, run under Proton (umu-run). Unofficial Linux build by Herolias.
+# vodka: upstream Xbox Series D3D12 compatibility layer, run under Proton
+# (umu-run). Packaged directly from skuza-oss/vodka's portable ZIP, which
+# ships its own linux/ wrapper scripts from 0.7.0 onward.
 {
   lib,
   stdenvNoCC,
-  fetchurl,
+  fetchzip,
   makeWrapper,
   bash,
   coreutils,
@@ -13,19 +14,19 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "vodka";
-  version = "0.5.5-linux.2";
+  version = "0.7.0";
 
-  src = fetchurl {
+  src = fetchzip {
     url =
-      "https://github.com/Herolias/vodka-linux/releases/download/"
-      + "v${finalAttrs.version}/vodka-linux-x64.tar.gz";
-    hash = "sha256-sFHzBn9YCGRgKkVqCYH/wwSRxWiAgySIOeC9H+cc87M=";
+      "https://github.com/skuza-oss/vodka/releases/download/"
+      + "v${finalAttrs.version}/vodka-win64.zip";
+    hash = "sha256-xiJycgUpJO+JsXDmiqLFywQZPOr4JA9ido98x9fwnmE=";
+    stripRoot = false;
   };
 
   nativeBuildInputs = [ makeWrapper ];
   buildInputs = [ bash ];
 
-  sourceRoot = "vodka-linux-x64";
   dontConfigure = true;
   dontBuild = true;
 
@@ -33,7 +34,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     runHook preInstall
 
     mkdir -p $out/share/vodka $out/bin
-    cp -r vodka.exe shader-replace linux docs licenses $out/share/vodka/
+    cp -r vodka.exe shader-replace linux licenses $out/share/vodka/
     chmod +x $out/share/vodka/linux/*.sh
 
     makeWrapper $out/share/vodka/linux/run.sh $out/bin/vodka \
@@ -44,16 +45,14 @@ stdenvNoCC.mkDerivation (finalAttrs: {
           gnused
           gnugrep
         ]
-      } \
-      --set LARP_NO_NIX_AUTO 1 \
-      --set-default LARP_LINUX_CONFIG /dev/null
+      }
 
     runHook postInstall
   '';
 
   meta = {
-    description = "Xbox Series D3D12 compatibility layer (vodka fork), run under Proton";
-    homepage = "https://github.com/Herolias/vodka-linux";
+    description = "Xbox Series D3D12 compatibility layer, run under Proton";
+    homepage = "https://github.com/skuza-oss/vodka";
     license = with lib.licenses; [
       gpl3Plus
       unfree
