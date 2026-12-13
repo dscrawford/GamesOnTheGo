@@ -54,6 +54,8 @@ in
     anchor-server = pkgs.callPackage ../pkgs/anchor-server { };
     # The Xbox Series compatibility layer's Linux release; see the package.
     larp = pkgs.callPackage ../pkgs/larp { };
+    # An alternative Xbox Series compatibility layer, forked from larp.
+    vodka = pkgs.callPackage ../pkgs/vodka { };
     # nixpkgs pins GE-Proton11-7, and larp's own notes have a GE-Proton 11
     # before 11-16 crashing RADV once host ray tracing starts.
     proton-ge = pkgs.proton-ge-bin.overrideAttrs (
