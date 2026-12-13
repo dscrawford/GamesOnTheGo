@@ -212,6 +212,19 @@ mod tests {
     }
 
     #[test]
+    fn the_xbox_series_pad_walks_and_draws_every_control_it_has() {
+        let series = named("xboxseries");
+        assert_eq!(CONSOLES[for_platform("xboxseries")].name, "xboxseries");
+        assert_eq!(series.layout, "xboxseries");
+        assert_eq!(series.controls.len(), 26);
+        for id in ["guide", "misc1", "leftstick", "rightstick"] {
+            let control = series.control(id).map(|at| series.controls[at]);
+            assert!(control.is_some_and(|c| c.anchor.is_some()), "{id}: {control:?}");
+        }
+        assert!(series.controls.iter().all(|c| c.anchor.is_some()));
+    }
+
+    #[test]
     fn every_consoles_drawing_renders_in_colour() {
         for (at, console) in CONSOLES.iter().enumerate() {
             let (width, pixels) =

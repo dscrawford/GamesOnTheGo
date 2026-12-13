@@ -1,0 +1,42 @@
+# Xbox Series S|X. Every control on the pad, stick clicks, logo button and
+# Share included. It has no gyro. Under Proton the game reads XInput, which
+# has no Share button, so Share only does something once it is rebound.
+
+label: Xbox Series
+
+# The danstick layout the capture walks; `controls` is its control set.
+layout: xboxseries
+# assets/controllers/<artwork>.svg
+artwork: xboxseries
+players: 4
+# The GOTG platforms played with this controller.
+platforms: [xboxseries]
+
+# danstick's control id -> what the button says.
+controls:
+  a: A (bottom)
+  b: B (right)
+  x: X (left)
+  y: Y (top)
+  dpup: D-pad up
+  dpdown: D-pad down
+  dpleft: D-pad left
+  dpright: D-pad right
+  back: View
+  start: Menu
+  guide: Xbox button
+  misc1: Share
+  leftshoulder: LB
+  rightshoulder: RB
+  lefttrigger: LT
+  righttrigger: RT
+  leftstick_up: Left stick up
+  leftstick_down: Left stick down
+  leftstick_left: Left stick left
+  leftstick_right: Left stick right
+  rightstick_up: Right stick up
+  rightstick_down: Right stick down
+  rightstick_left: Right stick left
+  rightstick_right: Right stick right
+  leftstick: Left stick press (L3)
+  rightstick: Right stick press (R3)
