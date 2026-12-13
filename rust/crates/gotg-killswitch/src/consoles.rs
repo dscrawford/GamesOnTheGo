@@ -225,6 +225,16 @@ mod tests {
     }
 
     #[test]
+    fn every_ps4_control_is_on_the_dualsense() {
+        assert_eq!(CONSOLES[for_platform("ps4")].name, "ps4");
+        let ps4 = named("ps4");
+        assert_eq!(ps4.controls.len(), 22);
+        for control in ps4.controls {
+            assert!(control.anchor.is_some(), "{control:?}");
+        }
+    }
+
+    #[test]
     fn every_consoles_drawing_renders_in_colour() {
         for (at, console) in CONSOLES.iter().enumerate() {
             let (width, pixels) =
