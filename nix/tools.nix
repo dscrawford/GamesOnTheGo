@@ -60,7 +60,7 @@ in
     # before 11-16 crashing RADV once host ray tracing starts.
     proton-ge = pkgs.proton-ge-bin.overrideAttrs (
       final: prev: {
-        version = "GE-Proton11-16";
+        version = "GE-Proton11-17";
         __intentionallyOverridingVersion = true;
         passthru = prev.passthru // {
           variants = prev.passthru.variants // {
@@ -70,7 +70,7 @@ in
                 url =
                   "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/"
                   + "${final.version}/${final.version}-x86_64.tar.gz";
-                hash = "sha256-AIv3wdmorDzC0usW8A2slIDKfGvUGHWm1w0TmFEudWo=";
+                hash = "sha256-dZQ1aV2tC5OD0Z/6HrctckTeWTXYP1h3fPy2Hhj1IzE=";
               };
             };
           };
