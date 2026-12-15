@@ -1,12 +1,12 @@
-# DualShock 4. The generic layout, not ps2: that one walks no sticks.
-# No DualShock drawing yet, so the generic pad stands in.
+# DualShock 4 and DualSense share one drawing. L3, R3, PS, touchpad and mute
+# are drawn, not walked: danstick#2.
 
-label: DualShock 4
+label: DualShock 4 / DualSense
 
 # The danstick layout the capture walks; `controls` is its control set.
 layout: generic
 # assets/controllers/<artwork>.svg
-artwork: generic
+artwork: dualsense
 players: 4
 # The GOTG platforms played with this controller.
 platforms: [ps4]
@@ -21,7 +21,7 @@ controls:
   dpdown: D-pad down
   dpleft: D-pad left
   dpright: D-pad right
-  back: Share
+  back: Share / Create
   start: Options
   leftshoulder: L1
   rightshoulder: R1
@@ -35,19 +35,3 @@ controls:
   rightstick_down: Right stick down
   rightstick_left: Right stick left
   rightstick_right: Right stick right
-
-# Where the drawing marks it, when the circle is not named after the
-# control. These drawings predate danstick and use the console's letters.
-anchors:
-  a: A
-  b: B
-  x: X
-  y: Y
-  dpup: Up
-  dpdown: Down
-  dpleft: Left
-  dpright: Right
-  back: Select
-  start: Start
-  leftshoulder: L
-  rightshoulder: R

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A DualSense, standing in for the DualShock 4 too: the two have the same
+  controls, so one drawing covers PS4 and PS5 pads. Drawn here, CC0, unbranded.
+  Anchors are named for danstick's controls; leftstick, rightstick, guide,
+  touchpad and misc1 (the mute button) wait on
+  danstick#2.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="440" viewBox="0 50 800 440">
+  <g id="artwork" fill="none">
+    <!-- triggers, then shoulders: on the back, peeking out above the shell -->
+    <rect x="145" y="58" width="100" height="42" rx="16"
+          fill="#3c3c46" stroke="#9a9aad" stroke-width="2.5"/>
+    <rect x="555" y="58" width="100" height="42" rx="16"
+          fill="#3c3c46" stroke="#9a9aad" stroke-width="2.5"/>
+    <rect x="132" y="88" width="120" height="30" rx="14"
+          fill="#484854" stroke="#9a9aad" stroke-width="2.5"/>
+    <rect x="548" y="88" width="120" height="30" rx="14"
+          fill="#484854" stroke="#9a9aad" stroke-width="2.5"/>
+
+    <!-- shell -->
+    <path d="M 200 110
+             L 600 110
+             Q 690 110 720 190
+             L 780 400
+             Q 800 470 740 480
+             Q 690 488 660 430
+             L 610 380
+             Q 595 360 570 360
+             L 230 360
+             Q 205 360 190 380
+             L 140 430
+             Q 110 488 60 480
+             Q 0 470 20 400
+             L 80 190
+             Q 110 110 200 110 Z"
+          fill="#34343e" stroke="#8b8b9c" stroke-width="3" stroke-linejoin="round"/>
+
+    <!-- touchpad -->
+    <rect x="290" y="114" width="220" height="112" rx="14"
+          fill="#3e3e4a" stroke="#9a9aad" stroke-width="2.5"/>
+
+    <!-- create / share, options -->
+    <rect x="256" y="128" width="14" height="34" rx="7"
+          fill="#484854" stroke="#9a9aad" stroke-width="2.5"/>
+    <rect x="530" y="128" width="14" height="34" rx="7"
+          fill="#484854" stroke="#9a9aad" stroke-width="2.5"/>
+
+    <!-- d-pad -->
+    <path d="M 155 170 h 30 v 30 h 30 v 30 h -30 v 30 h -30 v -30 h -30 v -30 h 30 Z"
+          fill="#484854" stroke="#9a9aad" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- face buttons, with their shapes -->
+    <g fill="#484854" stroke="#9a9aad" stroke-width="2.5">
+      <circle cx="630" cy="173" r="20"/>
+      <circle cx="672" cy="215" r="20"/>
+      <circle cx="630" cy="257" r="20"/>
+      <circle cx="588" cy="215" r="20"/>
+    </g>
+    <g stroke="#c4c4d4" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M 630 163 L 640 180 L 620 180 Z"/>
+      <circle cx="672" cy="215" r="9"/>
+      <path d="M 622 249 L 638 265 M 638 249 L 622 265"/>
+      <rect x="580" y="207" width="16" height="16"/>
+    </g>
+
+    <!-- sticks -->
+    <circle cx="300" cy="300" r="38" fill="#2b2b33" stroke="#9a9aad" stroke-width="2.5"/>
+    <circle cx="300" cy="300" r="25" fill="#4e4e5c" stroke="#a8a8bb" stroke-width="2"/>
+    <circle cx="500" cy="300" r="38" fill="#2b2b33" stroke="#9a9aad" stroke-width="2.5"/>
+    <circle cx="500" cy="300" r="25" fill="#4e4e5c" stroke="#a8a8bb" stroke-width="2"/>
+
+    <!-- home, and the mute button under it -->
+    <circle cx="400" cy="290" r="14" fill="#484854" stroke="#9a9aad" stroke-width="2.5"/>
+    <rect x="384" y="326" width="32" height="12" rx="6"
+          fill="#484854" stroke="#9a9aad" stroke-width="2"/>
+  </g>
+
+  <!-- The anchors. Invisible, unstroked, and the only thing the build reads. -->
+  <g id="anchors" fill="none" stroke="none">
+    <circle id="anchor-a" cx="630" cy="257" r="6"/>
+    <circle id="anchor-b" cx="672" cy="215" r="6"/>
+    <circle id="anchor-x" cx="588" cy="215" r="6"/>
+    <circle id="anchor-y" cx="630" cy="173" r="6"/>
+
+    <circle id="anchor-dpup" cx="170" cy="185" r="6"/>
+    <circle id="anchor-dpdown" cx="170" cy="245" r="6"/>
+    <circle id="anchor-dpleft" cx="140" cy="215" r="6"/>
+    <circle id="anchor-dpright" cx="200" cy="215" r="6"/>
+
+    <circle id="anchor-back" cx="263" cy="145" r="6"/>
+    <circle id="anchor-start" cx="537" cy="145" r="6"/>
+
+    <circle id="anchor-leftshoulder" cx="192" cy="103" r="6"/>
+    <circle id="anchor-rightshoulder" cx="608" cy="103" r="6"/>
+    <circle id="anchor-lefttrigger" cx="195" cy="72" r="6"/>
+    <circle id="anchor-righttrigger" cx="605" cy="72" r="6"/>
+
+    <circle id="anchor-leftstick_up" cx="300" cy="270" r="6"/>
+    <circle id="anchor-leftstick_down" cx="300" cy="330" r="6"/>
+    <circle id="anchor-leftstick_left" cx="270" cy="300" r="6"/>
+    <circle id="anchor-leftstick_right" cx="330" cy="300" r="6"/>
+    <circle id="anchor-rightstick_up" cx="500" cy="270" r="6"/>
+    <circle id="anchor-rightstick_down" cx="500" cy="330" r="6"/>
+    <circle id="anchor-rightstick_left" cx="470" cy="300" r="6"/>
+    <circle id="anchor-rightstick_right" cx="530" cy="300" r="6"/>
+
+    <circle id="anchor-leftstick" cx="300" cy="300" r="6"/>
+    <circle id="anchor-rightstick" cx="500" cy="300" r="6"/>
+    <circle id="anchor-guide" cx="400" cy="290" r="6"/>
+    <circle id="anchor-touchpad" cx="400" cy="170" r="6"/>
+    <circle id="anchor-misc1" cx="400" cy="332" r="6"/>
+  </g>
+</svg>

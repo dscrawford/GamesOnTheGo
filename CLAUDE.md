@@ -178,12 +178,11 @@ GOTG_FONT=$(nix eval --raw nixpkgs#freefont_ttf)/share/fonts/truetype/FreeSansBo
   (`GOTG_DANSTICK`, `GOTG_KILLSWITCH_BIN`…) so tests can substitute a recorder.
 - Commit subjects are sentences: `fix(overlay): a rebind that finishes early
   keeps what was bound`. Bodies explain the bug that was actually seen.
-- Requests to danstick: one file in `docs/requests/`, copied into
-  `~/Documents/danstick/docs/requests/` (danstick was padmap until 2026-09,
-  github.com/dscrawford/danstick), where an agent picks it up. A file
-  present is open; danstick answers by deleting it in the commit that does the
-  work (`git -C ~/Documents/danstick log --diff-filter=D -- docs/requests/`).
-  Sync the answer back by deleting GOTG's copy too, and bump the pin to use it.
+- Requests to danstick: a GitHub issue on dscrawford/danstick (danstick was
+  padmap until 2026-09), saying what GOTG wants, what happens today and what
+  would be enough. Reference it as `danstick#N` from code and config. The
+  danstick PR that does the work closes it; bump the pin to use it. The files
+  still in `docs/requests/` are older asks, kept until they are answered.
 
 ## Architecture
 
@@ -202,7 +201,7 @@ src/ui/assets        controller and pad SVGs, embedded by gotg-killswitch
 config/              controllers/*.yaml, theme, icon rules -- meant to be edited by people
 nix/checks           every CI gate, one file each; nix/checks/default.nix lists them
 tests/e2e            the controller requirement, against a real daemon (see Test)
-docs/requests        the danstick interface, as asks and answers
+docs/requests        older danstick asks; new ones are danstick issues
 docs/controllers-usability.md   the controller plan and its decisions
 ```
 
