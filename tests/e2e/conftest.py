@@ -101,9 +101,7 @@ def _somebody_is_playing() -> str:
     return ""
 
 
-@pytest.fixture
-def daemon(tmp_path):
-    """A danstick of this test's own, and a client connected to it."""
+def _preflight() -> None:
     if shutil.which("danstick") is None:
         _cannot("danstick is not on PATH")
     playing = _somebody_is_playing()
@@ -112,6 +110,42 @@ def daemon(tmp_path):
     trouble = fakepad.available()
     if trouble:
         _cannot(trouble)
+
+
+class Room:
+    """Daemons a test started some other way than the `daemon` fixture: their
+    clients to close and their runtime dirs to reap afterwards."""
+
+    def __init__(self):
+        self.clients: list[Daemon] = []
+        self.runtimes: list[str] = []
+
+    def connect(self, path: str) -> Daemon:
+        client = Daemon(path)
+        self.clients.append(client)
+        return client
+
+    def watch(self, runtime_dir: str) -> None:
+        self.runtimes.append(runtime_dir)
+
+
+@pytest.fixture
+def room():
+    """A machine fit for fake pads; every daemon watched here is gone after."""
+    _preflight()
+    made = Room()
+    try:
+        yield made
+    finally:
+        for client in made.clients:
+            client.close()
+        _wait_gone([pid for runtime in made.runtimes for pid in _reap(runtime)])
+
+
+@pytest.fixture
+def daemon(tmp_path):
+    """A danstick of this test's own, and a client connected to it."""
+    _preflight()
 
     home = {
         "XDG_RUNTIME_DIR": str(tmp_path / "run"),
