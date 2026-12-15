@@ -45,9 +45,10 @@ unless it is hidden. Without isolation, user A's danstick seats user B's pad
 when B holds a button. Same failure as the e2e pad that landed in a real
 game, now between two people.
 
-Rule: **a session sees only its own client's input nodes.** Wolf already
+Rule: **a session sees only its own client's input nodes.** Wolf's Docker runner
 starts each session in its own container and passes in only that client's
-devices. A personal host has one session, and the pad joins the one
+devices. A process runner does not, so a cluster host on one would need its
+own way to hide nodes, which is one more reason the spike settles the runner. A personal host has one session, and the pad joins the one
 danstick there like any other controller. The controllers e2e gains a case:
 two sessions, each with a fake pad, and neither daemon is offered the other's
 pad (`nix run .#controllers-cluster -- -k stream`).
@@ -67,8 +68,8 @@ DELETE /stream/hosts/<name>
 ```
 
 - A host is registered under the **user of the token that posts it**. `GET`
-  returns that user's hosts and those registered by the `stream` principal
-  (cluster hosts). Nobody sees another person's machine.
+  returns that user's hosts and those registered by a new reserved `stream`
+  principal (cluster hosts). Nobody sees another person's machine.
 - An entry is dropped when it has missed 3 heartbeats.
 - Stdlib only, SQLite like `tokens.py`. It is listed under `/admin`.
 - Pairing stays with Moonlight: the PIN is entered on the host. The registry
