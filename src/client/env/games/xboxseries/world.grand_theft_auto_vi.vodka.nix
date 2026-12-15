@@ -29,7 +29,8 @@ base
     # GPU hangs on the async compute queue (vodka #165); disable it.
     LARP_ASYNC_COMPUTE = "0";
     LARP_CARD_WAIT_BOUND_S = "120";
-    VKD3D_CONFIG = "single_queue,pipeline_library_app_cache";
+    VKD3D_CONFIG = "pipeline_library_app_cache";
+    LARP_TITLE_WATCHDOG = "lock-retry";
     # winepulse has no spatial audio; ALSA via PipeWire + this avoids +0x4dcbc9d.
     WINE_AUDIO_DRIVER = "alsa";
     WINEALSA_SPATIAL = "1";
