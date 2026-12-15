@@ -13,6 +13,12 @@ A game's page asks `/play/plan/<platform>/<id>` how the game plays:
 - anything else shows its `nix run gotg#…` command;
 - a service without the player (404) shows neither.
 
+The Stream tab lists `GET /stream/hosts` (`docs/streaming-plan.md`, the
+registry's wire format): the signed-in user's own hosts, then the shared cluster
+ones, each with a `moonlight://` link and "Play in browser" to
+`/stream/play/<name>`. The server decides who sees what; the page only splits on
+`shared` and hides a record past its `expires_at`.
+
 Develop without the real service:
 
 ```bash

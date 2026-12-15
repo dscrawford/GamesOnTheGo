@@ -40,3 +40,27 @@ export function users(tokens, invites) {
   for (const i of invites) row(i.user || i.name).invites++;
   return [...map.values()].sort((a, b) => a.user.localeCompare(b.user));
 }
+
+/** GameStream's HTTP port, which Moonlight assumes when an address names none. */
+export const MOONLIGHT_PORT = 47989;
+
+// An IPv6 address is bracketed so its colons are not read as the port.
+const bracketed = (address) => (address.includes(":") ? `[${address}]` : address);
+
+/** A stream host as Moonlight's "Add host" takes it. */
+export const hostAddress = (host) => `${bracketed(host.address)}:${host.port}`;
+
+/** A stream host's Moonlight link, naming the port only when it is not GameStream's. */
+export const moonlightUrl = (host) =>
+  `moonlight://${bracketed(host.address)}${host.port === MOONLIGHT_PORT ? "" : `:${host.port}`}`;
+
+/** GET /stream/hosts split into the caller's own and the shared (cluster) ones, without any past expires_at. */
+export function hostGroups(hosts, now = Date.now() / 1000) {
+  const live = hosts.filter((x) => x.expires_at > now);
+  return { mine: live.filter((x) => !x.shared), shared: live.filter((x) => x.shared) };
+}
+
+export function ago(epoch, now = Date.now() / 1000) {
+  const s = Math.max(0, Math.round(now - epoch));
+  return s < 5 ? "just now" : s < 120 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
+}

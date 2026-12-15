@@ -159,7 +159,7 @@ def test_the_ui_reaches_the_service_through_its_base_only():
     for js in STATIC_DIR.joinpath("js").rglob("*.js"):
         text = js.read_text()
         for match in re.finditer(
-            r"""(?<![\w}])["'`](/(?:catalog|games|saves|art|auth|admin|play|ui|files)\b[^"'`]*)""", text
+            r"""(?<![\w}])["'`](/(?:catalog|games|saves|art|auth|admin|play|ui|files|stream)\b[^"'`]*)""", text
         ):
             line = text[: match.start()].count("\n") + 1
             context = text.splitlines()[line - 1]
