@@ -75,10 +75,11 @@ def ask() -> tuple[Host, ...] | None:
 
 
 def label(host: Host) -> str:
-    """One host's words on its tile: whose it is and how many it seats."""
+    """One host's words in the list: whose it is and how many it seats. The
+    GPU is left out; at up to 64 characters it would not fit the list."""
     whose = "shared" if host.shared else "yours"
     seats = f"{host.capacity} session" + ("" if host.capacity == 1 else "s")
-    return " · ".join(p for p in (host.name, whose, host.backend, seats, host.gpu) if p)
+    return " · ".join((host.name, whose, host.backend, seats))
 
 
 @dataclass(frozen=True)
@@ -117,3 +118,13 @@ class StreamRow:
     @property
     def selected(self) -> Host | None:
         return self.hosts[self.cursor] if self.hosts else None
+
+
+def who(players: list[dict]) -> str:
+    """Who is connected to this session: its seated players, in order, as the
+    panel's one line (danstick's `players`, already sorted by `Danstick`)."""
+    return " · ".join(
+        f"P{p['player']} {p['name']}" if isinstance(p.get("name"), str) and p["name"] else f"P{p['player']}"
+        for p in players
+        if isinstance(p, dict) and type(p.get("player")) is int
+    )

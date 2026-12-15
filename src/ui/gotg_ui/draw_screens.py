@@ -92,7 +92,9 @@ def draw_choice(screen, font_at, panel, rows) -> int:
     counter = font_at(18)
     # Room for "7 of 12" under the last option rather than across it.
     footer_h = counter.get_height() + 6 if total > shown else 0
-    list_w = max(220, rw // 2)
+    # As wide as its longest option, up to the row: a host's label is longer than a platform.
+    widest = max(font_at(24).size(option)[0] for option in choice.options[first : first + shown])
+    list_w = min(rw, max(220, rw // 2, widest + 32))
     list_x = rx + rw - list_w
     list_y = ry + rh - 6
     list_h = row_h * shown + 8 + footer_h

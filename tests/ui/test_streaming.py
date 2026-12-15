@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gotg_ui.streaming import Host, StreamRow, ask, label, parse
+from gotg_ui.streaming import Host, StreamRow, ask, label, parse, who
 
 # Recorded from the registry's own service (feat/stream-registry): alice's
 # token, two hosts of hers and one cluster host.
@@ -79,11 +79,11 @@ def test_a_missing_field_drops_the_entry():
     assert [h.name for h in parse(json.dumps(data))] == ["living-room", "node2-gpu"]
 
 
-def test_the_label_says_whose_it_is_and_what_it_seats():
+def test_the_label_says_whose_it_is_and_what_it_seats_without_the_gpu():
     desk, living_room, cluster = parse(FIXTURE)
-    assert label(desk) == "desk · yours · sunshine · 1 session · NVIDIA GeForce RTX 4080"
+    assert label(desk) == "desk · yours · sunshine · 1 session"
     assert label(living_room) == "living-room · yours · sunshine · 1 session"
-    assert label(cluster) == "node2-gpu · shared · wolf · 4 sessions · NVIDIA RTX A4000"
+    assert label(cluster) == "node2-gpu · shared · wolf · 4 sessions"
 
 
 def test_the_cursor_moves_within_the_row_and_an_empty_row_is_hidden():
@@ -134,3 +134,14 @@ def test_an_older_client_no_service_and_no_client_are_all_no_row(fake_client, tm
     assert ask() is None
     monkeypatch.setenv("GOTG_BIN", str(tmp_path / "missing"))
     assert ask() is None
+
+
+def test_who_is_connected_is_the_seats_in_player_order():
+    players = [
+        {"player": 1, "name": "Xbox 360 Controller", "node": "/dev/input/event20"},
+        {"player": 2, "name": "", "node": "/dev/input/event21"},
+        {"player": 3, "name": "Keyboard", "node": "keyboard"},
+    ]
+    assert who(players) == "P1 Xbox 360 Controller · P2 · P3 Keyboard"
+    assert who([]) == ""
+    assert who([{"player": "1", "name": "x"}, "junk"]) == ""
