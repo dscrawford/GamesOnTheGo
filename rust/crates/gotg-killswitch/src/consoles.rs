@@ -228,7 +228,8 @@ mod tests {
     fn every_ps4_control_is_on_the_dualsense() {
         assert_eq!(CONSOLES[for_platform("ps4")].name, "ps4");
         let ps4 = named("ps4");
-        assert_eq!(ps4.controls.len(), 22);
+        assert_eq!(ps4.layout, "ps4");
+        assert_eq!(ps4.controls.len(), 27);
         for control in ps4.controls {
             assert!(control.anchor.is_some(), "{control:?}");
         }
