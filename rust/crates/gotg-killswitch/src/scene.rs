@@ -478,10 +478,10 @@ fn draw_ring(mesh: &mut Mesh, ring: &Ring, at: (f32, f32), ink: Colour, player: 
 }
 
 /// A console's drawing's labels: every control it shows that is not part of
-/// a stick drawn as a ring, down a rail on its side with a line to its
-/// button -- the picker's controller screen. `lit` says which are lit, and
-/// in what colour. The labels as placed, and the rings, for the caller to
-/// draw its own way.
+/// a stick drawn as a ring gets a dot, and the lit ones (`lit` says which,
+/// and in what colour) a line to their name down a rail on their side. Every
+/// name at once was too much to read; placing them all keeps a lit name
+/// where it always is. The labels as placed, and the rings, for the caller.
 fn labelled(
     console: &crate::consoles::Console,
     layout: &RebindLayout,
@@ -512,31 +512,36 @@ fn labelled(
     let placed = leaders::place(&anchors, diagram, label_height, &pinned);
     for placed in &placed {
         let control = console.controls[placed.anchor.id];
-        let lit = lit(placed.anchor.id);
-        let ink = lit.unwrap_or(Colour::rgb(theme::TEXT_DIM, 0.9));
+        // A dot on the button, where the line starts: the picker's.
+        let dot = (layout.label_size * 0.14).max(2.0);
+        let Some(ink) = lit(placed.anchor.id) else {
+            drawing.lines.disc(
+                placed.from.0,
+                placed.from.1,
+                dot,
+                Colour::rgb(theme::TEXT_DIM, 0.72),
+                FEATHER,
+            );
+            continue;
+        };
         drawing.lines.line(
             placed.from.0,
             placed.from.1,
             placed.to.0,
             placed.to.1,
-            if lit.is_some() { 2.5 } else { 1.25 },
-            ink.with_alpha(if lit.is_some() { 1.0 } else { 0.55 }),
+            2.5,
+            ink,
             FEATHER,
         );
-        // A dot on the button, where the line starts: the picker's.
-        drawing.lines.disc(
-            placed.from.0,
-            placed.from.1,
-            (layout.label_size * 0.14).max(2.0),
-            ink.with_alpha(if lit.is_some() { 1.0 } else { 0.8 }),
-            FEATHER,
-        );
+        drawing
+            .lines
+            .disc(placed.from.0, placed.from.1, dot, ink, FEATHER);
         drawing.labels.push(Label {
             text: control.label.to_owned(),
             x: label_x(placed),
             y: placed.to.1,
             size: layout.label_size,
-            colour: lit.unwrap_or(Colour::rgb(theme::TEXT_DIM, 1.0)),
+            colour: ink,
             align: if placed.side == leaders::Side::Left {
                 Align::Right
             } else {
@@ -1825,7 +1830,10 @@ mod tests {
         let mut scene = rebinding(a as i32, 0);
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);
-        assert_ne!(label_of(&drawing, "B"), player_colour(2), "B is not pressed");
+        assert!(
+            !drawing.labels.iter().any(|l| l.text == "B"),
+            "B is not pressed, so not named"
+        );
         if let Some(rebind) = &mut scene.rebind {
             rebind.pressed = 1 << b;
         }
@@ -1890,8 +1898,9 @@ mod tests {
     fn an_n64s_c_buttons_stay_four_labels_and_its_stick_is_an_octagon() {
         let n64 = &CONSOLES[n64().0 as usize];
         assert_eq!(n64.gates, ["octagon", "buttons"]);
+        let c_up = n64.control("rightstick_up").expect("C-up is the right stick's");
         let mut drawing = Drawing::default();
-        build(&rebinding(-1, 0), &mut drawing);
+        build(&rebinding(c_up as i32, 0), &mut drawing);
         let texts: Vec<&str> = drawing.labels.iter().map(|l| l.text.as_str()).collect();
         assert!(texts.contains(&"C-up"), "{texts:?}");
         assert!(!texts.iter().any(|t| t.starts_with("Control stick")), "{texts:?}");
@@ -2068,9 +2077,13 @@ mod tests {
         let mut drawing = Drawing::default();
         build(&menu(0, 0.0), &mut drawing);
         let texts: Vec<&str> = drawing.labels.iter().map(|l| l.text.as_str()).collect();
-        for want in ["game off", "Exit game", MENU_KEYS, "A (bottom face)"] {
+        for want in ["game off", "Exit game", MENU_KEYS] {
             assert!(texts.contains(&want), "{want} missing from {texts:?}");
         }
+        assert!(
+            !texts.contains(&"A (bottom face)"),
+            "nobody pressing, no button named"
+        );
         assert!(
             !texts.iter().any(|t| t.starts_with("Player")),
             "no \"Player N\" to read"
@@ -2319,6 +2332,62 @@ mod tests {
         // Nobody pressing: nothing beside any button.
         build(&menu(0, 0.0), &mut drawing);
         assert_eq!(drawing.sprites.iter().filter(|s| !s.picture).count(), 2);
+    }
+
+    /// Which of the console's controls the drawing names, in label order.
+    fn named(drawing: &Drawing, console: u32) -> Vec<&'static str> {
+        let controls = &CONSOLES[console as usize].controls;
+        let mut names: Vec<&'static str> = controls
+            .iter()
+            .map(|c| c.label)
+            .filter(|name| drawing.labels.iter().any(|l| l.text == *name))
+            .collect();
+        names.dedup();
+        names
+    }
+
+    #[test]
+    fn the_menu_names_only_the_buttons_being_pressed() {
+        let (console, a) = n64();
+        let mut scene = menu(0, 0.0);
+        scene.menu.as_mut().expect("menu").console = console;
+        let mut drawing = Drawing::default();
+        build(&scene, &mut drawing);
+        assert_eq!(named(&drawing, console), Vec::<&str>::new(), "nobody pressing");
+        scene.menu.as_mut().expect("menu").pressed[2] = 1 << a;
+        build(&scene, &mut drawing);
+        assert_eq!(named(&drawing, console), vec!["A"], "player three on A");
+    }
+
+    #[test]
+    fn the_button_under_the_cursor_is_named_alone() {
+        let mut scene = hovering(0, 0);
+        let frame = scene.menu.as_mut().expect("menu");
+        let console = frame.console;
+        let controls = CONSOLES[console as usize].controls;
+        let b = CONSOLES[console as usize].control("b").expect("a Game Boy has B");
+        frame.hover = b as i32;
+        let mut drawing = Drawing::default();
+        build(&scene, &mut drawing);
+        assert_eq!(named(&drawing, console), vec![controls[b].label]);
+    }
+
+    #[test]
+    fn a_rebind_names_the_button_asked_for_and_any_held_down() {
+        let (console, a) = n64();
+        let b = CONSOLES[console as usize].control("b").expect("an N64 has B");
+        let mut scene = rebinding(a as i32, 0);
+        let mut drawing = Drawing::default();
+        build(&scene, &mut drawing);
+        assert_eq!(named(&drawing, console), vec!["A"]);
+        scene.rebind.as_mut().expect("rebind").pressed = 1 << b;
+        build(&scene, &mut drawing);
+        let mut said = named(&drawing, console);
+        said.sort_unstable();
+        assert_eq!(said, vec!["A", "B"]);
+        // Kept: nothing asked for any more, nothing named.
+        build(&rebinding(a as i32, 1), &mut drawing);
+        assert_eq!(named(&drawing, console), Vec::<&str>::new());
     }
 
     /// The controllers drawn beside a button: every small pad off the line.
