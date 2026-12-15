@@ -23,6 +23,8 @@
   gnugrep,
   procps,
   src,
+  # gotg-stream-session for test_stream.py; null until .#stream-session is passed in.
+  streamSession ? null,
 }:
 let
   # The three directories the suite needs, copied rather than referenced: the
@@ -44,7 +46,8 @@ let
       coreutils
       gnugrep
       procps
-    ];
+    ]
+    ++ lib.optional (streamSession != null) streamSession;
     text = ''
       set -euo pipefail
       export GOTG_DEV_ROOT=/gotg
@@ -96,7 +99,8 @@ dockerTools.buildLayeredImage {
       procps
       dockerTools.caCertificates
       tree
-    ];
+    ]
+    ++ lib.optional (streamSession != null) streamSession;
     pathsToLink = [
       "/bin"
       "/etc"
