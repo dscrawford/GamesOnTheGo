@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -66,6 +67,24 @@ PORTS = [
 ]
 
 
+def host(owner, name, backend, address, gpu="", capacity=1, port=47989, seen=10):
+    """A record as GET /stream/hosts answers it (wire format v1, docs/streaming-plan.md)."""
+    now = int(time.time())
+    return {
+        "name": name,
+        "backend": backend,
+        "address": address,
+        "port": port,
+        "gpu": gpu,
+        "capacity": capacity,
+        "owner": owner,
+        "shared": owner == "stream",
+        "registered_at": now - 3600,
+        "last_seen": now - seen,
+        "expires_at": now - seen + 180,
+    }
+
+
 class State:
     def __init__(self):
         self.lock = threading.Lock()
@@ -100,6 +119,13 @@ class State:
                 "revoked_at": 1650000000,
                 "last_used_at": None,
             },
+        ]
+        # admin's two machines, bob's one (which nobody else may see), and a cluster host.
+        self.hosts = [
+            host("admin", "desk", "sunshine", "192.168.0.20", "RTX 4070"),
+            host("admin", "htpc", "sunshine", "fd00::20", port=48010, seen=95),
+            host("bob", "bobs-laptop", "sunshine", "192.168.0.31"),
+            host("stream", "node2", "wolf", "gotg-stream.dcraw.net", "RTX 3090", capacity=4),
         ]
         self.invites = [{"name": "friend", "user": "guest", "created_at": 1700000000, "expires_at": 1900000000}]
 
@@ -148,6 +174,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"name": who, "user": who, "admin": admin})
         if path == "/saves":
             return self._json(200, {"version": 1, "saves": self._save_list()})
+        if path == "/stream/hosts":
+            # The registry's rule: the caller's own hosts, then the shared ones, each by name.
+            mine = sorted((x for x in self.state.hosts if x["owner"] == who), key=lambda x: x["name"])
+            shared = sorted((x for x in self.state.hosts if x["shared"]), key=lambda x: x["name"])
+            return self._json(200, {"version": 1, "heartbeat": 60, "hosts": mine + shared})
         if path == "/catalog":
             return self._json(200, {"version": 2, "games": games()})
         if path.startswith("/art/"):

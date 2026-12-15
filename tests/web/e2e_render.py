@@ -88,12 +88,29 @@ with sync_playwright() as p:
     expect(page.locator("#tokens .bad")).to_have_count(2)
     page.screenshot(path=out / "5-admin.png")
 
+    # Stream: admin's own hosts, then the cluster's; bob's laptop is nobody else's.
+    page.goto(f"{base}/ui/#/stream")
+    expect(page.locator("#mine tr[data-host]")).to_have_count(2)
+    expect(page.locator("#shared tr[data-host]")).to_have_count(1)
+    expect(page.locator("[data-host=bobs-laptop]")).to_have_count(0)
+    expect(page.locator("[data-host=desk] a.moonlight")).to_have_attribute("href", "moonlight://192.168.0.20")
+    expect(page.locator("[data-host=htpc] a.moonlight")).to_have_attribute("href", "moonlight://[fd00::20]:48010")
+    expect(page.locator("[data-host=node2] a.browser")).to_have_attribute("href", "/stream/play/node2")
+    page.screenshot(path=out / "6-stream.png")
+
     # A non-admin session sees no Admin tab and is refused the screen.
     page.goto(f"{base}/auth/login?as=bob&next=/ui/")
     expect(page.locator("#who")).to_have_text("bob")
     expect(page.locator('nav a[data-nav="admin"]')).to_be_hidden()
     page.goto(f"{base}/ui/#/admin")
     expect(page.locator(".banner")).to_contain_text("needs an admin")
+    page.goto(f"{base}/ui/#/stream")
+    expect(page.locator("#mine tr[data-host]")).to_have_count(1)
+    expect(page.locator("[data-host=bobs-laptop]")).to_be_visible()
+    expect(page.locator("[data-host=desk]")).to_have_count(0)
+    page.goto(f"{base}/auth/login?as=carol&next=/ui/%23/stream")
+    expect(page.locator("#no-mine")).to_contain_text("gotg stream host")
+    page.screenshot(path=out / "7-stream-empty.png")
     browser.close()
 
 server.shutdown()

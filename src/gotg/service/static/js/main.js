@@ -4,6 +4,7 @@ import { browse } from "./views/browse.js";
 import { detail } from "./views/detail.js";
 import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
+import { hosts } from "./views/hosts.js";
 
 const view = document.getElementById("view");
 const ctx = { who: null, admin: false };
@@ -15,7 +16,7 @@ export function parse(hash) {
 }
 
 const routes = {
-  "": browse, game: detail, saves, admin: adminView,
+  "": browse, game: detail, saves, stream: hosts, admin: adminView,
 };
 
 function notSignedIn() {
