@@ -21,13 +21,13 @@ artwork itself can be drawn however it likes.
 | `n64.svg` | ES-DE `gamepad_nintendo_64.svg` | MIT |
 | `gamecube.svg` | ES-DE `gamepad_nintendo_gamecube.svg` | MIT |
 | `dualshock2.svg` | ES-DE `gamepad_playstation.svg`, via `../icons/playstation.svg` | MIT |
-| `megadrive.svg` | ES-DE `gamepad_sega_md_3_buttons.svg` | MIT |
+| `megadrive.svg` | Generated with Gemini, traced to SVG (six-button pad) | CC0 |
 | `gameboy.svg` | Wikimedia Commons `Gameboy pocket.svg` | CC0 |
 | `gba.svg` | Openclipart 344577 `game-boy-advance` | CC0 |
-| `generic.svg` | Drawn here | CC0 |
+| `generic.svg` | Generated with Gemini, traced to SVG | CC0 |
 | `nds.svg` | Drawn here | CC0 |
-| `xboxseries.svg` | Drawn here, on `generic.svg`'s shell | CC0 |
-| `dualsense.svg` | Drawn here; stands in for the DualShock 4 too | CC0 |
+| `xboxseries.svg` | Generated with Gemini, traced to SVG | CC0 |
+| `dualsense.svg` | Generated with Gemini, traced to SVG; stands in for the DualShock 4 too | CC0 |
 
 ES-DE is [EmulationStation Desktop Edition](https://gitlab.com/es-de/emulationstation-de),
 MIT, © Northwestern Software AB / Leon Styhre / Alec Lofquist. Its root `LICENSE`
@@ -35,9 +35,25 @@ is a plain MIT grant and none of the 46 files in its `licenses/` directory cover
 `resources/graphics/`, so the root licence is what applies. See `LICENSE-MIT-ES-DE`
 beside this file, which is that grant kept verbatim as MIT requires.
 
-The three-button Mega Drive pad, the N64 pad and the GameCube pad are the reason
+The N64 pad and the GameCube pad are the reason
 this is ES-DE and not Commons: no CC0 vector of any of them exists. Commons has
 photographs.
+
+## The generated ones
+
+`generic`, `xboxseries`, `dualsense` and `megadrive` were generated with Gemini
+(`gemini-nano-banana-2.1`), each prompted for a flat, unbranded, front-on drawing
+with no text or logos on a white background. The white was keyed out, the image
+trimmed, and the result traced to paths with `vtracer`, so the files are vector
+like the rest and resvg needs no raster support. Their anchors are named for
+danstick's controls (`a` is the bottom face button), so their consoles' yaml
+needs no `anchors:` map. Machine-generated art carries no copyright to licence,
+so these are marked CC0 like the ones drawn here.
+
+To redo one: generate, then `magick in.png -alpha set -fuzz 6% -fill none
+-draw "color 0,0 floodfill" -trim +repage out.png`, then
+`vtracer --colormode color --mode spline --filter_speckle 6 --color_precision 7
+--gradient_step 12`, then add a `viewBox` and the anchors layer by hand.
 
 ## The wordmarks are removed on purpose
 

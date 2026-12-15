@@ -235,6 +235,53 @@ mod tests {
         }
     }
 
+    fn at(console: &Console, id: &str) -> Option<(f32, f32)> {
+        console.control(id).and_then(|i| console.controls[i].anchor)
+    }
+
+    #[test]
+    fn every_face_button_is_drawn_where_danstick_says_it_sits() {
+        // The generic drawing once put `a` on the right-hand button. Pads
+        // without a diamond name buttons by their own letters, not position.
+        let not_a_diamond = ["gamecube", "n64", "genesis", "arcade"];
+        for console in CONSOLES.iter().filter(|c| !not_a_diamond.contains(&c.layout)) {
+            let (Some(a), Some(b), Some(x), Some(y)) = (
+                at(console, "a"),
+                at(console, "b"),
+                at(console, "x"),
+                at(console, "y"),
+            ) else {
+                continue;
+            };
+            assert!(a.1 > y.1, "{}: a {a:?} is not below y {y:?}", console.name);
+            assert!(b.0 > x.0, "{}: b {b:?} is not right of x {x:?}", console.name);
+        }
+    }
+
+    #[test]
+    fn the_generic_pad_and_everything_drawn_on_it_shows_every_control() {
+        let generic = named("generic").artwork;
+        for console in CONSOLES.iter().filter(|c| c.artwork == generic) {
+            for control in console.controls {
+                assert!(control.anchor.is_some(), "{}: {control:?}", console.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_genesis_pad_has_six_buttons_and_mode() {
+        let genesis = named("genesis");
+        for control in genesis.controls {
+            assert!(control.anchor.is_some(), "{control:?}");
+        }
+        // X Y Z is the upper row, over A B C.
+        let (upper, lower) = (at(genesis, "leftshoulder"), at(genesis, "x"));
+        assert!(
+            upper.zip(lower).is_some_and(|(u, l)| u.1 < l.1),
+            "{upper:?} {lower:?}"
+        );
+    }
+
     #[test]
     fn every_consoles_drawing_renders_in_colour() {
         for (at, console) in CONSOLES.iter().enumerate() {
