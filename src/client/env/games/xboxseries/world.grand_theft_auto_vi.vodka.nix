@@ -31,6 +31,12 @@ base
     LARP_CARD_WAIT_BOUND_S = "120";
     VKD3D_CONFIG = "pipeline_library_app_cache";
     LARP_TITLE_WATCHDOG = "lock-retry";
+    # Diagnostic: GPU breadcrumbs on hang (upstream #2897).
+    LARP_D3D12_DRED = "1";
+    LARP_ONE_QUEUE = "1";
+    LARP_COALESCE_LIST_BARRIERS = "0";
+    LARP_TRANSITION_RUNS = "0";
+    LARP_PROMOTE_BINDINGS = "0";
     # winepulse has no spatial audio; ALSA via PipeWire + this avoids +0x4dcbc9d.
     WINE_AUDIO_DRIVER = "alsa";
     WINEALSA_SPATIAL = "1";
