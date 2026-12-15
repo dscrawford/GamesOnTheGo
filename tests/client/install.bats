@@ -10,6 +10,8 @@
 
 bats_require_minimum_version 1.5.0
 
+load helper
+
 setup() {
   INSTALLER="${BATS_TEST_DIRNAME}/../../install.sh"
   [ -f "$INSTALLER" ] || INSTALLER="$(command -v gotg-install)"
