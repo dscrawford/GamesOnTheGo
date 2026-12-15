@@ -64,6 +64,8 @@ source "$GOTG_LIB/saves.sh"
 source "$GOTG_LIB/cmd-saves.sh"
 # shellcheck source=lib/cmd-port.sh
 source "$GOTG_LIB/cmd-port.sh"
+# shellcheck source=lib/cmd-stream.sh
+source "$GOTG_LIB/cmd-stream.sh"
 # shellcheck source=lib/saves-history.sh
 source "$GOTG_LIB/saves-history.sh"
 # shellcheck source=lib/saves-sync.sh
