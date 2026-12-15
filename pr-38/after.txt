@@ -1,0 +1,13 @@
+$ curl -X POST .../stream/hosts  (cluster host, stream token)
+{"name":"gpu-node","owner":"stream","shared":true,"expires_at":1797376755}
+
+$ gotg stream host --name desk
+desk is streaming with sunshine at 192.168.0.42:47989; pair it from Moonlight with the PIN this host shows
+
+$ gotg stream hosts
+desk      sunshine  192.168.0.42:47989  yours   1 session   NVIDIA Corporation AD103 [GeForce RTX 4080]  seen 1s ago
+gpu-node  wolf      node3.lan:47989     shared  4 sessions  RTX A4000                                    seen 1s ago
+
+$ curl .../admin/hosts  (admin token)
+[{"owner":"daniel","name":"desk"},{"owner":"stream","name":"gpu-node"}]
+

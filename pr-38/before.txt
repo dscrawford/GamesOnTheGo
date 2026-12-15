@@ -1,0 +1,120 @@
+$ curl -X POST .../stream/hosts  (cluster host, stream token)
+{"error":"a bearer token is required"}
+
+$ gotg stream host --name desk
+error: unknown command: stream
+
+gotg is the launcher: what every game built from a library runs, and what
+the picker asks. Nothing here is meant to be typed. From a library made by
+`nix flake new <dir> -t <gotg>#library` and named gotg in the flake registry
+(`gotg library <dir>` does that; `nix registry add gotg <dir>` by hand):
+
+  nix search gotg zelda                  what it has
+  nix run gotg#n64.usa.donkey_kong_64    a game
+  nix run gotg#ui                        the picker
+  nix run gotg#steam -- picker           the picker in Steam; `add <id>` a game
+  nix run gotg#update                    rebuild the picker and every game here
+  nix run gotg#login                     the token for its server
+
+and from this repository: nix run github:dscrawford/GamesOnTheGo#{admin,qa,controllers}.
+
+usage: gotg <command> [args]
+
+  launch --spec <f>  a game as its Nix output runs it; --refresh moves the
+                     library to the newest gotg and catalog first
+  play <id> [variant] build it from the library if needed, then launch
+                     --version <v> runs a particular update of the game
+  install <id>       fetch it, build it from the library, write a Steam launcher
+  download <id>      fetch a game without setting up a launcher
+  uninstall <id>     remove the game and its launchers; saves stay
+  refresh            move the library's catalog pin, and show that
+  versions <id> [variant]
+                     which updates of a game are here, and which one runs
+  saves <command>    move saves between machines (saves help for the rest)
+  port push <id> [variant]
+                     build the game as one file that runs without Nix and keep
+                     it on the server, for the web app's Download (port help)
+  configure <id> [variant]
+                     open that environment's own emulator settings
+  configure storage  where games are kept: list, add, remove, default
+  library [<ref>]    which library games are built from, or set it
+  update             rebuild gotg, the picker and every game built here
+                     --check [--force] says what is out of date instead (JSON)
+                     <platform>/<id> brings one game up to date
+                     self moves the library's pin and rebuilds gotg and the picker
+  login [--claim <url>] [--server <url>]
+                     save the server URL and credentials (mode 600);
+                     --claim exchanges a single-use invite link for a token
+  admin <command>    mint invites, list and revoke tokens (admin help)
+  qa <id> [variant]  run it headless with a virtual pad and grade the recording
+  logs on|off|status keep each game session's output and send it to the server
+                     when the game ends (off by default)
+  controllers <cmd>  what SDL sees, and where its inputs land
+  steam <command>    add / remove / list non-Steam games (steam help)
+
+Ids look like usa.legend_of_zelda_majoras_mask. When the same id exists on more
+than one platform, qualify it: n64/usa.bugs_life
+
+gotg ships no games. The library it downloads from is your own server, holding
+games you have obtained legally: your own dumps, or digital purchases.
+
+$ gotg stream hosts
+error: unknown command: stream
+
+gotg is the launcher: what every game built from a library runs, and what
+the picker asks. Nothing here is meant to be typed. From a library made by
+`nix flake new <dir> -t <gotg>#library` and named gotg in the flake registry
+(`gotg library <dir>` does that; `nix registry add gotg <dir>` by hand):
+
+  nix search gotg zelda                  what it has
+  nix run gotg#n64.usa.donkey_kong_64    a game
+  nix run gotg#ui                        the picker
+  nix run gotg#steam -- picker           the picker in Steam; `add <id>` a game
+  nix run gotg#update                    rebuild the picker and every game here
+  nix run gotg#login                     the token for its server
+
+and from this repository: nix run github:dscrawford/GamesOnTheGo#{admin,qa,controllers}.
+
+usage: gotg <command> [args]
+
+  launch --spec <f>  a game as its Nix output runs it; --refresh moves the
+                     library to the newest gotg and catalog first
+  play <id> [variant] build it from the library if needed, then launch
+                     --version <v> runs a particular update of the game
+  install <id>       fetch it, build it from the library, write a Steam launcher
+  download <id>      fetch a game without setting up a launcher
+  uninstall <id>     remove the game and its launchers; saves stay
+  refresh            move the library's catalog pin, and show that
+  versions <id> [variant]
+                     which updates of a game are here, and which one runs
+  saves <command>    move saves between machines (saves help for the rest)
+  port push <id> [variant]
+                     build the game as one file that runs without Nix and keep
+                     it on the server, for the web app's Download (port help)
+  configure <id> [variant]
+                     open that environment's own emulator settings
+  configure storage  where games are kept: list, add, remove, default
+  library [<ref>]    which library games are built from, or set it
+  update             rebuild gotg, the picker and every game built here
+                     --check [--force] says what is out of date instead (JSON)
+                     <platform>/<id> brings one game up to date
+                     self moves the library's pin and rebuilds gotg and the picker
+  login [--claim <url>] [--server <url>]
+                     save the server URL and credentials (mode 600);
+                     --claim exchanges a single-use invite link for a token
+  admin <command>    mint invites, list and revoke tokens (admin help)
+  qa <id> [variant]  run it headless with a virtual pad and grade the recording
+  logs on|off|status keep each game session's output and send it to the server
+                     when the game ends (off by default)
+  controllers <cmd>  what SDL sees, and where its inputs land
+  steam <command>    add / remove / list non-Steam games (steam help)
+
+Ids look like usa.legend_of_zelda_majoras_mask. When the same id exists on more
+than one platform, qualify it: n64/usa.bugs_life
+
+gotg ships no games. The library it downloads from is your own server, holding
+games you have obtained legally: your own dumps, or digital purchases.
+
+$ curl .../admin/hosts  (admin token)
+{"error":"nothing lives at /admin but info, invites, tokens and scan"}
+
