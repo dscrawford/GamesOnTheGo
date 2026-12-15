@@ -75,6 +75,26 @@ DELETE /stream/hosts/<name>
 - Pairing stays with Moonlight: the PIN is entered on the host. The registry
   only says where to point Moonlight. It is not an auth path.
 
+Wire format, v1 (`src/gotg/hosts.py`, `routes_stream.py`); the picker and the
+web UI read it, and only the registry changes it:
+
+- `POST` body: `name` (`[a-z0-9][a-z0-9_-]{0,31}`), `backend` (`wolf` |
+  `sunshine`), `address` (a hostname or IP, no scheme or port), `port`
+  (1-65535, GameStream's HTTP port, 47989 by default), `gpu` (text up to 64,
+  `""` for none), `capacity` (1-64 sessions). Answers the record. Keyed by
+  owner and name, so the same POST again is the heartbeat.
+- `GET` answers `{"version": 1, "heartbeat": 60, "hosts": [record, ...]}`, the
+  caller's own hosts first, then the shared ones, each by name.
+- A record is the six fields plus `owner` (the user), `shared` (owner is
+  `stream`), `registered_at`, `last_seen` and `expires_at` (`last_seen` + 180),
+  all epoch seconds. Past `expires_at` it is gone.
+- `DELETE /stream/hosts/<name>`: `{"deleted": name}`, or 404 when the caller
+  has no host of that name.
+- Errors are `{"error": ...}`: 400 a bad field (the message names it), 403 the
+  indexer, library or admin token, 503 no `GOTG_HOSTS_DB` on this pod.
+- Cluster hosts post with `GOTG_STREAM_TOKEN`, the `stream` principal, which
+  opens `/stream` and nothing else. `GET /admin/hosts` lists every host.
+
 Client side: `gotg stream host [--backend wolf|sunshine]` starts the backend,
 writes its config (apps: "GOTG" = the session above) and runs the heartbeat as
 a `systemd --user` unit. `gotg stream hosts` lists what you can reach. The
