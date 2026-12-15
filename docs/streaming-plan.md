@@ -11,7 +11,7 @@ yet except what "Spike" says.
 |---|---|---|
 | What it is | a GPU node in the cluster | a person's own computer that is already on |
 | What is streamed | a **new** headless session per user | the desktop **already running** there, Steam Remote Play style |
-| Who may connect | any GOTG user, each to their own session | only the **same user** that host is signed in as |
+| Who may connect | GOTG users with the **`stream` grant**, each to their own session | only the **same user** that host is signed in as |
 | Default backend | Wolf (games-on-whales) | Sunshine |
 | Saves | the saves store, under the user | the saves store, as now |
 
@@ -72,13 +72,40 @@ DELETE /stream/hosts/<name>
   principal (cluster hosts). Nobody sees another person's machine.
 - An entry is dropped when it has missed 3 heartbeats.
 - Stdlib only, SQLite like `tokens.py`. It is listed under `/admin`.
-- Pairing stays with Moonlight: the PIN is entered on the host. The registry
-  only says where to point Moonlight. It is not an auth path.
+- Every `/stream/*` route needs the caller's user to hold the `stream` grant
+  (below), and answers 403 without it.
 
 Client side: `gotg stream host [--backend wolf|sunshine]` starts the backend,
 writes its config (apps: "GOTG" = the session above) and runs the heartbeat as
 a `systemd --user` unit. `gotg stream hosts` lists what you can reach. The
 picker gets a "Stream to…" row later, not in the first cut.
+
+## Who may stream: the `stream` grant
+
+A token says who you are. Streaming also needs the owner's approval, because
+a cluster session spends the GPU and runs a desktop under that user's name.
+
+- **A grant per user, off by default.** It is stored with the tokens (a
+  `grants (user, grant, granted_at, revoked_at)` table in `tokens.py`), not
+  in an env list like `GOTG_ADMIN_USERS`, so granting needs no redeploy.
+  Every token that user holds inherits it.
+- `gotg admin stream grant|revoke <user>` and `gotg admin stream list`
+  (`/admin/grants`). `/auth/whoami` gains `"stream": true|false`, so the
+  picker and the web UI hide what you cannot use.
+- **Pairing goes through GOTG on a cluster host.** Moonlight's PIN alone
+  would let anybody who reached the port pair. `gotg stream pair <host>`
+  (or the web UI) asks the service for a short-lived PIN bound to the user,
+  refused without the grant. The service then completes the backend's
+  pending pairing through Wolf's API and records the client certificate
+  against the user. A revoke unpairs that user's clients and ends their
+  sessions, and so does revoking every token they hold.
+- **Each session is checked when it starts.** Before the picker starts, the
+  host asks the service whether the paired client's user still holds the
+  grant, then mints the session token. A grant revoked after pairing is
+  enforced at the next session at the latest.
+- **A personal host is the owner's own Sunshine**, paired by them and
+  outside the server's reach. The grant governs what the server offers: the
+  registry and cluster hosts.
 
 ## Cluster host
 
@@ -106,8 +133,11 @@ One user, one host, end to end:
 
 ## Follow-up cards
 
-1. Host registry (`/stream/hosts`) + `gotg stream host|hosts`.
-2. Cluster host: Wolf on the GPU node, session tokens, a library PVC.
+1. Host registry (`/stream/hosts`) + `gotg stream host|hosts`, and the
+   `stream` grant that gates it (`tokens.py`, `/admin/grants`,
+   `gotg admin stream`, `whoami`).
+2. Cluster host: Wolf on the GPU node, pairing through GOTG, per-session
+   grant check and token, a library PVC.
 3. Session isolation e2e (`-k stream`).
 4. Picker: "Stream to…" and showing who is connected.
 5. Web UI: your hosts, with a `moonlight://` link per host.
@@ -116,6 +146,8 @@ One user, one host, end to end:
 
 - Which cluster node has the GPU, and is it shared with other work?
 - Wolf on k8s: a process runner in one pod, or wildlife?
+- Wolf exposes pairing in its API (`/api/v1/pair/client`); confirm a
+  pending pair can be completed, and a client removed, from outside.
 - Audio: is a PipeWire per session enough under Wolf? QA's audio router
   already reads a session by its pid.
 - Is a personal host's desktop locked while it streams? Sunshine streams
