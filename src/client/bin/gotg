@@ -61,6 +61,8 @@ usage: gotg <command> [args]
   login [--claim <url>] [--server <url>]
                      save the server URL and credentials (mode 600);
                      --claim exchanges a single-use invite link for a token
+  stream <command>   stream this machine to Moonlight, or list the hosts you
+                     can reach (stream help)
   admin <command>    mint invites, list and revoke tokens (admin help)
   qa <id> [variant]  run it headless with a virtual pad and grade the recording
   logs on|off|status keep each game session's output and send it to the server
@@ -136,6 +138,7 @@ main() {
     qa) cmd_qa "$@" ;;
     saves) cmd_saves "$@" ;;
     port) cmd_port "$@" ;;
+    stream) cmd_stream "$@" ;;
     logs) cmd_logs "$@" ;;
     controllers) cmd_controllers "$@" ;;
     configure) cmd_configure "$@" ;;

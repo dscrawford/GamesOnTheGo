@@ -49,6 +49,7 @@ from pathlib import Path
 
 from .._http import NO_REDIRECT_OPENER
 from ..catalog import CatalogStore
+from ..hosts import HostStore
 from ..logs import LogsStore
 from ..ports import PortsStore
 from ..saves import SavesStore
@@ -69,6 +70,7 @@ from .routes_play import PlayRoutes
 from .routes_ports import PortsRoutes
 from .routes_saves import SavesRoutes
 from .routes_static import STATIC_DIR, StaticRoutes, static_file
+from .routes_stream import StreamRoutes
 from .token_cache import TokenCache
 
 # Introspection is an in-cluster hop on every cache miss; a wedged api pod
@@ -203,6 +205,7 @@ class Handler(
     ArtRoutes,
     SavesRoutes,
     PortsRoutes,
+    StreamRoutes,
     LogsRoutes,
     CatalogRoutes,
     FileRoutes,
@@ -215,6 +218,7 @@ class Handler(
     store: SavesStore | None
     logs: LogsStore | None
     ports: PortsStore | None = None
+    hosts: HostStore | None = None
     catalog: CatalogStore | None
     files_dir: Path | None
     ejs_dir: Path | None = None
@@ -400,7 +404,7 @@ class Handler(
 
     def _principal(self) -> str | None:
         """Who this bearer is: "legacy" (the shared env token), "indexer",
-        "admin", "library", a per-person token's name, or None. The names the
+        "admin", "library", "stream", a per-person token's name, or None. The names the
         store can mint exclude the sentinels by RESERVED_NAMES, so they cannot
         collide.
         """
@@ -417,6 +421,8 @@ class Handler(
             return "admin"
         if self.config.library_token and hmac.compare_digest(bearer, self.config.library_token.encode()):
             return "library"
+        if self.config.stream_token and hmac.compare_digest(bearer, self.config.stream_token.encode()):
+            return "stream"
         if self.token_store is not None:
             name = self.token_store.verify(bearer.decode("latin-1"))
             if name:
@@ -629,6 +635,11 @@ class Handler(
             self._problem(401, "a bearer token is required", close=True)
             return
 
+        # The stream token registers cluster hosts and is a wrong token anywhere else.
+        if principal == "stream" and prefix != "stream":
+            self._problem(401, "a bearer token is required", close=True)
+            return
+
         # A portable build runs to gigabytes: its route streams it to disk.
         if prefix == "ports" and self.command == "PUT":
             sent, body = True, None
@@ -752,6 +763,8 @@ class Handler(
             self._saves(rest, body, self._saves_user(principal))
         elif prefix == "ports":
             self._ports(rest, principal)
+        elif prefix == "stream":
+            self._stream(rest, body, principal)
         elif prefix == "logs":
             self._logs(rest, body, principal)
         elif prefix == "catalog":
@@ -803,6 +816,7 @@ def make_server(
     logs: LogsStore | None = None,
     ejs_dir: Path | None = None,
     ports: PortsStore | None = None,
+    hosts: HostStore | None = None,
 ) -> ThreadingHTTPServer:
     """Threading, because one slow upstream must not block every other client.
 
@@ -820,6 +834,7 @@ def make_server(
             "store": store,
             "logs": logs,
             "ports": ports,
+            "hosts": hosts,
             "catalog": catalog,
             "files_dir": files_dir,
             "ejs_dir": ejs_dir,

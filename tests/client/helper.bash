@@ -124,6 +124,8 @@ _start_saves_service_once() {
     GOTG_ADMIN_TOKEN="admin-token" \
     GOTG_LIBRARY_TOKEN="library-token" \
     GOTG_TOKENS_DB="$TEST_TMP/service-state/tokens.db" \
+    GOTG_HOSTS_DB="$TEST_TMP/service-state/hosts.db" \
+    GOTG_STREAM_TOKEN="stream-token" \
     PORT="$SERVICE_PORT" \
     "${GOTG_SERVICE_BIN:-gotg-proxy}" >"$TEST_TMP/service.log" 2>&1 &
   export SERVICE_PID=$!

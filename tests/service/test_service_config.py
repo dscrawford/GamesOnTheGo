@@ -247,3 +247,9 @@ def test_local_http_development_is_allowed_with_insecure_cookies():
         {**WEB, "GOTG_OIDC_REDIRECT_URL": "http://localhost:8080/auth/callback", "GOTG_COOKIE_SECURE": "0"}
     )
     assert config.cookie_secure is False
+
+
+def test_the_stream_token_and_hosts_db_come_from_the_environment(tmp_path):
+    assert cli.config_from_env({"GOTG_PROXY_TOKEN": "t", "GOTG_STREAM_TOKEN": "s"}).stream_token == "s"
+    assert cli.hosts_from_env({}) is None
+    assert cli.hosts_from_env({"GOTG_HOSTS_DB": str(tmp_path / "hosts.db")}).db == tmp_path / "hosts.db"

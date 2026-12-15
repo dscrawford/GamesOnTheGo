@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..catalog import CatalogStore
+from ..hosts import HostStore
 from ..logs import DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_QUOTA_BYTES, LogsStore
 from ..ports import DEFAULT_MAX_BYTES as PORTS_MAX_BYTES
 from ..ports import PortsStore
@@ -110,6 +111,7 @@ def config_from_env(env: Mapping[str, str] | None = None) -> Config:
         index_token=env.get("GOTG_INDEX_TOKEN", ""),
         admin_token=env.get("GOTG_ADMIN_TOKEN", ""),
         library_token=env.get("GOTG_LIBRARY_TOKEN", ""),
+        stream_token=env.get("GOTG_STREAM_TOKEN", ""),
         auth_url=env.get("GOTG_AUTH_URL", "").rstrip("/"),
         files_url=env.get("GOTG_FILES_URL", "").rstrip("/"),
         files_port_file=env.get("GOTG_FILES_PORT_FILE", ""),
@@ -161,6 +163,13 @@ def admin_port_from_env(env: Mapping[str, str] | None = None) -> int | None:
     if not 0 < port < 65536:
         raise ValueError(f"GOTG_ADMIN_PORT must be a port number, not {raw!r}")
     return port
+
+
+def hosts_from_env(env: Mapping[str, str] | None = None) -> HostStore | None:
+    """The streaming-host registry, or None: no database means /stream answers 503."""
+    env = os.environ if env is None else env
+    db = env.get("GOTG_HOSTS_DB", "")
+    return HostStore(db=Path(db)) if db else None
 
 
 def token_store_from_env(env: Mapping[str, str] | None = None) -> TokenStore | None:
@@ -242,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
         logs = logs_from_env()
         ports = ports_from_env()
         token_store = token_store_from_env()
+        hosts = hosts_from_env()
         art = ArtCache(Path(config.art_dir)) if config.art_dir else None
         # A catalog row grants read on its path, so the library must not be
         # able to name what the service itself writes.
@@ -283,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         "ejs_dir": ejs_dir,
         "stream_slots": stream_slots,
         "token_store": token_store,
+        "hosts": hosts,
         "art": art,
     }
     server = make_server(  # noqa: S104 — a container listens on all of its own
@@ -297,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     saves = f"saves under {store.root}" if store else "no saves store"
     saves += f", logs under {logs.root}" if logs else ", no logs store"
     saves += f", ports under {ports.root}" if ports else ", no ports store"
+    saves += f", stream hosts at {hosts.db}" if hosts else ", no stream hosts"
     games = f"catalog at {catalog.db}" if catalog else "no catalog"
     creds = ", ".join(held) or "nothing"
     if token_store:
