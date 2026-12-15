@@ -1,0 +1,6 @@
+$ git show 200d187^1:docs/streaming-plan.md
+  fatal: path 'docs/streaming-plan.md' exists on disk, but not in '200d187^1'
+
+$ git diff --stat 200d187^1 200d187
+   docs/streaming-plan.md | 122 +++++++++++++++++++++++++++++++++++++++++++++++++
+   1 file changed, 122 insertions(+)

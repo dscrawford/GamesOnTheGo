@@ -1,0 +1,19 @@
+$ grep '^## ' docs/streaming-plan.md      # at 200d187
+  ## Two kinds of host
+  ## A session is the picker, a daemon and a token
+  ## Controllers: the one real risk
+  ## Finding hosts: a small registry in the service
+  ## Cluster host
+  ## Spike (this card)
+  ## Follow-up cards
+  ## Open questions
+
+$ sed -n '/^| |/,/^$/p' docs/streaming-plan.md
+  | | Cluster host | Personal host |
+  |---|---|---|
+  | What it is | a GPU node in the cluster | a person's own computer that is already on |
+  | What is streamed | a **new** headless session per user | the desktop **already running** there, Steam Remote Play style |
+  | Who may connect | any GOTG user, each to their own session | only the **same user** that host is signed in as |
+  | Default backend | Wolf (games-on-whales) | Sunshine |
+  | Saves | the saves store, under the user | the saves store, as now |
+  
