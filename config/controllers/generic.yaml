@@ -36,19 +36,3 @@ controls:
   rightstick_down: Right stick down
   rightstick_left: Right stick left
   rightstick_right: Right stick right
-
-# Where the drawing marks it, when the circle is not named after the
-# control. These drawings predate danstick and use the console's letters.
-anchors:
-  a: A
-  b: B
-  x: X
-  y: Y
-  dpup: Up
-  dpdown: Down
-  dpleft: Left
-  dpright: Right
-  back: Select
-  start: Start
-  leftshoulder: L
-  rightshoulder: R

@@ -1,7 +1,6 @@
 # Genesis.
 #
-# The drawing is the three-button pad, so X, Y, Z and Mode have nowhere
-# to point at. A six-button drawing would give them one.
+# The drawing is the six-button pad, so X, Y, Z and Mode are drawn too.
 
 label: Genesis
 
@@ -29,15 +28,3 @@ controls:
   dpright: D-pad right
   start: Start
   back: Mode
-
-# Where the drawing marks it, when the circle is not named after the
-# control. These drawings predate danstick and use the console's letters.
-anchors:
-  x: A
-  a: B
-  b: C
-  dpup: Up
-  dpdown: Down
-  dpleft: Left
-  dpright: Right
-  start: Start
