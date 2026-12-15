@@ -18,9 +18,10 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "larp";
   version = "1.3.1";
 
+  # GitHub removed larpcity/larp in Take-Two's takedown; upstream now self-hosts.
   src = fetchurl {
     url =
-      "https://github.com/larpcity/larp/releases/download/"
+      "https://git.larpcity.xyz/larpcity/larp/releases/download/"
       + "v${finalAttrs.version}/larp-v${finalAttrs.version}-linux-linux-FULL.zip";
     hash = "sha256-8pDLhB6pKHOD47pVl5X/PURHeuJ/DKmdZPfJ5zi+mZ4=";
   };
@@ -62,7 +63,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
 
   meta = {
     description = "Xbox Series to D3D12 compatibility layer, run under Proton";
-    homepage = "https://github.com/larpcity/larp";
+    homepage = "https://git.larpcity.xyz/larpcity/larp";
     license = with lib.licenses; [
       gpl3Plus
       unfree
