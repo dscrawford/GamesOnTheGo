@@ -43,4 +43,5 @@
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   rust = import ./rust.nix { inherit pkgs; };
   ruff = import ./ruff.nix { inherit pkgs; };
+  stream-session = import ./stream-session.nix { inherit pkgs; };
 }
