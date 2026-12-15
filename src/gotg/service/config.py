@@ -50,6 +50,9 @@ class Config:
     # of streaming them. Read-only, so a game running in that pod cannot use
     # it to rewrite the catalog.
     library_token: str = ""
+    # What a cluster streaming host posts its heartbeat with: the reserved
+    # "stream" principal, whose hosts every user is offered. Nothing else.
+    stream_token: str = ""
     # Where /steamgriddb answers are kept, so a fleet of clients costs one
     # upstream question per asset against the shared key's quota. Empty means
     # no cache, which is every deployment before the volume existed.
@@ -197,6 +200,16 @@ class Config:
                 "the library token equals another credential. Refusing to start: "
                 "seeing server paths must not come with any other power."
             )
+        if self.stream_token and self.stream_token in (
+            self.token,
+            self.index_token,
+            self.admin_token,
+            self.library_token,
+        ):
+            raise ValueError(
+                "the stream token equals another credential. Refusing to start: "
+                "a streaming host must not hold any other power."
+            )
         if self.web_dir and not Path(self.web_dir).is_dir():
             raise ValueError(f"GOTG_WEB_DIR is not a directory: {self.web_dir!r}")
         self._validate_oidc()
@@ -241,7 +254,13 @@ class Config:
             )
         if len(self.session_secret) < 32:
             raise ValueError("the session secret is shorter than 32 characters")
-        if self.session_secret in (self.token, self.index_token, self.admin_token, self.library_token):
+        if self.session_secret in (
+            self.token,
+            self.index_token,
+            self.admin_token,
+            self.library_token,
+            self.stream_token,
+        ):
             raise ValueError("the session secret equals another credential. Refusing to start.")
         if self.cookie_samesite not in ("Lax", "Strict", "None"):
             raise ValueError(f"GOTG_COOKIE_SAMESITE must be Lax, Strict or None, not {self.cookie_samesite!r}")

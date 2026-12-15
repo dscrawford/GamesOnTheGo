@@ -191,6 +191,9 @@ class AdminRoutes:
         if segments == ["scan"]:
             self._admin_scan(query)
             return
+        if segments == ["hosts"]:
+            self._admin_hosts()
+            return
 
         if self.token_store is None:
             self._problem(503, "this deployment holds no token store")
@@ -207,7 +210,16 @@ class AdminRoutes:
         elif len(segments) == 2 and segments[0] == "tokens":
             self._admin_revoke(segments[1])
         else:
-            self._problem(404, "nothing lives at /admin but info, invites, tokens and scan")
+            self._problem(404, "nothing lives at /admin but info, invites, tokens, hosts and scan")
+
+    def _admin_hosts(self) -> None:
+        if self.hosts is None:
+            self._problem(503, "this service holds no stream hosts store")
+            return
+        if self.command not in ("GET", "HEAD"):
+            self._problem(405, "the host list is a GET")
+            return
+        self._json(200, {"hosts": self.hosts.all()})
 
     def _admin_mint(self, body: bytes | None) -> None:
         if self.command != "POST":
