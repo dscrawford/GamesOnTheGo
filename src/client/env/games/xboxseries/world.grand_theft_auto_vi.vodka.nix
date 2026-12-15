@@ -17,7 +17,8 @@ base
     LARP_LINUX_CACHE = "{state}/vodka-cache";
     WINEPREFIX = "{state}/vodka-pfx";
     LARP_UPSCALER = "dlss";
-    LARP_UPSCALER_SCALE = "performance";
+    # Vodka ships no DLSS and does not read the base's LARP_LINUX_DLSS_DIR.
+    LARP_DLSS_PATH = "${gotgPkgs.larp}/share/larp/bin/dlss";
     LARP_FRAME_RATE = "60";
     LARP_FRAME_GENERATION = "2x";
     # DLSS FG's NGX init fails under Wine; FSR FG works (larp docs confirm).
@@ -31,15 +32,13 @@ base
     LARP_CARD_WAIT_BOUND_S = "120";
     VKD3D_CONFIG = "pipeline_library_app_cache";
     LARP_TITLE_WATCHDOG = "lock-retry";
-    # Diagnostic: GPU breadcrumbs on hang (upstream #2897).
+    # Breadcrumbs in a GPU crash's report, for upstream #2897.
     LARP_D3D12_DRED = "1";
-    LARP_ONE_QUEUE = "1";
-    LARP_COALESCE_LIST_BARRIERS = "0";
-    LARP_TRANSITION_RUNS = "0";
-    LARP_PROMOTE_BINDINGS = "0";
     # winepulse has no spatial audio; ALSA via PipeWire + this avoids +0x4dcbc9d.
     WINE_AUDIO_DRIVER = "alsa";
     WINEALSA_SPATIAL = "1";
   };
+  # The compiler belongs in the prefix vodka runs in, not larp's.
+  preLaunch = builtins.replaceStrings [ "$LARP_HOME/pfx" ] [ "$WINEPREFIX" ] base.preLaunch;
   saves = [ "vodka-data/**" ];
 }
