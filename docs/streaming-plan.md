@@ -11,7 +11,7 @@ yet except what "Spike" says.
 |---|---|---|
 | What it is | a GPU node in the cluster | a person's own computer that is already on |
 | What is streamed | a **new** headless session per user | the desktop **already running** there, Steam Remote Play style |
-| Who may connect | any GOTG user, each to their own session | only the **same user** that host is signed in as |
+| Who may connect | GOTG users with the **`stream` grant**, each to their own session | only the **same user** that host is signed in as |
 | Default backend | Wolf (games-on-whales) | Sunshine |
 | Saves | the saves store, under the user | the saves store, as now |
 
@@ -25,8 +25,8 @@ client.
 
 What runs inside one streamed session, on either kind of host:
 
-1. A headless compositor (gamescope, or sway as the split-screen sessions
-   use) on the backend's virtual output.
+1. The backend's display: the desktop Sunshine streams, or Wolf's own
+   compositor. The session brings none (see "The session launcher").
 2. `danstick` started `--fresh --follow <picker pid>`, as in every session
    today, so seats start empty and end with the session.
 3. `gotg-ui` with the user's `api.json`. On a cluster host this is a token
@@ -72,22 +72,67 @@ DELETE /stream/hosts/<name>
   principal (cluster hosts). Nobody sees another person's machine.
 - An entry is dropped when it has missed 3 heartbeats.
 - Stdlib only, SQLite like `tokens.py`. It is listed under `/admin`.
-- Pairing stays with Moonlight: the PIN is entered on the host. The registry
-  only says where to point Moonlight. It is not an auth path.
+- Every `/stream/*` route needs the caller's user to hold the `stream` grant
+  (below), and answers 403 without it.
 
 Client side: `gotg stream host [--backend wolf|sunshine]` starts the backend,
 writes its config (apps: "GOTG" = the session above) and runs the heartbeat as
 a `systemd --user` unit. `gotg stream hosts` lists what you can reach. The
 picker gets a "Stream to…" row later, not in the first cut.
 
+## Who may stream: the `stream` grant
+
+A token says who you are. Streaming also needs the owner's approval, because
+a cluster session spends the GPU and runs a desktop under that user's name.
+
+- **A grant per user, off by default.** It is stored with the tokens (a
+  `grants (user, grant, granted_at, revoked_at)` table in `tokens.py`), not
+  in an env list like `GOTG_ADMIN_USERS`, so granting needs no redeploy.
+  Every token that user holds inherits it.
+- `gotg admin stream grant|revoke <user>` and `gotg admin stream list`
+  (`/admin/grants`). `/auth/whoami` gains `"stream": true|false`, so the
+  picker and the web UI hide what you cannot use.
+- **Pairing goes through GOTG on a cluster host.** Moonlight's PIN alone
+  would let anybody who reached the port pair. `gotg stream pair <host>`
+  (or the web UI) asks the service for a short-lived PIN bound to the user,
+  refused without the grant. The service then completes the backend's
+  pending pairing through Wolf's API and records the client certificate
+  against the user. A revoke unpairs that user's clients and ends their
+  sessions, and so does revoking every token they hold.
+- **Each session is checked when it starts.** Before the picker starts, the
+  host asks the service whether the paired client's user still holds the
+  grant, then mints the session token. A grant revoked after pairing is
+  enforced at the next session at the latest.
+- **A personal host is the owner's own Sunshine**, paired by them and
+  outside the server's reach. The grant governs what the server offers: the
+  registry and cluster hosts.
+
 ## Cluster host
 
 - A Deployment pinned to the GPU node (nodeSelector + `/dev/dri` or the device
   plugin), `hostNetwork` for GameStream's UDP ports, image built by Nix and
   pushed the way `gotg-web` is.
-- Wolf normally starts sessions through the Docker socket. On k8s that means
-  either its process runner inside one privileged pod, or games-on-whales'
-  Kubernetes work (wildlife). **The spike decides which.**
+- **Runner: Wolf's process runner, one Wolf pod per user.** The app is
+  `gotg-stream-session --backend wolf` (`--print wolf` writes the stanza).
+  - Not "wildlife": that is games-on-whales' catalogue of Docker app images
+    for the docker runner, not a way to run Wolf on Kubernetes.
+  - Not Fenrir, their Kubernetes controller for Wolf (moonlight-proxy +
+    operator + a Wolf per session pod), which describes itself as "NOT IN A
+    USEABLE STATE". Its pod layout is the one used here, though, and worth
+    following.
+  - Not the docker runner: it needs a Docker socket inside the cluster.
+  - The process runner does not hide one session's input nodes from
+    another (see Controllers). A pod per user does: another user's pads are
+    in another pod. One user's own clients share a pod and that user's seats,
+    which is the living room's rule anyway, and each session still gets its
+    own danstick through its runtime dir.
+  - Ports: a pod per user means GameStream ports per user. Each pod gets its
+    own LoadBalancer IP (MetalLB) on the standard ports, so Moonlight needs no
+    custom port.
+  - Risks for the cluster card: Wolf's virtual pads have to appear in the
+    pod's `/dev/input` with no udev (Fenrir calls `fake-udev` for this).
+    Emulators that need X need Xwayland on Wolf's compositor, or the nested
+    sway the split-screen environments already bring.
 - Library in the image: a GOTG library flake (`templates/library`), with
   games built on first play and kept on a PVC, so the second person does not
   wait for it.
@@ -96,18 +141,52 @@ picker gets a "Stream to…" row later, not in the first cut.
 
 One user, one host, end to end:
 
-1. `nix build .#stream-session`: the session in "A session is…" as one
-   launcher (compositor + danstick + picker), usable as a Wolf process app
-   or a Sunshine app.
+1. `nix build .#stream-session`: the launcher below.
 2. Run it under Sunshine on the owner's desktop, connect with Moonlight from
    the Deck, seat the Deck's pad, and launch a game.
 3. The owner runs `gotg qa <id>` on that game in the session, and the verdict
    goes on the PR.
 
+### The session launcher: `.#stream-session` → `gotg-stream-session`
+
+The backend owns the display. Sunshine streams the desktop that is already
+there, and Wolf brings its own compositor. So the launcher starts no
+compositor: it gives the picker a session of its own on that display, then
+`exec`s it. The picker starts danstick and the overlay as it always does.
+
+```
+gotg-stream-session [--id <id>] [--backend sunshine|wolf]   start a session (exec's the picker)
+gotg-stream-session --print sunshine|wolf                   the backend's app entry, on stdout
+gotg-stream-session --list                                  live sessions, one JSON object per line
+```
+
+| In (environment) | |
+|---|---|
+| `WAYLAND_DISPLAY` / `DISPLAY` | the backend's display. One is required; it waits `GOTG_STREAM_WAIT` s (default 30) for the socket. |
+| `GOTG_STREAM_TOKEN` + `GOTG_SERVICE_URL` | cluster: written to `<session>/config/api.json` (0600), and the variable is dropped. Unset, the user's own `api.json` is used. |
+| `GOTG_STREAM_USER` | recorded owner (default `$USER`) |
+| `GOTG_STREAM_DIR` | where sessions live (default `$XDG_RUNTIME_DIR/gotg-stream`) |
+| `GOTG_PICKER` | the picker (default: the packaged `gotg-ui`) |
+
+| Out | |
+|---|---|
+| `<dir>/<id>/runtime` | the picker's `XDG_RUNTIME_DIR` (0700), so **its own danstick socket and daemon**. The backend's Wayland, Pulse, PipeWire and D-Bus sockets are pinned by absolute path first. |
+| `<dir>/<id>/session.json` | `{id, user, backend, pid, runtime, display, started_at}`. `pid` is the picker's, and so the game's (`execvp`). A session is live while that pid is. A dead one is swept by the next start. |
+| picker env | `GOTG_STREAM_SESSION=<id>`, `GOTG_UI_FULLSCREEN=1` |
+
+The id defaults to `s<pid>` and must match `[A-Za-z0-9_-]{1,64}`. A live id
+cannot be started twice. The backend is read from Sunshine's
+`SUNSHINE_APP_ID`; `--print wolf` passes `--backend wolf`, since what Wolf
+exports to a process app is not confirmed. Tested by
+`checks.stream-session` (`tests/stream`).
+
 ## Follow-up cards
 
-1. Host registry (`/stream/hosts`) + `gotg stream host|hosts`.
-2. Cluster host: Wolf on the GPU node, session tokens, a library PVC.
+1. Host registry (`/stream/hosts`) + `gotg stream host|hosts`, and the
+   `stream` grant that gates it (`tokens.py`, `/admin/grants`,
+   `gotg admin stream`, `whoami`).
+2. Cluster host: Wolf on the GPU node, pairing through GOTG, per-session
+   grant check and token, a library PVC.
 3. Session isolation e2e (`-k stream`).
 4. Picker: "Stream to…" and showing who is connected.
 5. Web UI: your hosts, with a `moonlight://` link per host.
@@ -115,7 +194,8 @@ One user, one host, end to end:
 ## Open questions
 
 - Which cluster node has the GPU, and is it shared with other work?
-- Wolf on k8s: a process runner in one pod, or wildlife?
+- Wolf exposes pairing in its API (`/api/v1/pair/client`); confirm a
+  pending pair can be completed, and a client removed, from outside.
 - Audio: is a PipeWire per session enough under Wolf? QA's audio router
   already reads a session by its pid.
 - Is a personal host's desktop locked while it streams? Sunshine streams

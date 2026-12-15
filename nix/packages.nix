@@ -56,6 +56,10 @@ envs
     inherit gotg gotg-killswitch;
     inherit (danstickPkgs) danstick;
   };
+
+  # The picker as a streaming backend's app: docs/streaming-plan.md.
+  stream-session = pkgs.callPackage ../src/stream { inherit gotg-ui; };
+
   # The controller requirement, run against a real danstick daemon and
   # real kernel devices: tests/e2e. Packaged rather than left in the
   # dev shell so the machine that matters can run it -- `nix run
