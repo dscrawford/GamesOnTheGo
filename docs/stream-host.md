@@ -20,6 +20,15 @@ gotg admin stream grant dscrawford
 gotg admin stream list        # dscrawford, and nobody else
 ```
 
+The grant is per user name, and nothing in the service knows "dscrawford"
+by name. The owner has two names in the token store: `dscrawford` (the
+GitHub sign-in, and the pod's host token) and `daniel` (the desktop's
+`daniel-desktop`). A host is shown only to its own user, so the desktop's
+`gotg stream hosts` lists no cluster host. The owner either grants `daniel`
+too, or signs the desktop in as `dscrawford`
+(`gotg admin invite dscrawford-desktop --user dscrawford`). The grant
+doesn't decide this either way.
+
 So there is one pod, `gotg-stream-dscrawford`, on slot 0 and the standard
 ports. The design below still holds for several users, and the slot
 arithmetic is merged, but a second user is deferred: see "Deferred" at the end.
@@ -80,10 +89,12 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
 
 Each step stops on failure. Do not fall back to one shared pod.
 
-1. **Service.** `/stream/sessions` and the `stream` grant ship in `web-image`
-   (gotg-api). Pin it in `api.yaml` as usual, then grant the one user:
-   `gotg admin stream grant dscrawford`. Without the grant the pod's sessions
-   and heartbeat are refused with 403.
+1. **Service.** `/stream/sessions` ships in `web-image` from `4de7519` on
+   (KubeServer #141), and the `stream` grant in the image after it. Pin
+   `gotg-web` and `gotg-proxy` in `api.yaml` as usual. The moment the image
+   with the grant is live, grant the one user:
+   `gotg admin stream grant dscrawford`. Until then the pod's sessions and
+   heartbeat are refused with 403, and its log names that command.
 2. **Image.** `nix build .#stream-host-image`, push it as `gotg-stream-host`,
    and put its digest in `stream.yaml` (three places).
 3. **node3's firewall** (NixOS host config): slot 0 is TCP 47984, 47989 and
@@ -103,6 +114,26 @@ Each step stops on failure. Do not fall back to one shared pod.
    - another person's token gets 403 from `/stream/hosts`, the grant at work
 7. **Controllers e2e** (owner): `nix run .#controllers-cluster -- -k stream`.
 8. **QA** (owner, in a streamed session): `gotg qa <game.id>`.
+
+## First run (2026-12-16, 17:22 UTC)
+
+Secret `gotg-stream-dscrawford` (token `dscrawford-wolf`), scaled to 1.
+
+- The pod reached 3/3 Running on node3, and seed exited 0.
+- Wolf listened on HTTP 47989, HTTPS 47984, RTSP 48010, control 47999 and
+  RTP 48100/48200.
+- `/serverinfo` from the wolf container answered 200: `GOTG dscrawford`,
+  unpaired, `SUNSHINE_SERVER_FREE`. `nvidia-smi` there sees the GTX 1080 Ti.
+- `/admin/hosts` lists `cluster`, owner `dscrawford`, `192.168.0.6:47989`.
+- From another machine the port times out, because node3's firewall isn't
+  open yet (step 3).
+- Seed's sweep got a 404: the running service predated `/stream/sessions`
+  (#141 re-pins it). Stale tokens are left to their 24 h expiry.
+- The first heartbeat ran before Wolf listened. Later beats registered
+  silently; `beat` now logs the registration once, and every refusal with the
+  service's reason.
+
+Next: open the firewall, pair, stream, then steps 6 to 8.
 
 ## Deferred: a second user
 

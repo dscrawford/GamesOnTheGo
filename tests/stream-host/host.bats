@@ -145,6 +145,32 @@ EOF
   [ "$(requests POST /stream/hosts | head -1 | jq -r .auth)" = "Bearer gotg_host-token" ]
 }
 
+@test "the heartbeat says once that it registered, after saying Wolf was not up yet" {
+  service
+  export GOTG_STREAM_SLOT=2 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  sleep 0.5
+  stub serverinfo 49989
+  wait_for POST /stream/hosts
+  sleep 1
+  [ "$(requests POST /stream/hosts | wc -l)" -gt 2 ]
+  grep -q "Wolf is not answering on 49989" "$T/beat.log"
+  [ "$(grep -c "registered cluster (192.168.0.6:49989) for alice" "$T/beat.log")" -eq 1 ]
+}
+
+@test "a refused heartbeat logs the service's reason, not a bare status" {
+  STUB_REFUSE=1 service
+  export GOTG_STREAM_SLOT=4 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
+  stub serverinfo 51989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for POST /stream/hosts
+  sleep 0.5
+  grep -q "POST /stream/hosts: 403 refused" "$T/beat.log"
+  ! grep -q "registered" "$T/beat.log"
+}
+
 @test "a pod's /dev/input gets exactly its Wolf's pads, and loses them on unplug" {
   local dir="$T/input" events="$T/events"
   mkdir -p "$dir"
