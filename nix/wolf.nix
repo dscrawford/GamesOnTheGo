@@ -1,9 +1,6 @@
-# The cluster host's streaming runner, in one place: Wolf (games-on-whales),
-# its process runner, one Wolf pod per user (docs/streaming-plan.md,
-# "Cluster host"). Wolf is not in nixpkgs, so the pod runs upstream's image,
-# pinned here; the GOTG side reaches it through the PVC's /nix. Swapping the
-# runner is this file, src/stream-host/wolf.sh and the image line in the
-# manifest.
+# The cluster host's runner, in one place: upstream Wolf's image (not in
+# nixpkgs), process runner, a pod per user (docs/stream-host.md). Swapping it is
+# this file, src/stream-host/wolf.sh and the manifest's image line.
 { fetchurl }:
 rec {
   # The image's org.opencontainers.image.revision; the default config below

@@ -245,10 +245,8 @@ envs
     };
   };
 
-  # The GOTG half of a cluster host's pod (docs/stream-host.md). Its init
-  # container copies this closure into the PVC's /nix, which is how upstream's
-  # Wolf container (nix/wolf.nix) runs the session; the sidecars run it here.
-  # With its Nix database, so `nix copy` can read the closure out of it.
+  # A cluster host's pod (docs/stream-host.md): seed copies this closure, Nix
+  # database and all, into the PVC's /nix, where upstream's Wolf runs it.
   #   nix build .#stream-host-image
   stream-host-image =
     let

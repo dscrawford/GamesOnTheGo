@@ -4,9 +4,8 @@
 # What the registry is told this host's backend is.
 RUNNER=wolf
 
-# A user's slot is a block of ports from GameStream's own 47989, so slot 0 is
-# what Moonlight assumes and any other slot is `host:port` away. Each Wolf port
-# keeps its standard offset from HTTP; the bridge's are reserved above them.
+# A user's slot: Wolf's ports at their standard offsets from 47989 + 1000n,
+# so slot 0 needs no port in Moonlight. The bridge's are reserved above.
 WOLF_HTTP_BASE=47989
 SLOT_WIDTH=1000
 MAX_SLOT=17
@@ -91,9 +90,8 @@ wolf_api() {
   curl -fsS --unix-socket "$(wolf_socket)" -X "$method" ${body:+-d "$body"} "http://localhost$path"
 }
 
-# The process runner hands an app none of its client's devices, so this pod's
-# /dev/input is an empty volume this fills from Wolf's own plug events: the
-# pods share a kernel, and only these nodes are this user's pads.
+# The process runner passes an app no devices and pods share a kernel, so this
+# pod's /dev/input is empty but for the pads its own Wolf announces.
 inputs() {
   local dir="${GOTG_STREAM_INPUT_DIR:-/run/gotg/input}"
   mkdir -p "$dir"
