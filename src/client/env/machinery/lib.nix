@@ -198,6 +198,9 @@ let
   #
   # So it is only meaningful as a whole argument; embedded in a longer string
   # it stays literal rather than silently half-working.
+  # {saves}: this environment's state, or the one whose saves it plays.
+  savesRef = if savesOf == null then "$state" else "$saves_state";
+
   render =
     s:
     lib.replaceStrings
@@ -206,7 +209,7 @@ let
         "'\"$target\"'"
         "'\"$install\"'"
         "'\"$state\"'"
-        "'\"$saves_state\"'"
+        "'\"${savesRef}\"'"
         "$gotg_fullscreen"
       ]
       (lib.escapeShellArg s);
@@ -246,7 +249,7 @@ let
   savesDirs = lib.unique (lib.filter (d: d != "") (map savesDirPrefix (saves ++ saveSettings)));
 
   seedSavesDirs = lib.concatMapStringsSep "\n" (
-    d: ''mkdir -p "$saves_state"/${lib.escapeShellArg d}''
+    d: ''mkdir -p "${savesRef}"/${lib.escapeShellArg d}''
   ) savesDirs;
 
   # The current Steam Controller has no evdev node at all — it is a hidapi
@@ -358,13 +361,10 @@ let
 
       state="''${GOTG_ENV_STATE:-''${XDG_STATE_HOME:-$HOME/.local/state}/gotg/env/${name}}"
       mkdir -p "$state"
-      # The client exports GOTG_ENV_SAVES beside GOTG_ENV_STATE.
-      saves_state="${
-        if savesOf == null then
-          "$state"
-        else
-          "\${GOTG_ENV_SAVES:-\${XDG_STATE_HOME:-$HOME/.local/state}/gotg/env/${savesOf}}"
-      }"
+      ${lib.optionalString (savesOf != null) ''
+        # The client exports GOTG_ENV_SAVES beside GOTG_ENV_STATE.
+        saves_state="''${GOTG_ENV_SAVES:-''${XDG_STATE_HOME:-$HOME/.local/state}/gotg/env/${savesOf}}"
+      ''}
       ${seedSavesDirs}
 
       # The player's own configuration directory, captured *before* isolation
