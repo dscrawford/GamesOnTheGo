@@ -1,5 +1,6 @@
 """`/stream/sessions`: a streamed session's own token (docs/streaming-plan.md).
 
+    GET    /stream/sessions          the caller's user's live session tokens, by name
     POST   /stream/sessions          mint `<user>-stream-<id>` for the caller's user
     DELETE /stream/sessions/<name>   revoke one of the caller's session tokens
 
@@ -30,12 +31,14 @@ class StreamSessionRoutes:
         if user is None:
             self._problem(403, "this token belongs to nobody the store knows")
             return
-        if len(segments) == 1 and self.command == "POST":
+        if len(segments) == 1 and self.command in ("GET", "HEAD"):
+            self._json(200, {"sessions": self.token_store.stream_sessions(user)})
+        elif len(segments) == 1 and self.command == "POST":
             self._stream_session_mint(user)
         elif len(segments) == 2 and self.command == "DELETE":
             self._stream_session_revoke(user, segments[1])
         elif len(segments) in (1, 2):
-            self._problem(405, "/stream/sessions answers POST, and DELETE on a name")
+            self._problem(405, "/stream/sessions answers GET and POST, and DELETE on a name")
         else:
             self._problem(404, "no such stream session route")
 

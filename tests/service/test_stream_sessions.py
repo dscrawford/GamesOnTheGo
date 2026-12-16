@@ -155,7 +155,15 @@ def test_sessions_starting_together_cannot_pass_the_cap(store):
     assert sum(isinstance(r, TooManySessions) for r in results) == 4
 
 
-@pytest.mark.parametrize("method", ["GET", "PUT"])
+def test_a_host_lists_its_users_live_sessions_and_nobody_elses(url, people):
+    first, second = mint(url, people["alice-host"])[1], mint(url, people["alice-host"])[1]
+    mint(url, people["bob-host"])
+    revoke(url, first["name"], people["alice-host"])
+    status, _, body = send(f"{url}/stream/sessions", token=people["alice-host"])
+    assert status == 200 and json.loads(body) == {"sessions": [second["name"]]}
+
+
+@pytest.mark.parametrize("method", ["PUT"])
 def test_other_methods_are_refused(url, people, method):
     status, _, _ = send(
         f"{url}/stream/sessions", method=method, token=people["alice-host"], body=b"" if method == "PUT" else None
