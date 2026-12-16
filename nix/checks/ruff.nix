@@ -7,9 +7,11 @@ let
     fileset = pkgs.lib.fileset.unions [
       ../../pyproject.toml
       ../../src/gotg
+      ../../src/bridge
       ../../tests/conftest.py
       ../../tests/service
       ../../tests/indexer
+      ../../tests/web
     ];
   };
 in
@@ -19,7 +21,7 @@ pkgs.runCommand "check-ruff"
   }
   ''
     cd ${src}
-    ruff check --no-cache src/gotg tests/conftest.py tests/service tests/indexer
-    ruff format --no-cache --check src/gotg tests/conftest.py tests/service tests/indexer
+    ruff check --no-cache src/gotg src/bridge tests/conftest.py tests/service tests/indexer tests/web
+    ruff format --no-cache --check src/gotg src/bridge tests/conftest.py tests/service tests/indexer tests/web
     touch $out
   ''

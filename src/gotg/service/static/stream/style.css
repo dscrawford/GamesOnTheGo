@@ -1,0 +1,15 @@
+html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 15px/1.4 system-ui, sans-serif; }
+#stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+#screen { width: 100%; height: 100%; object-fit: contain; background: #000; }
+#bar {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 1em; align-items: center;
+  padding: .5em 1em; background: rgba(20, 20, 24, .85);
+}
+#host { font-weight: 600; }
+#status { flex: 1; opacity: .85; }
+#pads { opacity: .7; }
+button { font: inherit; color: #eee; background: #2d5bd7; border: 0; border-radius: 4px; padding: .35em 1em; cursor: pointer; }
+button#stop { background: #8a2b2b; }
+button#full { background: #333; }
+#stage:fullscreen #bar { opacity: 0; transition: opacity .3s; }
+#stage:fullscreen #bar:hover { opacity: 1; }

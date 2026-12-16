@@ -71,6 +71,7 @@ from .routes_ports import PortsRoutes
 from .routes_saves import SavesRoutes
 from .routes_static import STATIC_DIR, StaticRoutes, static_file
 from .routes_stream import StreamRoutes
+from .routes_stream_play import StreamPlayRoutes
 from .token_cache import TokenCache
 
 # Introspection is an in-cluster hop on every cache miss; a wedged api pod
@@ -205,6 +206,7 @@ class Handler(
     ArtRoutes,
     SavesRoutes,
     PortsRoutes,
+    StreamPlayRoutes,
     StreamRoutes,
     LogsRoutes,
     CatalogRoutes,
@@ -609,7 +611,11 @@ class Handler(
         path = self.path.lstrip("/")
         clean = path.split("?")[0]
 
-        if self._listener_refuses(clean.split("/")[0]) or self._serve_pre_auth(clean):
+        if (
+            self._listener_refuses(clean.split("/")[0])
+            or self._serve_pre_auth(clean)
+            or self._serve_stream_play_page(clean)
+        ):
             return
 
         # Checked before the route is looked at, so an unauthenticated caller
@@ -763,6 +769,8 @@ class Handler(
             self._saves(rest, body, self._saves_user(principal))
         elif prefix == "ports":
             self._ports(rest, principal)
+        elif prefix == "stream" and rest.startswith("play/"):
+            self._stream_play(rest, body, principal)
         elif prefix == "stream":
             self._stream(rest, body, principal)
         elif prefix == "logs":

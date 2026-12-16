@@ -200,6 +200,69 @@ cannot be started twice. The backend is read from Sunshine's
 exports to a process app is not confirmed. Tested by
 `checks.stream-session` (`tests/stream`).
 
+## Browser client
+
+The same hosts, played from a tab on the GOTG website: a signed-in person opens
+`/stream/play/<host>` (the hosts page links it), presses Play, and gets the
+host's desktop with sound and their controllers, without Moonlight installed.
+
+```
+browser ──HTTPS──▶ GOTG service ──HTTP, LAN──▶ gate :48100 ──loopback──▶ moonlight-web-stream :48101 ──▶ Sunshine
+   ▲                (page, relay, tickets)       (gotg-stream-bridge)        (WebRTC bridge)
+   └───────────── WebRTC: video, audio, pads, UDP 48110-48119 ─────────────────────┘
+```
+
+- **The bridge is [moonlight-web-stream](https://github.com/MrCreativ3001/moonlight-web-stream)**
+  (GPL-3.0, Rust), adopted rather than written: a Moonlight client on the host
+  that hands the GameStream session to a browser over WebRTC. It is built on
+  moonlight-common-rust (Sunshine and Wolf; no C). Only its server is packaged
+  (`nix/moonlight-web-stream.nix`); its protocol is documented
+  ("Moonlight over WebRTC", WHEP-shaped: an SDP offer POSTed, `x-moonlight-*`
+  attributes, `moonlight.control.*` data channels carrying the control packets
+  Wolf documents), so the page is ours and its frontend is not shipped.
+- **The page** (`stream_play_page.py`, `static/stream/`) is static. It asks for
+  a mode and bitrate, sends its offer with every ICE candidate in it (nothing
+  trickles), and turns the Gamepad API's standard mapping into the host's
+  controller packets (`pads.js`): one arrival per pad, then its state on every
+  change and every 100 ms, since the channel never resends. A pad arrives at
+  the host as a virtual pad and takes a seat in danstick like any other.
+  Keyboard and mouse are not passed through yet.
+- **Signalling goes through the service, never straight to the host.**
+  `POST /stream/play/<host>/webrtc` is authenticated like any route, and the
+  host is looked up in the registry under the caller: someone else's host is
+  the same 404 as no host at all, and no request leaves the service for it.
+  Because the service talks to the host over the LAN, the host needs no
+  certificate.
+- **The gate trusts nothing it cannot check.** Each relayed request carries a
+  ticket the service signs: who, which host, method, path and the hash of the
+  body, valid for 30 s. The gate holds no key. It asks the service
+  (`GET /stream/play/-/ticket`) with the host's own token, and the service says
+  yes only if that token's user is the one in the ticket and owns that host.
+  An overheard ticket fits only the offer it was made for, and that offer's
+  DTLS fingerprint belongs to the browser that made it.
+- **Pairing never touches the network.** The gate passes on `POST /webrtc` and
+  `DELETE /webrtc/<id>` and nothing else. moonlight-web-stream listens on
+  loopback only, and is paired from the host itself with
+  `gotg-stream-bridge pair`: the PIN goes into Sunshine there, as with Moonlight.
+- **Latency.** The bridge re-packetises on the host (well under a millisecond),
+  asks for zero playout delay and sends 20 % FEC. What a browser adds over native
+  Moonlight is its decoder and jitter buffer, so expect a frame or two more.
+- **Network.** TCP 48100 on the host, from the service (the cluster nodes);
+  UDP 48110-48119 on the host, from the browser. No STUN or TURN: LAN only for
+  now. `gotg-stream-bridge check` asks the service whether it reaches the gate,
+  and says plainly when the host's firewall is in the way.
+
+Run on a personal host from a checkout, once `gotg stream host` has registered it:
+
+```bash
+nix run .#gotg-stream-bridge -- serve     # keep running; a systemd --user unit later
+nix run .#gotg-stream-bridge -- pair      # once: enter the PIN in Sunshine
+nix run .#gotg-stream-bridge -- check     # does the service reach this gate?
+```
+
+Not yet: cluster hosts (the gate would run beside Wolf with per-user identity,
+the Cluster host card's), hosts off the LAN (TURN), keyboard and mouse, rumble.
+
 ## Follow-up cards
 
 1. Host registry (`/stream/hosts`) + `gotg stream host|hosts`, and the
@@ -210,6 +273,7 @@ exports to a process app is not confirmed. Tested by
 3. Session isolation e2e (`-k stream`).
 4. Picker: "Stream to…" and showing who is connected.
 5. Web UI: your hosts, with a `moonlight://` link per host.
+6. Browser client: `/stream/play/<host>` and `gotg-stream-bridge` (above).
 
 ## Open questions
 
