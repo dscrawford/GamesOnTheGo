@@ -1,0 +1,12 @@
+[package]
+name = "viz-before"
+version = "0.1.0"
+edition = "2024"
+[[bin]]
+name = "viz"
+path = "../render/src/main.rs"
+[dependencies]
+gotg-killswitch = { path = "/workspace/viz/master-src/rust/crates/gotg-killswitch" }
+tiny-skia = "0.12"
+base64 = "0.22"
+[workspace]
