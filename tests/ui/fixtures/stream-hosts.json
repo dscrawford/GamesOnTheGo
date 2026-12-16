@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "heartbeat": 60,
+  "hosts": [
+    {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "NVIDIA GeForce RTX 4080",
+      "capacity": 1,
+      "owner": "alice",
+      "shared": false,
+      "registered_at": 1765800000,
+      "last_seen": 1765800000,
+      "expires_at": 1765800180
+    },
+    {
+      "name": "living-room",
+      "backend": "sunshine",
+      "address": "living-room.lan",
+      "port": 47989,
+      "gpu": "",
+      "capacity": 1,
+      "owner": "alice",
+      "shared": false,
+      "registered_at": 1765800020,
+      "last_seen": 1765800020,
+      "expires_at": 1765800200
+    },
+    {
+      "name": "node2-gpu",
+      "backend": "wolf",
+      "address": "192.168.0.12",
+      "port": 47989,
+      "gpu": "NVIDIA RTX A4000",
+      "capacity": 4,
+      "owner": "stream",
+      "shared": true,
+      "registered_at": 1765800020,
+      "last_seen": 1765800020,
+      "expires_at": 1765800200
+    }
+  ]
+}

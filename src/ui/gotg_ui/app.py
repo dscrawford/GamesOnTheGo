@@ -29,7 +29,22 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import pygame
 
-from . import beside, config, display, filters, intents, keys, meter, pads, plans, remembered, syncing, trace, updates
+from . import (
+    beside,
+    config,
+    display,
+    filters,
+    intents,
+    keys,
+    meter,
+    pads,
+    plans,
+    remembered,
+    streaming,
+    syncing,
+    trace,
+    updates,
+)
 from .art import ArtStore
 from .badges import Asker, Badges, land
 from .browser import INSTALLED, SHELF, Browser
@@ -192,6 +207,33 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
     # after a press (chip.py). It also remembers where it was drawn, for a click.
     chip = ChipState()
     restart: Restart | None = None
+    # The hosts for "Stream to…" (streaming.py): asked on a worker, since the
+    # client asks the service, at start and again whenever the panel opens.
+    stream = streaming.StreamRow()
+    stream_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-hosts")
+    stream_asking: Future | None = stream_asker.submit(streaming.ask)
+
+    def land_stream() -> None:
+        nonlocal stream, stream_asking
+        if stream_asking is None or not stream_asking.done():
+            return
+        try:
+            heard = stream_asking.result()
+        except Exception as error:  # noqa: BLE001 - a host list must never stop the grid
+            trace.say("stream-hosts-failed", why=str(error))
+            heard = None
+        stream_asking = None
+        stream = stream.heard(heard)
+
+    def open_panel() -> Filters:
+        nonlocal stream_asking
+        if stream_asking is None:
+            stream_asking = stream_asker.submit(streaming.ask)
+        return Filters.opened(
+            chip.words(learned.report, updates.self_root(), time.monotonic()),
+            stream.live(time.time()),
+            streaming.who(danstick.players),
+        )
 
     def apply_badges() -> None:
         nonlocal learned, update_check
@@ -559,7 +601,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         # cursor does not move behind it. An open list owns up, down, A and B;
         # the panel underneath owns them when there is none. One step back per
         # press of B: the list first, then the panel.
-        nonlocal panel, typing, typing_from
+        nonlocal panel, typing, typing_from, stream
         said, pressed = _heard(event)
         if said == BACK:
             if panel.open:
@@ -587,6 +629,9 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         elif pressed == pads.START:
             # Start closes it the way Start opened it.
             panel = None
+        if panel is not None:
+            # The host picked stays picked the next time the panel opens.
+            stream = panel.stream
 
     def press_key(board: Keyboard) -> None:
         nonlocal typing
@@ -643,7 +688,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         elif event.key == pygame.K_TAB:
             # The panel: every filter in one place, both directions on each,
             # so a controller reaches all of them.
-            panel = Filters.opened(chip.words(learned.report, updates.self_root(), time.monotonic()))
+            panel = open_panel()
         elif event.key == pygame.K_LEFT:
             state.move(-1, 0)
         elif event.key == pygame.K_RIGHT:
@@ -685,7 +730,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         elif action == "search":
             typing, typing_from = Keyboard(browser.search), browser.search
         elif action == "panel":
-            panel = Filters.opened(chip.words(learned.report, updates.self_root(), time.monotonic()))
+            panel = open_panel()
         elif action == "update":
             self_update()
 
@@ -925,6 +970,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
                 saves_sync = syncing.Sync()
                 sync_cadence = sync_cadence.ran(now)
             apply_badges()
+            land_stream()
             # The saves answer: a conflict is a choice, anything else starts
             # the game. No answer at all (no client, no service, too slow)
             # starts it too -- a launch is never held on a question.
@@ -1039,6 +1085,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         if saves_sync is not None:
             saves_sync.stop(syncing.LAUNCH_WAITS_FOR_SYNC_SECONDS if chosen is not None else 0.0)
         asker.shutdown()
+        stream_asker.shutdown(wait=False, cancel_futures=True)
         # danstick goes on listening for a hold. It used to be told to stop
         # here, on the theory that a game has its own idea of what a button
         # does -- but the daemon seats only pads that hold no seat, so a
