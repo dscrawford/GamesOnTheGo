@@ -123,6 +123,11 @@ a cluster session spends the GPU and runs a desktop under that user's name.
   host asks the service whether the paired client's user still holds the
   grant, then mints the session token. A grant revoked after pairing is
   enforced at the next session at the latest.
+- **Built:** the grant, `/admin/grants`, `gotg admin stream` and `whoami`'s
+  `stream`, checked on `/stream/hosts`, `/stream/sessions` and
+  `/stream/play`; a revoke also ends the user's session tokens. Pairing
+  through GOTG and the per-session re-check are not built: for now the owner
+  grants exactly one user, dscrawford (`docs/stream-host.md`).
 - **A personal host is the owner's own Sunshine**, paired by them and
   outside the server's reach. The grant governs what the server offers: the
   registry and cluster hosts.

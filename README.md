@@ -315,6 +315,7 @@ $ gotg admin scan
 gotg admin invite <name>          # a claim url for one person and device; nix run github:dscrawford/GamesOnTheGo#login -- --claim <url> redeems it
 gotg admin tokens                 # every token and when it was last used
 gotg admin revoke <name>
+gotg admin stream grant|revoke <user>   # who may stream (off for everyone until granted); `stream list` shows them
 gotg admin import [--follow] [--match <re>]   # run the indexer now
 gotg admin art warm|status|search|set
 gotg admin scan                   # asks the service at the admin URL
