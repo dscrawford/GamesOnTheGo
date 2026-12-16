@@ -37,6 +37,14 @@ RESERVED_NAMES = frozenset({"legacy", "indexer", "admin", "library", "stream"})
 INVITE_TTL = 7 * 24 * 3600
 LAST_USED_INTERVAL = 60
 
+# A streamed session's token, `<user>-stream-<id>` (docs/streaming-plan.md).
+# A day outlasts any sitting; the session revokes it when it ends.
+STREAM_SESSION_TTL = 24 * 3600
+# Bounds what a leaked host token can mint before somebody notices.
+MAX_STREAM_SESSIONS = 8
+STREAM_KIND = "-stream-"
+STREAM_SESSION_RE = re.compile(r"-stream-[0-9a-f]{6}$")
+
 
 class _Sentinel:
     def __init__(self, label: str):
@@ -84,6 +92,23 @@ CREATE TABLE IF NOT EXISTS invites (
 def default_user(name: str) -> str:
     """The person half of a person-device name: daniel-desktop -> daniel."""
     return name.split("-", 1)[0]
+
+
+class TooManySessions(Exception):
+    """The user already holds MAX_STREAM_SESSIONS live session tokens."""
+
+
+def stream_session_name(user: str, session: str) -> str:
+    """`<user>-stream-<session>`, the user cut short to fit NAME_RE's 32 characters.
+
+    The name is a label; the token's user column is what saves and revocation
+    go by, so a shortened user loses nothing.
+    """
+    return f"{user[: 32 - len(STREAM_KIND) - len(session)]}{STREAM_KIND}{session}"
+
+
+def is_stream_session(name: str) -> bool:
+    return bool(STREAM_SESSION_RE.search(name))
 
 
 def _hash(value: str) -> str:
@@ -242,15 +267,49 @@ class TokenStore:
             raise ValueError(f"not a usable token name: {name!r}")
         if not NAME_RE.match(user) or user in RESERVED_NAMES:
             raise ValueError(f"not a usable user name: {user!r}")
+        with self._write_lock, self._write:
+            return self._insert(name, user, ttl)
+
+    def _insert(self, name: str, user: str, ttl: float | None) -> str:
         now = int(time.time())
         token, display = mint_token()
-        with self._write_lock, self._write:
-            self._write.execute(
-                "INSERT INTO tokens (name, user, token_hash, display, created_at, expires_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (name, user, _hash(token), display, now, None if ttl is None else int(now + ttl)),
-            )
+        self._write.execute(
+            "INSERT INTO tokens (name, user, token_hash, display, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (name, user, _hash(token), display, now, None if ttl is None else int(now + ttl)),
+        )
         return token
+
+    def issue_stream_session(self, user: str, ttl: float = STREAM_SESSION_TTL) -> tuple[str, str]:
+        """A streamed session's own token for `user`: `(name, token)`.
+
+        Counted and minted under one lock, so two sessions starting together
+        cannot both take the last place under MAX_STREAM_SESSIONS.
+        """
+        if not NAME_RE.match(user) or user in RESERVED_NAMES:
+            raise ValueError(f"not a usable user name: {user!r}")
+        with self._write_lock, self._write:
+            if len(self._stream_sessions(self._write, user)) >= MAX_STREAM_SESSIONS:
+                raise TooManySessions(user)
+            while True:
+                name = stream_session_name(user, secrets.token_hex(3))
+                try:
+                    return name, self._insert(name, user, ttl)
+                except sqlite3.IntegrityError:
+                    continue  # that name is live already: draw again
+
+    def stream_sessions(self, user: str) -> list[str]:
+        """The names of `user`'s live session tokens."""
+        with self._read() as conn:
+            return self._stream_sessions(conn, user)
+
+    @staticmethod
+    def _stream_sessions(conn: sqlite3.Connection, user: str) -> list[str]:
+        rows = conn.execute(
+            "SELECT name FROM tokens WHERE user = ? AND revoked_at IS NULL"
+            " AND (expires_at IS NULL OR expires_at > ?) AND name LIKE '%-stream-%' ORDER BY name",
+            (user, int(time.time())),
+        ).fetchall()
+        return [r["name"] for r in rows if is_stream_session(r["name"])]
 
     def verify(self, token: str) -> str | None:
         now = time.time()
