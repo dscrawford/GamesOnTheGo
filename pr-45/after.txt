@@ -1,0 +1,21 @@
+# the hand-made link, as found on the desktop
+$ gotg saves push env-xboxseries-world_grand_theft_auto_vi-vodka
+error: env-xboxseries-world_grand_theft_auto_vi-vodka: the saves cross a symlink, and nothing behind one is ever bundled:
+       larp/data/7952987A/saves -> ~/.local/state/gotg/env/env-xboxseries-world_grand_theft_auto_vi-larp/larp/data/7952987A/saves
+     Nothing was pushed. Put the real files there instead; for two environments
+     sharing one save set, give one savesOf the other (src/client/env).
+[exit 1]
+
+$ gotg saves status env-xboxseries-world_grand_theft_auto_vi-vodka
+env-xboxseries-world_grand_theft_auto_vi-vodka
+  refused larp/data/7952987A/saves is a symlink (-> ~/.local/state/gotg/env/env-xboxseries-world_grand_theft_auto_vi-larp/larp/data/7952987A/saves); nothing behind it is pushed
+  local   2 file(s), 127 B, generation 0, on daniel-desktop, updated 2026-12-16T08:10:22Z, changed since the last sync
+  remote  nothing pushed yet
+[exit 1]
+
+# vodka with savesOf = larp: one save set, no link
+$ gotg saves push env-xboxseries-world_grand_theft_auto_vi-vodka
+env-xboxseries-world_grand_theft_auto_vi-vodka plays the saves of env-xboxseries-world_grand_theft_auto_vi-larp
+env-xboxseries-world_grand_theft_auto_vi-larp: pushed generation 1
+[exit 0]
+
