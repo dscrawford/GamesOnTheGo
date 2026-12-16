@@ -163,20 +163,43 @@ let
         legacyPaths = scopeLegacyToGame id (merged.legacyPaths or [ ]);
       }
     );
-in
-lib.listToAttrs (
-  map (
-    platform:
-    lib.nameValuePair "env-${platform}" (mkEnv (baseFor platform // { name = "env-${platform}"; }))
-  ) platforms
-  ++ lib.concatMap (
-    platform:
-    map (
-      fileName:
+  # One save set read two ways would be a pull refused, or a save left out.
+  checkSavesOf =
+    envs:
+    lib.mapAttrs (
+      attr: drv:
       let
-        inherit (splitGame fileName) id variant;
+        m = drv.savesManifest;
+        owner =
+          envs.${m.savesOf} or (throw "${attr}: savesOf names ${m.savesOf}, which is not an environment");
+        o = owner.savesManifest;
+        same = k: (m.${k} or [ ]) == (o.${k} or [ ]);
       in
-      lib.nameValuePair (attrFor platform id variant) (gameEnv platform fileName)
-    ) (gamesFor platform)
-  ) platforms
+      if !(m ? savesOf) then
+        drv
+      else if o ? savesOf then
+        throw "${attr}: savesOf names ${m.savesOf}, which plays another environment's saves itself"
+      else if !(same "saves" && same "settings" && same "excludes") then
+        throw "${attr}: its saves, saveSettings and saveExcludes must be those of ${m.savesOf}, whose saves it plays"
+      else
+        drv
+    ) envs;
+in
+checkSavesOf (
+  lib.listToAttrs (
+    map (
+      platform:
+      lib.nameValuePair "env-${platform}" (mkEnv (baseFor platform // { name = "env-${platform}"; }))
+    ) platforms
+    ++ lib.concatMap (
+      platform:
+      map (
+        fileName:
+        let
+          inherit (splitGame fileName) id variant;
+        in
+        lib.nameValuePair (attrFor platform id variant) (gameEnv platform fileName)
+      ) (gamesFor platform)
+    ) platforms
+  )
 )

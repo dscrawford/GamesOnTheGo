@@ -16,9 +16,12 @@ saves_usage() {
 usage: gotg saves <command> [args]
 
   setup [url]            point at the GOTG service, and check it answers
-  status [<id>|--all]    compare this machine with the service; writes nothing
-  push   [<id>|--all]    send this machine's saves         [--force]
-  pull   [<id>|--all]    take the service's saves
+  status [<id> [variant]|--all]
+                         compare this machine with the service; writes nothing
+  push   [<id> [variant]|--all]
+                         send this machine's saves         [--force]
+  pull   [<id> [variant]|--all]
+                         take the service's saves
   check  <id> [variant]  where this machine and the service stand, and
                          whether they conflict             [--json]
   keep   <id> [variant] here|remote
@@ -29,9 +32,11 @@ usage: gotg saves <command> [args]
                          generations and this machine's archives  [--json]
   restore <id> [variant] remote:<generation>|local:<archive>
                          put one back (what is here is archived first)
-  adopt  [<id>|--all]    copy in saves from before the emulators were
+  adopt  [<id> [variant]|--all]
+                         copy in saves from before the emulators were
                          told where to put them          [--yes]
-  sync   [<id>|--all]    push what is new here, pull what is new on the
+  sync   [<id> [variant]|--all]
+                         push what is new here, pull what is new on the
                          service, leave a conflict alone  [--push-only]
   states <id> [variant]  the emulator's save-state slots, and when each
                          was written                      [--lines|--json]
@@ -42,6 +47,11 @@ usage: gotg saves <command> [args]
 An id is resolved the same way `play` resolves it, but saves belong to the
 *environment*, which several games can share — env-snes holds every SNES memory
 save. The commands say which environment they are working on.
+An environment that plays another's save set (savesOf, two variants of one
+game) is that environment here.
+
+A save set behind a symlink is never pushed or pulled: the commands name the
+link and fail. A set where only settings matched is not pushed either.
 
 A push that would overwrite work done elsewhere stops and says so. A pull
 archives what was here first, and the last few generations are kept on both
@@ -79,35 +89,43 @@ cmd_saves() {
 
 # A game id, or --all for every environment built here. A bare id is resolved
 # through the catalog exactly as `play` does, so the two can never disagree
-# about which environment a game belongs to.
+# about which environment a game belongs to. An environment that plays
+# another's save set (savesOf) resolves to that one: the set is the unit.
 saves_resolve() {
-  local want="${1:-}" variant="${2:-}"
+  local want="${1:-}" variant="${2:-}" self="${3:-}"
   if [[ -z "$want" || "$want" == "--all" ]]; then
     local name
     while IFS= read -r name; do
-      [[ -f "$(env_saves_manifest "$name")" ]] && printf '%s\n' "$name"
-    done < <(env_built_attrs)
+      [[ -f "$(env_saves_manifest "$name")" ]] && saves_owner "$name" && echo
+    done < <(env_built_attrs) | awk 'NF && !seen[$0]++'
     return 0
   fi
 
   # An attribute names an environment directly. Anything else is a game, and is
   # looked up — which needs the catalog, and a network if it is not cached.
+  local attr owner
   if [[ "$want" == env-* ]]; then
-    [[ -f "$(env_saves_manifest "$want")" ]] ||
-      die "$want is not built here, so there is nothing that knows what its saves are.
-     Build it with: gotg install <id>"
-    printf '%s\n' "$want"
+    validate_attr "$want"
+    attr="$want"
+    # Built, or the owner of a set something built here plays.
+    saves_manifest "$attr" >/dev/null
+  else
+    manifest_cached || manifest_ensure
+    local game
+    game="$(manifest_find "$want")"
+    attr="$(env_attr "$game" "$variant")"
+    # Say it out loud: several games can share one environment, so "pushing
+    # usa.zelda" would be a small lie about what is being moved.
+    log "$want runs in $attr, which is what saves belong to"
+  fi
+  # The emulator's own files, its save states, are never another's.
+  if [[ "$self" == self ]]; then
+    printf '%s\n' "$attr"
     return 0
   fi
-
-  manifest_cached || manifest_ensure
-  local game attr
-  game="$(manifest_find "$want")"
-  attr="$(env_attr "$game" "$variant")"
-  # Say it out loud: several games can share one environment, so "pushing
-  # usa.zelda" would be a small lie about what is being moved.
-  log "$want runs in $attr, which is what saves belong to"
-  printf '%s\n' "$attr"
+  owner="$(saves_owner "$attr")"
+  [[ "$owner" == "$attr" ]] || log "$attr plays the saves of $owner"
+  printf '%s\n' "$owner"
 }
 
 # Point at the GOTG service. The same api.json carries the artwork requests,
@@ -152,8 +170,8 @@ saves_cmd_setup() {
 # cannot reach the server should still be able to say what it is holding.
 saves_cmd_status() {
   config_load
-  local attrs=()
-  mapfile -t attrs < <(saves_resolve "${1:-}") || true
+  local attrs=() rc=0
+  mapfile -t attrs < <(saves_resolve "${1:-}" "${2:-}") || true
   [[ ${#attrs[@]} -gt 0 ]] || {
     log "nothing is built here yet"
     return 0
@@ -161,17 +179,26 @@ saves_cmd_status() {
 
   local attr
   for attr in "${attrs[@]}"; do
-    saves_status_one "$attr"
+    saves_status_one "$attr" || rc=1
   done
+  return "$rc"
 }
 
+# A symlink in the way is a failure, so a script asking can tell.
 saves_status_one() {
-  local attr="$1" tmp hash="" files=0
+  saves_status_say "$1"
+  [[ -z "$(saves_links "$1")" ]]
+}
+
+saves_status_say() {
+  local attr="$1" tmp hash="" files=0 links=() nosave="" link
   tmp="$(saves_tmp)"
+  mapfile -t links < <(saves_links "$attr")
 
   if saves_bundle "$attr" "$tmp/status.tar.zst" 2>/dev/null; then
     hash="$(saves_hash "$tmp/status.tar.zst")"
     files="$(saves_member_count "$attr")"
+    saves_has_save "$attr" || nosave="$C_WARN, not one of them a save -- only settings$C_RESET"
   fi
 
   local base_gen base_hash pushed
@@ -181,6 +208,10 @@ saves_status_one() {
   : "${base_gen:=0}"
 
   printf '%s%s%s\n' "$C_HEAD" "$attr" "$C_RESET"
+  for link in "${links[@]}"; do
+    printf '  %srefused%s %s is a symlink (-> %s); nothing behind it is pushed\n' \
+      "$C_WARN" "$C_RESET" "$link" "$(readlink "$(env_state_dir "$attr")/$link" 2>/dev/null || echo '?')"
+  done
   if [[ -z "$hash" ]]; then
     printf '  %slocal  %s no saves here yet\n' "$C_MUTED" "$C_RESET"
   else
@@ -193,7 +224,7 @@ saves_status_one() {
     printf '  %slocal  %s %s file(s), %s, generation %s, on %s, updated %s%s\n' \
       "$C_MUTED" "$C_RESET" \
       "$files" "$(human_size "$(stat -c '%s' "$tmp/status.tar.zst")")" "$base_gen" \
-      "$(device_name)" "$(saves_local_updated "$attr" || true)" "$changed"
+      "$(device_name)" "$(saves_local_updated "$attr" || true)" "$changed$nosave"
   fi
 
   if ! saves_have_remote; then
@@ -234,16 +265,16 @@ saves_status_one() {
 
 saves_cmd_push() {
   config_load
-  local want="" force="no" arg
+  local want="" variant="" force="no" arg
   for arg in "$@"; do
     case "$arg" in
       --force) force="force" ;;
-      *) want="$arg" ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
     esac
   done
 
   local attrs=()
-  mapfile -t attrs < <(saves_resolve "$want")
+  mapfile -t attrs < <(saves_resolve "$want" "$variant")
   [[ ${#attrs[@]} -gt 0 ]] || die "nothing to push — no environment is built here"
 
   saves_have_remote ||
@@ -263,8 +294,9 @@ saves_push_one() {
     # store_save already said what went wrong, from inside the substitution.
     1) exit 1 ;;
     2) saves_divergence "$attr" "$SAVES_PUSH_HEAD" "$(saves_tmp)/push-$attr.tar.zst" ;;
-    3) log "$attr: no saves here to push" ;;
+    3) saves_say_nothing "$attr" ;;
     4) log "$attr: already up to date" ;;
+    5) die "$SAVES_PUSH_LINKS" ;;
   esac
 }
 
@@ -290,16 +322,16 @@ saves_divergence() {
 }
 
 saves_cmd_adopt() {
-  local want="" apply="no" arg
+  local want="" variant="" apply="no" arg
   for arg in "$@"; do
     case "$arg" in
       --yes | -y) apply="yes" ;;
-      *) want="$arg" ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
     esac
   done
 
   local attrs=()
-  mapfile -t attrs < <(saves_resolve "$want")
+  mapfile -t attrs < <(saves_resolve "$want" "$variant")
   [[ ${#attrs[@]} -gt 0 ]] || die "nothing to adopt into — no environment is built here"
 
   local attr total=0 found declared
@@ -329,16 +361,16 @@ saves_cmd_adopt() {
 
 saves_cmd_pull() {
   config_load
-  local want="" arg
+  local want="" variant="" arg
   for arg in "$@"; do
     case "$arg" in
       --force) ;;
-      *) want="$arg" ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
     esac
   done
 
   local attrs=()
-  mapfile -t attrs < <(saves_resolve "$want")
+  mapfile -t attrs < <(saves_resolve "$want" "$variant")
   [[ ${#attrs[@]} -gt 0 ]] || die "nothing to pull into — no environment is built here"
 
   saves_have_remote ||
@@ -351,8 +383,12 @@ saves_cmd_pull() {
 }
 
 saves_pull_one() {
-  local attr="$1" tmp latest rc=0
+  local attr="$1" tmp latest rc=0 links=()
   tmp="$(saves_tmp)"
+  # Extracting would write through the link, into somewhere that is not this
+  # environment's.
+  mapfile -t links < <(saves_links "$attr")
+  [[ ${#links[@]} -eq 0 ]] || die "$(saves_links_say "$attr" "${links[@]}" | sed 's/Nothing was pushed/Nothing was pulled/')"
 
   latest="$(store_meta "$attr")" || rc=$?
   if ((rc == 1)); then
@@ -442,12 +478,14 @@ saves_cmd_check() {
 }
 
 saves_check_one() {
-  local attr="$1" tmp hash="" files=0 size=0
+  local attr="$1" tmp hash="" files=0 size=0 links saved="no"
   tmp="$(saves_tmp)"
+  links="$(saves_links "$attr" | jq -Rsc 'split("\n") | map(select(. != ""))')"
   if saves_bundle "$attr" "$tmp/check.tar.zst" 2>/dev/null; then
     hash="$(saves_hash "$tmp/check.tar.zst")"
     files="$(saves_member_count "$attr")"
     size="$(stat -c '%s' "$tmp/check.tar.zst")"
+    saves_has_save "$attr" && saved="yes"
   fi
   local base_gen base_hash pushed changed="no"
   base_gen="$(saves_journal_get "$attr" base_generation)"
@@ -459,9 +497,10 @@ saves_check_one() {
   local here
   here="$(jq -nc --arg device "$(device_name)" --arg updated "$(saves_local_updated "$attr" || true)" \
     --argjson generation "$base_gen" --argjson files "$files" --argjson size "$size" \
-    --arg changed "$changed" --arg hash "$hash" \
+    --arg changed "$changed" --arg hash "$hash" --argjson links "$links" --arg saved "$saved" \
     '{device: $device, updated: $updated, generation: $generation, files: $files,
-      size: $size, changed: ($changed == "yes"), present: ($hash != "")}')"
+      size: $size, changed: ($changed == "yes"), present: ($hash != ""),
+      saves: ($saved == "yes"), links: $links}')"
 
   local latest rc=0 state remote="null"
   if ! saves_have_remote; then
@@ -502,6 +541,8 @@ saves_check_say() {
   printf '%s%s%s  %s\n' "$C_HEAD" "$(jq -r .attr <<<"$c")" "$C_RESET" "$(jq -r .state <<<"$c")"
   jq -r '"  here    on \(.here.device)  updated \(if .here.updated == "" then "never" else .here.updated end)" +
     (if .here.changed then "  (changed since the last sync)" else "" end)' <<<"$c"
+  jq -r '.here.links[] | "  refused  \(.) is a symlink; nothing behind it is pushed"' <<<"$c"
+  jq -r 'if .here.present and (.here.saves | not) then "  here    only settings, not one save" else empty end' <<<"$c"
   jq -r 'if .remote == null then "  remote  nothing to compare with"
     else "  remote  on \(if .remote.device == "" then "?" else .remote.device end)  updated \(.remote.updated)  generation \(.remote.generation)" end' <<<"$c"
 }

@@ -75,7 +75,15 @@
   # nothing. overrides.json is also keyed by game, which is the wrong shape for
   # an env-snes shared by every SNES title.
   saves ? [ ],
+  # Files that ride along with the saves but are not one: settings, bindings.
+  # Bundled the same, but a set where only these match is "no saves here" and
+  # is not pushed -- a push of settings alone once looked like a healthy one.
+  saveSettings ? [ ],
   saveExcludes ? [ ],
+  # The attr of another environment whose save set this one plays (two variants,
+  # one save). Point the emulator at {saves}, that one's state directory; the
+  # globs must be the owner's. The way to share a save: symlinks are refused.
+  savesOf ? null,
   # Where this emulator kept its saves before it was told to write them under
   # {state}. Read by `gotg saves adopt`, which copies them forward.
   legacyPaths ? [ ],
@@ -193,8 +201,14 @@ let
   render =
     s:
     lib.replaceStrings
-      [ "{target}" "{install}" "{state}" "'{fullscreen}'" ]
-      [ "'\"$target\"'" "'\"$install\"'" "'\"$state\"'" "$gotg_fullscreen" ]
+      [ "{target}" "{install}" "{state}" "{saves}" "'{fullscreen}'" ]
+      [
+        "'\"$target\"'"
+        "'\"$install\"'"
+        "'\"$state\"'"
+        "'\"$saves_state\"'"
+        "$gotg_fullscreen"
+      ]
       (lib.escapeShellArg s);
 
   # The directory each saves glob lives in: segments up to the first wildcard,
@@ -229,10 +243,10 @@ let
     in
     lib.concatStringsSep "/" dirs;
 
-  savesDirs = lib.unique (lib.filter (d: d != "") (map savesDirPrefix saves));
+  savesDirs = lib.unique (lib.filter (d: d != "") (map savesDirPrefix (saves ++ saveSettings)));
 
   seedSavesDirs = lib.concatMapStringsSep "\n" (
-    d: ''mkdir -p "$state"/${lib.escapeShellArg d}''
+    d: ''mkdir -p "$saves_state"/${lib.escapeShellArg d}''
   ) savesDirs;
 
   # The current Steam Controller has no evdev node at all — it is a hidapi
@@ -285,11 +299,13 @@ let
       name
       saves
       ;
+    settings = saveSettings;
     states = saveStates;
     excludes = saveExcludes;
     legacy = legacyPaths;
   }
   // lib.optionalAttrs (title != null) { inherit title; }
+  // lib.optionalAttrs (savesOf != null) { inherit savesOf; }
   // lib.optionalAttrs (gameVersionMax != null) { inherit gameVersionMax; }
   // lib.optionalAttrs (gameVersionMin != null) { inherit gameVersionMin; };
 
@@ -342,6 +358,13 @@ let
 
       state="''${GOTG_ENV_STATE:-''${XDG_STATE_HOME:-$HOME/.local/state}/gotg/env/${name}}"
       mkdir -p "$state"
+      # The client exports GOTG_ENV_SAVES beside GOTG_ENV_STATE.
+      saves_state="${
+        if savesOf == null then
+          "$state"
+        else
+          "\${GOTG_ENV_SAVES:-\${XDG_STATE_HOME:-$HOME/.local/state}/gotg/env/${savesOf}}"
+      }"
       ${seedSavesDirs}
 
       # The player's own configuration directory, captured *before* isolation
@@ -509,6 +532,8 @@ in
 pkgs.runCommand "gotg-env-${name}"
   {
     meta.mainProgram = "gotg-play";
+    # default.nix checks a savesOf against the environment it names.
+    passthru.savesManifest = manifest;
   }
   ''
     mkdir -p $out/bin $out/share/gotg

@@ -53,7 +53,13 @@
       fi
     fi
   '';
-  saves = [ "larp/data/**" ];
+  # The saves by title id, and what rides with them; not the crash logs and
+  # temp/ that used to make a bundle with no save in it look healthy.
+  saves = [ "larp/data/*/saves/**" ];
+  saveSettings = [
+    "larp/data/settings.ini"
+    "larp/data/larp/bindings.ini"
+  ];
   # A dump that travelled as rar volumes; one that arrived as its tree is
   # placed by the client with no recipe.
   recipes.scene_archive = [

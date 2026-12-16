@@ -51,7 +51,7 @@ saves_cmd_states() {
   done
   [[ -n "$want" ]] || die "which game? usage: gotg saves states <id> [variant] [--lines|--json]"
   local attrs=() attr list
-  mapfile -t attrs < <(saves_resolve "$want" "$variant")
+  mapfile -t attrs < <(saves_resolve "$want" "$variant" self)
   for attr in "${attrs[@]}"; do
     list="$(saves_states_one "$attr")"
     case "$form" in
