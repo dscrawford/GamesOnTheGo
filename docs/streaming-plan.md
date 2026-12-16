@@ -146,9 +146,10 @@ a cluster session spends the GPU and runs a desktop under that user's name.
     in another pod. One user's own clients share a pod and that user's seats,
     which is the living room's rule anyway, and each session still gets its
     own danstick through its runtime dir.
-  - Ports: a pod per user means GameStream ports per user. Each pod gets its
-    own LoadBalancer IP (MetalLB) on the standard ports, so Moonlight needs no
-    custom port.
+  - Ports: a pod per user means GameStream ports per user. The cluster has
+    no LoadBalancer, so each pod is on the node's network with a slot of
+    ports of its own: slot 0 on the standard ports, any other `host:port` in
+    Moonlight. Built as `docs/stream-host.md`.
   - Risks for the cluster card: Wolf's virtual pads have to appear in the
     pod's `/dev/input` with no udev (Fenrir calls `fake-udev` for this).
     Emulators that need X need Xwayland on Wolf's compositor, or the nested
@@ -278,8 +279,16 @@ the Cluster host card's), hosts off the LAN (TURN), keyboard and mouse, rumble.
 ## Open questions
 
 - Which cluster node has the GPU, and is it shared with other work?
+  node3, a GTX 1080 Ti, advertised by generic-cdi-plugin as
+  `nvidia.com/gpu-0` (Jellyfin holds it) and `nvidia.com/gpu-all` (agent
+  sandboxes, the stream pods). Shared: the plugin allocates it again for each
+  request.
 - Wolf exposes pairing in its API (`/api/v1/pair/client`); confirm a
   pending pair can be completed, and a client removed, from outside.
+  Yes, from Wolf's source: `/api/v1/pair/pending` lists the secrets,
+  `/api/v1/pair/client {pair_secret, pin}` completes one, and
+  `/api/v1/unpair/client {client_id}` removes a client. All of it is on the
+  pod's unix socket (`gotg-stream-host pair`).
 - Audio: is a PipeWire per session enough under Wolf? QA's audio router
   already reads a session by its pid.
 - Is a personal host's desktop locked while it streams? Sunshine streams

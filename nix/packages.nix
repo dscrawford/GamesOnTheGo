@@ -60,6 +60,12 @@ envs
   # The picker as a streaming backend's app: docs/streaming-plan.md.
   stream-session = pkgs.callPackage ../src/stream { inherit gotg-ui; };
 
+  # A cluster host's pod, around the runner nix/wolf.nix pins: docs/stream-host.md.
+  stream-host = pkgs.callPackage ../src/stream-host {
+    inherit stream-session;
+    wolf = pkgs.callPackage ./wolf.nix { };
+  };
+
   # The controller requirement, run against a real danstick daemon and
   # real kernel devices: tests/e2e. Packaged rather than left in the
   # dev shell so the machine that matters can run it -- `nix run
@@ -238,6 +244,41 @@ envs
       User = "65534:65534";
     };
   };
+
+  # The GOTG half of a cluster host's pod (docs/stream-host.md). Its init
+  # container copies this closure into the PVC's /nix, which is how upstream's
+  # Wolf container (nix/wolf.nix) runs the session; the sidecars run it here.
+  # With its Nix database, so `nix copy` can read the closure out of it.
+  #   nix build .#stream-host-image
+  stream-host-image =
+    let
+      env = pkgs.buildEnv {
+        name = "gotg-stream-host-env";
+        paths = [
+          stream-host
+          stream-session
+          pkgs.nix
+          pkgs.bashInteractive
+          pkgs.coreutils
+          pkgs.cacert
+        ];
+      };
+    in
+    pkgs.dockerTools.buildLayeredImage {
+      name = "gotg-stream-host";
+      tag = "0.1.0";
+      contents = [ env ];
+      includeNixDB = true;
+      config = {
+        Entrypoint = [ (pkgs.lib.getExe stream-host) ];
+        Env = [
+          "GOTG_STREAM_HOST_ENV=${env}"
+          "PATH=${env}/bin"
+          "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+          "NIX_CONFIG=experimental-features = nix-command"
+        ];
+      };
+    };
 
   proxy-image = pkgs.dockerTools.buildLayeredImage {
     name = "gotg-proxy";

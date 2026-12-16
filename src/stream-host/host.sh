@@ -1,0 +1,163 @@
+# A cluster host: one user's streamed sessions on the GPU node, a pod each
+# (docs/streaming-plan.md, "Cluster host"; deployment in docs/stream-host.md).
+
+usage() {
+  cat <<'EOF'
+usage: gotg-stream-host <command>
+
+In the pod:
+  seed [root]      init container: this image's closure into the PVC's /nix,
+                   the shared library, this user's Wolf config, stale tokens revoked
+  wolf             the Wolf container's command: this slot's ports, then Wolf
+  session          Wolf's app: a session token, then gotg-stream-session
+  inputs           follow Wolf's pads into this pod's /dev/input
+  beat             register on /stream/hosts every minute while Wolf answers
+  ready            exit 0 once Wolf answers on this slot
+
+By hand (kubectl exec):
+  pair <pin>       complete the one Moonlight waiting to pair
+  clients          the paired Moonlight clients
+  ports [slot]     the slot's ports, as NAME=port lines
+  sweep            revoke every session token this user holds
+  wolf-config <dir>  write this user's Wolf config under <dir>, if it has none
+
+Environment:
+  GOTG_STREAM_USER             whose pod this is (the host token's user)
+  GOTG_STREAM_SLOT             the user's port block, 0-17 (default 0)
+  GOTG_SERVICE_URL             the GOTG service holding the token store
+  GOTG_STREAM_HOST_TOKEN_FILE  the user's host token (default /run/secrets/gotg-stream/token)
+  GOTG_STREAM_ADDRESS          the node's address, as Moonlight reaches it
+  GOTG_STREAM_HOST_NAME, GOTG_STREAM_GPU, GOTG_STREAM_CAPACITY
+                               the registry entry (defaults: cluster, "", 2)
+EOF
+}
+
+die() {
+  printf 'gotg-stream-host: %s\n' "$*" >&2
+  exit 1
+}
+
+log() { printf 'gotg-stream-host: %s\n' "$*" >&2; }
+
+self="$(readlink -f "${BASH_SOURCE[0]}")"
+
+stream_user() {
+  local user="${GOTG_STREAM_USER:-}"
+  [[ "$user" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || die "GOTG_STREAM_USER is not a user: ${user:-unset}"
+  printf '%s' "$user"
+}
+
+# Where this user's copy of the host lives on the PVC; per user, so rolling one
+# user's pod to a new image moves nobody else's sessions.
+host_root() { printf '/nix/var/gotg/hosts/%s' "$(stream_user)"; }
+
+api() {
+  local method="$1" path="$2" body="${3:-}" file="${GOTG_STREAM_HOST_TOKEN_FILE:-/run/secrets/gotg-stream/token}"
+  [[ -n "${GOTG_SERVICE_URL:-}" ]] || die "no GOTG_SERVICE_URL"
+  [[ -r "$file" ]] || die "no host token at $file"
+  # From a file, not argv: argv is readable in /proc by anything in the pod.
+  curl -fsS --max-time 20 -X "$method" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' <"$file")") \
+    ${body:+-H 'Content-Type: application/json' -d "$body"} \
+    "${GOTG_SERVICE_URL%/}$path"
+}
+
+seed() {
+  local root="${1:-/mnt}" user env="${GOTG_STREAM_HOST_ENV:-}"
+  user="$(stream_user)"
+  [[ -n "$env" && -d "$env" ]] || die "GOTG_STREAM_HOST_ENV: seed runs from the stream-host image"
+  # Registered in the PVC's own store database, so the games the session builds
+  # later are ordinary Nix builds against it.
+  nix copy --no-check-sigs --to "local?root=$root" "$env"
+  mkdir -p "$root/nix/var/gotg/hosts" "$root/nix/var/nix/gcroots"
+  ln -sfn "$env" "$root$(host_root)"
+  ln -sfn "$(host_root)" "$root/nix/var/nix/gcroots/gotg-stream-host-$user"
+  # One library for every user: a game built for one is there for the next.
+  if [[ ! -f "$root/nix/var/gotg/library/flake.nix" ]]; then
+    mkdir -p "$root/nix/var/gotg/library"
+    install -m 644 "$LIBRARY_TEMPLATE/flake.nix" "$root/nix/var/gotg/library/flake.nix"
+  fi
+  wolf_config "$root/wolf" "$user"
+  sweep || log "left any stale session tokens to expire: the service did not answer"
+}
+
+# A pod that restarts took its sessions with it, and their tokens with them.
+sweep() {
+  local listing name
+  listing="$(api GET /stream/sessions)" || return 1
+  while IFS= read -r name; do
+    [[ -n "$name" ]] && revoke "$name"
+  done < <(jq -r '.sessions[]' <<<"$listing")
+}
+
+revoke() {
+  api DELETE "/stream/sessions/$1" >/dev/null && log "revoked $1"
+}
+
+session() {
+  local user answer name token root
+  user="$(stream_user)"
+  root="$(host_root)"
+  answer="$(api POST /stream/sessions)" || die "the service would not start a session for $user"
+  name="$(jq -r .name <<<"$answer")"
+  token="$(jq -r .token <<<"$answer")"
+  # Wolf ends a session by killing its process group, so the revocation waits
+  # outside it, on this pid: exec keeps it the picker's, then the game's.
+  setsid -f "$self" revoke-after "$$" "$name" </dev/null >/dev/null 2>&1
+  export GOTG_STREAM_TOKEN="$token" GOTG_STREAM_USER="$user"
+  export GOTG_LIBRARY="${GOTG_LIBRARY:-/nix/var/gotg/library}"
+  export PATH="$root/bin:$PATH"
+  # The PVC's store, written by every user's pod and no daemon.
+  export NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG
+}experimental-features = nix-command flakes
+build-users-group =
+sandbox = false"
+  exec gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
+}
+
+revoke_after() {
+  local pid="$1" name="$2"
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 5
+  done
+  revoke "$name"
+}
+
+ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/serverinfo"; }
+
+# Registered as the user, not the shared `stream` principal: this pod is one
+# person's, and the registry shows a user's hosts to that user alone.
+beat() {
+  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body
+  [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for Moonlight"
+  body="$(jq -nc --arg name "$name" --arg backend "$RUNNER" --arg address "$GOTG_STREAM_ADDRESS" \
+    --argjson port "$(stream_port)" --arg gpu "${GOTG_STREAM_GPU:-}" \
+    --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" '{$name, $backend, $address, $port, $gpu, $capacity}')"
+  trap 'api DELETE "/stream/hosts/$name" >/dev/null 2>&1 || true; exit 0' TERM INT
+  while :; do
+    if ! ready; then
+      log "Wolf is not answering on $(stream_port); not registering"
+    elif ! api POST /stream/hosts "$body" >/dev/null; then
+      log "the registry missed a heartbeat"
+    fi
+    sleep "${GOTG_STREAM_HEARTBEAT:-60}" &
+    wait $!
+  done
+}
+
+case "${1:-}" in
+  -h | --help | "") usage ;;
+  seed) seed "${2:-}" ;;
+  wolf) wolf_run ;;
+  session) session ;;
+  sweep) sweep ;;
+  revoke-after) revoke_after "${2:?}" "${3:?}" ;;
+  inputs) inputs ;;
+  beat) beat ;;
+  ready) ready ;;
+  pair) pair "${2:-}" ;;
+  clients) clients ;;
+  wolf-config) wolf_config "${2:?wolf-config <dir>}" "$(stream_user)" ;;
+  ports) slot_ports "${2:-${GOTG_STREAM_SLOT:-0}}" ;;
+  *) die "unknown command: $1 (--help)" ;;
+esac
