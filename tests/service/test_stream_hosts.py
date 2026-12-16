@@ -47,6 +47,8 @@ def people(tmp_path):
     alice_deck = tokens.claim(tokens.mint_invite("alice-deck"))[1]
     alice_pc = tokens.claim(tokens.mint_invite("alice-pc"))[1]
     bob = tokens.claim(tokens.mint_invite("bob-pc"))[1]
+    tokens.grant("alice", "stream")
+    tokens.grant("bob", "stream")
     return tokens, {"alice-deck": alice_deck, "alice-pc": alice_pc, "bob": bob}
 
 
@@ -198,8 +200,10 @@ def test_the_service_tokens_do_not_stream(hosts):
         assert send(f"{server.url}/stream/hosts", token="lib-token")[0] == 403
 
 
-def test_legacy_streams_as_the_legacy_user(hosts):
-    with serve(Config(token="client-token", legacy_user="daniel"), hosts=hosts) as server:
+def test_legacy_streams_as_the_legacy_user(hosts, tmp_path):
+    tokens = TokenStore(db=tmp_path / "legacy.db")
+    tokens.grant("daniel", "stream")
+    with serve(Config(token="client-token", legacy_user="daniel"), hosts=hosts, token_store=tokens) as server:
         record = json.loads(post(server.url, DESK, "client-token")[2])
         assert record["owner"] == "daniel"
 

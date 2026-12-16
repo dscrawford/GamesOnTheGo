@@ -5,6 +5,10 @@ import { ago, hostAddress, hostGroups, moonlightUrl } from "../model.js";
 export async function hosts(root) {
   const data = await api.streamHosts();
   root.replaceChildren(h("h1", {}, "Stream"));
+  if (data === false) {
+    root.append(h("div", { class: "banner" }, "Streaming is not open to your account yet."));
+    return;
+  }
   if (!data) {
     root.append(h("div", { class: "banner" }, "This service keeps no stream hosts."));
     return;

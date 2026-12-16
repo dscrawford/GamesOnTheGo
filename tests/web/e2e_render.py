@@ -111,6 +111,9 @@ with sync_playwright() as p:
     page.goto(f"{base}/auth/login?as=carol&next=/ui/%23/stream")
     expect(page.locator("#no-mine")).to_contain_text("gotg stream host")
     page.screenshot(path=out / "7-stream-empty.png")
+    page.goto(f"{base}/auth/login?as=dave&next=/ui/%23/stream")
+    expect(page.locator(".banner")).to_contain_text("not open to your account")
+    page.screenshot(path=out / "8-stream-ungranted.png")
     browser.close()
 
 server.shutdown()

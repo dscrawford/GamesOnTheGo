@@ -35,7 +35,7 @@
  *  Stream hosts (docs/streaming-plan.md, wire format v1; the registry owns it):
  *  GET /stream/hosts -> {version:1, heartbeat, hosts:[{name, backend, address, port, gpu,
  *    capacity, owner, shared, registered_at, last_seen, expires_at}]}: the caller's own, then
- *    the shared (cluster) ones. 503 without a store. The browser player is /stream/play/<name>.
+ *    the shared (cluster) ones. 503 without a store, 403 without the stream grant. The browser player is /stream/play/<name>.
  *
  *  Admin (existing): GET /admin/info {public_url}; GET /admin/invites
  *    {invites:[{name,user,created_at,expires_at}]}; POST /admin/invites
@@ -193,9 +193,10 @@ export const ports = (platform, id) =>
   });
 export const portUrl = (output) => `${BASE}/ports/${encodeURIComponent(output)}/file`;
 
-/** The stream hosts this user may point Moonlight at; null when the service keeps none. */
+/** The stream hosts this user may point Moonlight at; null when the service keeps none, false when the user may not stream. */
 export const streamHosts = () =>
   call("/stream/hosts").catch((e) => {
+    if (e.status === 403) return false;
     if (e.status === 404 || e.status === 503) return null;
     throw e;
   });

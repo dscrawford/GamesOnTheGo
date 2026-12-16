@@ -67,6 +67,10 @@ PORTS = [
 ]
 
 
+# Who the owner has not given the stream grant: /stream answers them 403.
+UNGRANTED = frozenset({"dave"})
+
+
 def host(owner, name, backend, address, gpu="", capacity=1, port=47989, seen=10):
     """A record as GET /stream/hosts answers it (wire format v1, docs/streaming-plan.md)."""
     now = int(time.time())
@@ -171,9 +175,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(401, {"error": "sign in"})
         admin = who == "admin"
         if path == "/auth/whoami":
-            return self._json(200, {"name": who, "user": who, "admin": admin})
+            return self._json(200, {"name": who, "user": who, "admin": admin, "stream": who not in UNGRANTED})
         if path == "/saves":
             return self._json(200, {"version": 1, "saves": self._save_list()})
+        if path == "/stream/hosts" and who in UNGRANTED:
+            return self._json(403, {"error": f"{who} may not stream"})
         if path == "/stream/hosts":
             # The registry's rule: the caller's own hosts, then the shared ones, each by name.
             mine = sorted((x for x in self.state.hosts if x["owner"] == who), key=lambda x: x["name"])

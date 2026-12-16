@@ -31,6 +31,8 @@ class StreamSessionRoutes:
         if user is None:
             self._problem(403, "this token belongs to nobody the store knows")
             return
+        if not self._granted_stream(user):
+            return
         if len(segments) == 1 and self.command in ("GET", "HEAD"):
             self._json(200, {"sessions": self.token_store.stream_sessions(user)})
         elif len(segments) == 1 and self.command == "POST":

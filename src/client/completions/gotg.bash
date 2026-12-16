@@ -124,11 +124,12 @@ _gotg() {
             ;;
         admin)
             case $COMP_CWORD in
-                2) mapfile -t COMPREPLY < <(compgen -W "invite tokens revoke import scan art logs" -- "$cur") ;;
+                2) mapfile -t COMPREPLY < <(compgen -W "invite tokens revoke stream import scan art logs" -- "$cur") ;;
                 3)
                     case "$sub" in
                         art) mapfile -t COMPREPLY < <(compgen -W "warm status search set miss show forget" -- "$cur") ;;
                         logs) mapfile -t COMPREPLY < <(compgen -W "get rm" -- "$cur") ;;
+                        stream) mapfile -t COMPREPLY < <(compgen -W "grant revoke list" -- "$cur") ;;
                         invite) mapfile -t COMPREPLY < <(compgen -W "--ttl --user" -- "$cur") ;;
                         scan) mapfile -t COMPREPLY < <(compgen -W "--since --all --json" -- "$cur") ;;
                         import) mapfile -t COMPREPLY < <(compgen -W "--follow --timeout" -- "$cur") ;;

@@ -5,7 +5,9 @@
     DELETE /stream/hosts/<name>    the caller's own host, gone now rather than in three beats
 
 The owner is the token's user, never the body's: nobody can register or see
-another person's machine. The wire format is the contract the picker and the
+another person's machine. A user acts here only with the owner's `stream`
+grant (`gotg admin stream grant <user>`); the cluster's `stream` token is
+not a user and needs none. The wire format is the contract the picker and the
 web UI read; change it only on purpose.
 """
 
@@ -31,7 +33,18 @@ class StreamRoutes:
             # wrong guess files one person's host under another.
             self._problem(503, "this deployment cannot tell whose host this is")
             return None
-        return self._saves_user(principal)
+        user = self._saves_user(principal)
+        return user if self._granted_stream(user) else None
+
+    def _granted_stream(self, user: str) -> bool:
+        """Whether `user` holds the stream grant; when not, the refusal has been sent."""
+        if self.token_store is None:
+            self._problem(503, "this deployment holds no grants, so it streams for nobody")
+            return False
+        if not self.token_store.has_grant(user, "stream"):
+            self._problem(403, f"{user} may not stream: the owner grants it with `gotg admin stream grant {user}`")
+            return False
+        return True
 
     def _stream(self, rest: str, body: bytes | None, principal: str) -> None:
         if self.hosts is None:

@@ -8,7 +8,13 @@ load helper
 setup() {
   setup_env
   start_saves_service
-  write_api_config
+  # A person's own token, and the owner's stream grant for that person.
+  local code
+  code="$(GOTG_ADMIN_TOKEN=admin-token "$GOTG_BIN" admin invite dan-pc 2>/dev/null | grep -o 'gotgi_[A-Za-z0-9_-]*' | head -1)"
+  export DAN_TOKEN
+  DAN_TOKEN="$(curl -fsS -X POST "$GOTG_SERVICE_URL/claim" -d "{\"code\": \"$code\"}" | jq -r .token)"
+  write_api_config "$DAN_TOKEN"
+  admin stream grant dan
   # Recorders for every tool `stream host` would really run.
   export GOTG_SYSTEMCTL="$TEST_TMP/systemctl" GOTG_IP="$TEST_TMP/ip" GOTG_LSPCI="$TEST_TMP/lspci"
   printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n' "$TEST_TMP" >"$GOTG_SYSTEMCTL"
@@ -20,8 +26,12 @@ setup() {
 
 teardown() { stop_saves_service; }
 
+admin() {
+  GOTG_ADMIN_TOKEN="admin-token" "$GOTG_BIN" admin "$@"
+}
+
 hosts_json() {
-  curl -fsS -H "Authorization: Bearer ${1:-test-token}" "$GOTG_SERVICE_URL/stream/hosts"
+  curl -fsS -H "Authorization: Bearer ${1:-$DAN_TOKEN}" "$GOTG_SERVICE_URL/stream/hosts"
 }
 
 @test "stream host registers this machine with what it found, and starts both units" {
@@ -97,4 +107,27 @@ hosts_json() {
   gotg stream hosts
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"gotg login"* ]]
+}
+
+@test "without the stream grant, stream host says who can give it and starts nothing" {
+  admin stream revoke dan
+  gotg stream host --name desk
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"gotg admin stream grant dan"* ]]
+  [ ! -e "$TEST_TMP/systemctl.log" ]
+}
+
+@test "admin stream grants, lists and revokes, and says when nothing changed" {
+  run --separate-stderr admin stream list
+  [ "$status" -eq 0 ]
+  [ "$(tail -n +2 <<<"$output" | awk '{print $1}')" = dan ]
+  run --separate-stderr admin stream grant dan
+  [[ "$stderr" == *"already held"* ]]
+  run --separate-stderr admin stream revoke dan
+  [[ "$stderr" == *"no longer streams"* ]]
+  run --separate-stderr admin stream list
+  [ "$(tail -n +2 <<<"$output")" = "" ]
+  run --separate-stderr admin stream grant legacy
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"not a usable user name"* ]]
 }
