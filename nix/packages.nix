@@ -131,6 +131,11 @@ envs
   # is the same gotg-proxy (sign-in is configuration, docs/web-app.md), named
   # for what a web deployment calls it.
   gotg-web = pkgs.callPackage ./gotg-web.nix { frontend = ../src/gotg/service/static; };
+
+  # The browser client's end on a stream host: moonlight-web-stream on loopback
+  # and the gate the service relays to (docs/streaming-plan.md, "Browser client").
+  moonlight-web-stream = pkgs.callPackage ./moonlight-web-stream.nix { };
+  gotg-stream-bridge = pkgs.callPackage ../src/bridge { inherit moonlight-web-stream; };
   gotg-service = gotg-proxy;
   # The browser player's emulators, trimmed to the cores play_systems.json maps.
   emulatorjs = pkgs.callPackage ./emulatorjs.nix { };

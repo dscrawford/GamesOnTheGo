@@ -1,0 +1,173 @@
+"""`/stream/play`: the browser client's page, its signalling relay and the gate's questions.
+
+    GET    /stream/play/<host>                    the page (before authentication; static)
+    POST   /stream/play/<host>/webrtc             an SDP offer, relayed to the host's gate
+    DELETE /stream/play/<host>/webrtc/<id>        the stream stopped, relayed
+    GET    /stream/play/-/ticket                  the gate asks whether a ticket is good
+    GET    /stream/play/<host>/reach              whether this service reaches the host's gate
+
+Only the caller's own hosts are reachable: the registry's lookup, with its owner, is
+the whole of the authorisation. stream_play_page.py says why the relay carries tickets.
+"""
+
+from __future__ import annotations
+
+import time
+import urllib.error
+import urllib.request
+
+from .._http import NO_REDIRECT_OPENER
+from ..hosts import NAME_RE, SHARED_OWNER
+from . import stream_play_page as play
+
+# A POST waits for the bridge to launch the app on the host and gather its ICE
+# candidates, which takes seconds; the rest are quick.
+RELAY_TIMEOUT = 30
+REACH_TIMEOUT = 3
+
+# No PATCH: the page sends its offer with every ICE candidate in it, so nothing trickles.
+SDP_TYPES = {"POST": "application/sdp", "DELETE": ""}
+
+
+class StreamPlayRoutes:
+    def _serve_stream_play_page(self, clean: str) -> bool:
+        """The page and its files, before authentication. Whether it answered."""
+        if self.listener == "admin" or self.command not in ("GET", "HEAD") or not clean.startswith("stream/play/"):
+            return False
+        found = play.page_for(clean)
+        if found is None:
+            return False
+        self.close_connection = True
+        body, content_type = found
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", play.POLICY)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
+
+    def _stream_play(self, rest: str, body: bytes | None, principal: str) -> None:
+        if self.hosts is None:
+            self._problem(503, "this service holds no stream hosts store")
+            return
+        segments = [s for s in rest.partition("?")[0].split("/") if s][1:]
+        owner = self._stream_owner(principal)
+        if owner is None:
+            return
+        if segments == ["-", "ticket"]:
+            self._stream_ticket(owner)
+        elif len(segments) == 2 and segments[1] == "reach":
+            self._stream_reach(owner, segments[0])
+        elif 2 <= len(segments) <= 3 and segments[1] == "webrtc":
+            self._stream_relay(owner, segments[0], "/".join(segments[1:]), body or b"")
+        else:
+            self._problem(404, "nothing lives there under /stream/play")
+
+    def _own_host(self, owner: str, name: str) -> dict | None:
+        """The caller's own host of that name, or None once a 404 has been sent.
+        The same 404 whether the name is somebody else's or nobody's."""
+        if NAME_RE.match(name) and owner != SHARED_OWNER:
+            for host in self.hosts.visible(owner):
+                if host["name"] == name and host["owner"] == owner:
+                    return host
+        self._problem(404, f"no host of yours named {name!r} is streaming")
+        return None
+
+    def _stream_relay(self, owner: str, name: str, path: str, body: bytes) -> None:
+        wanted = SDP_TYPES.get(self.command)
+        if wanted is None or (path == "webrtc") != (self.command == "POST"):
+            self._problem(405, "a stream starts with POST to webrtc and stops with DELETE at webrtc/<id>")
+            return
+        if path != "webrtc" and not play.STREAM_ID_RE.match(path.partition("/")[2]):
+            self._problem(400, "not a stream id")
+            return
+        if wanted and self.headers.get("Content-Type", "").split(";")[0].strip() != wanted:
+            self._problem(415, f"this wants {wanted}")
+            return
+        host = self._own_host(owner, name)
+        if host is None:
+            return
+        key = play.ticket_key(self.config.token)
+        ticket = play.issue(key, owner, name, self.command, path, body, time.time())
+        request = urllib.request.Request(
+            play.gate_url(host["address"], play.GATE_PORT, path),
+            data=body if self.command != "DELETE" else None,
+            method=self.command,
+        )
+        request.add_header("X-GOTG-Ticket", ticket)
+        if wanted:
+            request.add_header("Content-Type", wanted)
+        try:
+            with NO_REDIRECT_OPENER.open(request, timeout=RELAY_TIMEOUT) as response:  # noqa: S310
+                status, payload, headers = response.status, response.read(), response.headers
+        except urllib.error.HTTPError as error:
+            status, payload, headers = error.code, error.read(), error.headers
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            self._problem(502, _unreachable(name, host["address"], error))
+            return
+        extra = {}
+        location = (headers or {}).get("Location", "")
+        stream_id = location.rstrip("/").rpartition("/")[2]
+        if status == 201 and play.STREAM_ID_RE.match(stream_id):
+            # Relative to .../<host>/webrtc, so a path prefix survives.
+            extra["Location"] = f"webrtc/{stream_id}"
+        kind = (headers or {}).get("Content-Type", "application/octet-stream") if payload else "text/plain"
+        if kind.split(";")[0].strip() not in ("application/sdp", "application/json", "text/plain"):
+            kind = "application/octet-stream"
+        self._send(status, payload, kind, extra)
+
+    def _stream_ticket(self, owner: str) -> None:
+        """The gate asks, with its host's own token, whether a ticket is good for
+        the request it holds. Good means signed here, unexpired, for exactly that
+        request, from the owner of this very token, for a host they own."""
+        if self.command != "GET":
+            self._problem(405, "a ticket is checked with GET")
+            return
+        method, _, rest = self.headers.get("X-GOTG-Request", "").partition(" ")
+        path, _, digest = rest.partition(" ")
+        found = play.verify(
+            play.ticket_key(self.config.token),
+            self.headers.get("X-GOTG-Ticket", ""),
+            method,
+            path,
+            digest,
+            time.time(),
+        )
+        if found is None or found["user"] != owner or not NAME_RE.match(str(found["host"])):
+            self._problem(403, "not a ticket for this host's owner")
+            return
+        if not any(h["name"] == found["host"] and h["owner"] == owner for h in self.hosts.visible(owner)):
+            self._problem(403, "not a ticket for this host's owner")
+            return
+        self._json(200, found)
+
+    def _stream_reach(self, owner: str, name: str) -> None:
+        """Whether the gate on this host answers from here, said plainly."""
+        host = self._own_host(owner, name)
+        if host is None:
+            return
+        url = play.gate_url(host["address"], play.GATE_PORT, "healthz")
+        try:
+            with NO_REDIRECT_OPENER.open(url, timeout=REACH_TIMEOUT) as response:  # noqa: S310
+                ok = response.status == 200 and response.read(64).startswith(b"gotg-stream-bridge")
+            error = "" if ok else "something else answers on that port"
+        except urllib.error.HTTPError as failure:
+            failure.close()
+            ok, error = False, f"it answered {failure.code}"
+        except (urllib.error.URLError, OSError, ValueError) as failure:
+            ok, error = False, _unreachable(name, host["address"], failure)
+        self._json(200, {"reachable": ok, "address": host["address"], "port": play.GATE_PORT, "error": error})
+
+
+def _unreachable(name: str, address: str, error: object) -> str:
+    reason = getattr(error, "reason", error)
+    return (
+        f"the bridge on {name} ({address}:{play.GATE_PORT}) did not answer ({reason}): "
+        f"is gotg-stream-bridge running there, and is TCP {play.GATE_PORT} open in its firewall?"
+    )

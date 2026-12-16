@@ -1,0 +1,339 @@
+"""gotg-stream-bridge: the browser client's end on a stream host.
+
+    gotg-stream-bridge serve    moonlight-web-stream on loopback, and the gate in front of it
+    gotg-stream-bridge pair     pair the bridge with this host's Sunshine (a PIN, entered here)
+    gotg-stream-bridge check    whether the GOTG service reaches this gate, said plainly
+
+The gate is the only thing listening on the network (TCP 48100). It passes on the
+WebRTC signalling the service relays for this host's owner, and nothing else: no
+pairing, no hosts, no users. A request counts only if the service, asked with this
+host's own token, says its ticket is good. docs/streaming-plan.md, "Browser client".
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+GATE_PORT = 48100
+BRIDGE_PORT = 48101
+UDP_PORTS = (48110, 48119)
+MAX_BODY = 64 * 1024
+# The bridge's one user: a personal host has one owner, and the gate has already
+# decided it is them.
+BRIDGE_USER = "gotg"
+APP_TITLE = "GOTG"
+STREAM_PATH_RE = re.compile(r"^/webrtc(/[0-9]{1,10})?$")
+SDP_TYPES = {"POST": "application/sdp", "DELETE": ""}
+# A POST waits for Sunshine to start the app; the bridge answers once it has.
+BRIDGE_TIMEOUT = 25
+ASK_TIMEOUT = 5
+
+
+def config_dir() -> Path:
+    if os.environ.get("GOTG_CONFIG_DIR"):
+        return Path(os.environ["GOTG_CONFIG_DIR"])
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gotg"
+
+
+def state_dir() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
+    return Path(os.environ.get("GOTG_BRIDGE_STATE", Path(base) / "gotg" / "bridge"))
+
+
+def read_api(path: Path) -> tuple[str, str]:
+    """`(service url, this host's token)` from the client's api.json."""
+    try:
+        api = json.loads(path.read_text())
+        return api["url"].rstrip("/"), api["token"]
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        sys.exit(f"gotg-stream-bridge: no service url and token in {path}; run `gotg login` first")
+
+
+def default_name(hostname: str) -> str:
+    """The name `gotg stream host` registers when it is given none (cmd-stream.sh)."""
+    name = re.sub(r"[^a-z0-9_-]", "-", hostname.split(".")[0].lower())[:32]
+    return name or "gotg"
+
+
+def host_name(explicit: str | None) -> str:
+    if explicit:
+        return explicit
+    try:
+        return json.loads((config_dir() / "stream.json").read_text())["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return default_name(socket.gethostname())
+
+
+def with_session_attrs(sdp: str, attrs: dict[str, str]) -> str:
+    """The offer with these session-level `a=` lines set, replacing any it had.
+
+    The page never picks the bridge's host or app: those are this machine's to say.
+    """
+    newline = "\r\n" if "\r\n" in sdp else "\n"
+    lines = [line for line in sdp.split(newline) if not any(line.startswith(f"a={k}:") for k in attrs)]
+    first_media = next((i for i, line in enumerate(lines) if line.startswith("m=")), len(lines))
+    added = [f"a={k}:{v}" for k, v in attrs.items()]
+    return newline.join(lines[:first_media] + added + lines[first_media:])
+
+
+def first_ndjson(body: bytes) -> object:
+    """The bridge streams some answers as JSON lines; the first is the whole of what we read."""
+    return json.loads(body.split(b"\n", 1)[0] or b"null")
+
+
+def pick_app(apps: list[dict]) -> int | None:
+    """The GOTG session if this host has one, else its first app."""
+    for app in apps:
+        if app.get("title") == APP_TITLE:
+            return app["app_id"]
+    return apps[0]["app_id"] if apps else None
+
+
+class Bridge:
+    """moonlight-web-stream's HTTP API, on loopback, as the bridge's one user."""
+
+    def __init__(self, port: int = BRIDGE_PORT):
+        self.base = f"http://127.0.0.1:{port}/api"
+
+    def call(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None, timeout=10):
+        request = urllib.request.Request(self.base + path, data=body, method=method)
+        request.add_header("X-Forwarded-User", BRIDGE_USER)
+        for key, value in (headers or {}).items():
+            request.add_header(key, value)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+                return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(), error.headers
+
+    def paired_host(self) -> int | None:
+        status, body, _ = self.call("GET", "/hosts")
+        if status != 200:
+            return None
+        hosts = (first_ndjson(body) or {}).get("hosts", [])
+        return next((h["host_id"] for h in hosts if h.get("paired") == "Paired"), None)
+
+    def app_for(self, host_id: int) -> int | None:
+        status, body, _ = self.call("GET", f"/apps?host_id={host_id}")
+        return pick_app(json.loads(body).get("apps", [])) if status == 200 else None
+
+
+class Gate(BaseHTTPRequestHandler):
+    server_version = "gotg-stream-bridge"
+    name: str
+    service: str
+    token: str
+    bridge: Bridge
+
+    def log_message(self, format, *args):  # noqa: A002
+        sys.stderr.write(f"gate: {self.address_string()} {format % args}\n")
+
+    def _plain(self, code: int, text: str) -> None:
+        body = (text + "\n").encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):  # noqa: N802
+        if self.path == "/healthz":
+            self._plain(200, f"gotg-stream-bridge {self.name}")
+        else:
+            self._plain(404, "the gate answers the service's stream requests only")
+
+    def do_POST(self):  # noqa: N802
+        self._signal()
+
+    do_DELETE = do_POST
+
+    def _signal(self) -> None:
+        path = self.path
+        if not STREAM_PATH_RE.match(path) or (path == "/webrtc") != (self.command == "POST"):
+            self._plain(404, "the gate answers the service's stream requests only")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 <= length <= MAX_BODY:
+            self._plain(413, "too big for a stream request")
+            return
+        body = self.rfile.read(length) if length else b""
+        refusal = self.ticket_refusal(path.lstrip("/"), body)
+        if refusal:
+            self._plain(403, refusal)
+            return
+        headers = {}
+        if SDP_TYPES[self.command]:
+            headers["Content-Type"] = SDP_TYPES[self.command]
+        if self.command == "POST":
+            host_id = self.bridge.paired_host()
+            app_id = self.bridge.app_for(host_id) if host_id is not None else None
+            if app_id is None:
+                self._plain(409, "this bridge is not paired with the host yet: run `gotg-stream-bridge pair` there")
+                return
+            attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
+            body = with_session_attrs(body.decode("utf-8", "replace"), attrs).encode()
+        status, payload, answer = self.bridge.call(
+            self.command,
+            "/host/stream" + path,
+            body if self.command != "DELETE" else None,
+            headers,
+            timeout=BRIDGE_TIMEOUT,
+        )
+        self.send_response(status)
+        location = answer.get("Location", "") if answer else ""
+        if status == 201 and location:
+            self.send_header("Location", "/webrtc/" + location.rstrip("/").rpartition("/")[2])
+        self.send_header("Content-Type", (answer.get("Content-Type") if answer else None) or "text/plain")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def ticket_refusal(self, path: str, body: bytes) -> str:
+        """Why the service says no to this request's ticket, or "" when it says yes."""
+        request = urllib.request.Request(f"{self.service}/stream/play/-/ticket")
+        request.add_header("Authorization", f"Bearer {self.token}")
+        request.add_header("X-GOTG-Ticket", self.headers.get("X-GOTG-Ticket", ""))
+        request.add_header("X-GOTG-Request", f"{self.command} {path} {hashlib.sha256(body).hexdigest()}")
+        try:
+            with urllib.request.urlopen(request, timeout=ASK_TIMEOUT) as response:  # noqa: S310
+                said = json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            error.close()
+            return "the service did not vouch for this request"
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            return f"the service could not be asked about this request ({error})"
+        if said.get("host") != self.name:
+            return f"that ticket is for {said.get('host')!r}, not this host"
+        return ""
+
+
+def bridge_config(udp: tuple[int, int]) -> dict:
+    """moonlight-web-stream's config: loopback only, header auth, no STUN off the LAN."""
+    return {
+        "web_server": {
+            "bind_address": f"127.0.0.1:{BRIDGE_PORT}",
+            "first_login_create_admin": False,
+            "first_login_assign_global_hosts": False,
+            "forwarded_header": {"username_header": "X-Forwarded-User", "auto_create_missing_user": True},
+        },
+        "webrtc": {
+            "ice_servers": [],
+            "port_range": {"min": udp[0], "max": udp[1]},
+            "include_loopback_candidates": False,
+        },
+    }
+
+
+def serve(args) -> None:
+    url, token = read_api(Path(os.environ.get("GOTG_API_FILE") or config_dir() / "api.json"))
+    name = host_name(args.name)
+    state = state_dir()
+    (state / "server").mkdir(parents=True, exist_ok=True)
+    (state / "static").mkdir(exist_ok=True)
+    (state / "server" / "config.json").write_text(json.dumps(bridge_config(UDP_PORTS), indent=2))
+    web_server = os.environ.get("GOTG_WEB_SERVER") or shutil.which("web-server") or "web-server"
+    child = subprocess.Popen([web_server], cwd=state)
+    Gate.name, Gate.service, Gate.token, Gate.bridge = name, url, token, Bridge()
+    server = ThreadingHTTPServer(("", args.port), Gate)
+    print(f"gotg-stream-bridge: {name} is ready for the browser on TCP {args.port}", file=sys.stderr)
+    threading.Thread(target=lambda: check(args, quiet_ok=True), daemon=True).start()
+    try:
+        server.serve_forever()
+    finally:
+        child.terminate()
+
+
+def pair(args) -> None:
+    bridge = Bridge()
+    status, body, _ = bridge.call("GET", "/hosts")
+    if status != 200:
+        sys.exit("gotg-stream-bridge: the bridge is not running here; start `gotg-stream-bridge serve` first")
+    hosts = (first_ndjson(body) or {}).get("hosts", [])
+    if any(h.get("paired") == "Paired" for h in hosts):
+        print("gotg-stream-bridge: already paired with this host's Sunshine")
+        return
+    if hosts:
+        host_id = hosts[0]["host_id"]
+    else:
+        status, body, _ = bridge.call(
+            "POST", "/host", json.dumps({"address": "127.0.0.1"}).encode(), {"Content-Type": "application/json"}
+        )
+        if status != 200:
+            sys.exit(f"gotg-stream-bridge: the bridge could not reach Sunshine on this machine ({status})")
+        host_id = json.loads(body)["host"]["host_id"]
+    # The answer is two JSON lines: the PIN now, the outcome once it is entered.
+    request = urllib.request.Request(
+        bridge.base + "/pair", data=json.dumps({"host_id": host_id}).encode(), method="POST"
+    )
+    request.add_header("X-Forwarded-User", BRIDGE_USER)
+    request.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
+        first = json.loads(response.readline() or b"null")
+        if not isinstance(first, dict) or "Pin" not in first:
+            sys.exit(f"gotg-stream-bridge: the bridge could not start pairing ({first})")
+        print(f"Enter PIN {first['Pin']} in Sunshine (https://localhost:47990, PIN tab) on this machine.")
+        outcome = json.loads(response.readline() or b"null")
+    if not (isinstance(outcome, dict) and "Paired" in outcome):
+        sys.exit("gotg-stream-bridge: pairing failed; run it again")
+    print("gotg-stream-bridge: paired. Your browser can play this host now.")
+
+
+def check(args, quiet_ok: bool = False) -> int:
+    url, token = read_api(Path(os.environ.get("GOTG_API_FILE") or config_dir() / "api.json"))
+    name = host_name(args.name)
+    request = urllib.request.Request(f"{url}/stream/play/{urllib.parse.quote(name)}/reach")
+    request.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
+            said = json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        print(f"gotg-stream-bridge: the service would not check {name}: {error.read().decode(errors='replace')}")
+        return 1
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        print(f"gotg-stream-bridge: the service at {url} did not answer ({error})")
+        return 1
+    if said.get("reachable"):
+        if not quiet_ok:
+            print(f"gotg-stream-bridge: the service reaches {name} at {said['address']}:{said['port']}")
+        return 0
+    print(f"gotg-stream-bridge: browsers cannot play {name} yet: {said.get('error')}", file=sys.stderr)
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="gotg-stream-bridge", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    for command in ("serve", "pair", "check"):
+        each = sub.add_parser(command)
+        each.add_argument("--name", help="the name this host is registered as (default: what gotg stream host used)")
+        if command == "serve":
+            each.add_argument("--port", type=int, default=GATE_PORT)
+    args = parser.parse_args(argv)
+    if args.command == "serve":
+        serve(args)
+        return 0
+    if args.command == "pair":
+        pair(args)
+        return 0
+    return check(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
