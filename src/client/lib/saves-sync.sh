@@ -53,14 +53,23 @@ saves_lock_path() { printf '%s/locks/saves-%s.lock' "$GOTG_STATE_DIR" "$1"; }
 #   2  the service has moved on; SAVES_PUSH_HEAD is its head
 #   3  nothing here to push
 #   4  nothing changed since the last push
+#   5  refused: a symlink in the way (SAVES_PUSH_LINKS says which)
+# Settings with no save among them are 3.
 # shellcheck disable=SC2034
 SAVES_PUSH_HEAD=""
 SAVES_PUSH_GENERATION=""
+SAVES_PUSH_LINKS=""
 saves_push_try() {
-  local attr="$1" force="${2:-}" bundle hash meta rc=0
-  SAVES_PUSH_HEAD="" SAVES_PUSH_GENERATION=""
+  local attr="$1" force="${2:-}" bundle hash meta rc=0 links=()
+  SAVES_PUSH_HEAD="" SAVES_PUSH_GENERATION="" SAVES_PUSH_LINKS=""
+  mapfile -t links < <(saves_links "$attr")
+  if [[ ${#links[@]} -gt 0 ]]; then
+    SAVES_PUSH_LINKS="$(saves_links_say "$attr" "${links[@]}")"
+    return 5
+  fi
   bundle="$(saves_tmp)/push-$attr.tar.zst"
   saves_bundle "$attr" "$bundle" || return 3
+  saves_has_save "$attr" || return 3
   hash="$(saves_hash "$bundle")"
   # Identical bytes hash the same, so a machine that has already pushed does
   # nothing — cheap enough to run after every session and during one.
@@ -89,6 +98,21 @@ saves_say_both_moved() {
      what is here; reconcile with: gotg saves status"
 }
 
+# Said as an error, without ending the sync or the watch it happens in.
+saves_error() { printf '%serror:%s %s\n' "$C_ERROR" "$C_RESET" "$*" >&2; }
+
+# Nothing to push, and why: no file at all, or only the ones riding along.
+saves_say_nothing() {
+  local attr="$1" manifest
+  if [[ -z "$(saves_members "$attr")" ]]; then
+    log "$attr: no saves here to push"
+    return 0
+  fi
+  manifest="$(saves_manifest "$attr")"
+  warn "$attr: only settings here, not one save; nothing was pushed.
+     No file matches: $(jq -r '.saves | join(", ")' <<<"$manifest")"
+}
+
 # A push, said; its status is saves_push_try's.
 saves_push_say() {
   local rc=0
@@ -97,6 +121,8 @@ saves_push_say() {
     0) log "$1: pushed generation $SAVES_PUSH_GENERATION" ;;
     1) warn "$1: could not push the saves; they are kept here for the next try" ;;
     2) saves_say_both_moved "$1" ;;
+    3) saves_say_nothing "$1" ;;
+    5) saves_error "$SAVES_PUSH_LINKS" ;;
   esac
   return "$rc"
 }
@@ -112,7 +138,14 @@ saves_sync_one() {
 }
 
 saves_sync_one_locked() {
-  local attr="$1" mode="${2:-both}" check state rc=0
+  local attr="$1" mode="${2:-both}" check state rc=0 links=()
+  # Before comparing: behind a link "same" can mean neither side has the save,
+  # and a pull would write through it.
+  mapfile -t links < <(saves_links "$attr")
+  if [[ ${#links[@]} -gt 0 ]]; then
+    saves_error "$(saves_links_say "$attr" "${links[@]}")"
+    return 1
+  fi
   check="$(saves_check_one "$attr")" || {
     warn "$attr: could not look at the saves here; not synced"
     return 0
@@ -135,23 +168,24 @@ saves_sync_one_locked() {
 # the watcher meet.
 saves_cmd_sync() {
   config_load
-  local want="" mode="both" arg
+  local want="" variant="" mode="both" arg
   for arg in "$@"; do
     case "$arg" in
       --push-only) mode="push" ;;
-      *) want="$arg" ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
   saves_have_remote || {
     log "no service configured; nothing to sync with"
     return 0
   }
-  local attrs=() attr
-  mapfile -t attrs < <(saves_resolve "$want")
+  local attrs=() attr rc=0
+  mapfile -t attrs < <(saves_resolve "$want" "$variant")
   for attr in "${attrs[@]}"; do
     # A subshell: a die stops this environment's sync, not the next one's.
-    (saves_sync_one "$attr" "$mode") || true
+    (saves_sync_one "$attr" "$mode") || rc=1
   done
+  return "$rc"
 }
 
 # On the way into a game. Divergence is left to `gotg saves status`; a launch
@@ -160,6 +194,7 @@ saves_sync_auto() {
   local attr="$1"
   saves_have_remote || return 0
   [[ -f "$(env_saves_manifest "$attr")" ]] || return 0
+  attr="$(saves_owner "$attr")"
   saves_sync_one "$attr" both
 }
 
@@ -179,6 +214,7 @@ saves_cmd_watch() {
   config_load
   [[ -f "$(env_saves_manifest "$attr")" ]] || return 0
   saves_have_remote || return 0
+  attr="$(saves_owner "$attr")"
 
   local poll quiet every born
   poll="$(saves_watch_ms GOTG_SAVES_WATCH_POLL_MS 10000)"
@@ -214,6 +250,7 @@ saves_cmd_watch() {
     fi
   done
   saves_watch_tick "$attr" "$(saves_signature "$attr")"
+  ((SAVES_WATCH_REFUSED == 0))
 }
 
 # A push, unless the files are as they were at the last push that went
@@ -221,6 +258,7 @@ saves_cmd_watch() {
 # divergence is said once per change rather than every ten minutes. Push
 # only: the files under a running game are the emulator's to write.
 SAVES_WATCH_PUSHED_SIG=""
+SAVES_WATCH_REFUSED=0
 saves_watch_tick() {
   local attr="$1" sig="$2" rc=0
   [[ "$sig" != "$SAVES_WATCH_PUSHED_SIG" ]] || return 0
@@ -229,6 +267,7 @@ saves_watch_tick() {
   (with_lock "$(saves_lock_path "$attr")" 30 "$attr: another sync has its saves; later" \
     saves_push_say "$attr") || rc=$?
   ((rc == 1)) || SAVES_WATCH_PUSHED_SIG="$sig"
+  SAVES_WATCH_REFUSED=$((rc == 5))
 }
 
 # Detached: setsid takes it out of the game's process group, so Steam

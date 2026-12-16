@@ -280,6 +280,9 @@ play_prepare() {
   [[ -z "$version" ]] || log "version: $version"
 
   export GOTG_TARGET="$PLAY_TARGET" GOTG_INSTALL="$install" GOTG_ENV_STATE="$env_state"
+  # {saves}: where the save set this environment plays lives (savesOf).
+  GOTG_ENV_SAVES="$(env_state_dir "$(saves_owner "$attr")")"
+  export GOTG_ENV_SAVES
   # The overlay's `saves states` needs it to pick one game's slots in a
   # shared environment.
   export GOTG_PLAY_TARGET="$PLAY_TARGET"

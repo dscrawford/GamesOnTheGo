@@ -370,6 +370,26 @@ still works run straight out of the store.
 
 ---
 
+### 8.1 Symlinks, settings, and two environments with one save set (2026-12)
+
+GTA VI's vodka variant pushed 21 generations with no save in any of them: its saves directory
+was a hand-made symlink into the larp variant's state, `saves_member_list` takes regular files
+only, and `**` does not enter a symlinked directory. What it did bundle (settings, crash logs)
+made every push look healthy.
+
+- **A symlink a `saves` glob crosses is refused, by name.** `push`, `pull`, `sync` and `watch`
+  fail on it; `status` and `check` name it (`check --json`: `here.links`). Refused rather than
+  pushed with a warning: the push without it is a generation that looks whole, and the warning is
+  a line in a log nobody reads under Steam.
+- **`saveSettings`** lists files that ride along with the saves (settings, bindings). A set where
+  only those match is "only settings here" and is not pushed (`check --json`: `here.saves`).
+- **`savesOf = "<env attr>"`** makes an environment play another's save set: `{saves}` is that
+  environment's state directory, the variant's env vars point the emulator there, and every saves
+  command (and the launch's sync and watcher) resolves the variant to the owner. Its globs must be
+  the owner's; `default.nix` refuses the evaluation otherwise.
+
+---
+
 ## 9. Conflict model
 
 The realistic failure is: played on the Deck, then on the desktop without pulling.

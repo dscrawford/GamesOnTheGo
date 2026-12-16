@@ -126,12 +126,44 @@ saves_journal_set() {
 
 # --------------------------------------------------------------- the manifest
 
+# Its own, or for an environment not built here, the manifest of one built
+# here that plays its saves (savesOf).
 saves_manifest() {
-  local attr="$1" file
+  local attr="$1" file name
   file="$(env_saves_manifest "$attr")"
+  if [[ ! -f "$file" ]]; then
+    while IFS= read -r name; do
+      [[ "$name" != "$attr" ]] || continue
+      local other
+      other="$(env_saves_manifest "$name")"
+      [[ -f "$other" ]] || continue
+      if [[ "$(jq -r '.savesOf // empty' "$other")" == "$attr" ]]; then
+        file="$other"
+        break
+      fi
+    done < <(env_built_attrs)
+  fi
   [[ -f "$file" ]] || die "$attr is not built here, so there is nothing that knows what its saves are.
      Build it with: gotg install <id>"
   cat "$file"
+}
+
+# The environment whose save set this one plays: itself, or its savesOf.
+saves_owner() {
+  local attr="$1" file owner=""
+  file="$(env_saves_manifest "$attr")"
+  [[ -f "$file" ]] && owner="$(jq -r '.savesOf // empty' "$file")"
+  if [[ -n "$owner" ]]; then
+    validate_attr "$owner"
+    printf '%s' "$owner"
+  else
+    printf '%s' "$attr"
+  fi
+}
+
+# Every glob a bundle may hold: the saves, then what rides along with them.
+saves_globs() {
+  jq -r '(.saves // []) + (.settings // []) | .[]' <<<"$1"
 }
 
 # The files a bundle would hold, relative to the state directory. Regular files
@@ -161,7 +193,7 @@ saves_members() {
   local attr="$1" manifest state globs=() excludes=() member pattern keep
   manifest="$(saves_manifest "$attr")"
   state="$(env_state_dir "$attr")"
-  mapfile -t globs < <(jq -r '.saves[]?' <<<"$manifest")
+  mapfile -t globs < <(saves_globs "$manifest")
   mapfile -t excludes < <(jq -r '.excludes[]?' <<<"$manifest")
   [[ ${#globs[@]} -gt 0 && -d "$state" ]] || return 0
   while IFS= read -r member; do
@@ -175,6 +207,92 @@ saves_members() {
     done
     ((keep)) && printf '%s\n' "$member"
   done < <(saves_member_list "$state" "${globs[@]}")
+}
+
+# Whether a path could be, or lead to, something a glob matches: compared
+# segment by segment, with ** matching whatever is left.
+saves_glob_reaches() {
+  local path="$1" glob="$2" i
+  local -a p g
+  IFS=/ read -ra p <<<"$path"
+  IFS=/ read -ra g <<<"$glob"
+  for ((i = 0; i < ${#p[@]}; i++)); do
+    ((i < ${#g[@]})) || return 1
+    [[ "${g[i]}" == "**" ]] && return 0
+    # shellcheck disable=SC2053 # glob comparison is the point
+    [[ "${p[i]}" == ${g[i]} ]] || return 1
+  done
+  return 0
+}
+
+# The symlinks a saves glob crosses: a matched entry, a directory ** would not
+# enter, or one on the way to the glob's root. saves_member_list skips them,
+# so a save set behind one was bundled as if it did not exist.
+saves_links() {
+  local attr="$1" manifest state globs=() excludes=()
+  manifest="$(saves_manifest "$attr")"
+  state="$(env_state_dir "$attr")"
+  [[ -d "$state" ]] || return 0
+  mapfile -t globs < <(saves_globs "$manifest")
+  mapfile -t excludes < <(jq -r '.excludes[]?' <<<"$manifest")
+  (
+    cd "$state" || exit 0
+    local glob seg root link pattern
+    for glob in "${globs[@]}"; do
+      root=""
+      local -a segs
+      IFS=/ read -ra segs <<<"$glob"
+      for seg in "${segs[@]}"; do
+        [[ "$seg" == *[*?[]* ]] && break
+        root="${root:+$root/}$seg"
+        if [[ -L "$root" ]]; then
+          printf '%s\n' "$root"
+          continue 2
+        fi
+      done
+      [[ -z "$root" || -d "$root" ]] || continue
+      while IFS= read -r -d '' link; do
+        link="${link#./}"
+        saves_glob_reaches "$link" "$glob" || continue
+        for pattern in "${excludes[@]}"; do
+          # shellcheck disable=SC2053 # glob comparison is the point
+          [[ "$link" == $pattern || "$link" == */$pattern ]] && continue 2
+        done
+        printf '%s\n' "$link"
+      done < <(find "${root:-.}" -mindepth 1 -type l -print0 2>/dev/null)
+    done
+  ) | LC_ALL=C sort -u
+}
+
+# Refused rather than warned: a push without them looks whole, and a warning
+# goes unread under Steam.
+saves_links_say() {
+  local attr="$1" state link out=""
+  shift
+  state="$(env_state_dir "$attr")"
+  for link in "$@"; do
+    out+="       $link -> $(readlink "$state/$link" 2>/dev/null || echo '?')"$'\n'
+  done
+  printf '%s: the saves cross a symlink, and nothing behind one is ever bundled:
+%s
+     Nothing was pushed. Put the real files there instead; for two environments
+     sharing one save set, give one savesOf the other (src/client/env).' "$attr" "${out%$'\n'}"
+}
+
+# Whether a member is a save rather than something riding along with one.
+# Without settings declared, everything a glob matches is a save.
+saves_has_save() {
+  local attr="$1" manifest globs=() member
+  manifest="$(saves_manifest "$attr")"
+  [[ "$(jq -r '.settings // [] | length' <<<"$manifest")" != "0" ]] || {
+    [[ -n "$(saves_members "$attr")" ]]
+    return
+  }
+  mapfile -t globs < <(jq -r '.saves[]?' <<<"$manifest")
+  while IFS= read -r member; do
+    saves_matches_globs "$member" "${globs[@]}" && return 0
+  done < <(saves_members "$attr")
+  return 1
 }
 
 # Refuse to bundle something enormous, naming what made it enormous. This is
@@ -270,7 +388,7 @@ saves_verify_bundle() {
      Refusing to extract it. Nothing local has been touched."
 
   local globs=()
-  mapfile -t globs < <(jq -r '.saves[]?' <<<"$manifest")
+  mapfile -t globs < <(saves_globs "$manifest")
 
   local name
   while IFS= read -r name; do

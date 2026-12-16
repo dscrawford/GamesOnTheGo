@@ -13,7 +13,8 @@ base
   ];
   env = base.env // {
     LARP_HOME = "{state}/vodka";
-    LARP_LINUX_DATA = "{state}/vodka-data";
+    # Larp's data directory, so both variants play one save set (savesOf).
+    LARP_LINUX_DATA = "{saves}/larp/data";
     LARP_LINUX_CACHE = "{state}/vodka-cache";
     WINEPREFIX = "{state}/vodka-pfx";
     LARP_UPSCALER = "dlss";
@@ -40,5 +41,5 @@ base
   };
   # The compiler belongs in the prefix vodka runs in, not larp's.
   preLaunch = builtins.replaceStrings [ "$LARP_HOME/pfx" ] [ "$WINEPREFIX" ] base.preLaunch;
-  saves = [ "vodka-data/**" ];
+  savesOf = "env-xboxseries-world_grand_theft_auto_vi-larp";
 }
