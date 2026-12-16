@@ -46,7 +46,7 @@ saves_cmd_states() {
     case "$arg" in
       --json) form="json" ;;
       --lines) form="lines" ;;
-      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
   [[ -n "$want" ]] || die "which game? usage: gotg saves states <id> [variant] [--lines|--json]"

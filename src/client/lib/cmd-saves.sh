@@ -87,12 +87,20 @@ cmd_saves() {
   esac
 }
 
+# A stray word used to replace the variant silently: the wrong environment answered.
+saves_extra_word() {
+  die "unexpected argument: $1 (saves commands take <id> [variant], or an env-… name)"
+}
+
 # A game id, or --all for every environment built here. A bare id is resolved
 # through the catalog exactly as `play` does, so the two can never disagree
 # about which environment a game belongs to. An environment that plays
 # another's save set (savesOf) resolves to that one: the set is the unit.
 saves_resolve() {
   local want="${1:-}" variant="${2:-}" self="${3:-}"
+  [[ -z "$variant" || "$want" != env-* ]] ||
+    die "$want already names an environment; drop \"$variant\", or give the game id: <id> $variant"
+  [[ -z "$variant" || "$want" != "--all" ]] || saves_extra_word "$variant"
   if [[ -z "$want" || "$want" == "--all" ]]; then
     local name
     while IFS= read -r name; do
@@ -170,8 +178,17 @@ saves_cmd_setup() {
 # cannot reach the server should still be able to say what it is holding.
 saves_cmd_status() {
   config_load
-  local attrs=() rc=0
-  mapfile -t attrs < <(saves_resolve "${1:-}" "${2:-}") || true
+  local attrs=() rc=0 want="" variant="" arg resolved
+  for arg in "$@"; do
+    case "$arg" in
+      --all) want="--all" ;;
+      -*) die "unknown option: $arg (usage: gotg saves status [<id> [variant] | --all])" ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
+    esac
+  done
+  # Outside a pipe, so a refusal stops here instead of reading as "nothing built".
+  resolved="$(saves_resolve "$want" "$variant")" || exit 1
+  [[ -z "$resolved" ]] || mapfile -t attrs <<<"$resolved"
   [[ ${#attrs[@]} -gt 0 ]] || {
     log "nothing is built here yet"
     return 0
@@ -269,7 +286,7 @@ saves_cmd_push() {
   for arg in "$@"; do
     case "$arg" in
       --force) force="force" ;;
-      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
 
@@ -326,7 +343,7 @@ saves_cmd_adopt() {
   for arg in "$@"; do
     case "$arg" in
       --yes | -y) apply="yes" ;;
-      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
 
@@ -365,7 +382,7 @@ saves_cmd_pull() {
   for arg in "$@"; do
     case "$arg" in
       --force) ;;
-      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
 
@@ -461,7 +478,7 @@ saves_cmd_check() {
   for arg in "$@"; do
     case "$arg" in
       --json) json="yes" ;;
-      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
   [[ -n "$want" ]] || die "which game? usage: gotg saves check <id> [variant] [--json]"
@@ -554,7 +571,7 @@ saves_cmd_keep() {
   for arg in "$@"; do
     case "$arg" in
       here | remote) side="$arg" ;;
-      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
   [[ -n "$want" && -n "$side" ]] || die "usage: gotg saves keep <id> [variant] here|remote"

@@ -172,7 +172,7 @@ saves_cmd_sync() {
   for arg in "$@"; do
     case "$arg" in
       --push-only) mode="push" ;;
-      *) if [[ -z "$want" ]]; then want="$arg"; else variant="$arg"; fi ;;
+      *) if [[ -z "$want" ]]; then want="$arg"; elif [[ -z "$variant" ]]; then variant="$arg"; else saves_extra_word "$arg"; fi ;;
     esac
   done
   saves_have_remote || {

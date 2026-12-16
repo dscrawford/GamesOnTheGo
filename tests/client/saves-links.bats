@@ -227,3 +227,72 @@ vodka_behind_a_link() {
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"$LARP"* ]]
 }
+
+@test "a word past <id> [variant] is refused, not taken as the variant" {
+  add_game n64 usa.zelda.z64 "rom" "Zelda"
+  fake_env_full env-n64 '["saves/**"]'
+  fake_env_full "$LARP" '["saves/**"]'
+  mkdir -p "$(state_of env-n64)/saves"
+  printf 'save' >"$(state_of env-n64)/saves/zelda.ram"
+
+  local verb
+  for verb in status push pull sync check list; do
+    gotg saves "$verb" usa.zelda larp vodka
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"unexpected argument: vodka"* ]]
+  done
+  [ "$(remote_generation env-n64)" = 0 ]
+  [ "$(remote_generation "$LARP")" = 0 ]
+}
+
+@test "a variant after an environment name is refused, not ignored" {
+  fake_env_full env-n64 '["saves/**"]'
+  mkdir -p "$(state_of env-n64)/saves"
+  printf 'save' >"$(state_of env-n64)/saves/zelda.ram"
+
+  local verb
+  for verb in status push pull; do
+    gotg saves "$verb" env-n64 vodka
+    [ "$status" -ne 0 ]
+    [[ "$stderr" == *"env-n64 already names an environment"* ]]
+  done
+  gotg saves status --all vodka
+  [ "$status" -ne 0 ]
+  [ "$(remote_generation env-n64)" = 0 ]
+
+  # The environment name alone still works, as it did.
+  gotg saves push env-n64
+  [ "$status" -eq 0 ]
+  [ "$(remote_generation env-n64)" = 1 ]
+}
+
+# The desktop on 2026-12-15: vodka generation 22 held 20 files, none under
+# saves/. After a real copy of the saves (no link), generation 23 held 15 there.
+@test "20 files with none under saves/ are not a generation; 15 saves make one" {
+  fake_env_full "$VODKA" '["vodka-data/*/saves/**"]' '["vodka-data/settings.ini", "vodka-data/bindings.ini"]'
+  local data i
+  data="$(state_of "$VODKA")/vodka-data"
+  mkdir -p "$data/7952987A/crashes" "$data/temp"
+  printf 'x' >"$data/settings.ini"
+  printf 'x' >"$data/bindings.ini"
+  for i in $(seq 1 12); do printf 'c' >"$data/7952987A/crashes/$i.log"; done
+  for i in $(seq 1 6); do printf 't' >"$data/temp/$i"; done
+  [ "$(find "$data" -type f | wc -l)" = 20 ]
+
+  gotg saves push "$VODKA"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"only settings here, not one save"* ]]
+  [ "$(remote_generation "$VODKA")" = 0 ]
+
+  mkdir -p "$data/7952987A/saves"
+  for i in $(seq 1 15); do printf 's' >"$data/7952987A/saves/$i"; done
+  gotg saves push "$VODKA"
+  [ "$status" -eq 0 ]
+  [ "$(remote_generation "$VODKA")" = 1 ]
+  local members
+  members="$(find "$SAVES_DATA_DIR" -path "*/$VODKA/*" -type f -print0 |
+    xargs -0 -n1 tar --zstd -tf 2>/dev/null | grep -v '/$')"
+  [ "$(grep -c '^vodka-data/7952987A/saves/' <<<"$members")" = 15 ]
+  # Crash logs and temp/ are not part of the set.
+  [ "$(grep -c '^vodka-data/' <<<"$members")" = 17 ]
+}
