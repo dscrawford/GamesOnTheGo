@@ -72,6 +72,7 @@ from .routes_saves import SavesRoutes
 from .routes_static import STATIC_DIR, StaticRoutes, static_file
 from .routes_stream import StreamRoutes
 from .routes_stream_play import StreamPlayRoutes
+from .routes_stream_sessions import StreamSessionRoutes
 from .token_cache import TokenCache
 
 # Introspection is an in-cluster hop on every cache miss; a wedged api pod
@@ -207,6 +208,7 @@ class Handler(
     SavesRoutes,
     PortsRoutes,
     StreamPlayRoutes,
+    StreamSessionRoutes,
     StreamRoutes,
     LogsRoutes,
     CatalogRoutes,
@@ -771,6 +773,8 @@ class Handler(
             self._ports(rest, principal)
         elif prefix == "stream" and rest.startswith("play/"):
             self._stream_play(rest, body, principal)
+        elif prefix == "stream" and rest.partition("?")[0].split("/")[0] == "sessions":
+            self._stream_sessions(rest, principal)
         elif prefix == "stream":
             self._stream(rest, body, principal)
         elif prefix == "logs":

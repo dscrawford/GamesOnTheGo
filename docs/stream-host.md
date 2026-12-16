@@ -1,0 +1,98 @@
+# Cluster host (Wolf on the GPU node)
+
+A person opens Moonlight, picks **GOTG &lt;user&gt;**, and gets a desktop of
+their own with the picker on it, run on the cluster's GPU. The plan is
+`docs/streaming-plan.md` ("Cluster host"); this is what was built and how it
+is rolled out. Manifests: KubeServer `config/GOTG/stream.yaml`.
+
+## One pod per user
+
+```
+node3 (GTX 1080 Ti), hostNetwork
+└─ gotg-stream-<user>
+   ├─ seed (init)  gotg-stream-host seed: closure → PVC /nix, Wolf config, stale tokens revoked
+   ├─ wolf         upstream Wolf (nix/wolf.nix), process runner; app "GOTG" =
+   │               gotg-stream-host session → gotg-stream-session → gotg-ui
+   ├─ inputs       Wolf's plug events → this pod's /dev/input
+   └─ beat         POST /stream/hosts every 60 s while Wolf answers
+PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/<user>/
+```
+
+- **Runner: Wolf's process runner**, chosen in `nix/wolf.nix` (image digest,
+  revision) and `src/stream-host/wolf.sh` (ports, config, API, events). The
+  Spike's verdict; swapping it touches those two files and the manifest's
+  image line.
+- **Controllers.** The process runner hands an app none of its client's
+  devices, and every pod on the node shares one kernel, so the pod's
+  `/dev/input` is an empty tmpfs. `gotg-stream-host inputs` follows Wolf's
+  `/api/v1/events` and `mknod`s exactly the nodes in its own Wolf's
+  `PlugDeviceEvent`s, removing them on unplug. Another user's pads are never
+  in this pod. One user's sessions share a pod and their seats, the living
+  room's rule.
+- **Ports.** No LoadBalancer exists here, so each user has a slot: a block of
+  ports from GameStream's 47989, 1000 apart. Slot 0 is Moonlight's default,
+  and slot n is `node3:<47989+1000n>` in Moonlight. Wolf reads every port from
+  `WOLF_*_PORT` and reports each one to the client (serverinfo `HttpsPort` and
+  `ExternalPort`, the launch reply's `sessionUrl0`, RTSP `server_port`), and
+  moonlight-common-c uses what it is told. That is from Wolf's source at
+  `1794ab4` (`state/data-structures.hpp`, `rest/endpoints.hpp`,
+  `rtsp/commands.hpp`). It has not been run yet: step 5 below is the first
+  time. `gotg-stream-host ports <slot>` lists a slot. 300-319 above each
+  slot's base are kept for the browser bridge.
+- **Session tokens.** `gotg-stream-host session` asks `POST /stream/sessions`
+  with the user's host token, which mints `<user>-stream-<id>` for that user
+  only (at most 8 live per user, 24 h). The picker gets it through
+  `GOTG_STREAM_TOKEN`. Wolf ends a session by SIGKILLing its process group,
+  so a `setsid` watcher outside the group revokes the token when the session's
+  pid is gone. `seed` revokes whatever a previous run left behind.
+- **Registry.** The pod registers **as its user**, not as the shared `stream`
+  principal: a per-user pod is that person's host, and the registry shows a
+  user's hosts to that user alone. The route is unchanged.
+- **Pairing.** Wolf's PIN prompt is a log line with a secret in it, so nobody
+  without log or pod access can pair. Pair from the pod:
+  `kubectl exec deploy/gotg-stream-<user> -c inputs -- gotg-stream-host pair <PIN>`.
+  Pairing through GOTG (a PIN the service issues) is not built yet.
+- **Library and store.** One GOTG library flake on the PVC
+  (`/nix/var/gotg/library`, from `templates/library`), and one Nix store that
+  every pod writes without a daemon. A game one person built is there for the
+  next.
+
+## Rollout
+
+Each step stops on failure. Do not fall back to one shared pod.
+
+1. **Service.** `/stream/sessions` ships in `web-image` (gotg-api). Pin it in
+   `api.yaml` as usual.
+2. **Image.** `nix build .#stream-host-image`, push it as `gotg-stream-host`,
+   and put its digest in `stream.yaml` (three places).
+3. **node3's firewall** (NixOS host config): slot 0 is TCP 47984, 47989 and
+   48010, and UDP 47999, 48100 and 48200. Add 1000 for each slot in use.
+   Check node3's free disk first: Wolf's image is several GB, and node3 has
+   evicted pods for ephemeral storage before.
+4. **Host token** for the user: `gotg admin invite <user>-wolf --user <user>`,
+   claimed into Secret `gotg-stream-<user>` (command in `stream.yaml`).
+5. **Scale to 1**, then check the moved ports first:
+   `curl http://192.168.0.6:47989/serverinfo` (slot 0), and for a second user,
+   their slot's port. If a moved slot does not answer or Moonlight cannot
+   stream from it, stop: the layout depends on it.
+6. **Pair** Moonlight (above), launch GOTG, and check:
+   - `kubectl exec … -c wolf -- ls -l /dev/input` lists only this pod's pads
+   - `gotg admin tokens` shows `<user>-stream-…`, gone after the session ends
+   - `gotg stream hosts` as the user shows `cluster`, and as anyone else, nothing
+7. **Controllers e2e** (owner): `nix run .#controllers-cluster -- -k stream`.
+8. **QA** (owner, in a streamed session): `gotg qa <game.id>`.
+
+## Not known until it runs
+
+- NVIDIA through CDI inside upstream's image: NVENC and Wolf's zero-copy CUDA
+  path need the driver libraries `nvidia.com/gpu-all` injects. If encoding
+  fails, set `WOLF_USE_ZERO_COPY=FALSE` first.
+- Device nodes on a tmpfs emptyDir, and Wolf's compositor: touch and pen
+  nodes are handed to the compositor at the moment they are made, possibly
+  before `inputs` has made the node. Gamepads do not go through the
+  compositor.
+- Games that need udev to find pads: no fake-udev in a process runner.
+- A Nix store shared by several pods with no daemon relies on Nix's own
+  locks, on one node's filesystem.
+- A game in a session can read the host token file. It is the same user's
+  token, but a longer-lived one than the session's.
