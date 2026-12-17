@@ -1,4 +1,4 @@
-"""Keep /dev/input holding a node for every uinput device this container's own processes made."""
+"""Keep /dev/input holding exactly the uinput devices this container's own processes made."""
 
 import ctypes
 import fcntl
@@ -11,6 +11,7 @@ PROC = os.environ.get("GOTG_STREAM_PROC", "/proc")
 SYS = os.environ.get("GOTG_STREAM_SYS", "/sys")
 DEV = os.environ.get("GOTG_STREAM_INPUT_DIR", "/dev/input")
 EVERY = float(os.environ.get("GOTG_STREAM_NODES_EVERY", "0.1"))
+MOUNTINFO = os.environ.get("GOTG_STREAM_MOUNTINFO", "/proc/self/mountinfo")
 
 SYS_PIDFD_GETFD = 438
 UI_GET_SYSNAME_64 = (2 << 30) | (64 << 16) | (ord("U") << 8) | 44
@@ -101,8 +102,30 @@ def make(name: str, numbers: tuple[int, int]) -> None:
         os.chmod(path, 0o666)
 
 
-def scan(made: dict[str, tuple[int, int]]) -> dict[str, tuple[int, int]]:
-    """One pass: make what is new, remove what this loop made and is gone. Returns what is made."""
+def own_tmpfs(path: str) -> str | None:
+    """None if path is the pod's own tmpfs; else what it is, and why nothing in it may be removed.
+
+    Under a privileged container's /dev lies node3's devtmpfs: unlinking there
+    would take the host's own nodes away.
+    """
+    fstype = None
+    best = -1
+    try:
+        lines = open(MOUNTINFO).read().splitlines()
+    except OSError as error:
+        return f"no mountinfo ({error})"
+    for line in lines:
+        fields = line.split(" - ", 1)
+        if len(fields) != 2:
+            continue
+        point = fields[0].split()[4]
+        if (path == point or path.startswith(point.rstrip("/") + "/")) and len(point) > best:
+            best, fstype = len(point), fields[1].split()[0]
+    return None if fstype == "tmpfs" else f"{path} is on {fstype or 'nothing known'}, not the pod's tmpfs"
+
+
+def scan(made: dict[str, tuple[int, int]], prune: bool = True) -> dict[str, tuple[int, int]]:
+    """One pass: make this container's devices' nodes, and take away anything else. Returns what is there."""
     want: dict[str, tuple[int, int]] = {}
     owners: dict[str, str] = {}
     for pid, fd in uinput_fds():
@@ -115,22 +138,28 @@ def scan(made: dict[str, tuple[int, int]]) -> dict[str, tuple[int, int]]:
         if made.get(name) != numbers:
             make(name, numbers)
             log(f"add {DEV}/{name} ({numbers[0]}:{numbers[1]}) for {owners[name]}")
-    for name in sorted(set(made) - set(want)):
-        try:
-            os.unlink(f"{DEV}/{name}")
-        except FileNotFoundError:
-            pass
-        log(f"remove {DEV}/{name}")
+    if prune:
+        for name in sorted(set(os.listdir(DEV)) - set(want)):
+            try:
+                os.unlink(f"{DEV}/{name}")
+            except FileNotFoundError:
+                continue
+            except IsADirectoryError:
+                continue
+            log(f"remove {DEV}/{name}" + ("" if name in made else ": not this pod's"))
     return want
 
 
 def main() -> None:
     os.makedirs(DEV, exist_ok=True)
-    log(f"publishing this container's uinput devices into {DEV}")
+    refused = own_tmpfs(DEV)
+    if refused:
+        log(f"{refused}: adding only, removing nothing")
+    log(f"publishing exactly this container's uinput devices into {DEV}")
     made: dict[str, tuple[int, int]] = {}
     once = os.environ.get("GOTG_STREAM_NODES_ONCE")
     while True:
-        made = scan(made)
+        made = scan(made, prune=not refused)
         if once:
             return
         time.sleep(EVERY)
