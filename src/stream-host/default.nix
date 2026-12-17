@@ -10,6 +10,7 @@
   gnugrep,
   gnused,
   jq,
+  mesa,
   nix,
   python3,
   util-linux,
@@ -35,6 +36,9 @@ writeShellApplication {
     WOLF_DEFAULTS=${wolf.defaultConfig}
     NVRTC_LIB=${wolf.nvrtc}/lib/libnvrtc.so
     NODES_PYTHON=${python3}/bin/python3
+    # Carried, not just named as the picker names it: a pixman cage takes shm
+    # buffers alone, which this mesa in software draws (src/client/env/foreign-gl.nix).
+    SESSION_MESA=${mesa}
     NODES_SCRIPT=${./nodes.py}
     LIBRARY_TEMPLATE=${../../templates/library}
   ''

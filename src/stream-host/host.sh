@@ -141,8 +141,15 @@ netrc-file = $netrc"
   # Inside cage its Xwayland is the overlay's alone: with DISPLAY set, SDL
   # took X11 for the picker, found no GLX on node3 and segfaulted. On Wayland
   # the picker (and its games) run as they did on Wolf.
+  export WLR_RENDERER="${WLR_RENDERER:-pixman}"
+  # On node3 the picker's GL was the node's, which a pixman cage cannot take:
+  # every renderer, and so the plain window too, was "Parameter 'renderer' is
+  # invalid". nixpkgs' mesa in software draws into shm.
+  if [[ "$WLR_RENDERER" == pixman && -d "$SESSION_MESA/lib/dri" ]]; then
+    export GOTG_FOREIGN_GL=1 LIBGL_ALWAYS_SOFTWARE=1
+  fi
   # shellcheck disable=SC2016 # expanded inside cage, where DISPLAY is set
-  WLR_RENDERER="${WLR_RENDERER:-pixman}" exec "${GOTG_STREAM_CAGE:-cage}" -d -- \
+  exec "${GOTG_STREAM_CAGE:-cage}" -d -- \
     "$BASH" -c 'export GOTG_OVERLAY_DISPLAY="${DISPLAY:-}"; unset DISPLAY; exec "$@"' overlay-display \
     gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
 }

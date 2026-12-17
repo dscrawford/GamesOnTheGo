@@ -135,6 +135,19 @@ wait_for() {
   grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
 }
 
+@test "in a pixman cage the picker draws with the mesa the image carries, in software" {
+  service
+  host session
+  [ "$status" -eq 0 ]
+  grep -qx "GOTG_FOREIGN_GL=1" "$SESSION_OUT"
+  grep -qx "LIBGL_ALWAYS_SOFTWARE=1" "$SESSION_OUT"
+  rm "$SESSION_OUT"
+  WLR_RENDERER=gles2 host session
+  [ "$status" -eq 0 ]
+  grep -qx "WLR_RENDERER=gles2" "$SESSION_OUT"
+  ! grep -q "^LIBGL_ALWAYS_SOFTWARE=" "$SESSION_OUT"
+}
+
 @test "inside cage the picker gets no X11: cage's DISPLAY is the overlay's alone" {
   service
   # cage sets DISPLAY for its client, as Xwayland's.

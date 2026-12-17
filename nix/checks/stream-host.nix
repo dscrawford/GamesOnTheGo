@@ -15,8 +15,10 @@ let
   '';
   # The real nvrtc is 200 MB of unfree binary; the check needs only its path.
   nvrtc = pkgs.runCommand "fake-nvrtc" { } "mkdir -p $out/lib && touch $out/lib/libnvrtc.so";
+  # A mesa's shape, without a gigabyte of it.
+  mesa = pkgs.runCommand "fake-mesa" { } "mkdir -p $out/lib/dri";
   host = pkgs.callPackage ../../src/stream-host {
-    inherit gotg;
+    inherit gotg mesa;
     stream-session = session;
     wolf = pkgs.callPackage ../wolf.nix { } // {
       inherit nvrtc;
