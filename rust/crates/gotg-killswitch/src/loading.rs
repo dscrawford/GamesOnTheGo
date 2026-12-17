@@ -371,18 +371,21 @@ mod tests {
 
     #[test]
     fn the_slots_are_listed_into_the_session_by_the_client() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("gotg-states-list-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("set up by this test");
         let session = Session::at(&dir).expect("an absolute directory");
         assert!(session.state_lines().is_empty(), "no file yet is no slots");
         let client = dir.join("client");
-        fs::write(
-            &client,
-            "#!/bin/sh\nprintf 'slot:1\\ttoday\\tg\\nslot:2\\t\\t\\n'\n",
-        )
-        .expect("a script");
-        fs::set_permissions(&client, fs::Permissions::from_mode(0o755)).expect("chmod");
+        // Written by a child, not fs::write: a test thread forking while this
+        // process held the write fd kept it open in that child, and the exec
+        // below failed ETXTBSY -- "not managed" on a busy Deck.
+        let wrote = Command::new("sh")
+            .args(["-c", "printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(&client)
+            .arg("#!/bin/sh\nprintf 'slot:1\\ttoday\\tg\\nslot:2\\t\\t\\n'\n")
+            .status()
+            .expect("sh runs");
+        assert!(wrote.success(), "a script");
         let finish = |listing: &mut Listing| {
             for _ in 0..500 {
                 if let Some(managed) = listing.poll(0.1) {
