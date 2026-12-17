@@ -54,9 +54,27 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   devices, and every pod on the node shares one kernel, so the pod's
   `/dev/input` is an empty tmpfs. `gotg-stream-host inputs` follows Wolf's
   `/api/v1/events` and `mknod`s exactly the nodes in its own Wolf's
-  `PlugDeviceEvent`s, removing them on unplug. Another user's pads are never
-  in this pod. One user's sessions share a pod and their seats, the living
-  room's rule.
+  `PlugDeviceEvent`s, removing them on unplug, and logs each one with its
+  session (a plug naming no node too: Wolf found none). Another user's pads
+  are never in this pod. One user's sessions share a pod and their seats, the
+  living room's rule.
+- **Xbox pads only.** A Deck reports gyro, so Wolf made it a DualSense over
+  uhid; on node3 that HID device got no input nodes (no driver bound when
+  Wolf looked), and the pad never reached the session. `inputs` and `pair`
+  set every paired client's `controllers_override` to Xbox (uinput, no HID
+  driver), which Wolf saves in its config. Gyro is lost. `kubectl exec … -c
+  wolf -- …/gotg-stream-host pads` lists Wolf's uhid devices, whether each has
+  input nodes, and whether `uhid`/`hid_playstation` are loaded.
+- **Encoder.** Upstream's image has no nvrtc, and GStreamer registers
+  `cudaconvertscale`, which every nvcodec pipeline checks for, only with one;
+  Wolf fell back to x264/x265. `wolf` hands it CUDA 12's nvrtc
+  (`nix/wolf.nix`; 13 dropped the 1080 Ti) via `GST_CUDA_NVRTC_LIBNAME`.
+- **A session's home** is the PVC's `home/<user>`, mounted at `/home/retro`;
+  Wolf's own HOME is the container's `/root`. `session` refuses to start if
+  `/home/retro` is not a mount, writes a netrc with the session's token for
+  the library's catalog input (`netrc-file`), and runs `gotg refresh` when
+  the home has no catalog (the first session takes a while: it locks the
+  library).
 - **Ports.** No LoadBalancer exists here, so each user has a slot: a block of
   ports from GameStream's 47989, 1000 apart. Slot 0 is Moonlight's default,
   and slot n is `node3:<47989+1000n>` in Moonlight. Wolf reads every port from
@@ -154,8 +172,9 @@ written above; what a second user needs first:
 ## Not known until it runs
 
 - NVIDIA through CDI inside upstream's image: NVENC and Wolf's zero-copy CUDA
-  path need the driver libraries `nvidia.com/gpu-all` injects. If encoding
-  fails, set `WOLF_USE_ZERO_COPY=FALSE` first.
+  path need the driver libraries `nvidia.com/gpu-all` injects. CUDA works
+  there (Wolf made a CUDA context on 2026-12-17); if NVENC still fails with
+  nvrtc in place, set `WOLF_USE_ZERO_COPY=FALSE` first.
 - Device nodes on a tmpfs emptyDir, and Wolf's compositor: touch and pen
   nodes are handed to the compositor at the moment they are made, possibly
   before `inputs` has made the node. Gamepads do not go through the
