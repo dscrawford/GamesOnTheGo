@@ -82,7 +82,12 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   draw (`no overlay (x11): x11 not available`). `session` now runs
   `gotg-stream-session` inside `cage -d` on Wolf's display. cage makes the
   picker and its games fullscreen, and its Xwayland gives the overlay the
-  override-redirect X11 window QA already grades. `WLR_RENDERER` defaults to
+  override-redirect X11 window QA already grades. That Xwayland is the
+  overlay's alone: inside cage, `DISPLAY` becomes `GOTG_OVERLAY_DISPLAY`, so
+  the picker and its games stay on Wayland. With `DISPLAY` set, SDL took X11,
+  found no GLX on node3 and the picker segfaulted (#57's rollout). The
+  picker also asks for SDL's software renderer on any X server without GLX
+  (`gotg_ui/glx.py`). `WLR_RENDERER` defaults to
   pixman: the session's GL is nixpkgs' mesa in software, whose buffers are shm.
   On that software path the killswitch asks for a 32-bit visual. Before, what
   the bar does not cover came out opaque black (`overlay.rs`, `argb_visual`).

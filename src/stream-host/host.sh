@@ -138,7 +138,12 @@ netrc-file = $netrc"
   # Wolf's compositor has no layer-shell and no Xwayland, so the overlay had
   # nowhere to draw; inside cage it takes its X11 way, as in QA. pixman: the
   # session's GL is mesa in software, whose buffers are shm.
+  # Inside cage its Xwayland is the overlay's alone: with DISPLAY set, SDL
+  # took X11 for the picker, found no GLX on node3 and segfaulted. On Wayland
+  # the picker (and its games) run as they did on Wolf.
+  # shellcheck disable=SC2016 # expanded inside cage, where DISPLAY is set
   WLR_RENDERER="${WLR_RENDERER:-pixman}" exec "${GOTG_STREAM_CAGE:-cage}" -d -- \
+    "$BASH" -c 'export GOTG_OVERLAY_DISPLAY="${DISPLAY:-}"; unset DISPLAY; exec "$@"' overlay-display \
     gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
 }
 

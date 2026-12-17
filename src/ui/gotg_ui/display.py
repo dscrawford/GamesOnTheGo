@@ -33,7 +33,7 @@ import time
 
 import pygame
 
-from . import config, trace
+from . import config, glx, trace
 from .letterbox import fit, to_frame
 from .pace import Pace, wait
 
@@ -193,16 +193,18 @@ def _renderer(size, fullscreen: bool, vsync: bool) -> Display | None:
     from pygame._sdl2.video import Renderer, Texture
 
     window = None
+    driver = pygame.display.get_driver()
+    options = glx.renderer_options(driver, glx.has_glx() if driver == "x11" else None)
     try:
         window = pygame.Window(TITLE, size, fullscreen_desktop=fullscreen)
         try:
-            renderer = Renderer(window, vsync=vsync)
+            renderer = Renderer(window, vsync=vsync, **options)
         except pygame.error as error:
             # A driver that will render but not wait for the panel. Still
             # better than the plain window; pace.py will find out it does not
             # hold and time the frames itself.
             trace.say("no-vsync", why=str(error))
-            renderer = Renderer(window)
+            renderer = Renderer(window, **options)
         texture = Texture(renderer, size, streaming=True, scale_quality=1)
     except (pygame.error, OSError, ValueError) as error:
         trace.say("no-renderer", why=str(error))
@@ -227,7 +229,7 @@ def _renderer(size, fullscreen: bool, vsync: bool) -> Display | None:
         vsync=vsync,
         gpu=True,
         window=window,
-        info={"renderer": "sdl", "monitor": index},
+        info={"renderer": "sdl-software" if options else "sdl", "monitor": index},
     )
 
 

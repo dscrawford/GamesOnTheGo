@@ -501,6 +501,16 @@ impl Overlay {
     pub fn open() -> Result<Self, NoOverlay> {
         let kind = choose();
         let fail = |why: String| NoOverlay { kind, why };
+        // A cluster session keeps its X server from the picker and its games
+        // (gotg-stream-host overlay-display): the overlay is its one client.
+        if kind == Kind::X11
+            && std::env::var_os("DISPLAY").is_none_or(|name| name.is_empty())
+            && let Some(display) = std::env::var_os("GOTG_OVERLAY_DISPLAY").filter(|name| !name.is_empty())
+        {
+            // SAFETY: the painter is one thread, and nothing has read the
+            // environment for X11 yet: SDL is not initialised.
+            unsafe { std::env::set_var("DISPLAY", display) };
+        }
         if kind == Kind::Gamescope {
             let display = steam_display();
             eprintln!("gotg-killswitch: gamescope overlay on Steam's display {display}");
