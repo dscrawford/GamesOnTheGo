@@ -4,6 +4,7 @@
   coreutils,
   curl,
   findutils,
+  gotg,
   gnugrep,
   gnused,
   jq,
@@ -18,6 +19,7 @@ writeShellApplication {
     coreutils
     curl
     findutils
+    gotg
     gnugrep
     gnused
     jq
@@ -27,6 +29,7 @@ writeShellApplication {
   ];
   text = ''
     WOLF_DEFAULTS=${wolf.defaultConfig}
+    NVRTC_LIB=${wolf.nvrtc}/lib/libnvrtc.so
     LIBRARY_TEMPLATE=${../../templates/library}
   ''
   + builtins.readFile ./wolf.sh

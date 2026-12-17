@@ -62,7 +62,7 @@ envs
 
   # A cluster host's pod, around the runner nix/wolf.nix pins: docs/stream-host.md.
   stream-host = pkgs.callPackage ../src/stream-host {
-    inherit stream-session;
+    inherit gotg stream-session;
     wolf = pkgs.callPackage ./wolf.nix { };
   };
 
@@ -267,6 +267,8 @@ envs
       tag = "0.1.0";
       contents = [ env ];
       includeNixDB = true;
+      # curl, mktemp and bash's here-documents all reach for it; #47's rollout had none.
+      extraCommands = "mkdir -m 1777 tmp";
       config = {
         Entrypoint = [ (pkgs.lib.getExe stream-host) ];
         Env = [

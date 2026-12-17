@@ -10,8 +10,8 @@ setup() {
   touch "$LOG"
   echo "gotg_host-token" >"$T/token"
   export GOTG_STREAM_HOST_TOKEN_FILE="$T/token" GOTG_STREAM_USER=alice
-  export XDG_RUNTIME_DIR="$T/run"
-  mkdir -p "$XDG_RUNTIME_DIR"
+  export XDG_RUNTIME_DIR="$T/run" GOTG_STREAM_HOME="$T/home" GOTG_CALLS="$T/gotg-calls"
+  mkdir -p "$XDG_RUNTIME_DIR" "$GOTG_STREAM_HOME"
   PIDS=()
 }
 
@@ -84,6 +84,65 @@ wait_for() {
   grep -qx "GOTG_LIBRARY=/nix/var/gotg/library" "$SESSION_OUT"
   grep -q "^PATH=/nix/var/gotg/hosts/alice/bin:" "$SESSION_OUT"
   ! grep -q "gotg_host-token" "$SESSION_OUT"
+}
+
+@test "a session keeps its state in the PVC's home and fetches a catalog it lacks, with its own token" {
+  service
+  XDG_STATE_HOME=/root/.local/state host session
+  [ "$status" -eq 0 ]
+  grep -qx "HOME=$T/home" "$SESSION_OUT"
+  ! grep -q "^XDG_STATE_HOME=" "$SESSION_OUT"
+  [ -s "$T/home/.local/state/gotg/manifest.json" ]
+  [ "$(grep -c '^refresh ' "$GOTG_CALLS")" -eq 1 ]
+  grep -q "HOME=$T/home" "$GOTG_CALLS"
+  local netrc
+  netrc="$(sed -n 's/^netrc-file = //p' "$SESSION_OUT")"
+  [ "$netrc" = "$XDG_RUNTIME_DIR/gotg-stream-host/alice-stream-000000.netrc" ]
+  grep -q "netrc-file = $netrc" "$GOTG_CALLS"
+  [ "$(cat "$netrc")" = "machine 127.0.0.1 login gotg password gotg_session-token" ]
+  [ "$(stat -c %a "$netrc")" = 600 ]
+  # Exited: the watcher revokes the token and takes the netrc with it.
+  wait_for DELETE /stream/sessions/alice-stream-000000
+  sleep 0.2
+  [ ! -e "$netrc" ]
+}
+
+@test "a session whose home has a catalog starts without fetching one" {
+  service
+  mkdir -p "$T/home/.local/state/gotg"
+  echo '{"version":2,"games":[]}' >"$T/home/.local/state/gotg/manifest.json"
+  host session
+  [ "$status" -eq 0 ]
+  [ ! -e "$GOTG_CALLS" ]
+}
+
+@test "a session with no catalog to be had says so and starts no picker" {
+  service
+  GOTG_REFRESH_FAILS=1 host session
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no catalog could be fetched"* ]]
+  [ ! -e "$SESSION_OUT" ]
+  wait_for DELETE /stream/sessions/alice-stream-000000
+}
+
+@test "a session refuses a default home that is not the PVC's, before asking for a token" {
+  service
+  unset GOTG_STREAM_HOME
+  host session
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"/home/retro is not mounted"* ]]
+  [ -z "$(requests POST /stream/sessions)" ]
+}
+
+@test "Wolf starts with nvrtc, so its NVENC pipelines can be built" {
+  cat >"$T/entrypoint" <<EOF
+#!$BASH
+echo "GST_CUDA_NVRTC_LIBNAME=\$GST_CUDA_NVRTC_LIBNAME"
+EOF
+  chmod +x "$T/entrypoint"
+  WOLF_ENTRYPOINT="$T/entrypoint" host wolf
+  [ "$status" -eq 0 ]
+  [ "$output" = "GST_CUDA_NVRTC_LIBNAME=$NVRTC_LIB" ]
 }
 
 @test "a session's token is revoked once it ends, even killed with its group" {
@@ -200,11 +259,52 @@ EOF
   [ "$(cat "$dir/event21")" = "13 85" ]
 }
 
+@test "inputs logs what it made and removed, and a pad Wolf found no nodes for" {
+  local dir="$T/input" events="$T/events"
+  cat >"$events" <<'EOF'
+event: wolf::core::events::PlugDeviceEvent
+data: {"session_id":"7","udev_events":[],"udev_hw_db_entries":[]}
+
+event: wolf::core::events::PlugDeviceEvent
+data: {"session_id":"7","udev_events":[{"ACTION":"add","DEVNAME":"/dev/input/event5","MAJOR":"13","MINOR":"69"}],"udev_hw_db_entries":[]}
+
+event: wolf::core::events::UnplugDeviceEvent
+data: {"session_id":"7","udev_events":[{"ACTION":"remove","DEVNAME":"/dev/input/event5","MAJOR":"13","MINOR":"69"}],"udev_hw_db_entries":[]}
+
+EOF
+  printf '#!%s\ntouch "$3"\n' "$BASH" >"$T/mknod"
+  chmod +x "$T/mknod"
+  STUB_EVENTS="$events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_MKNOD="$T/mknod" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  PIDS+=($!)
+  sleep 2
+  grep -q "session 7: add named no /dev/input node" "$T/inputs.log"
+  grep -q "session 7: add /dev/input/event5 (13:69)" "$T/inputs.log"
+  grep -q "session 7: remove /dev/input/event5 (13:69)" "$T/inputs.log"
+  grep -q "Wolf's events ended" "$T/inputs.log"
+}
+
+@test "every paired client gets Xbox pads, once" {
+  local events="$T/events"
+  : >"$events"
+  STUB_EVENTS="$events" STUB_CLIENTS='[
+    {"client_id":"42","settings":{"controllers_override":[]}},
+    {"client_id":"43","settings":{"controllers_override":["XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX"]}}
+  ]' stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>/dev/null &
+  PIDS+=($!)
+  wait_for POST /api/v1/clients/settings
+  [ "$(requests POST /api/v1/clients/settings | head -1 | jq -c '.body | fromjson | [.client_id, (.settings.controllers_override | unique), (.settings.controllers_override | length)]')" = \
+    '["42",["XBOX"],16]' ]
+  [ -z "$(requests POST /api/v1/clients/settings | jq -r '.body | fromjson | select(.client_id == "43")')" ]
+}
+
 @test "pairing completes the one Moonlight waiting, with its PIN" {
   STUB_PENDING='[{"pair_secret":"abc123","client_ip":"192.168.0.40"}]' stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
   host pair 1234
   [ "$status" -eq 0 ]
   [ "$(requests POST /api/v1/pair/client | jq -c '.body | fromjson')" = '{"pair_secret":"abc123","pin":"1234"}' ]
+  [ "$(requests POST /api/v1/clients/settings | jq -r '.body | fromjson | .client_id')" = 42 ]
 }
 
 @test "pairing refuses a bad PIN, nobody waiting, and two waiting" {
@@ -219,4 +319,27 @@ EOF
   host pair 1234
   [ "$status" -ne 0 ] && [[ "$stderr" == *"2 Moonlights are waiting"* ]]
   [ -z "$(requests POST /api/v1/pair/client)" ]
+}
+
+@test "every service call works with no temporary directory, as in the image before it had /tmp" {
+  STUB_SESSIONS='["alice-stream-0000aa"]' service
+  export TMPDIR="$T/no-such-dir"
+  host sweep
+  [ "$status" -eq 0 ]
+  [ -n "$(requests DELETE /stream/sessions/alice-stream-0000aa)" ]
+  host session
+  [ "$status" -eq 0 ]
+  grep -qx "GOTG_STREAM_TOKEN=gotg_session-token" "$SESSION_OUT"
+  GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2 "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  stub serverinfo 47989
+  wait_for POST /stream/hosts
+  ! grep -q "mktemp\|no answer\|missed" "$T/beat.log"
+}
+
+@test "a refused call still logs the service's reason, with no temporary directory" {
+  STUB_REFUSE=1 service
+  TMPDIR="$T/no-such-dir" host sweep
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"GET /stream/sessions: 403 refused"* ]]
 }
