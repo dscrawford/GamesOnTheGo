@@ -173,12 +173,70 @@ nvidia_without_lspci() {
   [ "$(stat -c %a "$f")" = 600 ]
   pw="$(jq -r .password "$f")"
   [ "${#pw}" -ge 20 ]
-  grep -q "^$GOTG_CONFIG_DIR/stream $(sunshine_dir)/sunshine.conf --creds gotg $pw$" "$TEST_TMP/sunshine.log"
+  grep -q "^$GOTG_CONFIG_DIR/stream $(sunshine_dir)/creds.conf --creds gotg $pw$" "$TEST_TMP/sunshine.log"
   gotg stream host --name desk
   [ "$(jq -r .password "$f")" = "$pw" ]
   # Nothing secret goes to the service with the heartbeat.
   run jq -c 'keys' "$GOTG_CONFIG_DIR/stream.json"
   [ "$output" = '["address","backend","capacity","gpu","name","port"]' ]
+}
+
+@test "a re-run keeps the credentials Sunshine has, and never truncates the running backend's log" {
+  # The stub records the conf it was given, as Sunshine opens its log_path.
+  make_stub "$BACKEND/bin/sunshine" \
+    'echo "$CONFIGURATION_DIRECTORY $*" >>"'"$TEST_TMP"'/sunshine.log"' \
+    'sed -n "s/^log_path = //p" "$1" >>"'"$TEST_TMP"'/logpaths"' \
+    'touch "$CONFIGURATION_DIRECTORY/sunshine/credentials.json"'
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_TMP/logpaths")" = "$GOTG_STATE_DIR/stream-sunshine-creds.log" ]
+  [ ! -e "$(sunshine_dir)/creds.conf" ]
+  : >"$TEST_TMP/sunshine.log"
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [ ! -s "$TEST_TMP/sunshine.log" ]
+  # Sunshine's own file gone: set them again, with the same password.
+  rm "$(sunshine_dir)/credentials.json"
+  gotg stream host --name desk
+  grep -q -- "--creds gotg $(jq -r .password "$GOTG_CONFIG_DIR/stream-host.json")$" "$TEST_TMP/sunshine.log"
+}
+
+# A host that ran its backend from one build, before `host` gives it another.
+running_on_old_build() {
+  gotg stream host --name desk
+  mkdir -p "$TEST_TMP/run"
+  python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$TEST_TMP/run/wayland-1"
+  XDG_RUNTIME_DIR="$TEST_TMP/run" gotg stream run
+  [ "$(cat "$GOTG_STATE_DIR/stream-running-root")" = "$BACKEND" ]
+  cp -r "$BACKEND" "$TEST_TMP/backend-new"
+  make_stub "$GOTG_NIX" 'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "'"$TEST_TMP"'/backend-new" "$2"; shift; done'
+  make_stub "$GOTG_SYSTEMCTL" 'echo "$*" >>"'"$TEST_TMP"'/systemctl.log"' 'case "$*" in *is-active*) echo active ;; esac'
+  : >"$TEST_TMP/systemctl.log"
+}
+
+@test "a new build under a running backend restarts it when no client is connected" {
+  running_on_old_build
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"restarting the backend on the new build (backend-new)"* ]]
+  grep -qx -- "--user restart gotg-stream-backend.service gotg-stream-heartbeat.service" "$TEST_TMP/systemctl.log"
+  # The same build again: nothing to restart.
+  echo "$TEST_TMP/backend-new" >"$GOTG_STATE_DIR/stream-running-root"
+  : >"$TEST_TMP/systemctl.log"
+  gotg stream host --name desk
+  ! grep -q restart "$TEST_TMP/systemctl.log"
+}
+
+@test "with a client connected, host leaves the stream alone and says how to switch" {
+  running_on_old_build
+  make_stub "$TEST_TMP/backend-new/bin/gotg-stream-session" '[ "$1" = --list ] && echo "{\"id\": \"s1\"}"'
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  ! grep -q restart "$TEST_TMP/systemctl.log"
+  [[ "$stderr" == *"a client is connected"*"next login"* ]]
+  [[ "$stderr" == *"systemctl --user restart gotg-stream-backend gotg-stream-heartbeat"* ]]
+  run --separate-stderr "$GOTG_BIN" stream status
+  [[ "$output" == *"running the older backend; switch: systemctl --user restart gotg-stream-backend"* ]]
 }
 
 @test "the screen is the one named, and on sway the picker is sent to it" {

@@ -52,6 +52,8 @@ stream_sunshine_dir() { printf '%s/sunshine' "$(stream_conf_dir)"; }
 stream_root() { printf '%s' "${GOTG_STREAM_ROOT:-$GOTG_STATE_DIR/stream}"; }
 stream_log_file() { printf '%s' "$GOTG_STATE_DIR/stream-sunshine.log"; }
 stream_beat_state() { printf '%s' "$GOTG_STATE_DIR/stream-beat.json"; }
+# The root the backend unit last started from; `host` compares it with the new one.
+stream_running_file() { printf '%s' "$GOTG_STATE_DIR/stream-running-root"; }
 stream_units_dir() { printf '%s' "${GOTG_SYSTEMD_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"; }
 stream_systemctl() { "${GOTG_SYSTEMCTL:-systemctl}" --user "$@"; }
 # The launcher under the root, never a bare name: nothing puts it on PATH.
@@ -221,6 +223,10 @@ stream_host() {
   # One beat now, so a bad field or a missing grant is refused here and not
   # in a unit's journal.
   stream_beat
+  local running=""
+  if [[ "$backend" == sunshine ]] && stream_systemctl is-active --quiet gotg-stream-backend.service 2>/dev/null; then
+    running="$(cat "$(stream_running_file)" 2>/dev/null || readlink "$(stream_root)" 2>/dev/null || true)"
+  fi
   if [[ "$backend" == sunshine ]]; then
     stream_setup_sunshine "$output" "$encoder" "$keep_awake"
   else
@@ -230,12 +236,28 @@ stream_host() {
   stream_write_units "$backend" "$keep_awake"
   stream_systemctl daemon-reload
   stream_systemctl enable --now gotg-stream-backend.service gotg-stream-heartbeat.service
+  stream_switch_backend "$running"
   stream_session_target_hint
   success "$name is streaming with $backend at $address:$port"
   if [[ "$backend" == sunshine ]]; then
     log "pair a client: choose $name in Moonlight, then run: gotg stream pair <the PIN it shows>"
     log "while a client is connected, this desktop's sound plays there, not here"
   fi
+}
+
+# `enable --now` leaves a running unit on the root it started from.
+stream_switch_backend() {
+  local running="$1" now
+  now="$(readlink "$(stream_root)" 2>/dev/null || true)"
+  [[ -n "$running" && "$running" != "$now" ]] || return 0
+  if [[ -n "$("$(stream_session)" --list 2>/dev/null)" ]]; then
+    warn "a client is connected, so the backend keeps running the old build; the new one starts at the next login"
+    log "  to switch once the stream ends: systemctl --user restart gotg-stream-backend gotg-stream-heartbeat"
+    return 0
+  fi
+  log "restarting the backend on the new build (${now##*/})"
+  stream_systemctl restart gotg-stream-backend.service gotg-stream-heartbeat.service ||
+    warn "could not restart it; run: systemctl --user restart gotg-stream-backend gotg-stream-heartbeat"
 }
 
 stream_session_target_hint() {
@@ -274,6 +296,8 @@ stream_setup_sunshine() {
   user="$( [[ -f "$local_file" ]] && jq -r '.user // empty' "$local_file" || true)"
   password="$( [[ -f "$local_file" ]] && jq -r '.password // empty' "$local_file" || true)"
   [[ -n "$user" ]] || user=gotg
+  local creds=0
+  [[ -n "$password" && -f "$(stream_sunshine_dir)/credentials.json" ]] || creds=1
   [[ -n "$password" ]] || password="$(stream_new_password)"
   (umask 077 && jq -n --arg attr "$attr" --arg output "$output" --argjson keep_awake "$keep_awake" \
     --arg user "$user" --arg password "$password" \
@@ -285,9 +309,17 @@ stream_setup_sunshine() {
 
   stream_sunshine_files "$(stream_capture)"
   stream_adopt_pairing
+  ((creds)) || return 0
+  # Sunshine truncates its log_path when it starts, even for --creds: keep the
+  # running backend's log out of it.
+  local conf rc=0
+  conf="$(stream_sunshine_dir)/creds.conf"
+  sed "s|^log_path = .*|log_path = $GOTG_STATE_DIR/stream-sunshine-creds.log|" \
+    "$(stream_sunshine_dir)/sunshine.conf" >"$conf"
   CONFIGURATION_DIRECTORY="$(stream_conf_dir)" \
-    "$(stream_root)/bin/sunshine" "$(stream_sunshine_dir)/sunshine.conf" --creds "$user" "$password" >/dev/null ||
-    die "could not set GOTG's Sunshine credentials"
+    "$(stream_root)/bin/sunshine" "$conf" --creds "$user" "$password" >/dev/null || rc=$?
+  rm -f "$conf"
+  ((rc == 0)) || die "could not set GOTG's Sunshine credentials"
 }
 
 # Moonlight knows a host by the key and the uniqueid in its state; carrying
@@ -406,6 +438,7 @@ stream_run() {
   log "GOTG's Sunshine on ${WAYLAND_DISPLAY:-${DISPLAY:-}}, capture $capture, screen $(stream_local output | sed 's/^$/(the first)/')"
   export CONFIGURATION_DIRECTORY
   CONFIGURATION_DIRECTORY="$(stream_conf_dir)"
+  readlink "$(stream_root)" >"$(stream_running_file)" 2>/dev/null || true
   exec "$(stream_root)/bin/sunshine" "$(stream_sunshine_dir)/sunshine.conf"
 }
 
@@ -633,7 +666,7 @@ stream_pair() {
 stream_status() {
   [[ $# -eq 0 ]] || die "usage: gotg stream status"
   [[ -f "$(stream_file)" ]] || die "this machine is not a stream host; run: gotg stream host"
-  local name backend address port state root encoder note capture output clients registry uhid session
+  local name backend address port state root running encoder note capture output clients registry uhid session
   name="$(jq -r .name "$(stream_file)")"
   backend="$(jq -r .backend "$(stream_file)")"
   address="$(jq -r .address "$(stream_file)")"
@@ -642,6 +675,10 @@ stream_status() {
   root="$(readlink "$(stream_root)" 2>/dev/null || true)"
   printf '%-10s %s (%s) at %s:%s\n' host "$name" "$backend" "$address" "$port"
   printf '%-10s %s%s\n' backend "${state:-unknown}" "${root:+, ${root##*/}}"
+  running="$(cat "$(stream_running_file)" 2>/dev/null || true)"
+  if [[ "$state" == active && -n "$running" && "$running" != "$root" ]]; then
+    printf '%-10s %s\n' "" "running the older ${running##*/}; switch: systemctl --user restart gotg-stream-backend gotg-stream-heartbeat"
+  fi
   session="$(stream_systemctl is-active graphical-session.target 2>/dev/null || true)"
   printf '%-10s graphical-session.target %s\n' session "${session:-unknown}"
   if [[ "$backend" == sunshine ]]; then
