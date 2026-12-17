@@ -3,7 +3,7 @@
 { pkgs }:
 let
   session = pkgs.writeShellScriptBin "gotg-stream-session" ''
-    { echo "ARGS=$*"; env; } >"$SESSION_OUT"
+    { echo "ARGS=$*"; echo "NODES_AT_START=$(ls "$GOTG_STREAM_INPUT_DIR" 2>/dev/null | sort | paste -sd' ')"; env; } >"$SESSION_OUT"
     [ -z "''${SESSION_SLEEP:-}" ] || exec sleep "$SESSION_SLEEP"
   '';
   # `gotg refresh` as the session runs it: a catalog where the client keeps one.

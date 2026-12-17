@@ -10,7 +10,7 @@ import time
 PROC = os.environ.get("GOTG_STREAM_PROC", "/proc")
 SYS = os.environ.get("GOTG_STREAM_SYS", "/sys")
 DEV = os.environ.get("GOTG_STREAM_INPUT_DIR", "/dev/input")
-EVERY = float(os.environ.get("GOTG_STREAM_NODES_EVERY", "0.25"))
+EVERY = float(os.environ.get("GOTG_STREAM_NODES_EVERY", "0.1"))
 
 SYS_PIDFD_GETFD = 438
 UI_GET_SYSNAME_64 = (2 << 30) | (64 << 16) | (ord("U") << 8) | 44

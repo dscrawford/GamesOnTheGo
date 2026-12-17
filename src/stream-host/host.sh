@@ -130,6 +130,10 @@ build-users-group =
 sandbox = false
 netrc-file = $netrc"
   session_catalog
+  # danstick finds pads in sysfs and never retries one it failed to open
+  # (danstick#5): Wolf's pad, plugged as the stream connected, needs its
+  # node before the picker starts danstick.
+  GOTG_STREAM_NODES_ONCE=1 "$NODES_PYTHON" -I "$NODES_SCRIPT" || log "could not publish this container's input devices"
   exec gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
 }
 

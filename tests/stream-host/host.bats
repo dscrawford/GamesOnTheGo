@@ -12,6 +12,13 @@ setup() {
   export GOTG_STREAM_HOST_TOKEN_FILE="$T/token" GOTG_STREAM_USER=alice
   export XDG_RUNTIME_DIR="$T/run" GOTG_STREAM_HOME="$T/home" GOTG_CALLS="$T/gotg-calls"
   mkdir -p "$XDG_RUNTIME_DIR" "$GOTG_STREAM_HOME"
+  # The session's pass over this container's uinput devices: none, unless a test adds some.
+  export GOTG_STREAM_INPUT_DIR="$T/devinput" GOTG_STREAM_PROC="$T/proc" GOTG_STREAM_SYS="$T/sys"
+  export GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" GOTG_STREAM_MKNOD="$T/mknod-session"
+  mkdir -p "$T/proc" "$T/devinput"
+  echo '{}' >"$T/sysnames"
+  printf '#!%s\necho "$5 $6" >"$3"\n' "$BASH" >"$T/mknod-session"
+  chmod +x "$T/mknod-session"
   PIDS=()
 }
 
@@ -94,6 +101,19 @@ wait_for() {
   grep -qx "GOTG_LIBRARY=/nix/var/gotg/library" "$SESSION_OUT"
   grep -q "^PATH=/nix/var/gotg/hosts/alice/bin:" "$SESSION_OUT"
   ! grep -q "gotg_host-token" "$SESSION_OUT"
+}
+
+@test "a session publishes Wolf's pad before the picker (and danstick) start" {
+  service
+  mkdir -p "$T/proc/77/fd" "$T/sys/devices/virtual/input/input30/event18" "$T/sys/devices/virtual/input/input30/js0"
+  ln -s /dev/uinput "$T/proc/77/fd/12"
+  echo 13:82 >"$T/sys/devices/virtual/input/input30/event18/dev"
+  echo 13:0 >"$T/sys/devices/virtual/input/input30/js0/dev"
+  echo '{"77:12":"input30"}' >"$T/sysnames"
+  host session
+  [ "$status" -eq 0 ]
+  grep -qx "NODES_AT_START=event18 js0" "$SESSION_OUT"
+  [ "$(cat "$T/devinput/event18")" = "13 82" ]
 }
 
 @test "a session keeps its state in the PVC's home and fetches a catalog it lacks, with its own token" {
