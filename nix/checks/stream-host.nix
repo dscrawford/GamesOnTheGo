@@ -6,9 +6,21 @@ let
     { echo "ARGS=$*"; env; } >"$SESSION_OUT"
     [ -z "''${SESSION_SLEEP:-}" ] || exec sleep "$SESSION_SLEEP"
   '';
+  # `gotg refresh` as the session runs it: a catalog where the client keeps one.
+  gotg = pkgs.writeShellScriptBin "gotg" ''
+    echo "$* HOME=$HOME NIX_CONFIG=$NIX_CONFIG" >>"$GOTG_CALLS"
+    [ -z "''${GOTG_REFRESH_FAILS:-}" ] || exit 1
+    mkdir -p "$HOME/.local/state/gotg"
+    echo '{"version":2,"games":[]}' >"$HOME/.local/state/gotg/manifest.json"
+  '';
+  # The real nvrtc is 200 MB of unfree binary; the check needs only its path.
+  nvrtc = pkgs.runCommand "fake-nvrtc" { } "mkdir -p $out/lib && touch $out/lib/libnvrtc.so";
   host = pkgs.callPackage ../../src/stream-host {
+    inherit gotg;
     stream-session = session;
-    wolf = pkgs.callPackage ../wolf.nix { };
+    wolf = pkgs.callPackage ../wolf.nix { } // {
+      inherit nvrtc;
+    };
   };
 in
 pkgs.runCommand "check-stream-host"
@@ -23,6 +35,7 @@ pkgs.runCommand "check-stream-host"
       util-linux
     ];
     GOTG_STREAM_HOST_BIN = pkgs.lib.getExe host;
+    NVRTC_LIB = "${nvrtc}/lib/libnvrtc.so";
   }
   ''
     cp -r ${../../tests/stream-host} tests

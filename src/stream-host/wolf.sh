@@ -48,6 +48,11 @@ wolf_run() {
   if [[ -n "${GOTG_STREAM_ADDRESS:-}" ]]; then
     export WOLF_INTERNAL_IP="$GOTG_STREAM_ADDRESS"
   fi
+  # Without nvrtc GStreamer has no cudaconvertscale, and Wolf encodes on the CPU.
+  if [[ -z "${GST_CUDA_NVRTC_LIBNAME:-}" && -e "$NVRTC_LIB" ]]; then
+    export GST_CUDA_NVRTC_LIBNAME="$NVRTC_LIB"
+    log "nvrtc for Wolf's NVENC pipelines: $NVRTC_LIB"
+  fi
   exec "${WOLF_ENTRYPOINT:-/entrypoint.sh}"
 }
 
@@ -99,9 +104,31 @@ inputs() {
   find "$dir" -mindepth 1 -delete
   log "following $(wolf_socket) into $dir"
   while :; do
-    curl -sN --unix-socket "$(wolf_socket)" http://localhost/api/v1/events 2>/dev/null | input_events "$dir" || true
+    if xbox_pads; then
+      curl -sN --unix-socket "$(wolf_socket)" http://localhost/api/v1/events 2>/dev/null | input_events "$dir" || true
+      log "Wolf's events ended; following again"
+    fi
     sleep 1
   done
+}
+
+# A Deck's gyro makes Wolf a DualSense over uhid, which got no input nodes on
+# node3 (no HID driver bound); an Xbox pad is uinput alone. One per slot.
+XBOX_PADS='["XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX","XBOX"]'
+
+xbox_pads() {
+  local listing id
+  listing="$(wolf_api GET /api/v1/clients 2>/dev/null)" || return 1
+  while IFS= read -r id; do
+    [[ -n "$id" ]] || continue
+    if wolf_api POST /api/v1/clients/settings "$(jq -nc --arg id "$id" --argjson pads "$XBOX_PADS" \
+      '{client_id: $id, settings: {controllers_override: $pads}}')" >/dev/null; then
+      log "client $id: Xbox pads"
+    else
+      log "client $id: could not set Xbox pads; Wolf picks its pad type"
+    fi
+  done < <(jq -r --argjson pads "$XBOX_PADS" \
+    '.clients[] | select((.settings.controllers_override // []) != $pads) | .client_id // empty' <<<"$listing")
 }
 
 input_events() {
@@ -116,12 +143,13 @@ input_events() {
 }
 
 input_event() {
-  local dir="$1" event="$2" data="$3" action devname major minor name
+  local dir="$1" event="$2" data="$3" action devname major minor name nodes=0 session
   case "$event" in
     *UnplugDeviceEvent) action=remove ;;
     *PlugDeviceEvent) action=add ;;
     *) return 0 ;;
   esac
+  session="$(jq -r '.session_id // "?"' <<<"$data" 2>/dev/null || echo "?")"
   while IFS=$'\t' read -r devname major minor; do
     name="${devname#/dev/input/}"
     [[ "$name" =~ ^[A-Za-z0-9_.-]+$ && "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || continue
@@ -130,9 +158,31 @@ input_event() {
       # Overridable for the check alone: a build sandbox may not make devices.
       "${GOTG_STREAM_MKNOD:-mknod}" -m 666 "$dir/$name" c "$major" "$minor"
     fi
-    log "$action $devname ($major:$minor)"
+    nodes=$((nodes + 1))
+    log "session $session: $action $devname ($major:$minor)"
   done < <(jq -r '.udev_events[]? | select((.DEVNAME // "") | startswith("/dev/input/"))
                   | [.DEVNAME, (.MAJOR // ""), (.MINOR // "")] | @tsv' <<<"$data" 2>/dev/null)
+  # Wolf announces a pad whose nodes it never found too, with none in it.
+  ((nodes > 0)) || log "session $session: $action named no /dev/input node (gotg-stream-host pads, in the wolf container)"
+  log "$dir: $(find "$dir" -mindepth 1 -printf '%f ' | sed 's/ $//')"
+}
+
+# What a pad left in the kernel, for kubectl exec -c wolf: Wolf's uhid pads,
+# whether each has input nodes, the modules they need, and /dev/input.
+pads() {
+  local entry mod
+  for entry in /sys/devices/virtual/misc/uhid/*:*; do
+    [[ -e "$entry" ]] || continue
+    if [[ -d "$entry/input" ]]; then
+      printf 'uhid %s: %s\n' "${entry##*/}" "$(find "$entry/input" -mindepth 1 -maxdepth 1 -printf '%f ')"
+    else
+      printf 'uhid %s: no input nodes (no HID driver bound)\n' "${entry##*/}"
+    fi
+  done
+  for mod in uinput uhid hid_playstation; do
+    if [[ -d "/sys/module/$mod" ]]; then printf 'module %s: loaded\n' "$mod"; else printf 'module %s: absent\n' "$mod"; fi
+  done
+  printf '/dev/input: %s\n' "$(find "${GOTG_STREAM_INPUT_DIR:-/dev/input}" -mindepth 1 -maxdepth 1 -printf '%f ')"
 }
 
 # Wolf's PIN prompt is a log line with a secret in it; the API socket is the
@@ -147,6 +197,7 @@ pair() {
   wolf_api POST /api/v1/pair/client \
     "$(jq -c --arg pin "$pin" '{pair_secret, pin: $pin}' <<<"$pending")" >/dev/null
   log "paired $(jq -r .client_ip <<<"$pending")"
+  xbox_pads || log "could not set Xbox pads yet; inputs sets them as it starts"
 }
 
 clients() { wolf_api GET /api/v1/clients | jq '.clients'; }

@@ -6,7 +6,7 @@
 
 Every request is a JSON line in <log>. STUB_PENDING is the pending pairs as
 JSON, STUB_SESSIONS the live session names; STUB_REFUSE=1 answers every service request 403; STUB_EVENTS is a file
-streamed as /api/v1/events.
+streamed as /api/v1/events; STUB_CLIENTS the paired clients.
 """
 
 import json
@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOG, KIND, WHERE = sys.argv[1], sys.argv[2], sys.argv[3]
 SESSIONS: list[str] = json.loads(os.environ.get("STUB_SESSIONS", "[]"))
+DEFAULT_CLIENTS = '[{"client_id": "42", "app_state_folder": "1", "settings": {"controllers_override": []}}]'
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -71,7 +72,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/pair/pending":
             self._answer(200, {"requests": json.loads(os.environ.get("STUB_PENDING", "[]"))})
         elif self.path == "/api/v1/clients":
-            self._answer(200, {"success": True, "clients": [{"client_cert": "c", "app_state_folder": "1"}]})
+            self._answer(200, {"success": True, "clients": json.loads(os.environ.get("STUB_CLIENTS", DEFAULT_CLIENTS))})
         elif self.path == "/api/v1/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")

@@ -17,6 +17,7 @@ In the pod:
 By hand (kubectl exec):
   pair <pin>       complete the one Moonlight waiting to pair
   clients          the paired Moonlight clients
+  pads             (-c wolf) Wolf's uhid pads, their input nodes, the HID modules
   ports [slot]     the slot's ports, as NAME=port lines
   sweep            revoke every session token this user holds
   wolf-config <dir>  write this user's Wolf config under <dir>, if it has none
@@ -27,6 +28,7 @@ Environment:
   GOTG_SERVICE_URL             the GOTG service holding the token store
   GOTG_STREAM_HOST_TOKEN_FILE  the user's host token (default /run/secrets/gotg-stream/token)
   GOTG_STREAM_ADDRESS          the node's address, as Moonlight reaches it
+  GOTG_STREAM_HOME             a session's HOME (default: /home/retro, which must be a mount)
   GOTG_STREAM_HOST_NAME, GOTG_STREAM_GPU, GOTG_STREAM_CAPACITY
                                the registry entry (defaults: cluster, "", 2)
 EOF
@@ -105,31 +107,70 @@ revoke() {
 }
 
 session() {
-  local user answer name token root
+  local user answer name token root netrc
   user="$(stream_user)"
   root="$(host_root)"
+  session_home
   answer="$(api POST /stream/sessions)" || die "the service would not start a session for $user"
   name="$(jq -r .name <<<"$answer")"
   token="$(jq -r .token <<<"$answer")"
+  netrc="$(session_netrc "$name" "$token")"
   # Wolf ends a session by killing its process group, so the revocation waits
   # outside it, on this pid: exec keeps it the picker's, then the game's.
-  setsid -f "$self" revoke-after "$$" "$name" </dev/null >/dev/null 2>&1
+  setsid -f "$self" revoke-after "$$" "$name" "$netrc" </dev/null >/dev/null 2>&1
   export GOTG_STREAM_TOKEN="$token" GOTG_STREAM_USER="$user"
   export GOTG_LIBRARY="${GOTG_LIBRARY:-/nix/var/gotg/library}"
   export PATH="$root/bin:$PATH"
-  # The PVC's store, written by every user's pod and no daemon.
+  # The PVC's store, written by every user's pod and no daemon; the library's
+  # catalog input is fetched with this session's token.
   export NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG
 }experimental-features = nix-command flakes
 build-users-group =
-sandbox = false"
+sandbox = false
+netrc-file = $netrc"
+  session_catalog
   exec gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
 }
 
+# Wolf runs as root with HOME=/root, which goes with the container; the
+# user's home is the PVC's home/<user>, mounted where upstream's apps keep it.
+session_home() {
+  local home="${GOTG_STREAM_HOME:-/home/retro}"
+  if [[ -z "${GOTG_STREAM_HOME:-}" ]] && ! mountpoint -q "$home"; then
+    die "$home is not mounted: the session's state would go with the container"
+  fi
+  [[ -d "$home" && -w "$home" ]] || die "no writable home at $home"
+  export HOME="$home"
+  unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME GOTG_STATE_DIR
+}
+
+# Nix authenticates the catalog fetch only through a netrc; this one lives as
+# long as the session's token does.
+session_netrc() {
+  local name="$1" token="$2" dir host
+  dir="${XDG_RUNTIME_DIR:-/tmp}/gotg-stream-host"
+  host="${GOTG_SERVICE_URL#*://}"
+  host="${host%%[/:]*}"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  (umask 077 && printf 'machine %s login gotg password %s\n' "$host" "$token" >"$dir/$name.netrc")
+  printf '%s' "$dir/$name.netrc"
+}
+
+# The picker only reads a catalog; a fresh home has none.
+session_catalog() {
+  local state="$HOME/.local/state/gotg"
+  [[ -s "$state/manifest.json" ]] && return 0
+  log "no catalog in $state: fetching the one $GOTG_LIBRARY pins"
+  gotg refresh >&2 || die "no catalog could be fetched (see $state/catalog-update.log)"
+}
+
 revoke_after() {
-  local pid="$1" name="$2"
+  local pid="$1" name="$2" netrc="${3:-}"
   while kill -0 "$pid" 2>/dev/null; do
     sleep 5
   done
+  [[ -z "$netrc" ]] || rm -f "$netrc"
   revoke "$name"
 }
 
@@ -168,8 +209,9 @@ case "${1:-}" in
   wolf) wolf_run ;;
   session) session ;;
   sweep) sweep ;;
-  revoke-after) revoke_after "${2:?}" "${3:?}" ;;
+  revoke-after) revoke_after "${2:?}" "${3:?}" "${4:-}" ;;
   inputs) inputs ;;
+  pads) pads ;;
   beat) beat ;;
   ready) ready ;;
   pair) pair "${2:-}" ;;
