@@ -9,6 +9,7 @@
   gnused,
   jq,
   nix,
+  python3,
   util-linux,
   stream-session,
   wolf,
@@ -30,6 +31,8 @@ writeShellApplication {
   text = ''
     WOLF_DEFAULTS=${wolf.defaultConfig}
     NVRTC_LIB=${wolf.nvrtc}/lib/libnvrtc.so
+    NODES_PYTHON=${python3}/bin/python3
+    NODES_SCRIPT=${./nodes.py}
     LIBRARY_TEMPLATE=${../../templates/library}
   ''
   + builtins.readFile ./wolf.sh

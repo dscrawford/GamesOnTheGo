@@ -11,6 +11,7 @@ In the pod:
   wolf             the Wolf container's command: this slot's ports, then Wolf
   session          Wolf's app: a session token, then gotg-stream-session
   inputs           follow Wolf's pads into this pod's /dev/input
+  nodes            (wolf, started by it) nodes for this container's uinput devices
   beat             register on /stream/hosts every minute while Wolf answers
   ready            exit 0 once Wolf answers on this slot
 
@@ -211,6 +212,7 @@ case "${1:-}" in
   sweep) sweep ;;
   revoke-after) revoke_after "${2:?}" "${3:?}" "${4:-}" ;;
   inputs) inputs ;;
+  nodes) nodes ;;
   pads) pads ;;
   beat) beat ;;
   ready) ready ;;
