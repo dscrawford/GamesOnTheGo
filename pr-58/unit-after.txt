@@ -1,0 +1,9 @@
+$ systemd-run --wait bash install.sh   # a set-up Deck: uinput rule in force, /dev/uhid root-only
+==> building GOTG (stubbed: built and tested on the Deck)
+==> controllers can be published (already done)
+!! DualSense emulation for a stream host needs /dev/uhid: run this installer from a terminal to allow it
+==> putting GOTG in your Steam library
+Done.
+$ systemctl show gotg-install-after   # after --collect
+LoadState=not-found Result=success ExecMainStatus=0 
+journal: Deactivated successfully.

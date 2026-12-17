@@ -1,0 +1,10 @@
+$ systemd-run --wait bash install.sh   # a set-up Deck: uinput rule in force, /dev/uhid root-only
+==> building GOTG (stubbed: built and tested on the Deck)
+==> letting GOTG publish controllers (/dev/uinput, /dev/uhid)
+  The next step needs your password.
+sudo: a terminal is required to read the password
+error: sudo said no
+$ systemctl show gotg-install-before   # after --collect
+LoadState=not-found Result=success ExecMainStatus=0 
+journal: Main process exited, code=exited, status=1/FAILURE
+journal: Failed with result 'exit-code'.
