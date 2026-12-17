@@ -31,8 +31,18 @@ setup() {
 fake_library() {
   export GOTG_LIBRARY="$TEST_TMP/library-flake" GOTG_NIX="$TEST_TMP/bin/nix" BACKEND="$TEST_TMP/backend"
   mkdir -p "$GOTG_LIBRARY" "$BACKEND/bin"
+  # --dry-run answers as Nix does: Sunshine among what it would build when
+  # NVENC_UNCACHED is set (the desktop, with only cache.nixos.org).
   make_stub "$GOTG_NIX" 'echo "$*" >>"'"$TEST_TMP"'/nix.log"' \
+    'case "$*" in *--dry-run*)' \
+    '  echo "these 2 derivations will be built:" >&2' \
+    '  [ -z "${NVENC_UNCACHED:-}" ] || echo "  /nix/store/aaaa-sunshine-2026.914.233613.drv" >&2' \
+    '  echo "  /nix/store/bbbb-gotg-stream-backend-2026.914.233613.drv" >&2' \
+    '  [ -z "${NVENC_UNCACHED:-}" ] || echo "these 129 paths will be fetched (973.6 MiB download, 3.9 GiB unpacked):" >&2' \
+    '  exit 0 ;; esac' \
     'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "'"$BACKEND"'" "$2"; shift; done'
+  # No GPU but what a test gives it.
+  export GOTG_SYS="$TEST_TMP/sys" GOTG_PROC="$TEST_TMP/proc"
   make_stub "$BACKEND/bin/sunshine" 'echo "$CONFIGURATION_DIRECTORY $*" >>"'"$TEST_TMP"'/sunshine.log"'
   make_stub "$BACKEND/bin/gotg-stream-session" 'true'
   make_stub "$BACKEND/bin/openssl" 'echo PUBKEY'
@@ -89,6 +99,45 @@ hosts_json() {
   grep -q '^WantedBy=graphical-session.target$' "$unit"
   grep -q "^Environment=GOTG_CONFIG_DIR=$GOTG_CONFIG_DIR$" "$unit"
   grep -q '^WantedBy=graphical-session.target$' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+}
+
+# The owner's desktop: an RTX 3080 Ti, no lspci, the NVIDIA driver loaded.
+nvidia_without_lspci() {
+  make_stub "$GOTG_LSPCI" 'exit 127'
+  mkdir -p "$GOTG_SYS/class/drm/card1/device" "$GOTG_PROC/driver/nvidia/gpus/0000:01:00.0"
+  echo 0x10de >"$GOTG_SYS/class/drm/card1/device/vendor"
+  printf 'Model: \t\t NVIDIA GeForce RTX 3080 Ti\nIRQ:   \t\t 180\n' \
+    >"$GOTG_PROC/driver/nvidia/gpus/0000:01:00.0/information"
+}
+
+@test "an NVIDIA GPU is found without lspci, and its name registered" {
+  nvidia_without_lspci
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  grep -q "#stream-backend-nvidia -o" "$TEST_TMP/nix.log"
+  [ "$(hosts_json | jq -r '.hosts[0].gpu')" = "NVIDIA GeForce RTX 3080 Ti" ]
+}
+
+@test "an NVENC build no cache has is not started: host says so once and encodes in software" {
+  nvidia_without_lspci
+  NVENC_UNCACHED=1 gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "encoding in software" <<<"$stderr")" = 1 ]
+  [[ "$stderr" == *"NVIDIA GPU, but the NVENC build is in no cache this machine uses (2 derivations to build, 973.6 MiB to fetch)"* ]]
+  run grep -c -- "-nvidia -o" "$TEST_TMP/nix.log"
+  [ "$output" = 0 ]
+  grep -q "#stream-backend -o" "$TEST_TMP/nix.log"
+  echo "Info: Found H.264 encoder: libx264 [software]" >"$GOTG_STATE_DIR/stream-sunshine.log"
+  gotg stream status
+  [[ "$output" == *"encoder    libx264 [software]; NVIDIA GPU, but the NVENC build is in no cache this machine uses"* ]]
+}
+
+@test "--encoder nvidia builds it anyway, and says first what that costs" {
+  nvidia_without_lspci
+  NVENC_UNCACHED=1 gotg stream host --name desk --encoder nvidia
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"building the NVENC Sunshine here: 2 derivations to build, 973.6 MiB to fetch"* ]]
+  grep -q "#stream-backend-nvidia -o" "$TEST_TMP/nix.log"
 }
 
 @test "without an NVIDIA GPU, or with --encoder default, the backend is the plain one" {

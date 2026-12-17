@@ -124,17 +124,36 @@ stream_default_address() {
   "${GOTG_IP:-ip}" -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | first_line
 }
 
+# lspci is neither shipped by GOTG nor on a NixOS desktop by default, so the
+# kernel's own view comes after it.
 stream_default_gpu() {
-  "${GOTG_LSPCI:-lspci}" 2>/dev/null | grep -E 'VGA|3D controller' | first_line |
-    sed 's/^[^ ]* [^:]*: //' | cut -c1-64 || true
+  local gpu
+  gpu="$("${GOTG_LSPCI:-lspci}" 2>/dev/null | grep -E 'VGA|3D controller' | first_line |
+    sed 's/^[^ ]* [^:]*: //' | cut -c1-64 || true)"
+  [[ -n "$gpu" ]] || gpu="$(cat "${GOTG_PROC:-/proc}"/driver/nvidia/gpus/*/information 2>/dev/null |
+    sed -n 's/^Model:[[:space:]]*//p' | first_line | cut -c1-64 || true)"
+  printf '%s' "$gpu"
 }
 
-stream_default_encoder() {
-  if "${GOTG_LSPCI:-lspci}" 2>/dev/null | grep -E 'VGA|3D controller' | grep -qi nvidia; then
-    echo nvidia
-  else
-    echo default
-  fi
+# NVIDIA's PCI vendor id on a DRM card. Asking only lspci, which this desktop
+# lacks, gave an RTX 3080 Ti software encoding without a word.
+stream_has_nvidia() {
+  local v
+  for v in "${GOTG_SYS:-/sys}"/class/drm/card*/device/vendor; do
+    [[ -f "$v" && "$(<"$v")" == 0x10de ]] && return 0
+  done
+  "${GOTG_LSPCI:-lspci}" 2>/dev/null | grep -E 'VGA|3D controller' | grep -qi nvidia
+}
+
+# The cost of building the NVENC backend here, if no cache has its Sunshine;
+# fails when one does, or when Nix cannot say.
+stream_nvenc_cost() {
+  local plan n size
+  plan="$("$(nix_bin)" build "$1#stream-backend-nvidia" --dry-run 2>&1)" || return 1
+  grep -qE '^ +/nix/store/[a-z0-9]+-sunshine-[^ ]*\.drv$' <<<"$plan" || return 1
+  n="$(sed -n 's/^these \([0-9]*\) derivations will be built:$/\1/p' <<<"$plan")"
+  size="$(sed -n 's/^these [0-9]* paths will be fetched (\([^,]*\) download.*/\1/p' <<<"$plan")"
+  printf '%s derivations to build, %s to fetch' "${n:-1}" "${size:-nothing}"
 }
 
 stream_default_name() {
@@ -203,7 +222,7 @@ stream_host() {
   # in a unit's journal.
   stream_beat
   if [[ "$backend" == sunshine ]]; then
-    stream_setup_sunshine "$output" "${encoder:-$(stream_default_encoder)}" "$keep_awake"
+    stream_setup_sunshine "$output" "$encoder" "$keep_awake"
   else
     stream_build_backend stream-backend
     stream_app_wolf
@@ -228,7 +247,25 @@ stream_session_target_hint() {
 }
 
 stream_setup_sunshine() {
-  local output="$1" encoder="$2" keep_awake="$3" attr=stream-backend user password local_file
+  local output="$1" encoder="$2" keep_awake="$3" attr=stream-backend user password local_file note="" cost
+  case "$encoder" in
+    "")
+      if ! stream_has_nvidia; then
+        note="no NVIDIA GPU found"
+      elif cost="$(stream_nvenc_cost "$(stream_library)")"; then
+        # Never a CUDA compile nobody asked for.
+        note="NVIDIA GPU, but the NVENC build is in no cache this machine uses ($cost); docs/stream-personal-host.md, \"NVENC\""
+        warn "encoding in software: $note"
+      else
+        encoder=nvidia
+      fi
+      ;;
+    nvidia)
+      cost="$(stream_nvenc_cost "$(stream_library)")" &&
+        log "building the NVENC Sunshine here: $cost, then a CUDA compile under --max-jobs 2 --cores 4"
+      ;;
+    default) note="--encoder default" ;;
+  esac
   [[ "$encoder" == nvidia ]] && attr=stream-backend-nvidia
   [[ -n "$output" ]] || output="$(stream_focused_output)"
   stream_build_backend "$attr"
@@ -240,7 +277,9 @@ stream_setup_sunshine() {
   [[ -n "$password" ]] || password="$(stream_new_password)"
   (umask 077 && jq -n --arg attr "$attr" --arg output "$output" --argjson keep_awake "$keep_awake" \
     --arg user "$user" --arg password "$password" \
-    '{attr: $attr, output: $output, keep_awake: ($keep_awake == 1), user: $user, password: $password}' \
+    --arg note "$note" \
+    '{attr: $attr, output: $output, keep_awake: ($keep_awake == 1), user: $user, password: $password,
+      encoder_note: $note}' \
     >"$local_file.tmp")
   mv "$local_file.tmp" "$local_file"
 
@@ -274,10 +313,16 @@ stream_new_password() {
   printf '%s' "${pw:0:32}"
 }
 
-stream_build_backend() {
-  local attr="$1" library
+stream_library() {
+  local library
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library configured: the stream backend is built from it (docs/nix-games.md)"
+  printf '%s' "$library"
+}
+
+stream_build_backend() {
+  local attr="$1" library
+  library="$(stream_library)"
   log "building $attr from $library"
   # A CUDA Sunshine that no cache has is a long compile on a desktop somebody uses.
   "$(nix_bin)" build "$library#$attr" -o "$(stream_root)" --max-jobs 2 --cores 4 >&2 || {
@@ -588,7 +633,7 @@ stream_pair() {
 stream_status() {
   [[ $# -eq 0 ]] || die "usage: gotg stream status"
   [[ -f "$(stream_file)" ]] || die "this machine is not a stream host; run: gotg stream host"
-  local name backend address port state root encoder capture output clients registry uhid session
+  local name backend address port state root encoder note capture output clients registry uhid session
   name="$(jq -r .name "$(stream_file)")"
   backend="$(jq -r .backend "$(stream_file)")"
   address="$(jq -r .address "$(stream_file)")"
@@ -601,7 +646,10 @@ stream_status() {
   printf '%-10s graphical-session.target %s\n' session "${session:-unknown}"
   if [[ "$backend" == sunshine ]]; then
     encoder="$(grep -o 'Found H.264 encoder: .*' "$(stream_log_file)" 2>/dev/null | tail -n1 | sed 's/^Found H.264 encoder: //' || true)"
-    printf '%-10s %s\n' encoder "${encoder:-not known yet (Sunshine logs it when it starts)}"
+    note="$(stream_local encoder_note 2>/dev/null || true)"
+    encoder="${encoder:-not known yet (Sunshine logs it when it starts)}"
+    [[ -z "$note" || "$encoder" == *nvenc* ]] || encoder="$encoder; $note"
+    printf '%-10s %s\n' encoder "$encoder"
     capture="$(sed -n 's/^capture = //p' "$(stream_sunshine_dir)/sunshine.conf" 2>/dev/null || true)"
     output="$(stream_local output 2>/dev/null || true)"
     printf '%-10s %s, capture %s\n' screen "${output:-the first}" "${capture:-?}"

@@ -28,15 +28,54 @@ back with nothing typed.
 - `stream-backend`: nixpkgs' Sunshine plus `gotg-stream-session`, joined, so
   one root names both. Encodes with VAAPI (AMD, Intel) or libx264.
 - `stream-backend-nvidia`: the same with `sunshine.override { cudaSupport =
-  true; }`, which is what lets Sunshine use NVENC on a wlroots capture. Hydra
-  does not build it (CUDA is unfree); `cache.nixos-cuda.org` has it (34 MB
-  NAR). Without that substituter it is a local CUDA build: long, and on the
-  desktop it runs under `--max-jobs 2 --cores 4` like everything else.
+  true; }`, which is what lets Sunshine use NVENC on a wlroots capture.
 
-`host` picks `-nvidia` when `lspci` shows an NVIDIA GPU (or `--encoder
-nvidia|default`), builds it to `~/.local/state/gotg/stream` and names only
-that root in the units. `gotg update` rebuilds that root when it exists,
-the same way it moves `app` and `picker`. Nothing goes on PATH.
+`host` builds one of them to `~/.local/state/gotg/stream` and names only that
+root in the units. `gotg update` rebuilds that root when it exists, the same
+way it moves `app` and `picker`. Nothing goes on PATH. Which one is in
+`--encoder nvidia|default`; without it, see NVENC below.
+
+### NVENC
+
+An NVIDIA GPU is found by its PCI vendor id (`0x10de`) under
+`/sys/class/drm`, then by `lspci` if there is one. Only asking `lspci` is why
+the owner's RTX 3080 Ti was given software encoding at first: GOTG does not
+ship `lspci`, and NixOS has none unless `pciutils` is installed.
+
+With an NVIDIA GPU, `host` asks Nix (`--dry-run`) whether the CUDA Sunshine
+would be built here. Hydra builds no CUDA (it is unfree), so with only
+`cache.nixos.org` it would be. In that case `host` uses the plain backend and
+says so in one line, which `gotg stream status` repeats beside the encoder:
+
+```
+warning: encoding in software: NVIDIA GPU, but the NVENC build is in no cache this machine uses (13 derivations to build, 973.6 MiB to fetch); ...
+```
+
+To get the cached build, trust the NixOS CUDA cache. On NixOS, in the
+system configuration, then `nixos-rebuild switch`:
+
+```nix
+nix.settings = {
+  extra-substituters = [ "https://cache.nixos-cuda.org" ];
+  extra-trusted-public-keys = [ "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=" ];
+};
+```
+
+Elsewhere, the same two lines go in `/etc/nix/nix.conf` (`extra-substituters
+= ...`, `extra-trusted-public-keys = ...`) and the daemon is restarted. The key
+is the one the NixOS wiki gives (CUDA, "Setting up CUDA Binary Cache"), and
+it verifies the signature on the cached Sunshine. Then run `gotg stream host`
+again: it now finds the build cached and switches to NVENC (a 34 MB download).
+
+Or build it here: `gotg stream host --encoder nvidia` says what it will
+build and then does it, under `--max-jobs 2 --cores 4`. The CUDA parts are
+NVIDIA's archives unpacked (about 1 GiB fetched, with the compilers); the work
+is Sunshine compiled with nvcc. As of 2026-12-17 that build does not get that
+far at this nixpkgs pin: a patch nixpkgs fetches for `cuda_cccl`
+(NVIDIA/cccl@2c2276d8) comes back from GitHub gzip-compressed, `fetchpatch`
+reads it as empty, and the build stops after about three minutes. No cache
+has that patch on its own, so until nixpkgs or GitHub changes, the CUDA cache
+is the way to NVENC.
 
 **GOTG's own Sunshine.** All of it lives under
 `$GOTG_CONFIG_DIR/stream/sunshine/` (Sunshine is started with
