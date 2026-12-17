@@ -1,0 +1,3 @@
+$ gotg-killswitch --pid <game>     # beside a game, no display reachable
+gotg-killswitch: watching <game>; both shoulders and Start, held 3000ms
+gotg-killswitch: no overlay (x11): no DISPLAY; no walk will hold a pad back here, an unmapped one plays as danstick maps it

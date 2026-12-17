@@ -1,0 +1,8 @@
+$ gotg-killswitch --pid <game>     # beside a game, no display reachable
+gotg-killswitch: watching <game>; both shoulders and Start, held 3000ms
+
+
+  the pod's log for the game (TEST of f9303c3):
+gotg-killswitch: player 1's pad has no buttons yet; walking them
+gotg-killswitch: rebinding player 1 (switch layout)
+gotg-killswitch: no overlay (x11): x11 not available
