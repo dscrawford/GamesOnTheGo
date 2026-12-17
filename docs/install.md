@@ -93,14 +93,21 @@ nix run gotg#steam -- picker
 ```bash
 sudo tee /etc/udev/rules.d/99-gotg-uinput.rules <<'EOF'
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
-KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"
 EOF
 ```
 
 The first puts the picker in Steam; the second lets danstick publish
-controllers through `/dev/uinput` and Sunshine stream a DualSense through
-`/dev/uhid` (on NixOS: `hardware.uinput.enable = true;` and the uhid line in
-`services.udev.extraRules`). The installer itself also works here:
+controllers through `/dev/uinput` (on NixOS: `hardware.uinput.enable = true;`
+instead). A stream host whose Sunshine makes a DualSense also wants
+`/dev/uhid`; the installer asks for it when it can, and never fails without it:
+
+```bash
+sudo tee /etc/udev/rules.d/99-gotg-uhid.rules <<'EOF'
+KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"
+EOF
+```
+
+On NixOS that line goes in `services.udev.extraRules`. The installer itself also works here:
 
 ```bash
 nix run github:dscrawford/GamesOnTheGo#install
@@ -149,7 +156,8 @@ Another server than the default: `bash -s -- --server https://games.example.org`
 | a login | `--claim <url>` redeems an invite link; else the token is asked for. First, because the catalog is a flake input Nix fetches with it |
 | `nix run <library>#update` | builds the launcher, the picker and every game already built here into `~/.local/state/gotg`, where Steam starts them; then tells gotg where the library is, which also names it `gotg` in your flake registry: `nix run gotg#ui` |
 | leave the profile | `gotg` and `gotg-ui` from an older install are taken out of the Nix profile, where they would shadow the library's copies |
-| a udev rule | danstick publishes each controller as a new device through `/dev/uinput`, and cannot open it without permission. Sunshine streams a DualSense through `/dev/uhid` the same way. The rule tags it `uaccess`, which gives it to whoever is logged in at the seat. |
+| a udev rule | danstick publishes each controller as a new device through `/dev/uinput`, and cannot open it without permission. The rule tags it `uaccess`, which gives it to whoever is logged in at the seat. |
+| a uhid rule (stream hosts) | Sunshine makes a streamed DualSense through `/dev/uhid`. Asked for only when sudo needs no password or there is a terminal; refused or unattended, the installer says one line and goes on |
 | a Steam shortcut | so Game Mode can launch the picker ([the gotchas](steam.md)). Steam only takes a new entry while closed, so with Steam open the installer asks, closes it, adds GOTG, and starts it again; declined, the entry is queued and `~/.local/state/gotg/app/bin/gotg steam picker` with Steam closed applies it |
 
 ## After a SteamOS update
@@ -169,7 +177,7 @@ rule.
 | the library | `~/.config/gotg/library` (`flake.lock` is which catalog and which GOTG) |
 | the launcher, the picker, each game's build | `~/.local/state/gotg/{app,picker,games}`, GC roots `#update` keeps |
 | games and saves | `$XDG_STATE_HOME/gotg`, i.e. `~/.local/state/gotg` |
-| the udev rule | `/etc/udev/rules.d/99-gotg-uinput.rules` — the one thing an update removes |
+| the udev rules | `/etc/udev/rules.d/99-gotg-uinput.rules` and `99-gotg-uhid.rules` — the one thing an update removes |
 
 ## Uninstalling
 

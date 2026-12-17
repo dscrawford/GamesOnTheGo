@@ -20,6 +20,7 @@ setup() {
   export GOTG_OS_RELEASE="$TMP/os-release"
   export GOTG_UDEV_PATH="$TMP/99-gotg-uinput.rules"
   export GOTG_UHID="$TMP/no-such-uhid"
+  export GOTG_UHID_UDEV_PATH="$TMP/99-gotg-uhid.rules"
   export XDG_CONFIG_HOME="$TMP/config"
   export GOTG_STATE_DIR="$TMP/state" GOTG_CONFIG_DIR="$TMP/config/gotg"
   export GOTG_INHIBIT_BIN="$TMP/no-inhibit"
@@ -123,12 +124,11 @@ load_installer() {
   [[ "$UDEV_RULE" == *'uaccess'* ]]
 }
 
-@test "a writable uinput and uhid mean there is nothing to do" {
+@test "a writable uinput means there is nothing to do, whatever uhid is" {
   other_linux
-  # Where a machine already allows both, no password is asked to change nothing.
-  export GOTG_UINPUT="$TMP/uinput" GOTG_UHID="$TMP/uhid"
+  # Where a machine already allows it, no password is asked to change nothing.
+  export GOTG_UINPUT="$TMP/uinput"
   : >"$GOTG_UINPUT"
-  : >"$GOTG_UHID"
   load_installer
   stub_side_effects
   run ensure_uinput
@@ -144,10 +144,10 @@ load_installer() {
   [ "${UHID_RULE//uhid/uinput}" = "$UDEV_RULE" ]
 }
 
-@test "a machine with only the uinput rule gets the uhid rule beside it" {
+@test "a machine with the uinput rule and sudo to hand gets the uhid rule in a file of its own" {
   # The desktop: /dev/uinput writable for months, and Sunshine refused /dev/uhid.
   other_linux
-  export GOTG_UINPUT="$TMP/uinput" GOTG_UHID="$TMP/no-such-uhid"
+  export GOTG_UINPUT="$TMP/uinput"
   : >"$GOTG_UINPUT"
   load_installer
   printf '%s\n' "$UDEV_RULE" >"$GOTG_UDEV_PATH"
@@ -156,12 +156,15 @@ load_installer() {
     printf 'sudo %s\n' "$*" >>"$SIDE"
     [[ "$1" != tee ]] || cat >"$TMP/written"
   }
-  run ensure_uinput
+  run ensure_uhid
   [ "$status" -eq 0 ]
-  [ "$(cat "$TMP/written")" = "$(printf '%s\n%s' "$UDEV_RULE" "$UHID_RULE")" ]
-  grep -qx "sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid" "$SIDE"
+  grep -qx "sudo tee $GOTG_UHID_UDEV_PATH" "$SIDE"
+  [ "$(cat "$TMP/written")" = "$UHID_RULE" ]
+  grep -qx "sudo udevadm trigger --subsystem-match=misc --sysname-match=uhid" "$SIDE"
   grep -qx "sudo modprobe -q uhid" "$SIDE"
+  [ "$(cat "$GOTG_UDEV_PATH")" = "$UDEV_RULE" ]
 }
+
 
 @test "the flake it installs from can be pointed somewhere else" {
   other_linux
@@ -286,7 +289,6 @@ stub_side_effects() {
   [ ! -e "$GOTG_UDEV_PATH" ]
   [[ "$output" == *"would run:"* ]]
   [[ "$output" == *"would run: write $UDEV_RULE to $GOTG_UDEV_PATH"* ]]
-  [[ "$output" == *"would run: write $UHID_RULE to $GOTG_UDEV_PATH"* ]]
 }
 
 @test "a dry run adds no Steam shortcut" {
@@ -407,7 +409,7 @@ stub_steps() {
   other_linux
   export GOTG_UINPUT="$TMP/no-such-uinput"
   load_installer
-  printf '%s\n' "$UDEV_RULE" "$UHID_RULE" >"$GOTG_UDEV_PATH"
+  printf '%s\n' "$UDEV_RULE" >"$GOTG_UDEV_PATH"
   stub_side_effects
   run ensure_uinput
   [ "$status" -eq 0 ]
@@ -858,4 +860,120 @@ STUB
   [ "$status" -eq 0 ]
   sleep 0.2
   [ ! -s "$INHIBIT_CALLS" ]
+}
+
+# --- /dev/uhid: a stream host's, never the install's to fail ---------------------
+#
+# The Deck's unattended run after #53: the build succeeded, then the uhid rule
+# asked sudo for a password nobody could type, and the install stopped before
+# the Steam shortcut.
+
+sudo_refuses() {
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != -n && "$1" != -v ]]
+  }
+}
+
+the_deck() {
+  steamos
+  export GOTG_UINPUT="$TMP/uinput"
+  : >"$GOTG_UINPUT"
+  load_installer
+  stub_side_effects
+  sudo_refuses
+  passwd() { echo "deck P 12/01/2026 0 99999 7 -1"; }
+  steamos-readonly() { printf 'enabled\n'; }
+  printf '%s\n' "$UDEV_RULE" >"$GOTG_UDEV_PATH"
+}
+
+@test "unattended on a set-up Deck: uinput is already done, uhid is one line, and the install goes on to Steam" {
+  the_deck
+  have_terminal() { return 1; }
+  ensure_nix() { :; }
+  ensure_flakes() { :; }
+  install_gotg() { :; }
+  add_to_steam() { echo "ADD_TO_STEAM"; }
+  run main
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"controllers can be published (already done)"* ]]
+  [ "$(grep -c "DualSense emulation for a stream host needs /dev/uhid: run this installer from a terminal to allow it" <<<"$output")" -eq 1 ]
+  [[ "$output" == *"ADD_TO_STEAM"* ]]
+  [[ "$output" == *"Done."* ]]
+  ! grep -q "sudo -v\|sudo tee\|steamos-readonly" "$SIDE"
+}
+
+@test "with a terminal, a refused password for uhid is the same one line, and nothing is unlocked" {
+  the_deck
+  have_terminal() { return 0; }
+  run ensure_uhid
+  [ "$status" -eq 0 ]
+  grep -qx "sudo -v" "$SIDE"
+  [[ "$output" == *"$UHID_WHY"* ]]
+  ! grep -q "sudo tee\|steamos-readonly" "$SIDE"
+}
+
+@test "a uhid write that fails puts SteamOS back to read-only, warns, and does not end the install" {
+  the_deck
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != tee ]]
+  }
+  run bash -c "$(declare -f); $(declare -p | grep -E ' (GOTG_|UHID|UDEV|DRY_RUN|SIDE|C_)' ); set -euo pipefail; ensure_uhid; echo AFTER"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"AFTER"* ]]
+  [[ "$output" == *"$UHID_WHY"* ]]
+  grep -qx "sudo steamos-readonly disable" "$SIDE"
+  grep -qx "sudo steamos-readonly enable" "$SIDE"
+}
+
+@test "a dry run with nobody to ask says the uhid line; with a terminal it shows the rule it would write" {
+  other_linux
+  load_installer
+  stub_side_effects
+  sudo_refuses
+  have_terminal() { return 1; }
+  DRY_RUN=1 run ensure_uhid
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$UHID_WHY"* ]]
+  [[ "$output" != *"would run"* ]]
+  have_terminal() { return 0; }
+  DRY_RUN=1 run ensure_uhid
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"would run: write $UHID_RULE to $GOTG_UHID_UDEV_PATH"* ]]
+  ! grep -q "sudo -v\|sudo tee" "$SIDE"
+}
+
+@test "the uhid line #53 put in the uinput rule's file counts as written: reboot, nothing asked" {
+  other_linux
+  load_installer
+  stub_side_effects
+  printf '%s\n%s\n' "$UDEV_RULE" "$UHID_RULE" >"$GOTG_UDEV_PATH"
+  run ensure_uhid
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"reboot"* ]]
+  [ ! -s "$SIDE" ]
+}
+
+@test "a writable uhid is already done" {
+  other_linux
+  export GOTG_UHID="$TMP/uhid"
+  : >"$GOTG_UHID"
+  load_installer
+  stub_side_effects
+  run ensure_uhid
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already done"* ]]
+  [ ! -s "$SIDE" ]
+}
+
+@test "an install that dies exits non-zero, inhibitor and all" {
+  # A unit that ran it reported success after "error: sudo said no".
+  stub_inhibit
+  printf '#!%s\nexec bash -c '\''GOTG_INSTALL_LIB=1 . "$1"; ensure_nix() { :; }; ensure_flakes() { :; }; install_gotg() { die "sudo said no"; }; main'\'' _ %q\n' \
+    "$(command -v bash)" "$INSTALLER" >"$TMP/run-installer"
+  chmod +x "$TMP/run-installer"
+  run "$TMP/run-installer" 3>&-
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"error: sudo said no"* ]]
 }
