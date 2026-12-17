@@ -75,6 +75,8 @@ class FakeBridge(BaseHTTPRequestHandler):
 def people(tmp_path):
     tokens = TokenStore(db=tmp_path / "tokens.db")
     minted = {name: tokens.claim(tokens.mint_invite(name))[1] for name in ("alice-pc", "alice-deck", "bob-pc")}
+    tokens.grant("alice", "stream")
+    tokens.grant("bob", "stream")
     return tokens, minted
 
 

@@ -49,6 +49,7 @@ def test_the_mock_shows_your_hosts_then_the_shared_ones_and_nobody_elses(mocked)
     ]
     assert [x["name"] for x in hosts_of(mocked, "bob")["hosts"]] == ["bobs-laptop", "node2"]
     assert [x["name"] for x in hosts_of(mocked, "carol")["hosts"]] == ["node2"]
+    assert send(f"{mocked}/stream/hosts", token=None, headers={"Cookie": "gotg_session=dave"})[0] == 403
 
 
 def test_the_mock_answers_what_the_registry_answers(mocked, tmp_path):
@@ -85,6 +86,8 @@ def test_each_host_links_to_moonlight_and_to_the_browser_player():
     # /stream/play/<host> is the browser-client card's URL; the name is the registry's.
     assert "`${BASE}/stream/play/${encodeURIComponent(name)}`" in api
     assert 'call("/stream/hosts")' in api and "e.status === 503" in api
+    # Without the stream grant the page says so, rather than failing.
+    assert "e.status === 403) return false" in api and "data === false" in view
     assert "moonlightUrl(x)" in view and "api.streamPlayUrl(x.name)" in view
 
 

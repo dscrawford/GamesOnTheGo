@@ -33,6 +33,8 @@ def store(tmp_path):
 
 @pytest.fixture
 def people(store):
+    for user in ("alice", "bob", LONG):
+        store.grant(user, "stream")
     return {
         "alice-host": store.claim(store.mint_invite("alice-host"))[1],
         "bob-host": store.claim(store.mint_invite("bob-host"))[1],

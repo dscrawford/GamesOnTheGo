@@ -23,6 +23,11 @@ usage: gotg admin <command> [args]
   tokens                        every token: name, display, last use
   revoke <name>                 end one token now, and cancel any invite
                                 still outstanding for it; the person re-claims
+  stream grant <user>           let a user stream: register hosts, mint
+                                session tokens, see the cluster's hosts.
+                                Off for everybody until granted
+  stream revoke <user>          take it back, and end their stream sessions
+  stream list                   who may stream, since when
   import [--follow] [--timeout <seconds>] [--match <regex>]
                                 run the importer now instead of waiting for
                                 Sunday: a one-off Job cloned from the CronJob,
@@ -170,6 +175,35 @@ admin_tokens() {
       # shellcheck disable=SC2059
       printf "$fmt" "$name" "$user" "$display" "$created" "$used" "$revoked"
     done
+}
+
+admin_stream() {
+  local sub="${1:-}" user="${2:-}" reply
+  case "$sub" in
+    grant | revoke)
+      [[ -n "$user" ]] || die "usage: gotg admin stream $sub <user>"
+      local method=PUT done="$user may stream" same="$user already held the stream grant"
+      if [[ "$sub" == revoke ]]; then
+        method=DELETE done="$user no longer streams; their stream sessions are ended"
+        same="$user did not hold the stream grant"
+      fi
+      reply="$(admin_call "$method" "/admin/grants/stream/$user")"
+      if [[ "$(jq -r .changed <<<"$reply")" == true ]]; then
+        log "$done"
+      else
+        log "$same"
+      fi
+      ;;
+    list | ls | "")
+      reply="$(admin_call GET /admin/grants)"
+      printf '%-20s %s\n' "USER" "SINCE"
+      jq -r '.grants[] | select(.grant == "stream") | [.user, (.granted_at | todate)] | @tsv' <<<"$reply" |
+        while IFS=$'\t' read -r who since; do
+          printf '%-20s %s\n' "$who" "$since"
+        done
+      ;;
+    *) die "usage: gotg admin stream grant|revoke <user> | gotg admin stream list" ;;
+  esac
 }
 
 admin_revoke() {
@@ -497,6 +531,7 @@ cmd_admin() {
     invite) admin_invite "$@" ;;
     tokens | list | ls) admin_tokens "$@" ;;
     revoke) admin_revoke "$@" ;;
+    stream) admin_stream "$@" ;;
     import) admin_import "$@" ;;
     scan) admin_scan "$@" ;;
     art) admin_art "$@" ;;

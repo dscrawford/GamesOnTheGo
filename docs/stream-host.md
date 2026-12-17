@@ -5,6 +5,34 @@ their own with the picker on it, run on the cluster's GPU. The plan is
 `docs/streaming-plan.md` ("Cluster host"); this is what was built and how it
 is rolled out. Manifests: KubeServer `config/GOTG/stream.yaml`.
 
+## Who streams: dscrawford only, for now
+
+The owner's decision: **dscrawford is the only user who streams.** The
+service enforces it with the `stream` grant (`docs/streaming-plan.md`, "Who
+may stream"): a per-user grant, off by default, kept with the tokens. Every
+`/stream` route that acts for a user (`/stream/hosts`, `/stream/sessions`,
+`/stream/play`) answers 403 without it, so another person's token can neither
+register a host nor mint a session nor see the cluster's. The rollout grants
+exactly one user:
+
+```
+gotg admin stream grant dscrawford
+gotg admin stream list        # dscrawford, and nobody else
+```
+
+The grant is per user name, and nothing in the service knows "dscrawford"
+by name. The owner has two names in the token store: `dscrawford` (the
+GitHub sign-in, and the pod's host token) and `daniel` (the desktop's
+`daniel-desktop`). A host is shown only to its own user, so the desktop's
+`gotg stream hosts` lists no cluster host. The owner either grants `daniel`
+too, or signs the desktop in as `dscrawford`
+(`gotg admin invite dscrawford-desktop --user dscrawford`). The grant
+doesn't decide this either way.
+
+So there is one pod, `gotg-stream-dscrawford`, on slot 0 and the standard
+ports. The design below still holds for several users, and the slot
+arithmetic is merged, but a second user is deferred: see "Deferred" at the end.
+
 ## One pod per user
 
 ```
@@ -61,8 +89,12 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
 
 Each step stops on failure. Do not fall back to one shared pod.
 
-1. **Service.** `/stream/sessions` ships in `web-image` (gotg-api). Pin it in
-   `api.yaml` as usual.
+1. **Service.** `/stream/sessions` ships in `web-image` from `4de7519` on
+   (KubeServer #141), and the `stream` grant in the image after it. Pin
+   `gotg-web` and `gotg-proxy` in `api.yaml` as usual. The moment the image
+   with the grant is live, grant the one user:
+   `gotg admin stream grant dscrawford`. Until then the pod's sessions and
+   heartbeat are refused with 403, and its log names that command.
 2. **Image.** `nix build .#stream-host-image`, push it as `gotg-stream-host`,
    and put its digest in `stream.yaml` (three places).
 3. **node3's firewall** (NixOS host config): slot 0 is TCP 47984, 47989 and
@@ -73,14 +105,51 @@ Each step stops on failure. Do not fall back to one shared pod.
    claimed into Secret `gotg-stream-<user>` (command in `stream.yaml`).
 5. **Scale to 1**, then check the moved ports first:
    `curl http://192.168.0.6:47989/serverinfo` (slot 0), and for a second user,
-   their slot's port. If a moved slot does not answer or Moonlight cannot
-   stream from it, stop: the layout depends on it.
+   then pair and stream. (Checking a moved slot needs a second user's pod:
+   deferred.)
 6. **Pair** Moonlight (above), launch GOTG, and check:
    - `kubectl exec … -c wolf -- ls -l /dev/input` lists only this pod's pads
    - `gotg admin tokens` shows `<user>-stream-…`, gone after the session ends
-   - `gotg stream hosts` as the user shows `cluster`, and as anyone else, nothing
+   - `gotg stream hosts` as dscrawford shows `cluster`
+   - another person's token gets 403 from `/stream/hosts`, the grant at work
 7. **Controllers e2e** (owner): `nix run .#controllers-cluster -- -k stream`.
 8. **QA** (owner, in a streamed session): `gotg qa <game.id>`.
+
+## First run (2026-12-16, 17:22 UTC)
+
+Secret `gotg-stream-dscrawford` (token `dscrawford-wolf`), scaled to 1.
+
+- The pod reached 3/3 Running on node3, and seed exited 0.
+- Wolf listened on HTTP 47989, HTTPS 47984, RTSP 48010, control 47999 and
+  RTP 48100/48200.
+- `/serverinfo` from the wolf container answered 200: `GOTG dscrawford`,
+  unpaired, `SUNSHINE_SERVER_FREE`. `nvidia-smi` there sees the GTX 1080 Ti.
+- `/admin/hosts` lists `cluster`, owner `dscrawford`, `192.168.0.6:47989`.
+- From another machine the port times out, because node3's firewall isn't
+  open yet (step 3).
+- Seed's sweep got a 404: the running service predated `/stream/sessions`
+  (#141 re-pins it). Stale tokens are left to their 24 h expiry.
+- The first heartbeat ran before Wolf listened. Later beats registered
+  silently; `beat` now logs the registration once, and every refusal with the
+  service's reason.
+
+Next: open the firewall, pair, stream, then steps 6 to 8.
+
+## Deferred: a second user
+
+Not built or tested until the owner grants someone else. The design stays as
+written above; what a second user needs first:
+
+- **Verify a moved slot.** Slot 1 (`node3:48989`) is untested: Wolf reporting
+  moved ports to Moonlight is read from source only. Scale a second pod,
+  open its slot's ports, and check Moonlight streams from it.
+- **"As anyone else, nothing."** Two users' pods side by side: neither sees
+  the other's host in `gotg stream hosts`, nor the other's pads in
+  `/dev/input`.
+- **Pairing through GOTG** (a PIN the service issues, bound to the user) and
+  the **per-session grant re-check** of the plan. With one granted user, the
+  grant on the routes is the gate; a revoke already ends the user's session
+  tokens and refuses their next session.
 
 ## Not known until it runs
 

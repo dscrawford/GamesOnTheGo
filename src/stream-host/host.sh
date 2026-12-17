@@ -55,11 +55,21 @@ api() {
   local method="$1" path="$2" body="${3:-}" file="${GOTG_STREAM_HOST_TOKEN_FILE:-/run/secrets/gotg-stream/token}"
   [[ -n "${GOTG_SERVICE_URL:-}" ]] || die "no GOTG_SERVICE_URL"
   [[ -r "$file" ]] || die "no host token at $file"
+  local reply http
+  reply="$(mktemp)"
   # From a file, not argv: argv is readable in /proc by anything in the pod.
-  curl -fsS --max-time 20 -X "$method" \
+  http="$(curl -sS --max-time 20 -X "$method" -o "$reply" -w '%{http_code}' \
     -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' <"$file")") \
     ${body:+-H 'Content-Type: application/json' -d "$body"} \
-    "${GOTG_SERVICE_URL%/}$path"
+    "${GOTG_SERVICE_URL%/}$path")" || http=000
+  if [[ "$http" != 2?? ]]; then
+    # The service's own reason: a missing stream grant names the command that gives it.
+    log "$method $path: ${http/#000/no answer} $(jq -r '.error // empty' "$reply" 2>/dev/null)"
+    rm -f "$reply"
+    return 1
+  fi
+  cat "$reply"
+  rm -f "$reply"
 }
 
 seed() {
@@ -78,7 +88,7 @@ seed() {
     install -m 644 "$LIBRARY_TEMPLATE/flake.nix" "$root/nix/var/gotg/library/flake.nix"
   fi
   wolf_config "$root/wolf" "$user"
-  sweep || log "left any stale session tokens to expire: the service did not answer"
+  sweep || log "left any stale session tokens to expire (24 h): the sweep was refused"
 }
 
 # A pod that restarts took its sessions with it, and their tokens with them.
@@ -134,11 +144,18 @@ beat() {
     --argjson port "$(stream_port)" --arg gpu "${GOTG_STREAM_GPU:-}" \
     --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" '{$name, $backend, $address, $port, $gpu, $capacity}')"
   trap 'api DELETE "/stream/hosts/$name" >/dev/null 2>&1 || true; exit 0' TERM INT
+  # Logged on a change only: once registered, and again after any gap.
+  local registered=""
   while :; do
     if ! ready; then
       log "Wolf is not answering on $(stream_port); not registering"
+      registered=""
     elif ! api POST /stream/hosts "$body" >/dev/null; then
       log "the registry missed a heartbeat"
+      registered=""
+    elif [[ -z "$registered" ]]; then
+      log "registered $name ($GOTG_STREAM_ADDRESS:$(stream_port)) for $(stream_user)"
+      registered=1
     fi
     sleep "${GOTG_STREAM_HEARTBEAT:-60}" &
     wait $!

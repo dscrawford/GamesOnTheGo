@@ -93,11 +93,14 @@ class AdminRoutes:
             self._problem(405, "whoami is a GET")
             return
         reply: dict = {"name": principal}
+        user = self.config.legacy_user if principal == "legacy" else None
         if self.token_store is not None:
-            user = self.token_store.user_for(principal)
-            if user:
+            user = self.token_store.user_for(principal) or user
+            if user and principal != "legacy":
                 reply["user"] = user
         reply["admin"] = self._is_admin(principal)
+        # So the picker and the web UI can hide what this user cannot use.
+        reply["stream"] = bool(user) and self.token_store is not None and self.token_store.has_grant(user, "stream")
         self._json(200, reply)
 
     def _session_admin(self, principal: str) -> bool:
@@ -209,8 +212,31 @@ class AdminRoutes:
             self._admin_tokens()
         elif len(segments) == 2 and segments[0] == "tokens":
             self._admin_revoke(segments[1])
+        elif segments == ["grants"]:
+            self._admin_grants()
+        elif len(segments) == 3 and segments[0] == "grants":
+            self._admin_grant(segments[1], segments[2])
         else:
-            self._problem(404, "nothing lives at /admin but info, invites, tokens, hosts and scan")
+            self._problem(404, "nothing lives at /admin but info, invites, tokens, grants, hosts and scan")
+
+    def _admin_grants(self) -> None:
+        if self.command not in ("GET", "HEAD"):
+            self._problem(405, "the grant list is a GET")
+            return
+        self._json(200, {"grants": self.token_store.grants()})
+
+    def _admin_grant(self, grant: str, user: str) -> None:
+        """`PUT /admin/grants/<grant>/<user>` allows it; DELETE withdraws it."""
+        if self.command not in ("PUT", "DELETE"):
+            self._problem(405, "a grant is given with PUT and withdrawn with DELETE")
+            return
+        change = self.token_store.grant if self.command == "PUT" else self.token_store.revoke_grant
+        try:
+            changed = change(user, grant)
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        self._json(200, {"user": user, "grant": grant, "held": self.command == "PUT", "changed": changed})
 
     def _admin_hosts(self) -> None:
         if self.hosts is None:

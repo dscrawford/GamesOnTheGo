@@ -45,6 +45,9 @@ MAX_STREAM_SESSIONS = 8
 STREAM_KIND = "-stream-"
 STREAM_SESSION_RE = re.compile(r"-stream-[0-9a-f]{6}$")
 
+# What the owner can allow a user beyond saves and the library, off until granted.
+GRANTS = frozenset({"stream"})
+
 
 class _Sentinel:
     def __init__(self, label: str):
@@ -86,6 +89,16 @@ CREATE TABLE IF NOT EXISTS invites (
     token_ttl INTEGER,
     claimed_at INTEGER
 );
+-- A grant is per user, so every token that user holds inherits it. Revoked
+-- rows stay, as tokens' do: who could stream, and until when.
+CREATE TABLE IF NOT EXISTS grants (
+    id INTEGER PRIMARY KEY,
+    user TEXT NOT NULL,
+    "grant" TEXT NOT NULL,
+    granted_at INTEGER NOT NULL,
+    revoked_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS grants_live ON grants(user, "grant") WHERE revoked_at IS NULL;
 """
 
 
@@ -358,6 +371,51 @@ class TokenStore:
             row = conn.execute("SELECT user FROM tokens WHERE name = ? AND revoked_at IS NULL", (name,)).fetchone()
         return row["user"] if row else None
 
+    def grant(self, user: str, grant: str) -> bool:
+        """Allow `user` `grant`; False when they already held it."""
+        _check_grant(user, grant)
+        with self._write_lock, self._write:
+            done = self._write.execute(
+                'INSERT OR IGNORE INTO grants (user, "grant", granted_at) VALUES (?, ?, ?)',
+                (user, grant, int(time.time())),
+            )
+            return done.rowcount > 0
+
+    def revoke_grant(self, user: str, grant: str) -> bool:
+        """Withdraw it; False when they did not hold it.
+
+        Taking `stream` also revokes the user's live session tokens: those
+        sessions were started under the grant, and a host must not keep using them.
+        """
+        _check_grant(user, grant)
+        now = int(time.time())
+        with self._write_lock, self._write:
+            done = self._write.execute(
+                'UPDATE grants SET revoked_at = ? WHERE user = ? AND "grant" = ? AND revoked_at IS NULL',
+                (now, user, grant),
+            )
+            if grant == "stream":
+                for name in self._stream_sessions(self._write, user):
+                    self._write.execute(
+                        "UPDATE tokens SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL", (now, name)
+                    )
+            return done.rowcount > 0
+
+    def has_grant(self, user: str, grant: str) -> bool:
+        with self._read() as conn:
+            row = conn.execute(
+                'SELECT 1 FROM grants WHERE user = ? AND "grant" = ? AND revoked_at IS NULL', (user, grant)
+            ).fetchone()
+        return row is not None
+
+    def grants(self) -> list[dict]:
+        """Every live grant, by user."""
+        with self._read() as conn:
+            rows = conn.execute(
+                'SELECT user, "grant", granted_at FROM grants WHERE revoked_at IS NULL ORDER BY user, "grant"'
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def invites(self) -> list[dict]:
         """The invites still open: unclaimed, uncancelled, unexpired. Never a
         code -- only its hash is kept, and not that either here."""
@@ -376,3 +434,10 @@ class TokenStore:
                 "SELECT name, user, display, created_at, expires_at, revoked_at, last_used_at FROM tokens ORDER BY name"
             ).fetchall()
         return [dict(r) for r in rows]
+
+
+def _check_grant(user: str, grant: str) -> None:
+    if grant not in GRANTS:
+        raise ValueError(f"no such grant: {grant!r}")
+    if not NAME_RE.match(user) or user in RESERVED_NAMES:
+        raise ValueError(f"not a usable user name: {user!r}")
