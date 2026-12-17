@@ -70,7 +70,12 @@ again: it now finds the build cached and switches to NVENC (a 34 MB download).
 Or build it here: `gotg stream host --encoder nvidia` says what it will
 build and then does it, under `--max-jobs 2 --cores 4`. The CUDA parts are
 NVIDIA's archives unpacked (about 1 GiB fetched, with the compilers); the work
-is Sunshine compiled with nvcc.
+is Sunshine compiled with nvcc. As of 2026-12-17 that build does not get that
+far at this nixpkgs pin: a patch nixpkgs fetches for `cuda_cccl`
+(NVIDIA/cccl@2c2276d8) comes back from GitHub gzip-compressed, `fetchpatch`
+reads it as empty, and the build stops after about three minutes. No cache
+has that patch on its own, so until nixpkgs or GitHub changes, the CUDA cache
+is the way to NVENC.
 
 **GOTG's own Sunshine.** All of it lives under
 `$GOTG_CONFIG_DIR/stream/sunshine/` (Sunshine is started with
