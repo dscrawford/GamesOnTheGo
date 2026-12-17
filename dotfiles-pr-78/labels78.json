@@ -1,0 +1,3 @@
+{"title": "dotfiles #78: the desktop's nix.settings, and Nix's plan for GOTG's NVENC Sunshine",
+ "before": "Before: main", "before_legend": "cache.nixos.org only: Sunshine is compiled here",
+ "after": "After: feat/local-cuda-cache", "after_legend": "cache.nixos-cuda.org added: Sunshine is a 32.3 MiB download"}
