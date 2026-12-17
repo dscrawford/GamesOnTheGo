@@ -771,12 +771,8 @@ stream_stop() {
   rm -f "$(stream_file)"
 }
 
-# Sunshine keeps GOTG's app running when its client goes, so it can resume;
-# here the app holds a screen, the sound and a danstick for somebody who has
-# left. Sunshine says nothing to the app when that happens; its log says
-# "CLIENT CONNECTED", and "CLIENT DISCONNECTED" or "<addr>: Ping Timeout" (an
-# abrupt close, 10 s later). This follows that log beside Sunshine (`run`)
-# and ends the session once nobody has watched for `end_after` seconds.
+# Sunshine keeps the app for a resume and tells it nothing; only its log says
+# a client went (docs/stream-personal-host.md, "Closing Moonlight").
 stream_watch() {
   local sunshine="$1" line clients=0 since="" deadline="" after now rc
   stream_clients_record 0 "" ""
@@ -852,9 +848,8 @@ stream_wait_gone() {
   ! kill -0 "$pid" 2>/dev/null
 }
 
-# A game is stopped by its kill switch, which then pushes its saves (SIGUSR1,
-# the menu's Exit); whatever is left, the picker, goes the way Moonlight's
-# Quit takes it: Sunshine closes the app and runs its undo.
+# A game goes by its kill switch's Exit (saves pushed); the picker the way
+# Moonlight's Quit takes it.
 stream_end_session() {
   local sessions line id pid ks left=()
   sessions="$(stream_live_sessions)"
