@@ -496,11 +496,28 @@ EOF
   load_installer
   stub_side_effects
   steam_open
+  have_terminal() { return 0; }
   DRY_RUN=1 run add_to_steam
   [ "$status" -eq 0 ]
   [[ "$output" == *"would run: $GOTG_STEAM_BIN -shutdown"* ]]
   [[ "$output" == *"would run: $GOTG_STATE_DIR/app/bin/gotg steam picker"* ]]
   [[ "$output" == *"would run: $GOTG_STEAM_BIN"* ]]
+  [ ! -s "$SIDE" ]
+}
+
+@test "a dry run with Steam open and nobody to ask says the shortcut would be queued, as the real run does" {
+  # It said Steam would be closed and started again; run without a terminal
+  # the real installer queued the shortcut and left Steam alone.
+  other_linux
+  load_installer
+  stub_side_effects
+  steam_open
+  have_terminal() { return 1; }
+  DRY_RUN=1 run add_to_steam
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"queued"* ]]
+  [[ "$output" == *"would run: $GOTG_STATE_DIR/app/bin/gotg steam picker"* ]]
+  [[ "$output" != *"-shutdown"* ]]
   [ ! -s "$SIDE" ]
 }
 

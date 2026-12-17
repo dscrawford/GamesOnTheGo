@@ -368,6 +368,10 @@ confirm() {
   [[ -z "$answer" || "$answer" =~ ^[Yy] ]]
 }
 
+# Whether confirm has anybody to ask; a dry run without one would otherwise
+# promise a Steam restart the real run never does.
+have_terminal() { { : </dev/tty; } 2>/dev/null; }
+
 # How long to give Steam to shut down before giving up on it, and which
 # program Steam is -- named so a test can stand one in.
 STEAM_WAIT="${STEAM_WAIT:-30}"
@@ -388,8 +392,13 @@ add_to_steam() {
     return 0
   fi
 
+  if [[ "$DRY_RUN" == "1" ]] && ! have_terminal; then
+    say "   Steam is open and there is no terminal to ask; the shortcut would be queued"
+    change "$gotg" steam picker
+    return 0
+  fi
   if [[ "$DRY_RUN" == "1" ]]; then
-    say "   Steam is open; it would be closed, GOTG added, and Steam started again"
+    say "   Steam is open; you would be asked to close it, then GOTG added and Steam started again"
     change "$STEAM_BIN" -shutdown
     change "$gotg" steam picker
     change "$STEAM_BIN"
