@@ -21,6 +21,8 @@ setup() {
   export GOTG_UDEV_PATH="$TMP/99-gotg-uinput.rules"
   export XDG_CONFIG_HOME="$TMP/config"
   export GOTG_STATE_DIR="$TMP/state" GOTG_CONFIG_DIR="$TMP/config/gotg"
+  export GOTG_INHIBIT_BIN="$TMP/no-inhibit"
+  unset GOTG_AWAKE
 }
 
 steamos() { printf 'ID=steamos\nID_LIKE=arch\nNAME="SteamOS"\n' >"$GOTG_OS_RELEASE"; }
@@ -756,4 +758,58 @@ EOF
   grep -qx "flake lock $TMP/library GOTG_LIBRARY=" "$NIX_CALLS"
   grep -qx "run $TMP/library#update GOTG_LIBRARY=$TMP/library" "$NIX_CALLS"
   [ "$(grep -n "flake lock\|#update" "$NIX_CALLS" | head -n1 | cut -d: -f2- | cut -d' ' -f1-2)" = "flake lock" ]
+}
+
+# --- staying awake -------------------------------------------------------------
+#
+# A Deck suspended 13 minutes into a build and froze it. The installer holds
+# an idle/sleep inhibitor for as long as it runs; a stand-in records what it
+# was asked and runs the holder, as systemd-inhibit does.
+
+stub_inhibit() {
+  INHIBIT_CALLS="$TMP/inhibit-calls"
+  : >"$INHIBIT_CALLS"
+  export GOTG_INHIBIT_BIN="$TMP/bin/systemd-inhibit"
+  mkdir -p "$TMP/bin"
+  cat >"$GOTG_INHIBIT_BIN" <<STUB
+#!$(command -v bash)
+printf '%s\n' "\$*" >>"$INHIBIT_CALLS"
+while [[ "\$1" == --* ]]; do shift; done
+exec "\$@"
+STUB
+  chmod +x "$GOTG_INHIBIT_BIN"
+}
+
+@test "the install holds idle and sleep off, and says to gotg update that it does" {
+  stub_inhibit
+  # In a shell of its own: the holder lives as long as the shell that took it.
+  run bash -c "GOTG_INSTALL_LIB=1 . '$INSTALLER'; stay_awake; echo \"pid=\$\$ awake=\$GOTG_AWAKE\"; stay_awake; sleep 0.3" 3>&-
+  [ "$status" -eq 0 ]
+  pid="${output#pid=}"
+  pid="${pid%% *}"
+  [[ "$output" == *"awake=1"* ]]
+  [ "$(wc -l <"$INHIBIT_CALLS")" -eq 1 ]
+  [[ "$(cat "$INHIBIT_CALLS")" == "--what=idle:sleep "*"--mode=block tail --pid=$pid -f /dev/null" ]]
+}
+
+@test "the hold ends with the installer, however it ends" {
+  stub_inhibit
+  run bash -c "GOTG_INSTALL_LIB=1 . '$INSTALLER'; stay_awake; echo \$! >'$TMP/holder'; sleep 0.3; kill -9 \$\$" 3>&-
+  holder="$(cat "$TMP/holder")"
+  [ -n "$holder" ]
+  # Gone, or a zombie nobody has reaped yet: either way it holds nothing.
+  wait_for 5 bash -c "[[ ! -r /proc/$holder/stat || \$(awk '{print \$3}' /proc/$holder/stat) == Z ]]"
+}
+
+@test "a dry run, or a machine with no systemd-inhibit, holds nothing and still goes on" {
+  load_installer
+  stub_inhibit
+  INHIBIT_BIN="$GOTG_INHIBIT_BIN"
+  DRY_RUN=1 stay_awake
+  [ -z "${GOTG_AWAKE:-}" ]
+  INHIBIT_BIN="$TMP/nowhere"
+  run stay_awake
+  [ "$status" -eq 0 ]
+  sleep 0.2
+  [ ! -s "$INHIBIT_CALLS" ]
 }

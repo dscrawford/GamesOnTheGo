@@ -421,6 +421,17 @@ add_to_steam() {
   (setsid "$STEAM_BIN" >/dev/null 2>&1 &)
 }
 
+# A Deck slept mid-build on its idle timer. Held until this shell ends, however
+# it ends; GOTG_AWAKE tells the `gotg update` it runs that it is held already.
+INHIBIT_BIN="${GOTG_INHIBIT_BIN:-systemd-inhibit}"
+stay_awake() {
+  [[ "$DRY_RUN" != "1" && -z "${GOTG_AWAKE:-}" ]] || return 0
+  command -v "$INHIBIT_BIN" >/dev/null 2>&1 || return 0
+  "$INHIBIT_BIN" --what=idle:sleep --who=GOTG --why="installing GOTG" --mode=block \
+    tail --pid=$$ -f /dev/null </dev/null >/dev/null 2>&1 &
+  export GOTG_AWAKE=1
+}
+
 # --- the run -----------------------------------------------------------------
 
 main() {
@@ -459,6 +470,7 @@ main() {
 
   command -v curl >/dev/null 2>&1 || die "curl is needed and is not here"
 
+  stay_awake
   ensure_nix
   ensure_flakes
   install_gotg

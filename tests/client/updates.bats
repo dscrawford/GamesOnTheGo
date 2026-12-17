@@ -653,3 +653,33 @@ assert_untouched() {
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"usage: gotg update"* ]]
 }
+
+# A Deck's idle timer suspended one mid-build. The stand-in only records.
+record_inhibit() {
+  export INHIBIT_CALLS="$TEST_TMP/inhibit-calls" GOTG_INHIBIT_BIN="$TEST_TMP/bin/systemd-inhibit"
+  mkdir -p "$TEST_TMP/bin"
+  printf '#!%s\nprintf "%%s\\n" "$*" >>%q\n' "$(command -v bash)" "$INHIBIT_CALLS" >"$GOTG_INHIBIT_BIN"
+  chmod +x "$GOTG_INHIBIT_BIN"
+}
+
+@test "an update holds idle and sleep off while it builds; a check does not" {
+  record_inhibit
+  prep_self_update
+  gotg update self
+  [ "$status" -eq 0 ]
+  wait_for 2 test -s "$INHIBIT_CALLS"
+  [[ "$(cat "$INHIBIT_CALLS")" == "--what=idle:sleep "*"--mode=block tail --pid="* ]]
+  : >"$INHIBIT_CALLS"
+  gotg update --check
+  sleep 0.2
+  [ ! -s "$INHIBIT_CALLS" ]
+}
+
+@test "an update under the installer leaves the hold to it" {
+  record_inhibit
+  prep_self_update
+  GOTG_AWAKE=1 gotg update self
+  [ "$status" -eq 0 ]
+  sleep 0.2
+  [ ! -e "$INHIBIT_CALLS" ]
+}

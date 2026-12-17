@@ -450,6 +450,7 @@ library_root_attrs() {
 #
 cmd_update() {
   local library root attr failed=0
+  [[ "${1:-}" == --check ]] || updates_stay_awake
   case "${1:-}" in
     --check)
       shift
