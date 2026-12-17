@@ -58,20 +58,20 @@ api() {
   [[ -n "${GOTG_SERVICE_URL:-}" ]] || die "no GOTG_SERVICE_URL"
   [[ -r "$file" ]] || die "no host token at $file"
   local reply http
-  reply="$(mktemp)"
+  # The reply stays in memory: the image's containers may have no /tmp.
   # From a file, not argv: argv is readable in /proc by anything in the pod.
-  http="$(curl -sS --max-time 20 -X "$method" -o "$reply" -w '%{http_code}' \
+  reply="$(curl -sS --max-time 20 -X "$method" -w '\n%{http_code}' \
     -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' <"$file")") \
     ${body:+-H 'Content-Type: application/json' -d "$body"} \
-    "${GOTG_SERVICE_URL%/}$path")" || http=000
+    "${GOTG_SERVICE_URL%/}$path")" || reply=$'\n000'
+  http="${reply##*$'\n'}"
+  reply="${reply%$'\n'*}"
   if [[ "$http" != 2?? ]]; then
     # The service's own reason: a missing stream grant names the command that gives it.
-    log "$method $path: ${http/#000/no answer} $(jq -r '.error // empty' "$reply" 2>/dev/null)"
-    rm -f "$reply"
+    log "$method $path: ${http/#000/no answer} $(jq -r '.error // empty' 2>/dev/null <<<"$reply")"
     return 1
   fi
-  cat "$reply"
-  rm -f "$reply"
+  printf '%s\n' "$reply"
 }
 
 seed() {

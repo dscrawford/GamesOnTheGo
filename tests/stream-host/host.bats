@@ -320,3 +320,26 @@ EOF
   [ "$status" -ne 0 ] && [[ "$stderr" == *"2 Moonlights are waiting"* ]]
   [ -z "$(requests POST /api/v1/pair/client)" ]
 }
+
+@test "every service call works with no temporary directory, as in the image before it had /tmp" {
+  STUB_SESSIONS='["alice-stream-0000aa"]' service
+  export TMPDIR="$T/no-such-dir"
+  host sweep
+  [ "$status" -eq 0 ]
+  [ -n "$(requests DELETE /stream/sessions/alice-stream-0000aa)" ]
+  host session
+  [ "$status" -eq 0 ]
+  grep -qx "GOTG_STREAM_TOKEN=gotg_session-token" "$SESSION_OUT"
+  GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2 "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  stub serverinfo 47989
+  wait_for POST /stream/hosts
+  ! grep -q "mktemp\|no answer\|missed" "$T/beat.log"
+}
+
+@test "a refused call still logs the service's reason, with no temporary directory" {
+  STUB_REFUSE=1 service
+  TMPDIR="$T/no-such-dir" host sweep
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"GET /stream/sessions: 403 refused"* ]]
+}
