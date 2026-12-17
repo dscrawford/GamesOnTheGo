@@ -1,0 +1,25 @@
+$ gotg-stream-host inputs    # Wolf plugs the Deck pad; its event says 0:0
+session 1: add /dev/input/event18 (13:82)
+session 1: add /dev/input/js0 (13:0)
+
+$ gotg-stream-host nodes     # danstick made 4 clones through /dev/uinput (pid 10)
+add ./input/event19 (13:83) for input41, pid 10
+add ./input/event20 (13:84) for input42, pid 10
+add ./input/event21 (13:85) for input43, pid 10
+add ./input/event22 (13:86) for input44, pid 10
+add ./input/js1 (13:1) for input41, pid 10
+add ./input/js2 (13:2) for input42, pid 10
+add ./input/js3 (13:3) for input43, pid 10
+add ./input/js4 (13:4) for input44, pid 10
+
+$ ls -l /dev/input           # what the picker can open
+  event18  13:82
+  event19  13:83
+  event20  13:84
+  event21  13:85
+  event22  13:86
+  js0      13:0
+  js1      13:1
+  js2      13:2
+  js3      13:3
+  js4      13:4
