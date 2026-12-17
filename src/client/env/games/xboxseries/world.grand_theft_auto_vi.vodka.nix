@@ -17,9 +17,9 @@ base
     LARP_LINUX_DATA = "{saves}/larp/data";
     LARP_LINUX_CACHE = "{state}/vodka-cache";
     WINEPREFIX = "{state}/vodka-pfx";
+    # No LARP_DLSS_PATH: DLSS at half resolution under FSR frame generation
+    # is one of three suspects for the glitches of 2026-12-16.
     LARP_UPSCALER = "dlss";
-    # Vodka ships no DLSS and does not read the base's LARP_LINUX_DLSS_DIR.
-    LARP_DLSS_PATH = "${gotgPkgs.larp}/share/larp/bin/dlss";
     LARP_FRAME_RATE = "60";
     LARP_FRAME_GENERATION = "2x";
     # DLSS FG's NGX init fails under Wine; FSR FG works (larp docs confirm).
@@ -35,6 +35,12 @@ base
     LARP_TITLE_WATCHDOG = "lock-retry";
     # Breadcrumbs in a GPU crash's report, for upstream #2897.
     LARP_D3D12_DRED = "1";
+    # The four a nine-hour session ran with, no hang and no lock spin. Take
+    # them out one at a time: each change rebuilds the pipeline cache.
+    LARP_ONE_QUEUE = "1";
+    LARP_COALESCE_LIST_BARRIERS = "0";
+    LARP_TRANSITION_RUNS = "0";
+    LARP_PROMOTE_BINDINGS = "0";
     # winepulse has no spatial audio; ALSA via PipeWire + this avoids +0x4dcbc9d.
     WINE_AUDIO_DRIVER = "alsa";
     WINEALSA_SPATIAL = "1";
