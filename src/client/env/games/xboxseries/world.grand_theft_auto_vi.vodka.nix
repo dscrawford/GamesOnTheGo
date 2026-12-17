@@ -20,6 +20,8 @@ base
     # No LARP_DLSS_PATH: DLSS at half resolution under FSR frame generation
     # is one of three suspects for the glitches of 2026-12-16.
     LARP_UPSCALER = "dlss";
+    # Vodka's built-in VI-Ultrawide patches, at the monitor's own resolution.
+    LARP_ULTRAWIDE = "on";
     LARP_FRAME_RATE = "60";
     LARP_FRAME_GENERATION = "2x";
     # DLSS FG's NGX init fails under Wine; FSR FG works (larp docs confirm).
