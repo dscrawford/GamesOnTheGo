@@ -29,12 +29,14 @@ back to exactly what it did before, and says so in the trace.
 from __future__ import annotations
 
 import os
+import sys
 import time
 
 import pygame
 
-from . import config, trace
+from . import config, glx, trace
 from .letterbox import fit, to_frame
+from .opening import first_that_opens
 from .pace import Pace, wait
 
 TITLE = "GamesOnTheGo"
@@ -126,9 +128,9 @@ def open(size: tuple[int, int], *, fullscreen: bool = False) -> Display:
     """The window this program draws in, the best way this machine allows."""
     vsync = bool(config.get("theme.vsync", True))
     want_gpu = os.environ.get("GOTG_UI_RENDERER", "") != "window" and bool(config.get("theme.renderer", True))
-    shown = _renderer(size, fullscreen, vsync) if want_gpu else None
-    if shown is None:
-        shown = _window(size, fullscreen, vsync)
+    ways = [("renderer", lambda: _renderer(size, fullscreen, vsync))] if want_gpu else []
+    ways.append(("window", lambda: _window(size, fullscreen, vsync)))
+    shown = first_that_opens(ways, _no)
     shown.info.update(
         {
             "driver": pygame.display.get_driver(),
@@ -141,7 +143,15 @@ def open(size: tuple[int, int], *, fullscreen: bool = False) -> Display:
         }
     )
     trace.say("display", **shown.info)
+    # A streamed session has no terminal: what it chose goes where Wolf logs.
+    if os.environ.get("GOTG_STREAM_SESSION"):
+        print(f"gotg-ui: display driver={shown.info['driver']} renderer={shown.info['renderer']}", file=sys.stderr)
     return shown
+
+
+def _no(way: str, why: str) -> None:
+    trace.say(f"no-{way}", why=why)
+    print(f"gotg-ui: no {way}: {why}", file=sys.stderr)
 
 
 def _desktop_refresh(index: int = 0) -> float:
@@ -189,26 +199,28 @@ def _window_display(window) -> int | None:
 
 
 def _renderer(size, fullscreen: bool, vsync: bool) -> Display | None:
-    """A window with an SDL renderer behind it, or None if there is none to be had."""
+    """A window with an SDL renderer behind it; whatever SDL raises, after closing the window."""
+    from pygame._sdl2.sdl2 import error as SDLError
     from pygame._sdl2.video import Renderer, Texture
 
     window = None
+    driver = pygame.display.get_driver()
+    options = glx.renderer_options(driver, glx.has_glx() if driver == "x11" else None)
     try:
         window = pygame.Window(TITLE, size, fullscreen_desktop=fullscreen)
         try:
-            renderer = Renderer(window, vsync=vsync)
-        except pygame.error as error:
+            renderer = Renderer(window, vsync=vsync, **options)
+        except (pygame.error, SDLError) as error:
             # A driver that will render but not wait for the panel. Still
             # better than the plain window; pace.py will find out it does not
             # hold and time the frames itself.
             trace.say("no-vsync", why=str(error))
-            renderer = Renderer(window)
+            renderer = Renderer(window, **options)
         texture = Texture(renderer, size, streaming=True, scale_quality=1)
-    except (pygame.error, OSError, ValueError) as error:
-        trace.say("no-renderer", why=str(error))
+    except (pygame.error, SDLError, OSError, ValueError):
         if window is not None:
             window.destroy()
-        return None
+        raise
 
     surface = pygame.Surface(size, 0, 32)
 
@@ -227,7 +239,7 @@ def _renderer(size, fullscreen: bool, vsync: bool) -> Display | None:
         vsync=vsync,
         gpu=True,
         window=window,
-        info={"renderer": "sdl", "monitor": index},
+        info={"renderer": "sdl-software" if options else "sdl", "monitor": index},
     )
 
 

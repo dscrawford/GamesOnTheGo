@@ -131,8 +131,31 @@ wait_for() {
   service
   host session
   [ "$status" -eq 0 ]
-  [ "$(cat "$CAGE_OUT")" = "WLR_RENDERER=pixman ARGS=-d -- gotg-stream-session --id 000000 --backend wolf" ]
+  [[ "$(cat "$CAGE_OUT")" == "WLR_RENDERER=pixman ARGS=-d -- "*" -c "*" overlay-display gotg-stream-session --id 000000 --backend wolf" ]]
   grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
+}
+
+@test "in a pixman cage the picker draws with the mesa the image carries, in software" {
+  service
+  host session
+  [ "$status" -eq 0 ]
+  grep -qx "GOTG_FOREIGN_GL=1" "$SESSION_OUT"
+  grep -qx "LIBGL_ALWAYS_SOFTWARE=1" "$SESSION_OUT"
+  rm "$SESSION_OUT"
+  WLR_RENDERER=gles2 host session
+  [ "$status" -eq 0 ]
+  grep -qx "WLR_RENDERER=gles2" "$SESSION_OUT"
+  ! grep -q "^LIBGL_ALWAYS_SOFTWARE=" "$SESSION_OUT"
+}
+
+@test "inside cage the picker gets no X11: cage's DISPLAY is the overlay's alone" {
+  service
+  # cage sets DISPLAY for its client, as Xwayland's.
+  sed -i 's|^exec "\$@"$|DISPLAY=:7 exec "\$@"|' "$T/cage"
+  host session
+  [ "$status" -eq 0 ]
+  ! grep -q "^DISPLAY=" "$SESSION_OUT"
+  grep -qx "GOTG_OVERLAY_DISPLAY=:7" "$SESSION_OUT"
 }
 
 @test "a session waits for Wolf's display, and gives up on one that never comes" {
