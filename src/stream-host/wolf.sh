@@ -53,8 +53,15 @@ wolf_run() {
     export GST_CUDA_NVRTC_LIBNAME="$NVRTC_LIB"
     log "nvrtc for Wolf's NVENC pipelines: $NVRTC_LIB"
   fi
+  # Beside Wolf, in its pid namespace: the uinput devices this container makes.
+  "$self" nodes &
   exec "${WOLF_ENTRYPOINT:-/entrypoint.sh}"
 }
+
+# Run in the wolf container: Wolf's pads and danstick's clones are made through
+# /dev/uinput by processes only this container's /proc shows, so no other
+# pod's device can be published here (nodes.py).
+nodes() { exec "$NODES_PYTHON" -I "$NODES_SCRIPT"; }
 
 # Written once: Wolf adds paired clients to this file itself, and the app's
 # run_cmd is a path on the PVC that never moves.
@@ -142,26 +149,48 @@ input_events() {
   done
 }
 
+# A node's major:minor, from sysfs; waited for briefly, and never 0:0.
+sysfs_numbers() {
+  local name="$1" numbers i
+  for ((i = 0; i < 20; i++)); do
+    numbers="$(cat "${GOTG_STREAM_SYS:-/sys}/class/input/$name/dev" 2>/dev/null)" || numbers=""
+    if [[ "$numbers" =~ ^[0-9]+:[0-9]+$ && "$numbers" != 0:0 ]]; then
+      printf '%s' "$numbers"
+      return 0
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
 input_event() {
-  local dir="$1" event="$2" data="$3" action devname major minor name nodes=0 session
+  local dir="$1" event="$2" data="$3" action devname name numbers nodes=0 session
   case "$event" in
     *UnplugDeviceEvent) action=remove ;;
     *PlugDeviceEvent) action=add ;;
     *) return 0 ;;
   esac
   session="$(jq -r '.session_id // "?"' <<<"$data" 2>/dev/null || echo "?")"
-  while IFS=$'\t' read -r devname major minor; do
+  while IFS= read -r devname; do
     name="${devname#/dev/input/}"
-    [[ "$name" =~ ^[A-Za-z0-9_.-]+$ && "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || continue
-    rm -f "${dir:?}/$name"
-    if [[ "$action" == add ]]; then
-      # Overridable for the check alone: a build sandbox may not make devices.
-      "${GOTG_STREAM_MKNOD:-mknod}" -m 666 "$dir/$name" c "$major" "$minor"
-    fi
+    [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || continue
     nodes=$((nodes + 1))
-    log "session $session: $action $devname ($major:$minor)"
-  done < <(jq -r '.udev_events[]? | select((.DEVNAME // "") | startswith("/dev/input/"))
-                  | [.DEVNAME, (.MAJOR // ""), (.MINOR // "")] | @tsv' <<<"$data" 2>/dev/null)
+    if [[ "$action" == remove ]]; then
+      rm -f "${dir:?}/$name"
+      log "session $session: remove $devname"
+      continue
+    fi
+    # Wolf's event carries 0:0 here: the kernel's numbers are in sysfs.
+    if ! numbers="$(sysfs_numbers "$name")"; then
+      log "session $session: $devname has no device numbers in sysfs; not made"
+      continue
+    fi
+    rm -f "${dir:?}/$name"
+    # Overridable for the check alone: a build sandbox may not make devices.
+    "${GOTG_STREAM_MKNOD:-mknod}" -m 666 "$dir/$name" c "${numbers%:*}" "${numbers#*:}"
+    log "session $session: add $devname ($numbers)"
+  done < <(jq -r '.udev_events[]? | select((.DEVNAME // "") | startswith("/dev/input/")) | .DEVNAME' \
+    <<<"$data" 2>/dev/null)
   # Wolf announces a pad whose nodes it never found too, with none in it.
   ((nodes > 0)) || log "session $session: $action named no /dev/input node (gotg-stream-host pads, in the wolf container)"
   log "$dir: $(find "$dir" -mindepth 1 -printf '%f ' | sed 's/ $//')"

@@ -55,7 +55,18 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   `/dev/input` is an empty tmpfs. `gotg-stream-host inputs` follows Wolf's
   `/api/v1/events` and `mknod`s exactly the nodes in its own Wolf's
   `PlugDeviceEvent`s, removing them on unplug, and logs each one with its
-  session (a plug naming no node too: Wolf found none). Another user's pads
+  session (a plug naming no node too: Wolf found none). The numbers come from
+  `/sys/class/input/<name>/dev`: Wolf's events carried 0:0 on node3, and a
+  0:0 node opens as ENXIO. Nothing is made without real numbers.
+- **The session's own devices.** danstick's clones (and Wolf's pads, mouse
+  and keyboard) are uinput devices no plug event names. `gotg-stream-host
+  nodes`, started beside Wolf in the wolf container, finds every open
+  `/dev/uinput` in that container's `/proc`, duplicates each with
+  `pidfd_getfd` and asks the kernel which device it made (`UI_GET_SYSNAME`),
+  then keeps `/dev/input` holding those devices' `event*`/`js*` nodes. The
+  container has its own pid namespace (no `hostPID`), so another pod's
+  processes, and so its devices, are not there to be found; names, which
+  every user's danstick shares, are never used. Another user's pads
   are never in this pod. One user's sessions share a pod and their seats, the
   living room's rule.
 - **Xbox pads only.** A Deck reports gyro, so Wolf made it a DualSense over

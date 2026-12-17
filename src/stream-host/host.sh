@@ -11,6 +11,7 @@ In the pod:
   wolf             the Wolf container's command: this slot's ports, then Wolf
   session          Wolf's app: a session token, then gotg-stream-session
   inputs           follow Wolf's pads into this pod's /dev/input
+  nodes            (wolf, started by it) nodes for this container's uinput devices
   beat             register on /stream/hosts every minute while Wolf answers
   ready            exit 0 once Wolf answers on this slot
 
@@ -129,6 +130,10 @@ build-users-group =
 sandbox = false
 netrc-file = $netrc"
   session_catalog
+  # danstick finds pads in sysfs and never retries one it failed to open
+  # (danstick#5): Wolf's pad, plugged as the stream connected, needs its
+  # node before the picker starts danstick.
+  GOTG_STREAM_NODES_ONCE=1 "$NODES_PYTHON" -I "$NODES_SCRIPT" || log "could not publish this container's input devices"
   exec gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
 }
 
@@ -211,6 +216,7 @@ case "${1:-}" in
   sweep) sweep ;;
   revoke-after) revoke_after "${2:?}" "${3:?}" "${4:-}" ;;
   inputs) inputs ;;
+  nodes) nodes ;;
   pads) pads ;;
   beat) beat ;;
   ready) ready ;;
