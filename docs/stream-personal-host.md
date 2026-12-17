@@ -5,7 +5,7 @@ logged in. Nothing GOTG runs until a Moonlight client connects; the
 connection starts the picker (`gotg-stream-session`). The shared plan is
 `docs/streaming-plan.md`; this is the personal-host half.
 
-Status: design (2026-12-17). The hand-driven run that this follows is in
+Status: built, not yet run on a desktop by `host` (2026-12-17). The hand-driven run that this follows is in
 GOTG #39's last comment.
 
 ## What a person runs
@@ -39,13 +39,24 @@ that root in the units. `gotg update` rebuilds that root when it exists,
 the same way it moves `app` and `picker`. Nothing goes on PATH.
 
 **GOTG's own Sunshine.** All of it lives under
-`$GOTG_CONFIG_DIR/stream/sunshine/`: `sunshine.conf`, `apps.json` (the one
-GOTG app), `state.json`, `credentials.json`, the TLS key and cert, and the log
-under `$GOTG_STATE_DIR/stream/`. `~/.config/sunshine` is never read or
-written. The web UI's user and password are generated at `host` time,
+`$GOTG_CONFIG_DIR/stream/sunshine/` (Sunshine is started with
+`CONFIGURATION_DIRECTORY` there, so even its portal token lands there):
+`sunshine.conf`, `apps.json` (the one GOTG app), `state.json`,
+`credentials.json` and the TLS key and cert. The log is
+`$GOTG_STATE_DIR/stream-sunshine.log`. `~/.config/sunshine` is never read or
+written. The web UI answers this machine only (`origin_web_ui_allowed = pc`).
+The app names the launcher under the root
+(`~/.local/state/gotg/stream/bin/gotg-stream-session`), since nothing puts a
+bare `gotg-stream-session` on PATH. The web UI's user and password are generated at `host` time,
 written to `$GOTG_CONFIG_DIR/stream.json` (0600) and set with `sunshine
 <conf> --creds`. A person's own Sunshine on the same ports is a conflict
 `host` reports, not one it resolves.
+
+**A host made by hand.** The desktop was made a host by hand on 2026-12-17
+(`~/.local/state/gotg/stream-host/`). If that directory's `sunshine.conf` is
+there and GOTG's Sunshine has no state yet, `host` copies its `file_state`,
+`pkey` and `cert`: Moonlight knows a host by those, so the Deck stays paired.
+The old directory is left for the owner to remove.
 
 **Units belong to the graphical session.** Both units are
 `PartOf=graphical-session.target`, `After=` it and `WantedBy=` it, so they
@@ -84,8 +95,9 @@ change to `src/stream`.
 **`/dev/uhid`.** Without it Sunshine gives a Deck's pad to the desktop as an
 Xbox pad. The rule is the uinput one with `uhid`:
 `KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"`.
-It goes in `install.sh` beside uinput (asked of the install card), and on
-NixOS in `services.udev.extraRules`. `status` says whether it is writable.
+The install card adds it to `install.sh` beside uinput; on the owner's NixOS
+desktop it is in dotfiles#76. Without it nothing fails: Sunshine falls back
+to an Xbox pad, and `status` says the node is not writable.
 
 **Sound.** For the length of a stream Sunshine makes its virtual sink the
 default and puts the old one back afterwards: the desktop's speakers go

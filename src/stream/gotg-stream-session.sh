@@ -7,6 +7,7 @@ usage() {
 usage: gotg-stream-session [--id <id>] [--backend sunshine|wolf]
        gotg-stream-session --print sunshine|wolf
        gotg-stream-session --list
+       gotg-stream-session --sweep
 
 Starts the picker on the backend's display. Each session gets its own
 XDG_RUNTIME_DIR, so its own danstick daemon and socket.
@@ -15,6 +16,7 @@ XDG_RUNTIME_DIR, so its own danstick daemon and socket.
   --backend <name>   recorded in session.json (default: from the environment)
   --print <backend>  the app entry to give that backend, on stdout
   --list             live sessions under GOTG_STREAM_DIR, as JSON lines
+  --sweep            remove the directories of sessions that have ended
 
 Environment:
   WAYLAND_DISPLAY / DISPLAY    the backend's display; one is required
@@ -167,5 +169,8 @@ case "${1:-}" in
   -h | --help) usage ;;
   --print) print_entry "${2:-}" ;;
   --list) list_sessions ;;
+  # The picker is exec'd, so nothing of the session outlives it to clean up;
+  # the backend runs this when the app ends.
+  --sweep) sweep_dead ;;
   *) start "$@" ;;
 esac

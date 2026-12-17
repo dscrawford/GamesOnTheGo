@@ -60,6 +60,16 @@ envs
   # The picker as a streaming backend's app: docs/streaming-plan.md.
   stream-session = pkgs.callPackage ../src/stream { inherit gotg-ui; };
 
+  # A personal host's Sunshine, its app and the openssl `pair` pins its cert
+  # with, under one root (docs/stream-personal-host.md).
+  stream-backend = pkgs.callPackage ./stream-backend.nix { inherit stream-session; };
+  # NVENC on a wlroots capture needs Sunshine's CUDA path; Hydra builds no
+  # CUDA, cache.nixos-cuda.org does.
+  stream-backend-nvidia = pkgs.callPackage ./stream-backend.nix {
+    inherit stream-session;
+    sunshine = pkgs.sunshine.override { cudaSupport = true; };
+  };
+
   # A cluster host's pod, around the runner nix/wolf.nix pins: docs/stream-host.md.
   stream-host = pkgs.callPackage ../src/stream-host {
     inherit stream-session;

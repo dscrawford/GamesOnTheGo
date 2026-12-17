@@ -135,6 +135,18 @@ picker_env() { grep "^$2=" "$ENV_OUT.$1" | cut -d= -f2-; }
   [ ! -e "$GOTG_STREAM_DIR/a" ]
 }
 
+@test "--sweep removes ended sessions and keeps live ones" {
+  display_up
+  session --id ended
+  PICKER_SLEEP=300 "$GOTG_STREAM_SESSION_BIN" --id live &
+  local i
+  for i in $(seq 50); do [[ -f "$GOTG_STREAM_DIR/live/session.json" ]] && break; sleep 0.1; done
+  session --sweep
+  [ "$status" -eq 0 ]
+  [ ! -e "$GOTG_STREAM_DIR/ended" ]
+  [ -f "$GOTG_STREAM_DIR/live/session.json" ]
+}
+
 @test "the backend is read from Sunshine's environment" {
   display_up
   SUNSHINE_APP_ID=3 PICKER_SLEEP=300 "$GOTG_STREAM_SESSION_BIN" --id a &
