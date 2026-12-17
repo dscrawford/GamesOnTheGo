@@ -1,0 +1,4 @@
+$ setsid bash install.sh --dry-run   # Steam open, no terminal
+==> putting GOTG in your Steam library
+   Steam is open and there is no terminal to ask; the shortcut would be queued
+   would run: ~/.local/state/gotg/app/bin/gotg steam picker

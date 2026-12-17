@@ -1,0 +1,2 @@
+$ bash install.sh --dry-run   # /dev/uinput writable (old rule), /dev/uhid not
+==> controllers can be published (already done)

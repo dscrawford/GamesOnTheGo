@@ -1,0 +1,2 @@
+$ systemd-inhibit --list   # while install.sh runs
+No inhibitors.

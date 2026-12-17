@@ -1,0 +1,8 @@
+$ bash install.sh --dry-run   # /dev/uinput writable (old rule), /dev/uhid not
+==> letting GOTG publish controllers (/dev/uinput, /dev/uhid)
+   would run: write KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput" to /etc/udev/rules.d/99-gotg-uinput.rules
+   would run: write KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid" to /etc/udev/rules.d/99-gotg-uinput.rules
+   would run: sudo udevadm control --reload-rules
+   would run: sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid
+   would run: sudo modprobe -q uinput
+   would run: sudo modprobe -q uhid

@@ -1,0 +1,9 @@
+$ loop.sh before 300   # master f56a07b + the spawn error printed (so 396 reads 397); 16 threads, 8 busy loops
+binary: gotg_killswitch-aefaf4c6c7e8b597
+  run 44: spawn /tmp/gotg-states-list-611517/client: Text file busy (os error 26)
+  run 44: thread 'loading::tests::the_slots_are_listed_into_the_session_by_the_client' (611529) panicked at loading.rs:397:9:
+  run 189: spawn /tmp/gotg-states-list-615484/client: Text file busy (os error 26)
+  run 189: thread 'loading::tests::the_slots_are_listed_into_the_session_by_the_client' (615494) panicked at loading.rs:397:9:
+  run 195: spawn /tmp/gotg-states-list-615648/client: Text file busy (os error 26)
+  run 195: thread 'loading::tests::the_slots_are_listed_into_the_session_by_the_client' (615658) panicked at loading.rs:397:9:
+before: 3 failed of 300

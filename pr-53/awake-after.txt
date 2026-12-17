@@ -1,0 +1,5 @@
+$ systemd-inhibit --list   # while install.sh runs
+WHO  UID USER PID    COMM            WHAT       WHY             MODE
+GOTG 0   root 618827 systemd-inhibit sleep:idle installing GOTG block
+
+1 inhibitors listed.
