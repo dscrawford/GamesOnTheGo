@@ -19,6 +19,7 @@ setup() {
   export GOTG_INSTALL_LIB=1
   export GOTG_OS_RELEASE="$TMP/os-release"
   export GOTG_UDEV_PATH="$TMP/99-gotg-uinput.rules"
+  export GOTG_UHID="$TMP/no-such-uhid"
   export XDG_CONFIG_HOME="$TMP/config"
   export GOTG_STATE_DIR="$TMP/state" GOTG_CONFIG_DIR="$TMP/config/gotg"
   export GOTG_INHIBIT_BIN="$TMP/no-inhibit"
@@ -122,18 +123,44 @@ load_installer() {
   [[ "$UDEV_RULE" == *'uaccess'* ]]
 }
 
-@test "a writable uinput means there is nothing to do" {
+@test "a writable uinput and uhid mean there is nothing to do" {
+  other_linux
+  # Where a machine already allows both, no password is asked to change nothing.
+  export GOTG_UINPUT="$TMP/uinput" GOTG_UHID="$TMP/uhid"
+  : >"$GOTG_UINPUT"
+  : >"$GOTG_UHID"
+  load_installer
+  stub_side_effects
+  run ensure_uinput
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already done"* ]]
+  [ ! -s "$SIDE" ]
+}
+
+@test "the uhid rule hands /dev/uhid to whoever is at the seat, as uinput's does" {
   other_linux
   load_installer
-  # The check is on /dev/uinput itself; where a machine already allows it, the
-  # installer must not ask for a password to change nothing.
-  if [[ -w /dev/uinput ]]; then
-    run ensure_uinput
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"already done"* ]]
-  else
-    skip "/dev/uinput is not writable here, which is the case the rule is for"
-  fi
+  [[ "$UHID_RULE" == *'KERNEL=="uhid"'* ]]
+  [ "${UHID_RULE//uhid/uinput}" = "$UDEV_RULE" ]
+}
+
+@test "a machine with only the uinput rule gets the uhid rule beside it" {
+  # The desktop: /dev/uinput writable for months, and Sunshine refused /dev/uhid.
+  other_linux
+  export GOTG_UINPUT="$TMP/uinput" GOTG_UHID="$TMP/no-such-uhid"
+  : >"$GOTG_UINPUT"
+  load_installer
+  printf '%s\n' "$UDEV_RULE" >"$GOTG_UDEV_PATH"
+  stub_side_effects
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != tee ]] || cat >"$TMP/written"
+  }
+  run ensure_uinput
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMP/written")" = "$(printf '%s\n%s' "$UDEV_RULE" "$UHID_RULE")" ]
+  grep -qx "sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid" "$SIDE"
+  grep -qx "sudo modprobe -q uhid" "$SIDE"
 }
 
 @test "the flake it installs from can be pointed somewhere else" {
@@ -258,6 +285,8 @@ stub_side_effects() {
   [ ! -s "$SIDE" ]
   [ ! -e "$GOTG_UDEV_PATH" ]
   [[ "$output" == *"would run:"* ]]
+  [[ "$output" == *"would run: write $UDEV_RULE to $GOTG_UDEV_PATH"* ]]
+  [[ "$output" == *"would run: write $UHID_RULE to $GOTG_UDEV_PATH"* ]]
 }
 
 @test "a dry run adds no Steam shortcut" {
@@ -378,7 +407,7 @@ stub_steps() {
   other_linux
   export GOTG_UINPUT="$TMP/no-such-uinput"
   load_installer
-  printf '%s\n' "$UDEV_RULE" >"$GOTG_UDEV_PATH"
+  printf '%s\n' "$UDEV_RULE" "$UHID_RULE" >"$GOTG_UDEV_PATH"
   stub_side_effects
   run ensure_uinput
   [ "$status" -eq 0 ]

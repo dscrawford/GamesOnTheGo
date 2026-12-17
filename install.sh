@@ -23,6 +23,7 @@ NIX_INSTALLER="${GOTG_NIX_INSTALLER:-https://nixos.org/nix/install}"
 OS_RELEASE="${GOTG_OS_RELEASE:-/etc/os-release}"
 UDEV_PATH="${GOTG_UDEV_PATH:-/etc/udev/rules.d/99-gotg-uinput.rules}"
 UINPUT="${GOTG_UINPUT:-/dev/uinput}"
+UHID="${GOTG_UHID:-/dev/uhid}"
 # Where GOTG keeps what it built, and where gotg's own config is: the same
 # rule the client uses.
 STATE_DIR="${GOTG_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/gotg}"
@@ -194,18 +195,21 @@ ensure_flakes() {
 # cannot open it without permission. `uaccess` gives it to whoever is logged in
 # at the seat, which is the right answer on a handheld.
 UDEV_RULE='KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"'
+# Sunshine makes a streamed DualSense through uhid; without it, it logged
+# "failed to open /dev/uhid: Permission denied" and streamed an Xbox pad.
+UHID_RULE='KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"'
 
 ensure_uinput() {
-  if [[ -w "$UINPUT" ]]; then
+  if [[ -w "$UINPUT" && -w "$UHID" ]]; then
     skip "controllers can be published"
     return 0
   fi
-  if [[ -f "$UDEV_PATH" ]] && grep -qF 'uinput' "$UDEV_PATH"; then
-    warn "the rule is written but /dev/uinput is still not writable — a reboot applies it"
+  if [[ -f "$UDEV_PATH" ]] && grep -qF '"uinput"' "$UDEV_PATH" && grep -qF '"uhid"' "$UDEV_PATH"; then
+    warn "the rules are written but /dev/uinput or /dev/uhid is still not writable — a reboot applies it"
     return 0
   fi
 
-  step "letting GOTG publish controllers (/dev/uinput)"
+  step "letting GOTG publish controllers (/dev/uinput, /dev/uhid)"
   need_sudo
 
   local relock=0
@@ -222,12 +226,14 @@ ensure_uinput() {
   fi
   if [[ "$DRY_RUN" == "1" ]]; then
     change write "$UDEV_RULE" to "$UDEV_PATH"
+    change write "$UHID_RULE" to "$UDEV_PATH"
   else
-    printf '%s\n' "$UDEV_RULE" | sudo tee "$UDEV_PATH" >/dev/null || die "could not write $UDEV_PATH"
+    printf '%s\n' "$UDEV_RULE" "$UHID_RULE" | sudo tee "$UDEV_PATH" >/dev/null || die "could not write $UDEV_PATH"
   fi
   change sudo udevadm control --reload-rules || true
-  change sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput || true
+  change sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid || true
   change sudo modprobe -q uinput || true
+  change sudo modprobe -q uhid || true
   if ((relock)); then
     trap - EXIT INT TERM
     change sudo steamos-readonly enable || warn "could not put the system partition back to read-only"
