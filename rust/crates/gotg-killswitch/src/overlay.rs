@@ -43,7 +43,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 use x11rb::connection::Connection as _;
 use x11rb::protocol::shape::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, PropMode, StackMode,
+    AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, PropMode, StackMode, VisualClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -364,6 +364,19 @@ impl Drop for LayerSurface {
 
 // --- X11 -------------------------------------------------------------------------
 
+/// A 32-bit TrueColor visual on the default screen, for a window with alpha.
+fn argb_visual() -> Option<u32> {
+    let (connection, screen) = RustConnection::connect(None).ok()?;
+    let screen = connection.setup().roots.get(screen)?;
+    screen
+        .allowed_depths
+        .iter()
+        .filter(|depth| depth.depth == 32)
+        .flat_map(|depth| &depth.visuals)
+        .find(|visual| visual.class == VisualClass::TRUE_COLOR)
+        .map(|visual| visual.visual_id)
+}
+
 /// A connection of our own to the X server SDL's window is on: properties,
 /// shapes and stacking are anybody's to set on a window they can name.
 struct X11 {
@@ -506,6 +519,14 @@ impl Overlay {
             SDL_SetHint(SDL_HINT_VIDEO_DRIVER, driver.as_ptr());
             if kind == Kind::X11 {
                 SDL_SetHint(SDL_HINT_X11_FORCE_OVERRIDE_REDIRECT, c"1".as_ptr());
+                // SDL picks an ARGB visual for GL alone: on the software
+                // renderer (Xwayland under a pixman cage, the cluster's) the
+                // clear part of the panel came out opaque black.
+                if let Some(id) =
+                    argb_visual().and_then(|visual| std::ffi::CString::new(visual.to_string()).ok())
+                {
+                    SDL_SetHint(SDL_HINT_VIDEO_X11_WINDOW_VISUALID, id.as_ptr());
+                }
             }
             if !SDL_InitSubSystem(SDL_INIT_VIDEO) {
                 return Err(fail(sdl_error()));

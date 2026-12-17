@@ -19,6 +19,17 @@ setup() {
   echo '{}' >"$T/sysnames"
   printf '#!%s\necho "$5 $6" >"$3"\n' "$BASH" >"$T/mknod-session"
   chmod +x "$T/mknod-session"
+  # Wolf's display, and a cage that notes how it was run and runs its client.
+  export WAYLAND_DISPLAY=wayland-1 GOTG_STREAM_CAGE="$T/cage" CAGE_OUT="$T/cage.out"
+  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/wayland-1"
+  cat >"$T/cage" <<EOF
+#!$BASH
+echo "WLR_RENDERER=\$WLR_RENDERER ARGS=\$*" >"\$CAGE_OUT"
+while [ "\$1" != -- ]; do shift; done
+shift
+exec "\$@"
+EOF
+  chmod +x "$T/cage"
   PIDS=()
 }
 
@@ -114,6 +125,26 @@ wait_for() {
   [ "$status" -eq 0 ]
   grep -qx "NODES_AT_START=event18 js0" "$SESSION_OUT"
   [ "$(cat "$T/devinput/event18")" = "13 82" ]
+}
+
+@test "a session runs inside cage on Wolf's display, so the overlay has an X11 to draw on" {
+  service
+  host session
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CAGE_OUT")" = "WLR_RENDERER=pixman ARGS=-d -- gotg-stream-session --id 000000 --backend wolf" ]
+  grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
+}
+
+@test "a session waits for Wolf's display, and gives up on one that never comes" {
+  service
+  rm "$XDG_RUNTIME_DIR/wayland-1"
+  (sleep 1 && python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/wayland-1") &
+  host session
+  [ "$status" -eq 0 ] && [ -e "$CAGE_OUT" ]
+  rm "$XDG_RUNTIME_DIR/wayland-1" "$CAGE_OUT"
+  GOTG_STREAM_WAIT=1 host session
+  [ "$status" -ne 0 ] && [[ "$stderr" == *"no display socket at $XDG_RUNTIME_DIR/wayland-1"* ]]
+  [ ! -e "$CAGE_OUT" ]
 }
 
 @test "a session keeps its state in the PVC's home and fetches a catalog it lacks, with its own token" {

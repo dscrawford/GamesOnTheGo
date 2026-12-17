@@ -1,7 +1,9 @@
 # gotg-stream-host: a cluster host's pod, around the runner in nix/wolf.nix.
 {
   writeShellApplication,
+  cage,
   coreutils,
+  xwayland,
   curl,
   findutils,
   gotg,
@@ -17,6 +19,7 @@
 writeShellApplication {
   name = "gotg-stream-host";
   runtimeInputs = [
+    (cage.override { inherit xwayland; })
     coreutils
     curl
     findutils
