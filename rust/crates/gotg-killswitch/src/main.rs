@@ -74,9 +74,15 @@ const MENU_CLOSE_SECONDS: f64 = 1.0;
 const SAVE_SECONDS: f64 = 60.0;
 
 static STOP: AtomicBool = AtomicBool::new(false);
+/// SIGUSR1: the menu's Exit, asked for from outside (`gotg stream end`).
+static EXIT: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_signal(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
+}
+
+extern "C" fn on_exit_signal(_: libc::c_int) {
+    EXIT.store(true, Ordering::Relaxed);
 }
 
 const USAGE: &str =
@@ -99,7 +105,7 @@ second ends it), for a game of its own saves played from `gotg play`
 half a second loads it: the game starts again on it, everybody still
 seated), and Exit (A held half a second) -- which stops the game
 and, with --saves and --client, runs `CLIENT saves push ENV` on the way
-out. B held half a second closes it.
+out. B held half a second closes it. SIGUSR1 is that Exit, from outside.
 
 While Steam's overlay is up (under gamescope; GOTG_OVERLAY_STEAM_FILE=PATH
 stands in for it: the file existing is the overlay up) every seated pad is
@@ -569,6 +575,7 @@ fn run(options: &Options) -> i32 {
         libc::setpgid(0, 0);
         libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
         libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGUSR1, on_exit_signal as *const () as libc::sighandler_t);
         // No window, so tell SDL that input still counts; and see what the
         // emulators see, the hidapi-only Steam Controller included.
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, c"1".as_ptr());
@@ -992,7 +999,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             game.stop(options.grace_ms, options.poll_ms);
             break;
         }
-        if menu.exiting() {
+        if menu.exiting() || EXIT.load(Ordering::Relaxed) {
             // The menu's Exit: the game asked to go (its own saves written in
             // the grace it gets), then this machine's saves sent up, with the
             // bar saying so until they are.

@@ -12,8 +12,10 @@ GOTG #39's last comment.
 
 ```
 gotg stream host [--output <name>] [--name <n>] [--port <p>] [--keep-awake]
+                 [--end-after <seconds>|never]
 gotg stream pair <pin> [--client <name>]   # after Moonlight shows a PIN
-gotg stream status                          # one screen: backend, encoder, screen, clients, registry
+gotg stream status                          # one screen: backend, encoder, screen, clients, app, registry
+gotg stream end                             # end the running session here: game stopped, saves pushed
 gotg stream stop                            # undoes all of it
 ```
 
@@ -106,7 +108,7 @@ compositor, picks Sunshine's capture, and execs Sunshine on GOTG's conf:
 
 | Desktop | Capture | How the picker reaches the chosen screen |
 |---|---|---|
-| sway / wlroots | `wlr`, `output_name = <name>` | the app's `prep-cmd` runs `swaymsg focus output <name>` first |
+| sway / wlroots | `wlr`, `output_name = <name>` | the app's `prep-cmd` (`gotg stream prep`) runs `swaymsg focus output <name>` first; its undo gives the focus back |
 | KDE Plasma (SteamOS desktop) | `portal` (one permission prompt, then its restore token) | where KWin opens it; KDE is one screen on a Deck |
 | gamescope (SteamOS game mode) | `x11` on gamescope's Xwayland | gamescope has one output |
 
@@ -126,10 +128,39 @@ asks the local Sunshine `GET /api/pin` for pending requests, and with one
 credentials, over HTTPS pinned to GOTG's own cert. No pending request, or
 two without `--client`, is said plainly.
 
-**Leftovers.** The GOTG app gets an `undo` `prep-cmd`,
+**Leftovers.** The GOTG app's `undo` is `gotg stream undo`: it runs
 `gotg-stream-session --sweep`, which removes session directories whose pid is
-gone (the launcher's existing `sweep_dead`, made a flag). This is the one
-change to `src/stream`.
+gone (the launcher's existing `sweep_dead`, made a flag), and gives sway's
+focus back to the output that had it before the app started.
+
+**Closing Moonlight ends the session.** Sunshine keeps an app running when
+its client goes, so that Moonlight can resume it, and only Moonlight's Quit
+ends it. On this desktop the app is a picker or a game holding a screen, the
+sound and a danstick for somebody who has left, so GOTG ends it instead, once
+nobody has watched for `--end-after` seconds (30 by default; `0` ends it at
+once, `never` keeps Sunshine's behaviour). A quick reconnect or a network
+blip inside that window cancels it, and Moonlight resumes the same session.
+
+Sunshine 2026.914 tells an app nothing about a disconnect: `prep-cmd`
+undo and `global_prep_cmd` run only when the app ends, and its API has no
+list of sessions. Its log does say it, at info: `CLIENT CONNECTED`, then
+`CLIENT DISCONNECTED` when Moonlight closes. When Moonlight is killed,
+Sunshine logs that line too, about 5 s later; if not, it logs
+`<addr>: Ping Timeout` after 10 s. `gotg stream run` starts a watcher beside
+Sunshine that follows `stream-sunshine.log` for those lines and counts
+clients. When the count is zero for the grace period, it ends the session the
+way `gotg stream end` does:
+
+1. A game is stopped by its kill switch, sent `SIGUSR1`, which is the
+   overlay menu's Exit. The game's process tree (or game scope) gets SIGTERM
+   and its grace, and then `gotg saves push <env>` runs.
+2. Whatever is left (the picker) is closed with Sunshine's own
+   `POST /api/apps/close`, the path Moonlight's Quit takes. Sunshine
+   SIGTERMs the app, then runs the undo above.
+
+Sunshine puts the default sink back itself when the stream stops. `status`
+has an `app` line: none, or the session, whether it is the picker or a game,
+and whether a client watches it or for how long none has, and when it ends.
 
 **`/dev/uhid`.** Without it Sunshine gives a Deck's pad to the desktop as an
 Xbox pad. The rule is the uinput one with `uhid`:

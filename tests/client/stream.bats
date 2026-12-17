@@ -62,6 +62,7 @@ fake_sunshine_api() {
     '  "GET "*/api/pin) printf "%s" "${PENDING:-{\"pairings\": []\}}" ;;' \
     '  "POST "*/api/pin) case "$body" in *\"1234\"*) echo "{\"status\": true}" ;; *) echo "{\"status\": false}" ;; esac ;;' \
     '  "GET "*/api/clients/list) echo "{\"named_certs\": [{\"name\": \"steamdeck\", \"uuid\": \"u1\"}]}" ;;' \
+    '  "POST "*/api/apps/close) [ -z "${SESSION_PID:-}" ] || kill "$SESSION_PID"; echo "{\"status\": true}" ;;' \
     'esac'
   mkdir -p "$(sunshine_dir)/credentials"
   echo cert >"$(sunshine_dir)/credentials/cert.pem"
@@ -163,8 +164,10 @@ nvidia_without_lspci() {
   grep -q '^port = 48010$' "$d/sunshine.conf"
   grep -q '^sunshine_name = desk$' "$d/sunshine.conf"
   grep -q '^origin_web_ui_allowed = pc$' "$d/sunshine.conf"
-  run jq -c '[.apps[] | [.name, .cmd, .["prep-cmd"][0].undo]]' "$d/apps.json"
-  [ "$output" = "[[\"GOTG\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --sweep\"]]" ]
+  run jq -c '[.apps[] | [.name, .cmd, .["prep-cmd"][0].do, .["prep-cmd"][0].undo]]' "$d/apps.json"
+  local gotg
+  gotg="$(readlink -f "$GOTG_BIN")"
+  [ "$output" = "[[\"GOTG\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine\",\"$gotg stream prep\",\"$gotg stream undo\"]]" ]
 }
 
 @test "the web credentials are generated once, kept 0600, and given to Sunshine" {
@@ -247,7 +250,16 @@ running_on_old_build() {
   [ "$status" -eq 0 ]
   grep -q '^capture = wlr$' "$(sunshine_dir)/sunshine.conf"
   grep -q '^output_name = DP-2$' "$(sunshine_dir)/sunshine.conf"
-  [ "$(jq -r '.apps[0]["prep-cmd"][0].do' "$(sunshine_dir)/apps.json")" = "$GOTG_SWAYMSG focus output DP-2" ]
+  # What Sunshine runs as the app starts and ends: focus there, then back.
+  make_stub "$GOTG_SWAYMSG" 'echo "$*" >>"'"$TEST_TMP"'/sway.log"' \
+    'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}]"'
+  gotg stream prep
+  [ "$status" -eq 0 ]
+  gotg stream undo
+  [ "$status" -eq 0 ]
+  run grep focus "$TEST_TMP/sway.log"
+  [ "$output" = "$(printf 'focus output DP-2\nfocus output HDMI-A-1')" ]
+  [ ! -e "$GOTG_STATE_DIR/stream-focus-before" ]
 }
 
 @test "without --output, the screen sway had focused is kept" {
@@ -273,6 +285,117 @@ running_on_old_build() {
   XDG_RUNTIME_DIR="$TEST_TMP/empty" gotg stream run
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"no display"* ]]
+}
+
+# A live session $1 for the session launcher's --list, run by a real process
+# ($SESSION_PID); with "game", a kill switch watching it ($KS_PID) that, on
+# SIGUSR1, logs and ends the game as the real one does.
+live_session() {
+  sleep 300 &
+  export SESSION_PID=$!
+  make_stub "$BACKEND/bin/gotg-stream-session" \
+    'case "$1" in --list) kill -0 '"$SESSION_PID"' 2>/dev/null && echo "{\"id\": \"'"$1"'\", \"pid\": '"$SESSION_PID"'}" ;;' \
+    '  --sweep) echo sweep >>"'"$TEST_TMP"'/session.log" ;; esac; true'
+  [[ "${2:-}" == game ]] || return 0
+  bash -c 'trap "echo usr1 >>'"$TEST_TMP"'/ks.log; kill '"$SESSION_PID"'; exit 0" USR1; while :; do sleep 0.1; done' &
+  export KS_PID=$!
+  mkdir -p "$GOTG_PROC/$KS_PID" "$GOTG_PROC/$SESSION_PID"
+  printf '/nix/store/x-gotg-killswitch/bin/gotg-killswitch\0--pid\0%s\0' "$SESSION_PID" >"$GOTG_PROC/$KS_PID/cmdline"
+  printf 'HOME=/h\0GOTG_STREAM_SESSION=%s\0' "$1" >"$GOTG_PROC/$KS_PID/environ"
+  printf 'gotg-ui\0' >"$GOTG_PROC/$SESSION_PID/cmdline"
+}
+
+gone() { ! kill -0 "$1" 2>/dev/null; }
+
+# `run`'s watcher, beside a stand-in Sunshine, on the log Sunshine writes.
+start_watcher() {
+  sleep 300 &
+  SUNSHINE_PID=$!
+  load_client_libs
+  stream_watch "$SUNSHINE_PID" 2>"$TEST_TMP/watch.err" &
+  WATCH_PID=$!
+  sleep 0.5
+}
+sunshine_says() { echo "[2026-12-17 22:05:20.000]: Info: $1" >>"$GOTG_STATE_DIR/stream-sunshine.log"; }
+stop_watcher() {
+  kill "$SUNSHINE_PID" 2>/dev/null || true
+  wait_for 5 gone "$WATCH_PID" || true
+}
+
+@test "closing Moonlight ends the session's game the menu's way, then the app" {
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0
+  [ "$(jq -r .end_after "$GOTG_CONFIG_DIR/stream-host.json")" = 0 ]
+  live_session s1 game
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 10 gone "$SESSION_PID"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  [[ "$(cat "$TEST_TMP/watch.err")" == *"nobody has watched for 0 s: ending the session"* ]]
+  stop_watcher
+}
+
+@test "a client back within the grace keeps the session; an abrupt close counts too" {
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 2
+  live_session s1
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  sleep 0.5
+  sunshine_says "CLIENT CONNECTED"
+  sleep 3
+  kill -0 "$SESSION_PID"
+  ! grep -q apps/close "$TEST_TMP/api.log" 2>/dev/null
+  # Moonlight killed: no goodbye, Sunshine's ping timeout instead.
+  sunshine_says "192.168.0.50: Ping Timeout"
+  wait_for 3 grep -q '"end_at": "[0-9]' "$GOTG_STATE_DIR/stream-clients.json"
+  gotg stream status
+  [[ "$output" == *"app        s1, the picker, no client for "*"s; ends in "*"s"* ]]
+  wait_for 10 gone "$SESSION_PID"
+  grep -q "POST https://127.0.0.1:47990/api/apps/close" "$TEST_TMP/api.log"
+  stop_watcher
+}
+
+@test "--end-after never keeps Sunshine's own way, and says so" {
+  fake_sunshine_api
+  gotg stream host --name desk --end-after never
+  gotg stream host --name desk
+  [ "$(jq -r .end_after "$GOTG_CONFIG_DIR/stream-host.json")" = never ]
+  live_session s1 game
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  sleep 1.5
+  kill -0 "$SESSION_PID"
+  gotg stream status
+  [[ "$output" == *"app        s1, a game, no client for "*"s; kept (--end-after never)"* ]]
+  stop_watcher
+  kill "$KS_PID" "$SESSION_PID" 2>/dev/null || true
+  gotg stream host --name desk --end-after soon
+  [ "$status" -ne 0 ]
+}
+
+@test "stream end stops the game and pushes its saves, or closes the picker" {
+  fake_sunshine_api
+  gotg stream host --name desk
+  gotg stream end
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"no session is running"* ]]
+  live_session s1 game
+  gotg stream status
+  [[ "$output" == *"app        s1, a game"* ]]
+  gotg stream end
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  ! grep -q apps/close "$TEST_TMP/api.log" 2>/dev/null
+  live_session s2
+  gotg stream end
+  [ "$status" -eq 0 ]
+  grep -q "POST https://127.0.0.1:47990/api/apps/close" "$TEST_TMP/api.log"
+  gotg stream status
+  [[ "$output" == *"app        none"* ]]
 }
 
 @test "stream pair sends the PIN with the pending request's id and GOTG's credentials" {
