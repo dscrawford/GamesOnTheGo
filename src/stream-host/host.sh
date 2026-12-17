@@ -129,6 +129,7 @@ session() {
 build-users-group =
 sandbox = false
 netrc-file = $netrc"
+  session_library
   session_catalog
   # danstick finds pads in sysfs and never retries one it failed to open
   # (danstick#5): Wolf's pad, plugged as the stream connected, needs its
@@ -205,6 +206,19 @@ session_netrc() {
   chmod 700 "$dir"
   (umask 077 && printf 'machine %s login gotg password %s\n' "$host" "$token" >"$dir/$name.netrc")
   printf '%s' "$dir/$name.netrc"
+}
+
+# A game is built from the library, so its client and the killswitch beside it
+# are the library's GOTG: one locked once, behind the picker's (a cluster
+# session's game had no overlay that the picker had). Pinned to this image's.
+session_library() {
+  local rev="${GOTG_STREAM_REV:-$GOTG_REV}" locked lock="$GOTG_LIBRARY/flake.lock"
+  [[ -n "$rev" ]] || return 0
+  locked="$(jq -r '.nodes.gotg.locked.rev // empty' "$lock" 2>/dev/null)" || locked=""
+  [[ "$locked" != "$rev" ]] || return 0
+  log "pinning $GOTG_LIBRARY's GOTG to this image's ${rev:0:12} (was ${locked:-unlocked})"
+  "${GOTG_NIX:-nix}" flake lock --override-input gotg "github:dscrawford/GamesOnTheGo/$rev" "$GOTG_LIBRARY" >&2 ||
+    log "could not pin the library's GOTG; games run ${locked:-what it locks}"
 }
 
 # The picker only reads a catalog; a fresh home has none.

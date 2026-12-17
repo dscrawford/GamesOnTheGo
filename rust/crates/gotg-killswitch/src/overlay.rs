@@ -186,6 +186,42 @@ fn gamescope_screen(x_screen: SDL_Rect) -> SDL_Rect {
     }
 }
 
+/// Whether a window could be put over the game here, asked without opening
+/// one: the X server the X11 way would use answers, or the compositor offers
+/// layer-shell, or gamescope is there. A walk nobody can see holds the pad
+/// back from the game for nothing.
+pub fn drawable() -> Result<Kind, NoOverlay> {
+    let kind = choose();
+    let fail = |why: &str| NoOverlay {
+        kind,
+        why: why.to_owned(),
+    };
+    match kind {
+        Kind::LayerShell => Ok(kind),
+        Kind::Gamescope | Kind::X11 => {
+            let display = std::env::var("DISPLAY")
+                .ok()
+                .filter(|name| !name.is_empty())
+                .or_else(|| {
+                    std::env::var("GOTG_OVERLAY_DISPLAY")
+                        .ok()
+                        .filter(|name| !name.is_empty())
+                });
+            let Some(display) = display else {
+                return Err(fail("no DISPLAY"));
+            };
+            let display = if kind == Kind::Gamescope {
+                steam_display()
+            } else {
+                display
+            };
+            RustConnection::connect(Some(&display))
+                .map(|_| kind)
+                .map_err(|error| fail(&format!("{display}: {error}")))
+        }
+    }
+}
+
 fn choose() -> Kind {
     // Inside gamescope, Xwayland rather than its wayland socket: the overlay
     // property is an X11 one, and a native wayland surface there is a second

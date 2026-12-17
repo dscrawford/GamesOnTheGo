@@ -4,6 +4,8 @@
 # dev shell). The packages refer to each other here by name, not through `self`.
 {
   pkgs,
+  # The flake's own commit, "" for a dirty tree.
+  gotgRev ? "",
   # danstick's packages for this system (the flake input's).
   danstickPkgs,
   # The uv2nix workspace and its Python set for this system.
@@ -72,7 +74,7 @@ envs
 
   # A cluster host's pod, around the runner nix/wolf.nix pins: docs/stream-host.md.
   stream-host = pkgs.callPackage ../src/stream-host {
-    inherit gotg stream-session;
+    inherit gotg gotgRev stream-session;
     wolf = pkgs.callPackage ./wolf.nix { };
   };
 

@@ -8,6 +8,7 @@
   curl,
   findutils,
   gotg,
+  gotgRev ? "",
   gnugrep,
   gnused,
   jq,
@@ -46,6 +47,7 @@ writeShellApplication {
     WLR_RANDR=${lib.getExe wlr-randr}
     NODES_SCRIPT=${./nodes.py}
     LIBRARY_TEMPLATE=${../../templates/library}
+    GOTG_REV=${gotgRev}
   ''
   + builtins.readFile ./wolf.sh
   + builtins.readFile ./host.sh;

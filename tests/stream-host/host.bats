@@ -185,6 +185,22 @@ EOF
   [ ! -e "$CAGE_OUT" ]
 }
 
+@test "a session pins the library's GOTG to the image's, and leaves a matching one alone" {
+  service
+  local lib="$T/library"
+  mkdir -p "$lib"
+  echo '{"nodes":{"gotg":{"locked":{"rev":"0000000000000000000000000000000000000000"}}}}' >"$lib/flake.lock"
+  printf '#!%s\necho "$*" >>"%s/nix-calls"\n' "$BASH" "$T" >"$T/nix"
+  chmod +x "$T/nix"
+  GOTG_LIBRARY="$lib" GOTG_NIX="$T/nix" GOTG_STREAM_REV=1111111111111111111111111111111111111111 host session
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/nix-calls")" = "flake lock --override-input gotg github:dscrawford/GamesOnTheGo/1111111111111111111111111111111111111111 $lib" ]
+  rm "$T/nix-calls"
+  GOTG_LIBRARY="$lib" GOTG_NIX="$T/nix" GOTG_STREAM_REV=0000000000000000000000000000000000000000 host session
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/nix-calls" ]
+}
+
 @test "a session keeps its state in the PVC's home and fetches a catalog it lacks, with its own token" {
   service
   XDG_STATE_HOME=/root/.local/state host session
