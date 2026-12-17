@@ -131,7 +131,7 @@ wait_for() {
   service
   host session
   [ "$status" -eq 0 ]
-  [[ "$(cat "$CAGE_OUT")" == "WLR_RENDERER=pixman ARGS=-d -- "*" -c "*" overlay-display gotg-stream-session --id 000000 --backend wolf" ]]
+  [[ "$(cat "$CAGE_OUT")" == "WLR_RENDERER=pixman ARGS=-d -- "*" -c "*" overlay-display "*"/bin/xprop "*"wlr-randr gotg-stream-session --id 000000 --backend wolf" ]]
   grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
 }
 
@@ -146,6 +146,18 @@ wait_for() {
   [ "$status" -eq 0 ]
   grep -qx "WLR_RENDERER=gles2" "$SESSION_OUT"
   ! grep -q "^LIBGL_ALWAYS_SOFTWARE=" "$SESSION_OUT"
+}
+
+@test "inside cage the output is the stream's size, which Wolf names" {
+  service
+  cat >"$T/wlr-randr" <<EOF
+#!$BASH
+if [ \$# -eq 0 ]; then echo 'WL-1 "Wayland output 1"'; else echo "\$*" >>"$T/randr"; fi
+EOF
+  chmod +x "$T/wlr-randr"
+  GOTG_STREAM_WLR_RANDR="$T/wlr-randr" GAMESCOPE_WIDTH=1280 GAMESCOPE_HEIGHT=800 host session
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/randr")" = "--output WL-1 --custom-mode 1280x800" ]
 }
 
 @test "inside cage the picker gets no X11: cage's DISPLAY is the overlay's alone" {

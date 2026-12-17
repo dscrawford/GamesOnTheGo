@@ -804,13 +804,13 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 Opening::Opened(owner) => {
                     listeners.focused.clear();
                     send_focus(&mut link, &listeners.focused, owner, true);
-                    if !options.quiet {
+                    if !options.quiet || painter::streamed() {
                         eprintln!(
                             "gotg-killswitch: menu down for player {owner}: both shoulders and Select held"
                         );
                     }
                 }
-                Opening::Unseated if !options.quiet => {
+                Opening::Unseated if !options.quiet || painter::streamed() => {
                     eprintln!("gotg-killswitch: menu held on a pad danstick has not seated; nothing to show");
                 }
                 Opening::Unseated => {}
@@ -831,6 +831,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             &options.saves,
             clock,
         );
+        if let Some(Step::Close { owner }) = step
+            && (!options.quiet || painter::streamed())
+        {
+            eprintln!("gotg-killswitch: menu up for player {owner}");
+        }
         match step {
             Some(Step::Close { owner }) => close_menu(owner, &mut link, &listeners.focused, &mut bar, clock),
             Some(Step::Exit { owner }) => send_focus(&mut link, &listeners.focused, owner, false),

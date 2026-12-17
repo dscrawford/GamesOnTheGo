@@ -1,5 +1,6 @@
 # gotg-stream-host: a cluster host's pod, around the runner in nix/wolf.nix.
 {
+  lib,
   writeShellApplication,
   cage,
   coreutils,
@@ -14,6 +15,8 @@
   nix,
   python3,
   util-linux,
+  wlr-randr,
+  xprop,
   stream-session,
   wolf,
 }:
@@ -39,6 +42,8 @@ writeShellApplication {
     # Carried, not just named as the picker names it: a pixman cage takes shm
     # buffers alone, which this mesa in software draws (src/client/env/foreign-gl.nix).
     SESSION_MESA=${mesa}
+    XPROP=${lib.getExe xprop}
+    WLR_RANDR=${lib.getExe wlr-randr}
     NODES_SCRIPT=${./nodes.py}
     LIBRARY_TEMPLATE=${../../templates/library}
   ''

@@ -19,6 +19,12 @@ use crate::overlay::Overlay;
 use crate::scene::{self, Drawing, Scene};
 use crate::states::StateLine;
 
+/// Whether to say a painter's comings and goings even when quiet: a streamed
+/// session has no screen to look at from where its log is read.
+pub fn streamed() -> bool {
+    std::env::var_os("GOTG_STREAM_SESSION").is_some_and(|id| !id.is_empty())
+}
+
 /// After a painter that would not start or went by itself: two seconds, then
 /// four, up to half a minute. A machine with no display would otherwise start
 /// one every couple of seconds for as long as somebody was joining.
@@ -92,6 +98,9 @@ impl Painter {
         }
         match spawn() {
             Ok(mut child) => {
+                if streamed() {
+                    eprintln!("gotg-killswitch: painter {} started", child.id());
+                }
                 self.pipe = child.stdin.take();
                 if let Some(pipe) = &self.pipe {
                     nonblocking(pipe);
@@ -135,7 +144,10 @@ impl Painter {
             return;
         }
         let Some(child) = &mut self.child else { return };
-        if matches!(child.try_wait(), Ok(Some(_))) {
+        if let Ok(Some(status)) = child.try_wait() {
+            if streamed() {
+                eprintln!("gotg-killswitch: painter {} exited ({status})", child.id());
+            }
             self.child = None;
             self.reap_by = None;
         } else if self.reap_by.is_some_and(|by| now >= by) {
@@ -209,9 +221,10 @@ pub fn paint() -> i32 {
     let (width, bar, _) = overlay.size();
     // What QA reads to find the bar in a recording: the size it actually drew.
     eprintln!(
-        "gotg-killswitch: overlay up ({}, {}) width={width} bar={bar:.0}",
+        "gotg-killswitch: overlay up ({}, {}) width={width} bar={bar:.0}{}",
         overlay.kind(),
-        overlay.renderer_name()
+        overlay.renderer_name(),
+        overlay.where_shown()
     );
 
     let mut drawing = Drawing::default();
@@ -278,6 +291,9 @@ pub fn paint() -> i32 {
         if !overlay.vsync() {
             std::thread::sleep(Duration::from_millis(16));
         }
+    }
+    if streamed() {
+        eprintln!("gotg-killswitch: overlay down");
     }
     0
 }

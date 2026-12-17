@@ -87,7 +87,13 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   the picker and its games stay on Wayland. With `DISPLAY` set, SDL took X11,
   found no GLX on node3 and the picker segfaulted (#57's rollout). The
   picker also asks for SDL's software renderer on any X server without GLX
-  (`gotg_ui/glx.py`). In a pixman cage the picker (and its games) draw with
+  (`gotg_ui/glx.py`). Inside cage, `wlr-randr` sets cage's output to
+  Wolf's `GAMESCOPE_WIDTH`x`GAMESCOPE_HEIGHT`: nested, cage kept wlroots'
+  default 1280x720 and the picker came out pillarboxed. An `xprop -root -spy`
+  keeps cage's lazy Xwayland from restarting between two painters, which
+  node3 logged. In a stream session the killswitch says, even with `--quiet`,
+  when a painter starts and exits, where its window is (`overlay up … window=…
+  on DISPLAY=…`), and when the menu goes down and up. In a pixman cage the picker (and its games) draw with
   nixpkgs' mesa in software (`GOTG_FOREIGN_GL=1 LIBGL_ALWAYS_SOFTWARE=1`; the
   image carries that mesa). The node's GL could not draw into the shm
   buffers pixman takes, so on node3 every renderer failed with `Parameter
