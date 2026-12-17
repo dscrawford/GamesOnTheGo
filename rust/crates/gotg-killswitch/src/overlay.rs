@@ -678,6 +678,18 @@ impl Overlay {
         }
     }
 
+    /// Which X window and server it is on, for a log read away from the screen.
+    pub fn where_shown(&self) -> String {
+        match &self.x11 {
+            Some(x11) => format!(
+                " window=0x{:x} on DISPLAY={}",
+                x11.window,
+                std::env::var("DISPLAY").unwrap_or_default()
+            ),
+            None => String::new(),
+        }
+    }
+
     pub fn kind(&self) -> Kind {
         self.kind
     }

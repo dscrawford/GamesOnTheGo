@@ -35,6 +35,8 @@ pub struct Link {
     buffer: Vec<u8>,
     /// Inside a line too long to keep, until its newline.
     skipping: bool,
+    /// The seats last said, in a stream session: a seat taken is logged once.
+    seats_told: String,
     next_try: f64,
     /// Each pad's drawing by its node, looked up once: danstick reads out a
     /// hold every ~58 ms, and the look-up reads sysfs in the loop that
@@ -66,6 +68,7 @@ impl Link {
             stream: None,
             buffer: Vec::with_capacity(BUFFER),
             skipping: false,
+            seats_told: String::new(),
             next_try: 0.0,
             icons: HashMap::new(),
             resolve: crate::icons::resolve,
@@ -185,6 +188,9 @@ impl Link {
             } else if !line.is_empty()
                 && let Some(event) = events::parse(line)
             {
+                if crate::painter::streamed() {
+                    tell(&event, &mut self.seats_told);
+                }
                 events::apply(&event, pairing, now, &mut icon_of);
                 rebind.apply(&event, now);
                 for other in others.iter_mut() {
@@ -295,6 +301,36 @@ fn connect(path: &std::path::Path) -> Option<UnixStream> {
         return None;
     }
     Some(UnixStream::from(socket))
+}
+
+/// What danstick says about seats, for a stream session's log: which pad is
+/// filling a hold and from where, each claim, and the seats when they change.
+fn tell(event: &events::Event, told: &mut String) {
+    match event {
+        events::Event::Progress {
+            frac,
+            node,
+            name,
+            player,
+        } if *frac <= 0.05 => {
+            eprintln!("gotg-killswitch: danstick: {name} ({node}) is holding to join as player {player}");
+        }
+        events::Event::Claim { node, name, player } => {
+            eprintln!("gotg-killswitch: danstick: {name} ({node}) took seat {player}");
+        }
+        events::Event::State { seated, .. } => {
+            let now: Vec<String> = seated
+                .iter()
+                .map(|seat| format!("{}={} ({})", seat.player, seat.name, seat.node))
+                .collect();
+            let now = now.join(", ");
+            if now != *told {
+                eprintln!("gotg-killswitch: danstick: seats [{now}]");
+                *told = now;
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

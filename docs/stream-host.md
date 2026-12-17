@@ -52,12 +52,19 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   image line.
 - **Controllers.** The process runner hands an app none of its client's
   devices, and every pod on the node shares one kernel, so the pod's
-  `/dev/input` is an empty tmpfs. `gotg-stream-host inputs` follows Wolf's
-  `/api/v1/events` and `mknod`s exactly the nodes in its own Wolf's
-  `PlugDeviceEvent`s, removing them on unplug, and logs each one with its
-  session (a plug naming no node too: Wolf found none). The numbers come from
-  `/sys/class/input/<name>/dev`: Wolf's events carried 0:0 on node3, and a
-  0:0 node opens as ENXIO. Nothing is made without real numbers.
+  `/dev/input` is an emptyDir tmpfs with one writer: `gotg-stream-host
+  nodes`, beside Wolf in the wolf container. Every pass, it finds each open
+  `/dev/uinput` in that container's `/proc`, duplicates it with
+  `pidfd_getfd` and asks the kernel which device it made (`UI_GET_SYSNAME`).
+  `/dev/input` then holds exactly those devices' `event*`/`js*` nodes, with
+  sysfs's numbers: Wolf's pads and danstick's clones, and nothing else.
+  Anything else found there is removed and logged (`…: not this pod's`).
+  After #60's TEST found node3's own devices in it (`event0`-`17`, `mice`),
+  that is the rule rather than a hope. The pruning runs only on the pod's
+  own tmpfs: under a privileged container lies node3's devtmpfs, and there
+  it removes nothing and says so. `gotg-stream-host inputs` only logs Wolf's
+  plug events, each with its session. One user's sessions share a pod and
+  their seats, the living room's rule.
 - **The session's own devices.** danstick's clones (and Wolf's pads, mouse
   and keyboard) are uinput devices no plug event names. `gotg-stream-host
   nodes`, started beside Wolf in the wolf container, finds every open
@@ -87,7 +94,18 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   the picker and its games stay on Wayland. With `DISPLAY` set, SDL took X11,
   found no GLX on node3 and the picker segfaulted (#57's rollout). The
   picker also asks for SDL's software renderer on any X server without GLX
-  (`gotg_ui/glx.py`). In a pixman cage the picker (and its games) draw with
+  (`gotg_ui/glx.py`). Inside cage, `wlr-randr` sets cage's output to
+  Wolf's `GAMESCOPE_WIDTH`x`GAMESCOPE_HEIGHT`: nested, cage kept wlroots'
+  default 1280x720 and the picker came out pillarboxed. An `xprop -root -spy`
+  keeps cage's lazy Xwayland from restarting between two painters, which
+  node3 logged. In a stream session the killswitch says, even with `--quiet`,
+  when a painter starts and exits, where its window is (`overlay up … window=…
+  on DISPLAY=…`), when the menu goes down and up, and what danstick says
+  about seats (`danstick: <pad> (<node>) is holding to join …`, `… took seat
+  N`, `seats [...]`). The menu exists over a game only: beside the picker
+  the killswitch runs `--overlay-only` and reads no chord. danstick's own log
+  is the session's `$XDG_RUNTIME_DIR/danstick/danstick.log`
+  (`/run/user/wolf/gotg-stream/<id>/runtime/…`). In a pixman cage the picker (and its games) draw with
   nixpkgs' mesa in software (`GOTG_FOREIGN_GL=1 LIBGL_ALWAYS_SOFTWARE=1`; the
   image carries that mesa). The node's GL could not draw into the shm
   buffers pixman takes, so on node3 every renderer failed with `Parameter

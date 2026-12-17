@@ -150,7 +150,23 @@ netrc-file = $netrc"
   fi
   # shellcheck disable=SC2016 # expanded inside cage, where DISPLAY is set
   exec "${GOTG_STREAM_CAGE:-cage}" -d -- \
-    "$BASH" -c 'export GOTG_OVERLAY_DISPLAY="${DISPLAY:-}"; unset DISPLAY; exec "$@"' overlay-display \
+    "$BASH" -c "$(cat <<'INSIDE'
+# cage's output is wlroots' nested default, 1280x720, whatever Wolf asks:
+# the picker was pillarboxed in it. Wolf names the stream's size.
+if [[ -n "${GAMESCOPE_WIDTH:-}" && -n "${GAMESCOPE_HEIGHT:-}" ]]; then
+  output="$("$2" | sed -n '1s/ .*//p')"
+  "$2" --output "$output" --custom-mode "${GAMESCOPE_WIDTH}x${GAMESCOPE_HEIGHT}" ||
+    echo "gotg-stream-host: could not size cage's $output to ${GAMESCOPE_WIDTH}x${GAMESCOPE_HEIGHT}" >&2
+fi
+# cage's Xwayland is lazy, and restarted on node3 between two painters: one
+# client for the session keeps it up.
+"$1" -display "$DISPLAY" -root -spy >/dev/null 2>&1 &
+shift 2
+export GOTG_OVERLAY_DISPLAY="${DISPLAY:-}"
+unset DISPLAY
+exec "$@"
+INSIDE
+)" overlay-display "$XPROP" "${GOTG_STREAM_WLR_RANDR:-$WLR_RANDR}" \
     gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
 }
 

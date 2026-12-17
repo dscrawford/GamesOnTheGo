@@ -106,10 +106,7 @@ wolf_api() {
 # pod's /dev/input is empty but for the pads its own Wolf announces.
 inputs() {
   local dir="${GOTG_STREAM_INPUT_DIR:-/run/gotg/input}"
-  mkdir -p "$dir"
-  # A node kept from before a restart may name another pod's pad by now.
-  find "$dir" -mindepth 1 -delete
-  log "following $(wolf_socket) into $dir"
+  log "following $(wolf_socket); $dir is the wolf container's nodes loop's (nodes.py)"
   while :; do
     if xbox_pads; then
       curl -sN --unix-socket "$(wolf_socket)" http://localhost/api/v1/events 2>/dev/null | input_events "$dir" || true
@@ -149,20 +146,6 @@ input_events() {
   done
 }
 
-# A node's major:minor, from sysfs; waited for briefly, and never 0:0.
-sysfs_numbers() {
-  local name="$1" numbers i
-  for ((i = 0; i < 20; i++)); do
-    numbers="$(cat "${GOTG_STREAM_SYS:-/sys}/class/input/$name/dev" 2>/dev/null)" || numbers=""
-    if [[ "$numbers" =~ ^[0-9]+:[0-9]+$ && "$numbers" != 0:0 ]]; then
-      printf '%s' "$numbers"
-      return 0
-    fi
-    sleep 0.1
-  done
-  return 1
-}
-
 input_event() {
   local dir="$1" event="$2" data="$3" action devname name numbers nodes=0 session
   case "$event" in
@@ -171,24 +154,14 @@ input_event() {
     *) return 0 ;;
   esac
   session="$(jq -r '.session_id // "?"' <<<"$data" 2>/dev/null || echo "?")"
+  # Said, not made: /dev/input has one writer, the loop beside Wolf, which
+  # can prove a device is this pod's (nodes.py).
   while IFS= read -r devname; do
     name="${devname#/dev/input/}"
     [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || continue
     nodes=$((nodes + 1))
-    if [[ "$action" == remove ]]; then
-      rm -f "${dir:?}/$name"
-      log "session $session: remove $devname"
-      continue
-    fi
-    # Wolf's event carries 0:0 here: the kernel's numbers are in sysfs.
-    if ! numbers="$(sysfs_numbers "$name")"; then
-      log "session $session: $devname has no device numbers in sysfs; not made"
-      continue
-    fi
-    rm -f "${dir:?}/$name"
-    # Overridable for the check alone: a build sandbox may not make devices.
-    "${GOTG_STREAM_MKNOD:-mknod}" -m 666 "$dir/$name" c "${numbers%:*}" "${numbers#*:}"
-    log "session $session: add $devname ($numbers)"
+    numbers="$(cat "${GOTG_STREAM_SYS:-/sys}/class/input/$name/dev" 2>/dev/null)" || numbers="none in sysfs"
+    log "session $session: Wolf says $action $devname ($numbers)"
   done < <(jq -r '.udev_events[]? | select((.DEVNAME // "") | startswith("/dev/input/")) | .DEVNAME' \
     <<<"$data" 2>/dev/null)
   # Wolf announces a pad whose nodes it never found too, with none in it.

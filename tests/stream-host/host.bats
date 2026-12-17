@@ -15,6 +15,9 @@ setup() {
   # The session's pass over this container's uinput devices: none, unless a test adds some.
   export GOTG_STREAM_INPUT_DIR="$T/devinput" GOTG_STREAM_PROC="$T/proc" GOTG_STREAM_SYS="$T/sys"
   export GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" GOTG_STREAM_MKNOD="$T/mknod-session"
+  # The pod's /dev/input is an emptyDir on tmpfs; so is the test's.
+  printf '99 1 0:4 / %s rw - tmpfs tmpfs rw\n' "$T" >"$T/mountinfo"
+  export GOTG_STREAM_MOUNTINFO="$T/mountinfo"
   mkdir -p "$T/proc" "$T/devinput"
   echo '{}' >"$T/sysnames"
   printf '#!%s\necho "$5 $6" >"$3"\n' "$BASH" >"$T/mknod-session"
@@ -131,7 +134,7 @@ wait_for() {
   service
   host session
   [ "$status" -eq 0 ]
-  [[ "$(cat "$CAGE_OUT")" == "WLR_RENDERER=pixman ARGS=-d -- "*" -c "*" overlay-display gotg-stream-session --id 000000 --backend wolf" ]]
+  [[ "$(cat "$CAGE_OUT")" == "WLR_RENDERER=pixman ARGS=-d -- "*" -c "*" overlay-display "*"/bin/xprop "*"wlr-randr gotg-stream-session --id 000000 --backend wolf" ]]
   grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
 }
 
@@ -146,6 +149,18 @@ wait_for() {
   [ "$status" -eq 0 ]
   grep -qx "WLR_RENDERER=gles2" "$SESSION_OUT"
   ! grep -q "^LIBGL_ALWAYS_SOFTWARE=" "$SESSION_OUT"
+}
+
+@test "inside cage the output is the stream's size, which Wolf names" {
+  service
+  cat >"$T/wlr-randr" <<EOF
+#!$BASH
+if [ \$# -eq 0 ]; then echo 'WL-1 "Wayland output 1"'; else echo "\$*" >>"$T/randr"; fi
+EOF
+  chmod +x "$T/wlr-randr"
+  GOTG_STREAM_WLR_RANDR="$T/wlr-randr" GAMESCOPE_WIDTH=1280 GAMESCOPE_HEIGHT=800 host session
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/randr")" = "--output WL-1 --custom-mode 1280x800" ]
 }
 
 @test "inside cage the picker gets no X11: cage's DISPLAY is the overlay's alone" {
@@ -316,51 +331,29 @@ EOF
   ! grep -q "registered" "$T/beat.log"
 }
 
-@test "a pod's /dev/input gets exactly its Wolf's pads, numbered from sysfs, and loses them on unplug" {
+@test "inputs makes no node, even for what Wolf names: it only says what Wolf said" {
   local dir="$T/input" events="$T/events"
   mkdir -p "$dir"
-  touch "$dir/event3" # left from before a restart
-  fake_sysfs event21 13:85 js4 13:4
-  # Wolf's events carry 0:0, as on node3; sysfs has the real numbers.
+  touch "$dir/event18"
+  fake_sysfs event21 13:85 event3 13:67 mice 13:63
+  # Whatever a plug names, node3's own devices included, is said, not made.
   cat >"$events" <<'EOF'
 event: wolf::core::events::PlugDeviceEvent
-data: {"session_id":"1","udev_events":[{"ACTION":"add","DEVNAME":"/dev/input/event21","MAJOR":"0","MINOR":"0"},{"ACTION":"add","DEVNAME":"/dev/input/js4","MAJOR":"0","MINOR":"0"},{"ACTION":"add","DEVNAME":"/dev/hidraw2","MAJOR":"244","MINOR":"2"},{"ACTION":"add","DEVNAME":"/dev/input/../../etc/x","MAJOR":"1","MINOR":"1"}],"udev_hw_db_entries":[]}
-
-event: wolf::core::events::StreamSession
-data: {}
+data: {"session_id":"1","udev_events":[{"ACTION":"add","DEVNAME":"/dev/input/event21","MAJOR":"0","MINOR":"0"},{"ACTION":"add","DEVNAME":"/dev/input/event3"},{"ACTION":"add","DEVNAME":"/dev/input/mice"},{"ACTION":"add","DEVNAME":"/dev/hidraw2","MAJOR":"244","MINOR":"2"},{"ACTION":"add","DEVNAME":"/dev/input/../../etc/x","MAJOR":"1","MINOR":"1"}],"udev_hw_db_entries":[]}
 
 event: wolf::core::events::UnplugDeviceEvent
-data: {"session_id":"1","udev_events":[{"ACTION":"remove","DEVNAME":"/dev/input/js4","MAJOR":"0","MINOR":"0"}],"udev_hw_db_entries":[]}
+data: {"session_id":"1","udev_events":[{"ACTION":"remove","DEVNAME":"/dev/input/event18"}],"udev_hw_db_entries":[]}
 
 EOF
-  printf '#!%s\necho "$5 $6" >"$3"\n' "$BASH" >"$T/mknod"
-  chmod +x "$T/mknod"
   STUB_EVENTS="$events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
-  GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_MKNOD="$T/mknod" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  GOTG_STREAM_INPUT_DIR="$dir" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
   PIDS+=($!)
   sleep 2
-  [ "$(ls "$dir")" = "event21" ]
-  [ "$(cat "$dir/event21")" = "13 85" ]
-  grep -q "add /dev/input/event21 (13:85)" "$T/inputs.log"
-}
-
-@test "inputs refuses to make a node sysfs has no numbers for, or 0:0" {
-  local dir="$T/input" events="$T/events"
-  fake_sysfs event30 0:0
-  cat >"$events" <<'EOF'
-event: wolf::core::events::PlugDeviceEvent
-data: {"session_id":"2","udev_events":[{"ACTION":"add","DEVNAME":"/dev/input/event30","MAJOR":"13","MINOR":"94"},{"ACTION":"add","DEVNAME":"/dev/input/event31","MAJOR":"0","MINOR":"0"}],"udev_hw_db_entries":[]}
-
-EOF
-  printf '#!%s\necho "$5 $6" >"$3"\n' "$BASH" >"$T/mknod"
-  chmod +x "$T/mknod"
-  STUB_EVENTS="$events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
-  GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_MKNOD="$T/mknod" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
-  PIDS+=($!)
-  sleep 5
-  [ -z "$(ls "$dir")" ]
-  grep -q "event30 has no device numbers in sysfs; not made" "$T/inputs.log"
-  grep -q "event31 has no device numbers in sysfs; not made" "$T/inputs.log"
+  [ "$(ls "$dir")" = "event18" ]
+  grep -q "session 1: Wolf says add /dev/input/event21 (13:85)" "$T/inputs.log"
+  grep -q "session 1: Wolf says add /dev/input/mice (13:63)" "$T/inputs.log"
+  grep -q "session 1: Wolf says remove /dev/input/event18" "$T/inputs.log"
+  ! grep -q "etc/x\|hidraw" "$T/inputs.log"
 }
 
 @test "nodes publishes exactly the uinput devices this container's processes made, and drops them when they go" {
@@ -377,6 +370,9 @@ EOF
   done
   # input43 is another pod's: on the node's sysfs, held by no fd this /proc shows.
   echo '{"10:5":"input40","10:6":"input41","11:9":"input42"}' >"$T/sysnames"
+  # And node3's own, however they got here: never this pod's to keep.
+  mkdir -p "$dir"
+  touch "$dir/event3" "$dir/mice" "$dir/mouse0" "$dir/event22"
   printf '#!%s\necho "$5 $6" >"$3"\n' "$BASH" >"$T/mknod"
   chmod +x "$T/mknod"
   GOTG_STREAM_PROC="$proc" GOTG_STREAM_SYS="$sys" GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_MKNOD="$T/mknod" \
@@ -386,6 +382,11 @@ EOF
   [ "$(ls "$dir" | sort | paste -sd' ')" = "event18 event19 event20 js0 js1 js2" ]
   [ "$(cat "$dir/event19")" = "13 83" ] && [ "$(cat "$dir/js0")" = "13 0" ]
   grep -q "add $dir/event19 (13:83) for input40, pid 10" "$T/nodes.log"
+  grep -q "remove $dir/mice: not this pod's" "$T/nodes.log"
+  # Something puts one back: it goes again.
+  touch "$dir/event5"
+  sleep 0.5
+  [ ! -e "$dir/event5" ]
   # danstick closes a clone: its nodes go; the others stay.
   rm "$proc/10/fd/6"
   sleep 1
@@ -393,30 +394,30 @@ EOF
   grep -q "remove $dir/event20" "$T/nodes.log"
 }
 
-@test "inputs logs what it made and removed, and a pad Wolf found no nodes for" {
-  local dir="$T/input" events="$T/events"
+@test "inputs says when Wolf plugged a pad it found no nodes for" {
+  local events="$T/events"
   cat >"$events" <<'EOF'
 event: wolf::core::events::PlugDeviceEvent
 data: {"session_id":"7","udev_events":[],"udev_hw_db_entries":[]}
 
-event: wolf::core::events::PlugDeviceEvent
-data: {"session_id":"7","udev_events":[{"ACTION":"add","DEVNAME":"/dev/input/event5","MAJOR":"13","MINOR":"69"}],"udev_hw_db_entries":[]}
-
-event: wolf::core::events::UnplugDeviceEvent
-data: {"session_id":"7","udev_events":[{"ACTION":"remove","DEVNAME":"/dev/input/event5","MAJOR":"13","MINOR":"69"}],"udev_hw_db_entries":[]}
-
 EOF
-  fake_sysfs event5 13:69
-  printf '#!%s\ntouch "$3"\n' "$BASH" >"$T/mknod"
-  chmod +x "$T/mknod"
   STUB_EVENTS="$events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
-  GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_MKNOD="$T/mknod" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
   PIDS+=($!)
   sleep 2
   grep -q "session 7: add named no /dev/input node" "$T/inputs.log"
-  grep -q "session 7: add /dev/input/event5 (13:69)" "$T/inputs.log"
-  grep -q "session 7: remove /dev/input/event5" "$T/inputs.log"
   grep -q "Wolf's events ended" "$T/inputs.log"
+}
+
+@test "nodes removes nothing where /dev/input is not the pod's own tmpfs (node3's devtmpfs)" {
+  local dir="$T/input"
+  mkdir -p "$dir" "$T/proc"
+  touch "$dir/event3"
+  printf '100 1 0:5 / %s rw,nosuid - devtmpfs devtmpfs rw\n' "$dir" >"$T/mountinfo-devtmpfs"
+  GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_MOUNTINFO="$T/mountinfo-devtmpfs" GOTG_STREAM_NODES_ONCE=1 \
+    "$GOTG_STREAM_HOST_BIN" nodes 2>"$T/nodes.log"
+  [ -e "$dir/event3" ]
+  grep -q "$dir is on devtmpfs, not the pod's tmpfs: adding only, removing nothing" "$T/nodes.log"
 }
 
 @test "every paired client gets Xbox pads, once" {
