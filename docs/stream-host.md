@@ -100,7 +100,12 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   keeps cage's lazy Xwayland from restarting between two painters, which
   node3 logged. In a stream session the killswitch says, even with `--quiet`,
   when a painter starts and exits, where its window is (`overlay up … window=…
-  on DISPLAY=…`), and when the menu goes down and up. In a pixman cage the picker (and its games) draw with
+  on DISPLAY=…`), when the menu goes down and up, and what danstick says
+  about seats (`danstick: <pad> (<node>) is holding to join …`, `… took seat
+  N`, `seats [...]`). The menu exists over a game only: beside the picker
+  the killswitch runs `--overlay-only` and reads no chord. danstick's own log
+  is the session's `$XDG_RUNTIME_DIR/danstick/danstick.log`
+  (`/run/user/wolf/gotg-stream/<id>/runtime/…`). In a pixman cage the picker (and its games) draw with
   nixpkgs' mesa in software (`GOTG_FOREIGN_GL=1 LIBGL_ALWAYS_SOFTWARE=1`; the
   image carries that mesa). The node's GL could not draw into the shm
   buffers pixman takes, so on node3 every renderer failed with `Parameter
