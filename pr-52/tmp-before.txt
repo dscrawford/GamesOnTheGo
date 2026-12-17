@@ -1,0 +1,14 @@
+$ TMPDIR=/nonexistent gotg-stream-host sweep     # as seed runs it
+mktemp: failed to create file via template ‘/nonexistent/tmp.XXXXXXXXXX’: No such file or directory
+curl: option -o: blank argument where content is expected
+curl: try 'curl --help' for more information
+gotg-stream-host: GET /stream/sessions: no answer 
+
+$ TMPDIR=/nonexistent gotg-stream-host beat      # first beat
+mktemp: failed to create file via template ‘/nonexistent/tmp.XXXXXXXXXX’: No such file or directory
+curl: option -o: blank argument where content is expected
+curl: try 'curl --help' for more information
+gotg-stream-host: POST /stream/hosts: no answer 
+gotg-stream-host: the registry missed a heartbeat
+
+  service saw: GET /serverinfo

@@ -1,0 +1,7 @@
+$ TMPDIR=/nonexistent gotg-stream-host sweep     # as seed runs it
+gotg-stream-host: revoked dscrawford-stream-e5aaeb
+
+$ TMPDIR=/nonexistent gotg-stream-host beat      # first beat
+gotg-stream-host: registered cluster (192.168.0.6:47989) for dscrawford
+
+  service saw: GET /stream/sessions, DELETE /stream/sessions/dscrawford-stream-e5aaeb, GET /serverinfo, POST /stream/hosts, DELETE /stream/hosts/cluster
