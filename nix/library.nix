@@ -31,7 +31,8 @@ in
 {
   # The client, the picker and the QA tools, as this library's gotg builds
   # them: what `gotg update` puts where Steam starts them, and what `gotg qa`
-  # grades with; and the stream backends `gotg stream host` roots. And the catalog the lock pins, buildable so a client can
+  # grades with, and the stream backends `gotg stream host` roots. And the
+  # catalog the lock pins, buildable so a client can
   # keep a root to it: that is its cache (library_catalog_refresh).
   packages = lib.genAttrs systems (system: {
     inherit (packagesFor system)
