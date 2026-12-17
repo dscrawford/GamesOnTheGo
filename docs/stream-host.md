@@ -76,6 +76,16 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   driver), which Wolf saves in its config. Gyro is lost. `kubectl exec … -c
   wolf -- …/gotg-stream-host pads` lists Wolf's uhid devices, whether each has
   input nodes, and whether `uhid`/`hid_playstation` are loaded.
+- **The overlay, inside cage.** Wolf's compositor (gst-wayland-display at
+  `016b4fc`) offers `xdg_shell` alone: no layer-shell, no Xwayland, and a new
+  window takes focus and is never given it back. The overlay had nowhere to
+  draw (`no overlay (x11): x11 not available`). `session` now runs
+  `gotg-stream-session` inside `cage -d` on Wolf's display. cage makes the
+  picker and its games fullscreen, and its Xwayland gives the overlay the
+  override-redirect X11 window QA already grades. `WLR_RENDERER` defaults to
+  pixman: the session's GL is nixpkgs' mesa in software, whose buffers are shm.
+  On that software path the killswitch asks for a 32-bit visual. Before, what
+  the bar does not cover came out opaque black (`overlay.rs`, `argb_visual`).
 - **Encoder.** Upstream's image has no nvrtc, and GStreamer registers
   `cudaconvertscale`, which every nvcodec pipeline checks for, only with one;
   Wolf fell back to x264/x265. `wolf` hands it CUDA 12's nvrtc

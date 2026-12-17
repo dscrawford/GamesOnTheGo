@@ -134,7 +134,24 @@ netrc-file = $netrc"
   # (danstick#5): Wolf's pad, plugged as the stream connected, needs its
   # node before the picker starts danstick.
   GOTG_STREAM_NODES_ONCE=1 "$NODES_PYTHON" -I "$NODES_SCRIPT" || log "could not publish this container's input devices"
-  exec gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
+  session_display
+  # Wolf's compositor has no layer-shell and no Xwayland, so the overlay had
+  # nowhere to draw; inside cage it takes its X11 way, as in QA. pixman: the
+  # session's GL is mesa in software, whose buffers are shm.
+  WLR_RENDERER="${WLR_RENDERER:-pixman}" exec "${GOTG_STREAM_CAGE:-cage}" -d -- \
+    gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
+}
+
+# cage connects to Wolf's display as it starts, and Wolf starts the app first.
+session_display() {
+  local socket="${WAYLAND_DISPLAY:-}" i
+  [[ -n "$socket" ]] || die "no WAYLAND_DISPLAY: Wolf runs the session on its compositor"
+  [[ "$socket" == /* ]] || socket="${XDG_RUNTIME_DIR:-/run/user/wolf}/$socket"
+  for ((i = 0; i < ${GOTG_STREAM_WAIT:-30} * 10; i++)); do
+    [[ -S "$socket" ]] && return 0
+    sleep 0.1
+  done
+  die "no display socket at $socket"
 }
 
 # Wolf runs as root with HOME=/root, which goes with the container; the
