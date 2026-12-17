@@ -21,7 +21,40 @@ setup() {
   printf '#!/bin/sh\necho "1.1.1.1 via 192.168.0.1 dev eth0 src 192.168.0.42 uid 1000"\n' >"$GOTG_IP"
   printf '#!/bin/sh\necho "01:00.0 VGA compatible controller: NVIDIA Corporation AD103 [GeForce RTX 4080]"\n' >"$GOTG_LSPCI"
   chmod +x "$GOTG_SYSTEMCTL" "$GOTG_IP" "$GOTG_LSPCI"
-  export GOTG_STREAM_SESSION="/nix/store/fake-stream-session/bin/gotg-stream-session"
+  fake_library
+  export GOTG_SWAYMSG="$TEST_TMP/no-swaymsg" GOTG_UHID="$TEST_TMP/uhid"
+  unset XDG_CURRENT_DESKTOP SWAYSOCK
+}
+
+# The library's stream backends, as a nix that records the build and links a
+# tree of recorders where the root goes.
+fake_library() {
+  export GOTG_LIBRARY="$TEST_TMP/library-flake" GOTG_NIX="$TEST_TMP/bin/nix" BACKEND="$TEST_TMP/backend"
+  mkdir -p "$GOTG_LIBRARY" "$BACKEND/bin"
+  make_stub "$GOTG_NIX" 'echo "$*" >>"'"$TEST_TMP"'/nix.log"' \
+    'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "'"$BACKEND"'" "$2"; shift; done'
+  make_stub "$BACKEND/bin/sunshine" 'echo "$CONFIGURATION_DIRECTORY $*" >>"'"$TEST_TMP"'/sunshine.log"'
+  make_stub "$BACKEND/bin/gotg-stream-session" 'true'
+  make_stub "$BACKEND/bin/openssl" 'echo PUBKEY'
+}
+
+sunshine_dir() { printf '%s/stream/sunshine' "$GOTG_CONFIG_DIR"; }
+
+# GOTG's Sunshine answering its API: GET /api/pin lists $PENDING, POST pairs
+# when the PIN is 1234; every request is logged with its body.
+fake_sunshine_api() {
+  export GOTG_SUNSHINE_CURL="$TEST_TMP/sunshine-curl"
+  make_stub "$GOTG_SUNSHINE_CURL" \
+    'cfg="$(cat)"; body=""; method=GET; url=""' \
+    'while [ $# -gt 0 ]; do case "$1" in -X) method="$2"; shift ;; --data-binary) body="$2"; shift ;; https://*) url="$1" ;; esac; shift; done' \
+    'echo "$method $url $body $cfg" >>"'"$TEST_TMP"'/api.log"' \
+    'case "$method $url" in' \
+    '  "GET "*/api/pin) printf "%s" "${PENDING:-{\"pairings\": []\}}" ;;' \
+    '  "POST "*/api/pin) case "$body" in *\"1234\"*) echo "{\"status\": true}" ;; *) echo "{\"status\": false}" ;; esac ;;' \
+    '  "GET "*/api/clients/list) echo "{\"named_certs\": [{\"name\": \"steamdeck\", \"uuid\": \"u1\"}]}" ;;' \
+    'esac'
+  mkdir -p "$(sunshine_dir)/credentials"
+  echo cert >"$(sunshine_dir)/credentials/cert.pem"
 }
 
 teardown() { stop_saves_service; }
@@ -45,14 +78,195 @@ hosts_json() {
   grep -q "ExecStart=.* stream beat --loop" "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
 }
 
-@test "the sunshine app GOTG runs the session launcher and leaves other apps alone" {
-  mkdir -p "$XDG_CONFIG_HOME/sunshine"
-  echo '{"env": {}, "apps": [{"name": "Desktop"}, {"name": "GOTG", "cmd": "old"}]}' \
-    >"$XDG_CONFIG_HOME/sunshine/apps.json"
+@test "the backend is the library's NVENC Sunshine, kept as a root, run with the desktop session" {
   gotg stream host --name desk
   [ "$status" -eq 0 ]
-  run jq -c '[.apps[] | [.name, .cmd]]' "$XDG_CONFIG_HOME/sunshine/apps.json"
-  [ "$output" = '[["Desktop",null],["GOTG","/nix/store/fake-stream-session/bin/gotg-stream-session"]]' ]
+  grep -q "build $GOTG_LIBRARY#stream-backend-nvidia -o $GOTG_STATE_DIR/stream --max-jobs 2 --cores 4" "$TEST_TMP/nix.log"
+  [ "$(readlink "$GOTG_STATE_DIR/stream")" = "$BACKEND" ]
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-backend.service"
+  grep -q '^ExecStart=.* stream run$' "$unit"
+  grep -q '^PartOf=graphical-session.target$' "$unit"
+  grep -q '^WantedBy=graphical-session.target$' "$unit"
+  grep -q "^Environment=GOTG_CONFIG_DIR=$GOTG_CONFIG_DIR$" "$unit"
+  grep -q '^WantedBy=graphical-session.target$' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+}
+
+@test "without an NVIDIA GPU, or with --encoder default, the backend is the plain one" {
+  gotg stream host --name desk --encoder default
+  [ "$status" -eq 0 ]
+  grep -q "#stream-backend -o" "$TEST_TMP/nix.log"
+  run grep -c nvidia "$TEST_TMP/nix.log"
+  [ "$output" = 0 ]
+}
+
+@test "GOTG's Sunshine keeps to GOTG's directory and leaves the person's own alone" {
+  mkdir -p "$XDG_CONFIG_HOME/sunshine"
+  echo '{"env": {}, "apps": [{"name": "Desktop"}]}' >"$XDG_CONFIG_HOME/sunshine/apps.json"
+  cp "$XDG_CONFIG_HOME/sunshine/apps.json" "$TEST_TMP/before.json"
+  gotg stream host --name desk --port 48010
+  [ "$status" -eq 0 ]
+  cmp "$TEST_TMP/before.json" "$XDG_CONFIG_HOME/sunshine/apps.json"
+  local d
+  d="$(sunshine_dir)"
+  grep -q "^file_apps = $d/apps.json$" "$d/sunshine.conf"
+  grep -q "^credentials_file = $d/credentials.json$" "$d/sunshine.conf"
+  grep -q "^cert = $d/credentials/cert.pem$" "$d/sunshine.conf"
+  grep -q '^port = 48010$' "$d/sunshine.conf"
+  grep -q '^sunshine_name = desk$' "$d/sunshine.conf"
+  grep -q '^origin_web_ui_allowed = pc$' "$d/sunshine.conf"
+  run jq -c '[.apps[] | [.name, .cmd, .["prep-cmd"][0].undo]]' "$d/apps.json"
+  [ "$output" = "[[\"GOTG\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --sweep\"]]" ]
+}
+
+@test "the web credentials are generated once, kept 0600, and given to Sunshine" {
+  gotg stream host --name desk
+  local f="$GOTG_CONFIG_DIR/stream-host.json" pw
+  [ "$(stat -c %a "$f")" = 600 ]
+  pw="$(jq -r .password "$f")"
+  [ "${#pw}" -ge 20 ]
+  grep -q "^$GOTG_CONFIG_DIR/stream $(sunshine_dir)/sunshine.conf --creds gotg $pw$" "$TEST_TMP/sunshine.log"
+  gotg stream host --name desk
+  [ "$(jq -r .password "$f")" = "$pw" ]
+  # Nothing secret goes to the service with the heartbeat.
+  run jq -c 'keys' "$GOTG_CONFIG_DIR/stream.json"
+  [ "$output" = '["address","backend","capacity","gpu","name","port"]' ]
+}
+
+@test "the screen is the one named, and on sway the picker is sent to it" {
+  make_stub "$GOTG_SWAYMSG" 'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}]"'
+  gotg stream host --name desk --output DP-2
+  [ "$status" -eq 0 ]
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock gotg stream run
+  [ "$status" -eq 0 ]
+  grep -q '^capture = wlr$' "$(sunshine_dir)/sunshine.conf"
+  grep -q '^output_name = DP-2$' "$(sunshine_dir)/sunshine.conf"
+  [ "$(jq -r '.apps[0]["prep-cmd"][0].do' "$(sunshine_dir)/apps.json")" = "$GOTG_SWAYMSG focus output DP-2" ]
+}
+
+@test "without --output, the screen sway had focused is kept" {
+  make_stub "$GOTG_SWAYMSG" 'echo "[{\"name\": \"DP-1\", \"focused\": false}, {\"name\": \"HDMI-A-1\", \"focused\": true}]"'
+  gotg stream host --name desk
+  [ "$(jq -r .output "$GOTG_CONFIG_DIR/stream-host.json")" = HDMI-A-1 ]
+  gotg stream host --name desk --output 'DP-1; rm -rf ~'
+  [ "$status" -ne 0 ]
+}
+
+@test "stream run finds the session's display and picks the capture for the desktop" {
+  gotg stream host --name desk
+  mkdir -p "$TEST_TMP/run"
+  python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$TEST_TMP/run/wayland-1"
+  XDG_RUNTIME_DIR="$TEST_TMP/run" XDG_CURRENT_DESKTOP=KDE gotg stream run
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"on wayland-1, capture portal"* ]]
+  grep -q '^capture = portal$' "$(sunshine_dir)/sunshine.conf"
+  [ "$(tail -n1 "$TEST_TMP/sunshine.log")" = "$GOTG_CONFIG_DIR/stream $(sunshine_dir)/sunshine.conf" ]
+  DISPLAY=:1 XDG_CURRENT_DESKTOP=gamescope gotg stream run
+  grep -q '^capture = x11$' "$(sunshine_dir)/sunshine.conf"
+  mkdir -p "$TEST_TMP/empty"
+  XDG_RUNTIME_DIR="$TEST_TMP/empty" gotg stream run
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no display"* ]]
+}
+
+@test "stream pair sends the PIN with the pending request's id and GOTG's credentials" {
+  gotg stream host --name desk
+  fake_sunshine_api
+  export PENDING='{"pairings": [{"id": "0123456789abcdef0123456789abcdef", "name": "steamdeck", "address": "192.168.0.80"}]}'
+  gotg stream pair 1234
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"steamdeck is paired"* ]]
+  grep -q "^POST https://127.0.0.1:47990/api/pin {\"pairing_id\":\"0123456789abcdef0123456789abcdef\",\"pin\":\"1234\",\"name\":\"steamdeck\"} user = \"gotg:$(jq -r .password "$GOTG_CONFIG_DIR/stream-host.json")\"$" "$TEST_TMP/api.log"
+  gotg stream pair 9999
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"did not pair"* ]]
+}
+
+@test "stream pair with nobody waiting, or two, says what to do" {
+  gotg stream host --name desk
+  fake_sunshine_api
+  gotg stream pair 1234
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"choose this host in Moonlight first"* ]]
+  export PENDING='{"pairings": [{"id": "0123456789abcdef0123456789abcdef", "name": "deck"}, {"id": "fedcba9876543210fedcba9876543210", "name": "tv"}]}'
+  gotg stream pair 1234
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"deck, tv"*"--client"* ]]
+  gotg stream pair 1234 --client tv
+  [ "$status" -eq 0 ]
+  grep -q '"pairing_id":"fedcba9876543210fedcba9876543210"' "$TEST_TMP/api.log"
+  gotg stream pair 12a4
+  [ "$status" -ne 0 ]
+}
+
+@test "stream status says what the backend encodes with, which screen, who is paired and the registry" {
+  make_stub "$GOTG_SWAYMSG" 'echo "[]"'
+  gotg stream host --name desk --output DP-2
+  fake_sunshine_api
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  echo "[2026-12-17 18:00:00]: Info: Found H.264 encoder: h264_nvenc [nvenc]" >"$GOTG_STATE_DIR/stream-sunshine.log"
+  gotg stream status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"backend    active, backend"* ]]
+  [[ "$output" == *"encoder    h264_nvenc [nvenc]"* ]]
+  [[ "$output" == *"screen     DP-2, capture"* ]]
+  [[ "$output" == *"paired     steamdeck"* ]]
+  [[ "$output" == *"registry   listed, seen"* ]]
+  [[ "$output" == *"uhid       not writable"* ]]
+}
+
+@test "a heartbeat refused for want of the grant says why once and stops" {
+  gotg stream host --name desk
+  admin stream revoke dan
+  GOTG_STREAM_HEARTBEAT=0 gotg stream beat --loop
+  [ "$status" -eq 77 ]
+  [[ "$stderr" == *"may not host streams (HTTP 403)"*"gotg admin stream grant dan"* ]]
+  grep -q '^RestartPreventExitStatus=77$' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  gotg stream status
+  [[ "$output" == *"registry   not listed: refused (HTTP 403)"* ]]
+}
+
+@test "--keep-awake holds off sleep for as long as the heartbeat runs" {
+  make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
+  GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit" gotg stream host --name desk --keep-awake
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$TEST_TMP/bin/systemd-inhibit --what=sleep:idle .* stream beat --loop$" \
+    "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+}
+
+@test "gotg update moves the stream root with the others" {
+  gotg stream host --name desk
+  : >"$TEST_TMP/nix.log"
+  load_client_libs
+  run stream_update_root "$GOTG_LIBRARY"
+  [ "$status" -eq 0 ]
+  grep -q "build $GOTG_LIBRARY#stream-backend-nvidia -o $GOTG_STATE_DIR/stream" "$TEST_TMP/nix.log"
+}
+
+@test "a host made by hand keeps its paired clients when host takes over" {
+  local old="$GOTG_STATE_DIR/stream-host"
+  mkdir -p "$old"
+  echo '{"root": {"uniqueid": "DESKTOP-ID", "named_devices": [{"name": "steamdeck"}]}}' >"$old/sunshine_state.json"
+  echo key >"$old/key.pem"
+  echo cert >"$old/cert.pem"
+  printf 'file_state = %s\npkey = %s\ncert = %s\ncapture = wlr\n' \
+    "$old/sunshine_state.json" "$old/key.pem" "$old/cert.pem" >"$old/sunshine.conf"
+  gotg stream host --name desktop
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .root.uniqueid "$(sunshine_dir)/state.json")" = DESKTOP-ID ]
+  [ "$(cat "$(sunshine_dir)/credentials/key.pem")" = key ]
+  [ "$(cat "$(sunshine_dir)/credentials/cert.pem")" = cert ]
+  [ "$(stat -c %a "$(sunshine_dir)/credentials/key.pem")" = 600 ]
+  # Taken once: the host's own state is never overwritten by the old one.
+  echo '{"root": {"uniqueid": "NEW"}}' >"$(sunshine_dir)/state.json"
+  gotg stream host --name desktop
+  [ "$(jq -r .root.uniqueid "$(sunshine_dir)/state.json")" = NEW ]
+}
+
+@test "wolf's app names the launcher under the root, not a bare command" {
+  gotg stream host --backend wolf --name desk
+  [ "$status" -eq 0 ]
+  grep -q "run_cmd = \"$GOTG_STATE_DIR/stream/bin/gotg-stream-session\"" "$XDG_CONFIG_HOME/wolf/config.toml"
+  grep -q "#stream-backend -o" "$TEST_TMP/nix.log"
 }
 
 @test "wolf gets the GOTG app once, as a process runner" {
@@ -60,7 +274,7 @@ hosts_json() {
   gotg stream host --backend wolf --name desk --capacity 3
   [ "$status" -eq 0 ]
   [ "$(grep -c '^title = "GOTG"$' "$XDG_CONFIG_HOME/wolf/config.toml")" -eq 1 ]
-  grep -q 'run_cmd = "/nix/store/fake-stream-session/bin/gotg-stream-session"' "$XDG_CONFIG_HOME/wolf/config.toml"
+  grep -q "run_cmd = \"$GOTG_STATE_DIR/stream/bin/gotg-stream-session\"" "$XDG_CONFIG_HOME/wolf/config.toml"
   [ "$(hosts_json | jq -r '.hosts[0].capacity')" = 3 ]
 }
 
@@ -90,10 +304,19 @@ hosts_json() {
 
 @test "stream stop takes the host off the list" {
   gotg stream host --name desk
+  local units="$XDG_CONFIG_HOME/systemd/user"
+  mkdir -p "$units/gotg-stream-backend.service.d"
+  echo '[Unit]' >"$units/gotg-stream-backend.service.d/session.conf"
   gotg stream stop
   [ "$status" -eq 0 ]
+  [ ! -e "$units/gotg-stream-backend.service.d" ]
   grep -q "disable --now" "$TEST_TMP/systemctl.log"
   [ "$(hosts_json | jq '.hosts | length')" = 0 ]
+  [ ! -e "$XDG_CONFIG_HOME/systemd/user/gotg-stream-backend.service" ]
+  [ ! -e "$GOTG_CONFIG_DIR/stream" ]
+  [ ! -e "$GOTG_CONFIG_DIR/stream-host.json" ]
+  [ ! -e "$GOTG_CONFIG_DIR/stream.json" ]
+  [ ! -L "$GOTG_STATE_DIR/stream" ]
 }
 
 @test "beat without a configured host says so" {

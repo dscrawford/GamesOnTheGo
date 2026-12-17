@@ -273,6 +273,7 @@ _library_update_self_locked() {
   ui_out="$("$(nix_bin)" build "$library#gotg-ui" --no-link --print-out-paths)" || _update_self_fail "could not build the picker from $library"
   "$(nix_bin)" build "$app_out" -o "$GOTG_APP_ROOT" || _update_self_fail "could not place gotg at $GOTG_APP_ROOT"
   "$(nix_bin)" build "$ui_out" -o "$GOTG_UI_ROOT" || _update_self_fail "could not place the picker at $GOTG_UI_ROOT"
+  stream_update_root "$library" || warn "the stream backend stayed where it was; gotg stream host builds it again"
   trap - TERM INT HUP
   rm -f "$library/flake.lock.before-update"
   log "gotg: up to date"
