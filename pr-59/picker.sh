@@ -16,7 +16,7 @@ python3 "$DSTICK" --socket "\$XDG_RUNTIME_DIR/ds.sock" --join-at 4 >/dev/null 2>
 if [ "$MODE" = wayland ]; then export GOTG_OVERLAY_DISPLAY="\$DISPLAY"; unset DISPLAY; fi
 echo "picker env: DISPLAY=\${DISPLAY:-} WAYLAND_DISPLAY=\$WAYLAND_DISPLAY GOTG_OVERLAY_DISPLAY=\${GOTG_OVERLAY_DISPLAY:-}" >"$OUT.env"
 GOTG_OVERLAY_DANSTICK_SOCKET="\$XDG_RUNTIME_DIR/ds.sock" DANSTICK_HOLD_SECONDS=1.5 "$KS" --pid \$\$ >"$OUT.overlay.log" 2>&1 &
-GOTG_UI_FULLSCREEN=1 GOTG_UI_TRACE="$OUT.trace" exec "$UI/bin/gotg-ui"
+env ${PICKER_ENV:-} GOTG_STREAM_SESSION=t GOTG_UI_FULLSCREEN=1 GOTG_UI_TRACE="$OUT.trace" "$UI/bin/gotg-ui" 2>"$OUT.picker.log"; echo "picker exit \$?" >>"$OUT.picker.log"
 IN
 chmod +x "$XDG_RUNTIME_DIR/inside.sh"
 env ${CAGE_ENV:-} WLR_RENDERER=pixman cage -d -- "$XDG_RUNTIME_DIR/inside.sh" >"$OUT.cage.log" 2>&1 &
