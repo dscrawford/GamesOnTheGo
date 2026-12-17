@@ -1,0 +1,3 @@
+{"title": "gotg stream host again on the desktop after the NVENC build became cached",
+ "before": "Before: master", "before_legend": "old libx264 process kept; its log rotated away; creds reset",
+ "after": "After: fix/stream-host-restart", "after_legend": "backend restarted on the new build; log kept; creds kept"}
