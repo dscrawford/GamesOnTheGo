@@ -24,6 +24,7 @@ OS_RELEASE="${GOTG_OS_RELEASE:-/etc/os-release}"
 UDEV_PATH="${GOTG_UDEV_PATH:-/etc/udev/rules.d/99-gotg-uinput.rules}"
 UINPUT="${GOTG_UINPUT:-/dev/uinput}"
 UHID="${GOTG_UHID:-/dev/uhid}"
+UHID_UDEV_PATH="${GOTG_UHID_UDEV_PATH:-/etc/udev/rules.d/99-gotg-uhid.rules}"
 # Where GOTG keeps what it built, and where gotg's own config is: the same
 # rule the client uses.
 STATE_DIR="${GOTG_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/gotg}"
@@ -198,21 +199,58 @@ UDEV_RULE='KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static
 # Sunshine makes a streamed DualSense through uhid; without it, it logged
 # "failed to open /dev/uhid: Permission denied" and streamed an Xbox pad.
 UHID_RULE='KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"'
+UHID_WHY="DualSense emulation for a stream host needs /dev/uhid: run this installer from a terminal to allow it"
 
 ensure_uinput() {
-  if [[ -w "$UINPUT" && -w "$UHID" ]]; then
+  if [[ -w "$UINPUT" ]]; then
     skip "controllers can be published"
     return 0
   fi
-  if [[ -f "$UDEV_PATH" ]] && grep -qF '"uinput"' "$UDEV_PATH" && grep -qF '"uhid"' "$UDEV_PATH"; then
-    warn "the rules are written but /dev/uinput or /dev/uhid is still not writable — a reboot applies it"
+  if [[ -f "$UDEV_PATH" ]] && grep -qF 'uinput' "$UDEV_PATH"; then
+    warn "the rule is written but /dev/uinput is still not writable — a reboot applies it"
     return 0
   fi
 
-  step "letting GOTG publish controllers (/dev/uinput, /dev/uhid)"
+  step "letting GOTG publish controllers (/dev/uinput)"
   need_sudo
+  write_udev_rule "$UDEV_PATH" "$UDEV_RULE" uinput
+}
 
-  local relock=0
+# Only a stream host needs it, so it never fails the install: with nobody to
+# ask, or a password refused, it says so and the install goes on. A Deck whose
+# unattended update died here after its build had succeeded is why.
+ensure_uhid() {
+  if [[ -w "$UHID" ]]; then
+    skip "a stream host can make a DualSense (/dev/uhid)"
+    return 0
+  fi
+  # #53 wrote it into the uinput rule's file.
+  if grep -qsF '"uhid"' "$UHID_UDEV_PATH" "$UDEV_PATH"; then
+    warn "the uhid rule is written but /dev/uhid is still not writable — a reboot applies it"
+    return 0
+  fi
+  if ! sudo -n true 2>/dev/null && ! have_terminal; then
+    warn "$UHID_WHY"
+    return 0
+  fi
+
+  step "letting a stream host make a DualSense (/dev/uhid)"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    say "   would ask for your password"
+  elif ! sudo -n true 2>/dev/null; then
+    say "   The next step needs your password."
+    sudo -v || {
+      warn "$UHID_WHY"
+      return 0
+    }
+  fi
+  # A subshell, so a die in the write ends only this step.
+  (write_udev_rule "$UHID_UDEV_PATH" "$UHID_RULE" uhid) || warn "$UHID_WHY"
+}
+
+# One rule, written and applied, with sudo already granted.
+write_udev_rule() {
+  local path="$1" rule="$2" name="$3" relock=0
   if readonly_root; then
     # SteamOS keeps / read-only and puts it back on every update, so this rule
     # is not permanent. Said out loud at the end rather than discovered later.
@@ -225,15 +263,13 @@ ensure_uinput() {
     fi
   fi
   if [[ "$DRY_RUN" == "1" ]]; then
-    change write "$UDEV_RULE" to "$UDEV_PATH"
-    change write "$UHID_RULE" to "$UDEV_PATH"
+    change write "$rule" to "$path"
   else
-    printf '%s\n' "$UDEV_RULE" "$UHID_RULE" | sudo tee "$UDEV_PATH" >/dev/null || die "could not write $UDEV_PATH"
+    printf '%s\n' "$rule" | sudo tee "$path" >/dev/null || die "could not write $path"
   fi
   change sudo udevadm control --reload-rules || true
-  change sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid || true
-  change sudo modprobe -q uinput || true
-  change sudo modprobe -q uhid || true
+  change sudo udevadm trigger --subsystem-match=misc --sysname-match="$name" || true
+  change sudo modprobe -q "$name" || true
   if ((relock)); then
     trap - EXIT INT TERM
     change sudo steamos-readonly enable || warn "could not put the system partition back to read-only"
@@ -490,6 +526,7 @@ main() {
   ensure_flakes
   install_gotg
   ensure_uinput
+  ensure_uhid
   add_to_steam
 
   say ""
