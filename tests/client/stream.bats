@@ -219,7 +219,7 @@ running_on_old_build() {
   gotg stream host --name desk
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"restarting the backend on the new build (backend-new)"* ]]
-  grep -qx "--user restart gotg-stream-backend.service gotg-stream-heartbeat.service" "$TEST_TMP/systemctl.log"
+  grep -qx -- "--user restart gotg-stream-backend.service gotg-stream-heartbeat.service" "$TEST_TMP/systemctl.log"
   # The same build again: nothing to restart.
   echo "$TEST_TMP/backend-new" >"$GOTG_STATE_DIR/stream-running-root"
   : >"$TEST_TMP/systemctl.log"
