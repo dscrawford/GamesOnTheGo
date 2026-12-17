@@ -1,0 +1,11 @@
+$ gotg-stream-host session        # 1. the catalog
+  picker's HOME: ./root
+  catalog: none -> picker exits 2
+  netrc-file for Nix: none
+
+$ gotg-stream-host wolf           # 2. the encoder
+  Wolf starts with GST_CUDA_NVRTC_LIBNAME=(unset): no cudaconvertscale, x265
+
+$ gotg-stream-host inputs         # 3. the pad (Wolf plugs one pad it found no nodes for)
+gotg-stream-host: following ./run/wolf.sock into ./input
+  Wolf told to make Xbox pads: no, Deck gets a DualSense over uhid
