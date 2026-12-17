@@ -377,6 +377,23 @@ stop_watcher() {
   [ "$status" -ne 0 ]
 }
 
+@test "the real kill switch's SIGUSR1 is its menu's Exit: the game stopped, then its saves pushed" {
+  local ks
+  ks="$(command -v gotg-killswitch 2>/dev/null || true)"
+  [[ -n "$ks" ]] || skip "gotg-killswitch is not on PATH"
+  make_stub "$TEST_TMP/client" 'echo "$*" >>"'"$TEST_TMP"'/client.log"'
+  sleep 30 &
+  local game=$!
+  "$ks" --pid "$game" --poll-ms 50 --grace-ms 500 --quiet --no-overlay \
+    --saves env-n64 --client "$TEST_TMP/client" &
+  local watcher=$!
+  sleep 0.5
+  kill -USR1 "$watcher"
+  wait_for 10 gone "$watcher"
+  gone "$game"
+  [ "$(cat "$TEST_TMP/client.log")" = "saves push env-n64" ]
+}
+
 @test "stream end stops the game and pushes its saves, or closes the picker" {
   fake_sunshine_api
   gotg stream host --name desk

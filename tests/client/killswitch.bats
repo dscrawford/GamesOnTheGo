@@ -332,26 +332,6 @@ have_killswitch() {
   wait "$watcher" 2>/dev/null || true
 }
 
-@test "SIGUSR1 is the menu's Exit: the game stopped, then its saves pushed" {
-  # `gotg stream end`, and a stream nobody is watching any more, end a game so.
-  have_killswitch
-  make_stub "$TEST_TMP/client" 'echo "$*" >>"'"$TEST_TMP"'/client.log"'
-  sleep 30 &
-  local game=$!
-  "$KS" --pid "$game" --poll-ms 50 --grace-ms 500 --quiet --no-overlay \
-    --saves env-n64 --client "$TEST_TMP/client" &
-  local watcher=$!
-  sleep 0.5
-
-  kill -USR1 "$watcher"
-  has_exited() { ! kill -0 "$1" 2>/dev/null; }
-  wait_for 10 has_exited "$watcher"
-  run ! kill -0 "$game"
-  [ "$(cat "$TEST_TMP/client.log")" = "saves push env-n64" ]
-  wait "$game" 2>/dev/null || true
-  wait "$watcher" 2>/dev/null || true
-}
-
 @test "it lets go when the game ends on its own" {
   # No controller here, so this is the ordinary ending: the emulator exits and
   # the watcher must not be left behind holding a dead pid.
