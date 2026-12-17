@@ -19,8 +19,11 @@ setup() {
   export GOTG_INSTALL_LIB=1
   export GOTG_OS_RELEASE="$TMP/os-release"
   export GOTG_UDEV_PATH="$TMP/99-gotg-uinput.rules"
+  export GOTG_UHID="$TMP/no-such-uhid"
   export XDG_CONFIG_HOME="$TMP/config"
   export GOTG_STATE_DIR="$TMP/state" GOTG_CONFIG_DIR="$TMP/config/gotg"
+  export GOTG_INHIBIT_BIN="$TMP/no-inhibit"
+  unset GOTG_AWAKE
 }
 
 steamos() { printf 'ID=steamos\nID_LIKE=arch\nNAME="SteamOS"\n' >"$GOTG_OS_RELEASE"; }
@@ -120,18 +123,44 @@ load_installer() {
   [[ "$UDEV_RULE" == *'uaccess'* ]]
 }
 
-@test "a writable uinput means there is nothing to do" {
+@test "a writable uinput and uhid mean there is nothing to do" {
+  other_linux
+  # Where a machine already allows both, no password is asked to change nothing.
+  export GOTG_UINPUT="$TMP/uinput" GOTG_UHID="$TMP/uhid"
+  : >"$GOTG_UINPUT"
+  : >"$GOTG_UHID"
+  load_installer
+  stub_side_effects
+  run ensure_uinput
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already done"* ]]
+  [ ! -s "$SIDE" ]
+}
+
+@test "the uhid rule hands /dev/uhid to whoever is at the seat, as uinput's does" {
   other_linux
   load_installer
-  # The check is on /dev/uinput itself; where a machine already allows it, the
-  # installer must not ask for a password to change nothing.
-  if [[ -w /dev/uinput ]]; then
-    run ensure_uinput
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"already done"* ]]
-  else
-    skip "/dev/uinput is not writable here, which is the case the rule is for"
-  fi
+  [[ "$UHID_RULE" == *'KERNEL=="uhid"'* ]]
+  [ "${UHID_RULE//uhid/uinput}" = "$UDEV_RULE" ]
+}
+
+@test "a machine with only the uinput rule gets the uhid rule beside it" {
+  # The desktop: /dev/uinput writable for months, and Sunshine refused /dev/uhid.
+  other_linux
+  export GOTG_UINPUT="$TMP/uinput" GOTG_UHID="$TMP/no-such-uhid"
+  : >"$GOTG_UINPUT"
+  load_installer
+  printf '%s\n' "$UDEV_RULE" >"$GOTG_UDEV_PATH"
+  stub_side_effects
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != tee ]] || cat >"$TMP/written"
+  }
+  run ensure_uinput
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMP/written")" = "$(printf '%s\n%s' "$UDEV_RULE" "$UHID_RULE")" ]
+  grep -qx "sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid" "$SIDE"
+  grep -qx "sudo modprobe -q uhid" "$SIDE"
 }
 
 @test "the flake it installs from can be pointed somewhere else" {
@@ -256,6 +285,8 @@ stub_side_effects() {
   [ ! -s "$SIDE" ]
   [ ! -e "$GOTG_UDEV_PATH" ]
   [[ "$output" == *"would run:"* ]]
+  [[ "$output" == *"would run: write $UDEV_RULE to $GOTG_UDEV_PATH"* ]]
+  [[ "$output" == *"would run: write $UHID_RULE to $GOTG_UDEV_PATH"* ]]
 }
 
 @test "a dry run adds no Steam shortcut" {
@@ -376,7 +407,7 @@ stub_steps() {
   other_linux
   export GOTG_UINPUT="$TMP/no-such-uinput"
   load_installer
-  printf '%s\n' "$UDEV_RULE" >"$GOTG_UDEV_PATH"
+  printf '%s\n' "$UDEV_RULE" "$UHID_RULE" >"$GOTG_UDEV_PATH"
   stub_side_effects
   run ensure_uinput
   [ "$status" -eq 0 ]
@@ -494,11 +525,28 @@ EOF
   load_installer
   stub_side_effects
   steam_open
+  have_terminal() { return 0; }
   DRY_RUN=1 run add_to_steam
   [ "$status" -eq 0 ]
   [[ "$output" == *"would run: $GOTG_STEAM_BIN -shutdown"* ]]
   [[ "$output" == *"would run: $GOTG_STATE_DIR/app/bin/gotg steam picker"* ]]
   [[ "$output" == *"would run: $GOTG_STEAM_BIN"* ]]
+  [ ! -s "$SIDE" ]
+}
+
+@test "a dry run with Steam open and nobody to ask says the shortcut would be queued, as the real run does" {
+  # It said Steam would be closed and started again; run without a terminal
+  # the real installer queued the shortcut and left Steam alone.
+  other_linux
+  load_installer
+  stub_side_effects
+  steam_open
+  have_terminal() { return 1; }
+  DRY_RUN=1 run add_to_steam
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"queued"* ]]
+  [[ "$output" == *"would run: $GOTG_STATE_DIR/app/bin/gotg steam picker"* ]]
+  [[ "$output" != *"-shutdown"* ]]
   [ ! -s "$SIDE" ]
 }
 
@@ -756,4 +804,58 @@ EOF
   grep -qx "flake lock $TMP/library GOTG_LIBRARY=" "$NIX_CALLS"
   grep -qx "run $TMP/library#update GOTG_LIBRARY=$TMP/library" "$NIX_CALLS"
   [ "$(grep -n "flake lock\|#update" "$NIX_CALLS" | head -n1 | cut -d: -f2- | cut -d' ' -f1-2)" = "flake lock" ]
+}
+
+# --- staying awake -------------------------------------------------------------
+#
+# A Deck suspended 13 minutes into a build and froze it. The installer holds
+# an idle/sleep inhibitor for as long as it runs; a stand-in records what it
+# was asked and runs the holder, as systemd-inhibit does.
+
+stub_inhibit() {
+  INHIBIT_CALLS="$TMP/inhibit-calls"
+  : >"$INHIBIT_CALLS"
+  export GOTG_INHIBIT_BIN="$TMP/bin/systemd-inhibit"
+  mkdir -p "$TMP/bin"
+  cat >"$GOTG_INHIBIT_BIN" <<STUB
+#!$(command -v bash)
+printf '%s\n' "\$*" >>"$INHIBIT_CALLS"
+while [[ "\$1" == --* ]]; do shift; done
+exec "\$@"
+STUB
+  chmod +x "$GOTG_INHIBIT_BIN"
+}
+
+@test "the install holds idle and sleep off, and says to gotg update that it does" {
+  stub_inhibit
+  # In a shell of its own: the holder lives as long as the shell that took it.
+  run bash -c "GOTG_INSTALL_LIB=1 . '$INSTALLER'; stay_awake; echo \"pid=\$\$ awake=\$GOTG_AWAKE\"; stay_awake; sleep 0.3" 3>&-
+  [ "$status" -eq 0 ]
+  pid="${output#pid=}"
+  pid="${pid%% *}"
+  [[ "$output" == *"awake=1"* ]]
+  [ "$(wc -l <"$INHIBIT_CALLS")" -eq 1 ]
+  [[ "$(cat "$INHIBIT_CALLS")" == "--what=idle:sleep "*"--mode=block tail --pid=$pid -f /dev/null" ]]
+}
+
+@test "the hold ends with the installer, however it ends" {
+  stub_inhibit
+  run bash -c "GOTG_INSTALL_LIB=1 . '$INSTALLER'; stay_awake; echo \$! >'$TMP/holder'; sleep 0.3; kill -9 \$\$" 3>&-
+  holder="$(cat "$TMP/holder")"
+  [ -n "$holder" ]
+  # Gone, or a zombie nobody has reaped yet: either way it holds nothing.
+  wait_for 5 bash -c "[[ ! -r /proc/$holder/stat || \$(awk '{print \$3}' /proc/$holder/stat) == Z ]]"
+}
+
+@test "a dry run, or a machine with no systemd-inhibit, holds nothing and still goes on" {
+  load_installer
+  stub_inhibit
+  INHIBIT_BIN="$GOTG_INHIBIT_BIN"
+  DRY_RUN=1 stay_awake
+  [ -z "${GOTG_AWAKE:-}" ]
+  INHIBIT_BIN="$TMP/nowhere"
+  run stay_awake
+  [ "$status" -eq 0 ]
+  sleep 0.2
+  [ ! -s "$INHIBIT_CALLS" ]
 }

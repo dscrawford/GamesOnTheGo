@@ -11,6 +11,9 @@ setup_env() {
   export TEST_TMP="$BATS_TEST_TMPDIR"
   # A real busctl would put every test's launch in a real scope on the desk.
   export GOTG_BUSCTL="$TEST_TMP/no-busctl"
+  # Nor a real inhibitor: an update under test would hold the desk awake.
+  export GOTG_INHIBIT_BIN="$TEST_TMP/no-inhibit"
+  unset GOTG_AWAKE
   export GOTG_CONFIG_DIR="$TEST_TMP/config"
   export GOTG_STATE_DIR="$TEST_TMP/state"
   export GOTG_GAMES_DIR="$TEST_TMP/Games"

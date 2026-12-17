@@ -23,6 +23,7 @@ NIX_INSTALLER="${GOTG_NIX_INSTALLER:-https://nixos.org/nix/install}"
 OS_RELEASE="${GOTG_OS_RELEASE:-/etc/os-release}"
 UDEV_PATH="${GOTG_UDEV_PATH:-/etc/udev/rules.d/99-gotg-uinput.rules}"
 UINPUT="${GOTG_UINPUT:-/dev/uinput}"
+UHID="${GOTG_UHID:-/dev/uhid}"
 # Where GOTG keeps what it built, and where gotg's own config is: the same
 # rule the client uses.
 STATE_DIR="${GOTG_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/gotg}"
@@ -194,18 +195,21 @@ ensure_flakes() {
 # cannot open it without permission. `uaccess` gives it to whoever is logged in
 # at the seat, which is the right answer on a handheld.
 UDEV_RULE='KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"'
+# Sunshine makes a streamed DualSense through uhid; without it, it logged
+# "failed to open /dev/uhid: Permission denied" and streamed an Xbox pad.
+UHID_RULE='KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"'
 
 ensure_uinput() {
-  if [[ -w "$UINPUT" ]]; then
+  if [[ -w "$UINPUT" && -w "$UHID" ]]; then
     skip "controllers can be published"
     return 0
   fi
-  if [[ -f "$UDEV_PATH" ]] && grep -qF 'uinput' "$UDEV_PATH"; then
-    warn "the rule is written but /dev/uinput is still not writable — a reboot applies it"
+  if [[ -f "$UDEV_PATH" ]] && grep -qF '"uinput"' "$UDEV_PATH" && grep -qF '"uhid"' "$UDEV_PATH"; then
+    warn "the rules are written but /dev/uinput or /dev/uhid is still not writable — a reboot applies it"
     return 0
   fi
 
-  step "letting GOTG publish controllers (/dev/uinput)"
+  step "letting GOTG publish controllers (/dev/uinput, /dev/uhid)"
   need_sudo
 
   local relock=0
@@ -222,12 +226,14 @@ ensure_uinput() {
   fi
   if [[ "$DRY_RUN" == "1" ]]; then
     change write "$UDEV_RULE" to "$UDEV_PATH"
+    change write "$UHID_RULE" to "$UDEV_PATH"
   else
-    printf '%s\n' "$UDEV_RULE" | sudo tee "$UDEV_PATH" >/dev/null || die "could not write $UDEV_PATH"
+    printf '%s\n' "$UDEV_RULE" "$UHID_RULE" | sudo tee "$UDEV_PATH" >/dev/null || die "could not write $UDEV_PATH"
   fi
   change sudo udevadm control --reload-rules || true
-  change sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput || true
+  change sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid || true
   change sudo modprobe -q uinput || true
+  change sudo modprobe -q uhid || true
   if ((relock)); then
     trap - EXIT INT TERM
     change sudo steamos-readonly enable || warn "could not put the system partition back to read-only"
@@ -368,6 +374,10 @@ confirm() {
   [[ -z "$answer" || "$answer" =~ ^[Yy] ]]
 }
 
+# Whether confirm has anybody to ask; a dry run without one would otherwise
+# promise a Steam restart the real run never does.
+have_terminal() { { : </dev/tty; } 2>/dev/null; }
+
 # How long to give Steam to shut down before giving up on it, and which
 # program Steam is -- named so a test can stand one in.
 STEAM_WAIT="${STEAM_WAIT:-30}"
@@ -388,8 +398,13 @@ add_to_steam() {
     return 0
   fi
 
+  if [[ "$DRY_RUN" == "1" ]] && ! have_terminal; then
+    say "   Steam is open and there is no terminal to ask; the shortcut would be queued"
+    change "$gotg" steam picker
+    return 0
+  fi
   if [[ "$DRY_RUN" == "1" ]]; then
-    say "   Steam is open; it would be closed, GOTG added, and Steam started again"
+    say "   Steam is open; you would be asked to close it, then GOTG added and Steam started again"
     change "$STEAM_BIN" -shutdown
     change "$gotg" steam picker
     change "$STEAM_BIN"
@@ -419,6 +434,17 @@ add_to_steam() {
   say "   starting Steam again"
   # Detached: Steam must outlive this script, and its output is its own.
   (setsid "$STEAM_BIN" >/dev/null 2>&1 &)
+}
+
+# A Deck slept mid-build on its idle timer. Held until this shell ends, however
+# it ends; GOTG_AWAKE tells the `gotg update` it runs that it is held already.
+INHIBIT_BIN="${GOTG_INHIBIT_BIN:-systemd-inhibit}"
+stay_awake() {
+  [[ "$DRY_RUN" != "1" && -z "${GOTG_AWAKE:-}" ]] || return 0
+  command -v "$INHIBIT_BIN" >/dev/null 2>&1 || return 0
+  "$INHIBIT_BIN" --what=idle:sleep --who=GOTG --why="installing GOTG" --mode=block \
+    tail --pid=$$ -f /dev/null </dev/null >/dev/null 2>&1 &
+  export GOTG_AWAKE=1
 }
 
 # --- the run -----------------------------------------------------------------
@@ -459,6 +485,7 @@ main() {
 
   command -v curl >/dev/null 2>&1 || die "curl is needed and is not here"
 
+  stay_awake
   ensure_nix
   ensure_flakes
   install_gotg

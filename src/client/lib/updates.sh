@@ -28,6 +28,18 @@
 # from before the lock moved is `pending`, and pending says nothing, so no
 # badge flashes between `gotg refresh` and the next check.
 
+# An update rebuilds danstick and the overlay when the pin moves: minutes on
+# a Deck, whose idle timer suspended one mid-build. Held until this process
+# ends; the installer holds its own and says so with GOTG_AWAKE.
+updates_stay_awake() {
+  local inhibit="${GOTG_INHIBIT_BIN:-systemd-inhibit}"
+  [[ -z "${GOTG_AWAKE:-}" ]] || return 0
+  command -v "$inhibit" >/dev/null 2>&1 || return 0
+  "$inhibit" --what=idle:sleep --who=GOTG --why="updating GOTG" --mode=block \
+    tail --pid=$$ -f /dev/null </dev/null >/dev/null 2>&1 &
+  export GOTG_AWAKE=1
+}
+
 updates_cache_file() { printf '%s/updates.json' "$GOTG_STATE_DIR"; }
 updates_system() { printf '%s-linux' "$(uname -m)"; }
 
