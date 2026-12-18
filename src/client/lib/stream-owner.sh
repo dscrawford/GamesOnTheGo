@@ -1,8 +1,6 @@
 # shellcheck shell=bash
-# Whose host this is. The website signs a person in as one user while this
-# machine's `gotg login` may be another (saves and the picker are that one's);
-# `host --as <api file>` registers the host, and has the gate ask about
-# tickets, with a credential of its own.
+# Whose host this is: `host --as <api file>` registers it, and has the gate ask
+# about tickets, as a user other than `gotg login`'s (docs/stream-personal-host.md).
 
 stream_owner_file() { printf '%s' "$GOTG_CONFIG_DIR/stream-owner.json"; }
 
