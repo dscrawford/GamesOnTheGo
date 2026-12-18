@@ -161,6 +161,9 @@ start() {
   export XDG_RUNTIME_DIR="$session/runtime"
   export GOTG_STREAM_SESSION="$id"
   export GOTG_UI_FULLSCREEN=1
+  # With no udevd (a pod) SDL's udev discovery never hears of a pad made after
+  # start, which is every danstick clone: a seated pad that drove nothing.
+  [[ -e "${GOTG_UDEV_CONTROL:-/run/udev/control}" ]] || export SDL_JOYSTICK_DISABLE_UDEV=1
   # exec keeps the pid in session.json the picker's, and so the game's.
   exec "$picker"
 }
