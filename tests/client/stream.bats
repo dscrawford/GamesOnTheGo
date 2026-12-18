@@ -42,6 +42,8 @@ fake_library() {
     '  [ -z "${NVENC_UNCACHED:-}" ] || echo "these 129 paths will be fetched (973.6 MiB download, 3.9 GiB unpacked):" >&2' \
     '  exit 0 ;; esac' \
     'to="'"$BACKEND"'"; case "$*" in *#gotg-stream-bridge*) to="'"$BRIDGE"'" ;; esac' \
+    '[ "$to" != "'"$BRIDGE"'" ] || [ -z "${OLD_LIBRARY:-}" ] || {' \
+    '  echo "error: flake does not provide attribute packages.x86_64-linux.gotg-stream-bridge" >&2; exit 1; }' \
     'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "$to" "$2"; shift; done'
   # No GPU but what a test gives it.
   export GOTG_SYS="$TEST_TMP/sys" GOTG_PROC="$TEST_TMP/proc"
@@ -59,6 +61,7 @@ fake_bridge() {
   : >"$TEST_TMP/bridge-paired"
   make_stub "$BRIDGE/bin/gotg-stream-bridge" 't="'"$TEST_TMP"'"; echo "$*" >>"$t/bridge.log"' \
     '[ ! -e "$t/bridge-down" ] || { echo "{\"paired\": false, \"error\": \"not running\"}"; exit 3; }' \
+    '[ ! -e "$t/bridge-old" ] || [ "$1" != paired ] || { echo "error: invalid choice: paired" >&2; exit 2; }' \
     'case "$1" in' \
     '  paired) [ -e "$t/bridge-paired" ] && exit 0; exit 1 ;;' \
     '  pair) [ ! -e "$t/bridge-paired" ] || { echo "{\"paired\": true, \"already\": true}"; exit 0; }' \
@@ -760,4 +763,69 @@ stop_watcher() {
   [ "$status" -eq 0 ]
   ! grep -q "gotg-stream-bridge" "$TEST_TMP/nix.log"
   [ ! -e "$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" ]
+}
+
+@test "a bridge from before paired is said to be older, not down, and is not asked to pair" {
+  gotg stream host --name desk
+  : >"$TEST_TMP/bridge-old"
+  : >"$TEST_TMP/bridge.log"
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"browser    unknown: this bridge is older than this gotg; run: gotg stream host"* ]]
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"older than this gotg, so it was not asked to pair; run gotg update, then gotg stream host"* ]]
+  ! grep -q '^pair ' "$TEST_TMP/bridge.log"
+}
+
+@test "a library whose gotg has no bridge says to update, and leaves the running bridge alone" {
+  gotg stream host --name desk
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service"
+  echo 'hand-made' >"$unit"
+  OLD_LIBRARY=1 gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"this library's gotg is older than this command and has no gotg-stream-bridge; run: gotg update"* ]]
+  [[ "$stderr" != *"does not provide attribute"* ]]
+  [ "$(cat "$unit")" = hand-made ]
+  [[ "$stderr" == *"desk is streaming with sunshine"* ]]
+}
+
+# --- a re-run keeps what was set ----------------------------------------------------
+
+@test "host run again without flags keeps the name and every setting the last run gave" {
+  make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
+  export GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit"
+  gotg stream host --name desktop --port 48000 --capacity 2 --gpu "Big GPU" --address 10.0.0.5 \
+    --output DP-2 --keep-awake --encoder default --end-after 90
+  [ "$status" -eq 0 ]
+  local before
+  before="$(jq -c . "$GOTG_CONFIG_DIR/stream.json")"
+  # The hostname and the default route both say something else now.
+  make_stub "$GOTG_IP" 'echo "1.1.1.1 via 192.168.0.1 dev eth0 src 192.168.0.99 uid 1000"'
+  gotg stream host
+  [ "$status" -eq 0 ]
+  [ "$(jq -c . "$GOTG_CONFIG_DIR/stream.json")" = "$before" ]
+  [[ "$stderr" == *"keeping the address 10.0.0.5 (this machine's default route is 192.168.0.99; --address changes it)"* ]]
+  [ "$(jq -r '"\(.output) \(.keep_awake) \(.encoder) \(.attr) \(.end_after)"' "$GOTG_CONFIG_DIR/stream-host.json")" = \
+    "DP-2 true default stream-backend 90" ]
+  grep -q "^ExecStart=$TEST_TMP/bin/systemd-inhibit " "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  [ "$(hosts_json | jq -c '[.hosts[].name]')" = '["desktop"]' ]
+}
+
+@test "a new --name takes the old one off the list rather than leaving a second host" {
+  gotg stream host --name nixos
+  gotg stream host --name desktop
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"nixos is off the list"* ]]
+  [ "$(hosts_json | jq -c '[.hosts[].name]')" = '["desktop"]' ]
+}
+
+@test "--no-keep-awake undoes --keep-awake" {
+  make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
+  GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit" gotg stream host --name desk --keep-awake
+  gotg stream host --no-keep-awake
+  [ "$status" -eq 0 ]
+  ! grep -q systemd-inhibit "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  [ "$(jq -r .keep_awake "$GOTG_CONFIG_DIR/stream-host.json")" = false ]
 }

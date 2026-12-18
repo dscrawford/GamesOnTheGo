@@ -9,13 +9,14 @@ usage: gotg stream <command>
   hosts [--json]              the hosts this account can stream from
   host [--backend sunshine|wolf] [--name <n>] [--address <a>] [--port <p>]
        [--gpu <g>] [--capacity <c>] [--output <screen>] [--encoder nvidia|default]
-       [--keep-awake] [--end-after <seconds>|never]
+       [--keep-awake|--no-keep-awake] [--end-after <seconds>|never]
                               make this machine one: build the backend from the
                               library, give it GOTG's app, and run it and the
                               heartbeat with the desktop session from now on,
                               and Sunshine's browser bridge, paired by itself;
                               a session nobody watches ends after --end-after
-                              (default 30 s; 0 at once, never to keep it)
+                              (default 30 s; 0 at once, never to keep it);
+                              run again, it keeps every setting not given
   pair <pin> [--client <name>]
                               pair the Moonlight client showing that PIN
   status                      backend, encoder, screen, paired clients, the app, the browser
@@ -190,12 +191,13 @@ stream_focused_output() {
 }
 
 stream_host() {
-  local backend=sunshine name="" address="" port=47989 gpu="" gpu_set=0 capacity=1
-  local output="" encoder="" keep_awake=0 end_after=""
+  local backend="" name="" address="" port="" gpu="" gpu_set=0 capacity=""
+  local output="" encoder="" keep_awake="" end_after=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --keep-awake)
+      --keep-awake | --no-keep-awake)
         keep_awake=1
+        [[ "$1" == --keep-awake ]] || keep_awake=0
         shift
         ;;
       --backend | --name | --address | --port | --gpu | --capacity | --output | --encoder | --end-after)
@@ -216,6 +218,33 @@ stream_host() {
       *) die "unknown option: $1 (see gotg stream help)" ;;
     esac
   done
+  # A re-run without a flag keeps what the last one set: a new name would be a
+  # second host in the registry, and the old one's browser link would die.
+  local was="{}" detected
+  [[ ! -f "$(stream_file)" ]] || was="$(jq -c . "$(stream_file)" 2>/dev/null || echo '{}')"
+  [[ -n "$backend" ]] || backend="$(jq -r '.backend // "sunshine"' <<<"$was")"
+  [[ -n "$name" ]] || name="$(jq -r '.name // empty' <<<"$was")"
+  [[ -n "$port" ]] || port="$(jq -r '.port // 47989' <<<"$was")"
+  [[ -n "$capacity" ]] || capacity="$(jq -r '.capacity // 1' <<<"$was")"
+  if ((!gpu_set)) && jq -e 'has("gpu")' >/dev/null <<<"$was"; then
+    gpu="$(jq -r .gpu <<<"$was")" gpu_set=1
+  fi
+  if [[ -z "$address" ]]; then
+    address="$(jq -r '.address // empty' <<<"$was")"
+    detected="$(stream_default_address)"
+    if [[ -z "$address" ]]; then
+      address="$detected"
+    elif [[ -n "$detected" && "$detected" != "$address" ]]; then
+      log "keeping the address $address (this machine's default route is $detected; --address changes it)"
+    fi
+  fi
+  if [[ -f "$(stream_local_file)" ]]; then
+    [[ -n "$output" ]] || output="$(stream_local output)"
+    [[ -n "$keep_awake" ]] || keep_awake="$(jq -r 'if .keep_awake then 1 else 0 end' "$(stream_local_file)")"
+    [[ -n "$encoder" ]] || encoder="$(jq -r '.encoder // (if .encoder_note == "--encoder default" then "default" else "" end)' \
+      "$(stream_local_file)")"
+  fi
+  [[ -n "$keep_awake" ]] || keep_awake=0
   [[ "$backend" == wolf || "$backend" == sunshine ]] || die "--backend is wolf or sunshine, not $backend"
   [[ "$port" =~ ^[0-9]+$ ]] || die "--port is a number"
   [[ "$capacity" =~ ^[0-9]+$ ]] || die "--capacity is a number"
@@ -238,6 +267,10 @@ stream_host() {
   # One beat now, so a bad field or a missing grant is refused here and not
   # in a unit's journal.
   stream_beat
+  local old_name
+  old_name="$(jq -r '.name // empty' <<<"$was")"
+  [[ -z "$old_name" || "$old_name" == "$name" ]] || stream_unlist "$old_name" ||
+    warn "$old_name stays listed until its heartbeats stop being expected"
   local running=""
   if [[ "$backend" == sunshine ]] && stream_systemctl is-active --quiet gotg-stream-backend.service 2>/dev/null; then
     running="$(cat "$(stream_running_file)" 2>/dev/null || readlink "$(stream_root)" 2>/dev/null || true)"
@@ -322,10 +355,10 @@ stream_setup_sunshine() {
   [[ -n "$password" && -f "$(stream_sunshine_dir)/credentials.json" ]] || creds=1
   [[ -n "$password" ]] || password="$(stream_new_password)"
   (umask 077 && jq -n --arg attr "$attr" --arg output "$output" --argjson keep_awake "$keep_awake" \
-    --arg user "$user" --arg password "$password" \
+    --arg user "$user" --arg password "$password" --arg encoder "$2" \
     --arg note "$note" --arg end_after "$end_after" \
     '{attr: $attr, output: $output, keep_awake: ($keep_awake == 1), user: $user, password: $password,
-      encoder_note: $note, end_after: $end_after}' \
+      encoder: $encoder, encoder_note: $note, end_after: $end_after}' \
     >"$local_file.tmp")
   mv "$local_file.tmp" "$local_file"
 
@@ -774,16 +807,26 @@ stream_stop() {
   rm -f "$(stream_local_file)" "$(stream_beat_state)" "$(stream_log_file)"
   [[ -L "$(stream_root)" ]] && rm -f "$(stream_root)"
   [[ -f "$(stream_file)" ]] || return 0
-  local name http
-  name="$(jq -r .name "$(stream_file)")"
   stream_need_service
+  stream_unlist "$(jq -r .name "$(stream_file)")" || exit 1
+  rm -f "$(stream_file)"
+}
+
+# Takes <name> off the registry; says why not on stderr.
+stream_unlist() {
+  local name="$1" http
   http="$(service_curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X DELETE \
-    "$(service_url)/stream/hosts/$name")" || die "could not reach the GOTG service at $(service_url)"
+    "$(service_url)/stream/hosts/$name")" || {
+    warn "could not reach the GOTG service at $(service_url)"
+    return 1
+  }
   case "$http" in
     200 | 404) log "$name is off the list" ;;
-    *) die "the GOTG service answered HTTP $http removing $name" ;;
+    *)
+      warn "the GOTG service answered HTTP $http removing $name"
+      return 1
+      ;;
   esac
-  rm -f "$(stream_file)"
 }
 
 # Sunshine keeps the app for a resume and tells it nothing; only its log says

@@ -14,10 +14,18 @@ STREAM_BRIDGE_UDP=48110-48119
 STREAM_BRIDGE_CLIENT="GOTG browser"
 
 stream_bridge_build() {
-  local library
+  local library err rc=0
   library="$(stream_library)"
   log "building gotg-stream-bridge from $library"
-  "$(nix_bin)" build "$library#gotg-stream-bridge" -o "$(stream_bridge_root)" --max-jobs 2 --cores 4 >&2
+  err="$(mktemp)"
+  "$(nix_bin)" build "$library#gotg-stream-bridge" -o "$(stream_bridge_root)" --max-jobs 2 --cores 4 2>"$err" || rc=$?
+  if ((rc)) && grep -q "does not provide attribute.*gotg-stream-bridge" "$err"; then
+    warn "this library's gotg is older than this command and has no gotg-stream-bridge; run: gotg update"
+  elif ((rc)); then
+    tail -n 20 "$err" >&2
+  fi
+  rm -f "$err"
+  return "$rc"
 }
 
 # `gotg update` moves the bridge's root with the backend's.
@@ -55,7 +63,7 @@ stream_bridge_setup() {
   was_root="$(readlink "$(stream_bridge_root)" 2>/dev/null || true)"
   was_unit="$(cat "$unit" 2>/dev/null || true)"
   stream_bridge_build || {
-    warn "could not build gotg-stream-bridge, so browsers cannot play this host; Moonlight still can"
+    warn "browsers cannot play this host until gotg-stream-bridge builds; Moonlight still can"
     return 0
   }
   stream_bridge_write_unit
@@ -76,8 +84,9 @@ stream_bridge_stop() {
   return 0
 }
 
-# `paired`'s exit: 0 paired, 1 not, 3 not running, waiting up to
-# GOTG_STREAM_BRIDGE_WAIT seconds for a bridge that has just been started.
+# `paired`'s exit: 0 paired, 1 not, 3 not running, 2 a bridge from before
+# `paired` (argparse's usage error), waiting up to GOTG_STREAM_BRIDGE_WAIT
+# seconds for a bridge that has just been started.
 stream_bridge_paired_wait() {
   local tries="${GOTG_STREAM_BRIDGE_WAIT:-30}" rc
   while :; do
@@ -95,6 +104,10 @@ stream_bridge_pair() {
   stream_bridge_paired_wait || rc=$?
   case "$rc" in
     0) return 0 ;;
+    2)
+      warn "the bridge here is older than this gotg, so it was not asked to pair; run gotg update, then gotg stream host"
+      return 1
+      ;;
     3)
       warn "the browser bridge did not start; see: journalctl --user -u $STREAM_BRIDGE_UNIT"
       return 1
@@ -183,6 +196,7 @@ stream_bridge_status() {
   case "$rc" in
     0) paired="paired with GOTG's Sunshine" ;;
     1) paired="not paired with GOTG's Sunshine; run: gotg stream host" ;;
+    2) paired="unknown: this bridge is older than this gotg; run: gotg stream host" ;;
     *) paired="unknown (the bridge is not running)" ;;
   esac
   printf '%-10s %s\n' browser "$paired"
