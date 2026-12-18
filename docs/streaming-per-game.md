@@ -129,6 +129,26 @@ POST /stream/requests/<id>       {state, reason?}                              (
   that is exact. Two requests to one cluster pod inside a few seconds could
   cross; per-game sessions start at capacity 1 per user there too.
 
+As built (card 2, `src/gotg/stream_requests.py`):
+
+- A request record is `{id, user, host, game, variant, version, client,
+  install, state, reason, created_at, updated_at, expires_at}`; the POST's
+  answer adds `app`. `id` is 16 hex digits. `expires_at` is when an unclaimed
+  one lapses; it then reads `refused`, reason "no host claimed it within 60 s".
+  A record stays readable a day after its last change.
+- The service refuses up front with a 409 and a sentence: a host that speaks
+  no `protocol` ("desk takes no per-game requests"), one whose `platforms`
+  lack the game's ("desk does not run switch"), and, for a stream but not an
+  install, one whose `busy` is set ("desk is busy: streaming …"). At most 8
+  pending requests per user (429).
+- States move forward only: `pending` → `ended`/`refused` (the client cancels
+  with `ended`); `claimed` → `claimed`/`playing`/`ended`/`refused`; `playing`
+  → `playing`/`ended`. Repeating `claimed` or `playing` changes the `reason`
+  (an install's progress). Anything else is a 409. Any token of the request's
+  user may post it.
+- The cluster's `stream` token claims, reads and moves the requests on its
+  shared hosts, whoever asked; it cannot post a request or a PIN.
+
 No request to claim (someone started "GOTG game" from Moonlight's own list):
 the app shows one line, "Pick a game on your device", for 10 s and exits.
 
@@ -153,7 +173,10 @@ is done. Until card 9, the row is greyed: "not installed on desktop".
 ### 3. What a host advertises: platforms, installed games, protocol
 
 The registry's wire format goes to **v2**. A v1 reader keeps working: v2 only
-adds fields, and `GET` answers `"version": 2`.
+adds fields, and only when asked. A bare `GET` answers `"version": 1` with
+v1's fields exactly, because the picker that shipped refuses any other
+version; `GET ?version=2`, or any `?game=`, answers `"version": 2`. A beat
+with no v2 fields is a v1 host: `protocol` 0, no `platforms`.
 
 | Field (POST and record) | |
 |---|---|
@@ -180,9 +203,20 @@ desktop (older GOTG)** and the game's menu offers that card's "Update desktop
 too?". A host too old to know the game's catalog key answers the request with
 `refused: unknown game`, and the picker offers the same update.
 
+`games_hash` is the sha256, in lowercase hex, of the unique keys sorted
+bytewise, each ending in a newline (`printf '%s\n' "${keys[@]}" | LC_ALL=C
+sort -u | sha256sum`). A v2 beat (one that sends `protocol`) is answered with
+the v2 record, plus `"games": "current"|"stale"` when it sent a `games_hash`.
+`PUT …/games` answers `{name, games: <count>, games_hash}` and is a 404 until
+the host's first beat; a host's games go when it expires. Up to 20000 keys.
+
 The heartbeat loop also polls a host inbox (`GET /stream/hosts/<name>/inbox`,
 long-poll 25 s) for the two things that must reach a host outside a stream:
-a pairing PIN (§4) and an install (§2).
+a pairing PIN (§4) and an install (§2). `GET …/inbox?wait=<0-25 s>` answers
+`{pair: [{pin, client, user, expires_at}], install: [<request>]}` as soon as
+anything is there, else empty when the wait runs out; each item is delivered
+once (an install is `claimed` by it). `POST …/pair {pin: "<4 digits>",
+client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
 
 ### 4. The client side: GOTG ships Moonlight, the picker drives it
 
