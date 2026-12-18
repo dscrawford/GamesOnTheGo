@@ -1,0 +1,16 @@
+$ desktop: POST /stream/hosts  {…v1 fields, "platforms": ["n64", "gamecube"], "protocol": 1, "busy": ""}
+  200 {"name": "desktop"}
+$ desktop: PUT /stream/hosts/desktop/games  {"games": ["n64/usa.the_legend_of_zelda"]}
+  404 {"error": "nothing lives at /stream but hosts"}
+$ deck: GET /stream/hosts
+  200 {"version": 1, "fields": 12}
+$ deck: GET /stream/hosts?game=n64/usa.the_legend_of_zelda
+  200 {"version": 1, "game": null}
+$ deck: POST /stream/requests  {"host": "desktop", "game": "n64/usa.the_legend_of_zelda", "client": "deck"}
+  404 "nothing lives at /stream but hosts"
+$ desktop: POST /stream/requests/claim  {"host": "desktop"}
+  404 "nothing lives at /stream but hosts"
+$ deck: POST /stream/hosts/desktop/pair  {"pin": "1234", "client": "deck"}
+  404 "nothing lives at /stream but hosts"
+$ desktop: GET /stream/hosts/desktop/inbox?wait=0
+  404 "nothing lives at /stream but hosts"

@@ -1,0 +1,16 @@
+$ desktop: POST /stream/hosts  {…v1 fields, "platforms": ["n64", "gamecube"], "protocol": 1, "busy": ""}
+  200 {"name": "desktop", "platforms": ["n64", "gamecube"], "protocol": 1}
+$ desktop: PUT /stream/hosts/desktop/games  {"games": ["n64/usa.the_legend_of_zelda"]}
+  200 {"name": "desktop", "games": 1, "games_hash": "e702380865e08a339f1b7199b2179b1a959b6966eaedaf305348b27a9f48d5ce"}
+$ deck: GET /stream/hosts
+  200 {"version": 1, "fields": 12}
+$ deck: GET /stream/hosts?game=n64/usa.the_legend_of_zelda
+  200 {"version": 2, "game": {"installed": true, "runnable": true}}
+$ deck: POST /stream/requests  {"host": "desktop", "game": "n64/usa.the_legend_of_zelda", "client": "deck"}
+  200 {"app": "GOTG game", "state": "pending"}
+$ desktop: POST /stream/requests/claim  {"host": "desktop"}
+  200 {"game": "n64/usa.the_legend_of_zelda", "client": "deck", "state": "claimed"}
+$ deck: POST /stream/hosts/desktop/pair  {"pin": "1234", "client": "deck"}
+  200 {"host": "desktop"}
+$ desktop: GET /stream/hosts/desktop/inbox?wait=0
+  200 {"pair": ["1234"], "install": []}
