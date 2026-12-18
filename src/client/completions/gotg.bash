@@ -32,7 +32,7 @@ _gotg() {
     sub="${COMP_WORDS[2]:-}"
     COMPREPLY=()
 
-    local commands="login refresh download install uninstall play configure steam saves port logs controllers admin update library help"
+    local commands="login refresh download install uninstall play configure steam saves port logs controllers machines admin update library help"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
         mapfile -t COMPREPLY < <(compgen -W "$commands" -- "$cur")
@@ -121,6 +121,9 @@ _gotg() {
             ;;
         logs)
             [[ $COMP_CWORD -eq 2 ]] && mapfile -t COMPREPLY < <(compgen -W "on off status push" -- "$cur")
+            ;;
+        machines)
+            [[ $COMP_CWORD -eq 2 ]] && mapfile -t COMPREPLY < <(compgen -W "ask sync enable disable forget --json" -- "$cur")
             ;;
         admin)
             case $COMP_CWORD in

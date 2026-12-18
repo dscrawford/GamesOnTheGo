@@ -58,11 +58,15 @@ usage: gotg <command> [args]
                      --check [--force] says what is out of date instead (JSON)
                      <platform>/<id> brings one game up to date
                      self moves the library's pin and rebuilds gotg and the picker
+                     then asks "Update <machine> too?" for each of yours behind;
+                     --all-machines asks every one without the question
   login [--claim <url>] [--server <url>]
                      save the server URL and credentials (mode 600);
                      --claim exchanges a single-use invite link for a token
   stream <command>   stream this machine to Moonlight, or list the hosts you
                      can reach (stream help)
+  machines [ask <m>] your machines and the GOTG each runs; ask one to update
+                     too (machines help)
   admin <command>    mint invites, list and revoke tokens (admin help)
   qa <id> [variant]  run it headless with a virtual pad and grade the recording
   logs on|off|status keep each game session's output and send it to the server
@@ -97,7 +101,7 @@ usage: gotg configure <id> [variant]    — open that environment's own settings
                                         — where games are kept; the first is where downloads land
 EOF
       ;;
-    update) echo "usage: gotg update [--check [--force] | self | <platform>/<id>]    — move the library's pin to the newest gotg (a library this can write; GOTG_LIBRARY, or \`library\` in the config), then rebuild gotg, the picker and every game built here from it; --check only says what is out of date, as JSON; self moves the pin and rebuilds gotg and the picker only; <platform>/<id> rebuilds one game and fetches what its install lacks" ;;
+    update) echo "usage: gotg update [--check [--force] | self [--all-machines] | <platform>/<id>] [--all-machines]    — move the library's pin to the newest gotg (a library this can write; GOTG_LIBRARY, or \`library\` in the config), then rebuild gotg, the picker and every game built here from it; --check only says what is out of date, as JSON; self moves the pin and rebuilds gotg and the picker only; <platform>/<id> rebuilds one game and fetches what its install lacks" ;;
     library) echo "usage: gotg library [<flake ref or directory>]    — print the library games are built from, or set it" ;;
   esac
 }
@@ -139,6 +143,7 @@ main() {
     saves) cmd_saves "$@" ;;
     port) cmd_port "$@" ;;
     stream) cmd_stream "$@" ;;
+    machines) cmd_machines "$@" ;;
     logs) cmd_logs "$@" ;;
     controllers) cmd_controllers "$@" ;;
     configure) cmd_configure "$@" ;;

@@ -584,16 +584,21 @@ stream_beat() {
 
 # 0 listed, 1 not this time, 2 refused (403): not allowed to host at all.
 stream_post_once() {
-  local out http error
+  local out http error shared
   out="$(mktemp)"
   http="$(service_curl -sS --max-time 20 -o "$out" -w '%{http_code}' -X POST \
     -H 'Content-Type: application/json' --data-binary @"$(stream_file)" \
     "$(service_url)/stream/hosts")" || http=000
   error="$(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
+  shared="$(jq -r 'select(.shared == true) | .name' "$out" 2>/dev/null)" || shared=""
   rm -f "$out"
   stream_beat_record "$http" "$error"
   case "$http" in
-    200) return 0 ;;
+    200)
+      # A cluster host is listed among everybody's machines, never asked.
+      [[ -z "$shared" ]] || machines_report "$shared" >/dev/null 2>&1 || true
+      return 0
+      ;;
     000)
       warn "could not reach the GOTG service at $(service_url)"
       return 1
