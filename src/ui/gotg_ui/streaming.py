@@ -128,3 +128,124 @@ def who(players: list[dict]) -> str:
         for p in players
         if isinstance(p, dict) and type(p.get("player")) is int
     )
+
+
+# "Stream" on a game: the owner's machines that could run it, each with its
+# state, from registry v2 (`gotg stream hosts --json --game <platform>/<id>`).
+GAME_VERSION = 2
+PROTOCOL = 1
+# Card 9 turns a host without the game from greyed into "installs first".
+INSTALL_FIRST = False
+
+
+@dataclass(frozen=True)
+class Machine:
+    name: str
+    owner: str
+    shared: bool
+    protocol: int
+    platforms: tuple[str, ...]
+    busy: str
+    installed: bool
+    is_self: bool = False
+
+
+@dataclass(frozen=True)
+class Choice:
+    """One machine in the chooser: its words, and whether it can be chosen."""
+
+    machine: Machine
+    state: str
+    able: bool
+
+    @property
+    def key(self) -> str:
+        return f"{self.machine.owner}/{self.machine.name}"
+
+    @property
+    def label(self) -> str:
+        return f"{self.machine.name} · {self.state}"
+
+
+def _machine(item: object) -> Machine | None:
+    if not isinstance(item, dict):
+        return None
+    name, owner, busy = item.get("name"), item.get("owner"), item.get("busy", "")
+    platforms, game = item.get("platforms", []), item.get("game")
+    if not (isinstance(name, str) and name and isinstance(owner, str) and isinstance(busy, str)):
+        return None
+    if type(item.get("protocol", 0)) is not int or not isinstance(item.get("shared"), bool):
+        return None
+    if not isinstance(platforms, list) or not all(isinstance(p, str) for p in platforms):
+        return None
+    if not isinstance(game, dict) or not isinstance(game.get("installed"), bool):
+        return None
+    is_self = item.get("self", False)
+    return Machine(
+        name, owner, item["shared"], item.get("protocol", 0), tuple(platforms), busy, game["installed"],
+        is_self is True,
+    )
+
+
+def parse_game(text: str | None) -> tuple[Machine, ...] | None:
+    """The v2 answer for one game; None for nothing, garbage or another version.
+    A malformed host is dropped alone, and this machine is never offered."""
+    try:
+        data = json.loads(text or "")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != GAME_VERSION:
+        return None
+    items = data.get("hosts")
+    if not isinstance(items, list):
+        return None
+    return tuple(m for m in map(_machine, items) if m is not None and not m.is_self)
+
+
+def choice(machine: Machine, platform: str, behind: frozenset[str] = frozenset()) -> Choice:
+    """What the chooser says about one machine for a game on `platform`.
+    `behind` names the machines card 0's record says run an older GOTG."""
+    if machine.protocol < PROTOCOL:
+        return Choice(machine, "older GOTG", False)
+    if platform not in machine.platforms:
+        words = "streams no games" if not machine.platforms else f"does not run {platform}"
+        return Choice(machine, words, False)
+    if machine.busy == "locked":
+        return Choice(machine, "locked", False)
+    if machine.busy:
+        return Choice(machine, f"busy: {machine.busy}", False)
+    if not machine.installed:
+        return Choice(machine, "installs first", True) if INSTALL_FIRST else Choice(machine, "not installed", False)
+    if machine.name in behind:
+        return Choice(machine, "older GOTG", True)
+    return Choice(machine, "ready", True)
+
+
+@dataclass(frozen=True)
+class Chooser:
+    """The machines for one game; None while the answer is still coming."""
+
+    game: str
+    choices: tuple[Choice, ...] | None = None
+
+    def heard(
+        self, machines: tuple[Machine, ...] | None, behind: frozenset[str] = frozenset()
+    ) -> Chooser:
+        """No answer at all reads as no machines, so the list never asks forever."""
+        platform = self.game.partition("/")[0]
+        return replace(self, choices=tuple(choice(m, platform, behind) for m in machines or ()))
+
+    @property
+    def asking(self) -> bool:
+        return self.choices is None
+
+    @property
+    def first_able(self) -> int:
+        """Where the cursor starts: the first machine that can be chosen, else the first."""
+        return next((i for i, c in enumerate(self.choices or ()) if c.able), 0)
+
+
+def ask_game(game: str) -> tuple[Machine, ...] | None:
+    """`gotg stream hosts --json --game <platform>/<id>` (card 4)."""
+    out = client.ask(["stream", "hosts", "--json", "--game", game], timeout=ASK_TIMEOUT)
+    return None if out is None else parse_game(out)
