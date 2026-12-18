@@ -543,3 +543,66 @@ def page_js(module: str, expression: str):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
 def test_the_page_script_parses():
     subprocess.run(["node", "--check", str(ROOT / "src/gotg/service/static/stream/app.js")], check=True)
+
+
+class SunshinePairingBridge(BaseHTTPRequestHandler):
+    """moonlight-web-stream pairing with Sunshine: the PIN now, the outcome once `entered` is set."""
+
+    hosts: list = []
+    entered = threading.Event()
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):  # noqa: N802
+        body = json.dumps({"hosts": self.hosts}).encode() + b"\n"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):  # noqa: N802
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"Pin":"5172"}\n')
+        self.wfile.flush()
+        self.wfile.write(b'{"Paired":{"host_id":1}}\n' if self.entered.wait(10) else b'"PinWrong"\n')
+
+
+def run_bridge(*args: str) -> subprocess.Popen:
+    """The bridge as the unit runs it: `python -I`, its stdout a pipe."""
+    script = ROOT / "src" / "bridge" / "gotg_stream_bridge.py"
+    return subprocess.Popen([sys.executable, "-I", str(script), *args], stdout=subprocess.PIPE, text=True)
+
+
+def test_pair_json_hands_over_the_pin_through_a_pipe_before_it_is_entered():
+    SunshinePairingBridge.hosts = [{"host_id": 1, "paired": "NotPaired"}]
+    SunshinePairingBridge.entered = threading.Event()
+    with serve_stub(SunshinePairingBridge) as fake:
+        child = run_bridge("pair", "--json", "--bridge-port", str(fake.port))
+        # Read while the bridge still waits: a buffered PIN would never arrive.
+        assert json.loads(child.stdout.readline()) == {"pin": "5172"}
+        SunshinePairingBridge.entered.set()
+        assert json.loads(child.stdout.readline()) == {"paired": True}
+        assert child.wait(10) == 0
+
+
+def test_pair_json_says_already_paired_and_why_it_failed():
+    SunshinePairingBridge.hosts = [{"host_id": 1, "paired": "Paired"}]
+    with serve_stub(SunshinePairingBridge) as fake:
+        child = run_bridge("pair", "--json", "--bridge-port", str(fake.port))
+        assert json.loads(child.stdout.read()) == {"paired": True, "already": True}
+        assert child.wait(10) == 0
+    child = run_bridge("pair", "--json", "--bridge-port", str(free_port()))
+    said = json.loads(child.stdout.read())
+    assert said["paired"] is False and "not running" in said["error"]
+    assert child.wait(10) == bridge.NOT_RUNNING
+
+
+@pytest.mark.parametrize(("paired", "code"), [("Paired", 0), ("NotPaired", 1)])
+def test_paired_answers_with_its_exit_code(paired, code):
+    SunshinePairingBridge.hosts = [{"host_id": 1, "paired": paired}]
+    with serve_stub(SunshinePairingBridge) as fake:
+        assert run_bridge("paired", "--bridge-port", str(fake.port)).wait(10) == code
+    assert run_bridge("paired", "--bridge-port", str(free_port())).wait(10) == bridge.NOT_RUNNING

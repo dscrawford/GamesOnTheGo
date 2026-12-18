@@ -14,7 +14,7 @@ GOTG #39's last comment.
 gotg stream host [--output <name>] [--name <n>] [--port <p>] [--keep-awake]
                  [--end-after <seconds>|never]
 gotg stream pair <pin> [--client <name>]   # after Moonlight shows a PIN
-gotg stream status                          # one screen: backend, encoder, screen, clients, app, registry
+gotg stream status                          # one screen: backend, encoder, screen, clients, app, bridge, registry
 gotg stream end                             # end the running session here: game stopped, saves pushed
 gotg stream stop                            # undoes all of it
 ```
@@ -127,6 +127,45 @@ asks the local Sunshine `GET /api/pin` for pending requests, and with one
 (or the `--client` named) posts `{pairing_id, pin, name}` with GOTG's
 credentials, over HTTPS pinned to GOTG's own cert. No pending request, or
 two without `--client`, is said plainly.
+
+**Browsers.** With Sunshine, `host` also builds the library's
+`gotg-stream-bridge` to `~/.local/state/gotg/stream-bridge` (moved by
+`gotg update` like the backend's root) and writes
+`gotg-stream-bridge.service`, bound to the backend and wanted by it. The
+gate is TCP 48100; WebRTC uses UDP 48110-48119. A bridge unit made by hand
+at the same path is overwritten, and its pairing (`~/.local/state/gotg/bridge`)
+is kept.
+
+`host` then pairs the bridge with GOTG's Sunshine when `gotg-stream-bridge
+paired` says it is not: it runs `gotg-stream-bridge pair --json`, which
+prints the PIN as a flushed JSON line (`python -I` ignores
+`PYTHONUNBUFFERED`, and a buffered PIN never arrives), and posts it to the
+one pairing in `GET /api/pin` that was not waiting before, as `GOTG browser`.
+A Moonlight client waiting beside it is left alone. A second `host` finds
+the bridge paired and does nothing. A `pair` killed while it waits leaves
+Sunshine holding that session (409), and every later PIN is "incorrect"
+until Sunshine restarts. So a failed pairing restarts the backend, the bridge
+and the heartbeat and tries once more, but only when no client is connected
+and no session runs. Otherwise `host` says to run it again once the stream
+ends. `status` has `bridge`, `browser` (paired or not) and `reach` (the
+service's `GET /stream/play/<name>/reach`). When the service cannot reach the
+gate, `reach` names the ports a firewall must let in. A Wolf host gets no
+bridge from `host`.
+
+**Whose host.** The website lists only the hosts of the user it signed in,
+which need not be the user of this machine's `gotg login` (saves and the
+picker stay that one's). `host --as <api file>` registers the host as another
+credential's user: `GOTG_API_FILE=~/.config/gotg/stream-api.json gotg login
+--claim <url>` makes one (0600). The heartbeat and bridge units get
+`Environment=GOTG_API_FILE=<file>`, and `status` (its `owner` row, the
+registry, `reach`) and `stop` ask as it. It is kept in `stream-owner.json`,
+so a later `host` keeps it, and `--as default` goes back to api.json. A host
+whose owner was set by hand with an `owner.conf` drop-in on the heartbeat is
+adopted as that owner. A drop-in naming another file than the one `host`
+writes is warned about, since it overrides the unit. A new name or a new owner
+takes the old entry off the list. Without a flag, a re-run of `host` keeps
+every setting the last one gave, the address included (it says when the
+default route disagrees).
 
 **Leftovers.** The GOTG app's `undo` is `gotg stream undo`: it runs
 `gotg-stream-session --sweep`, which removes session directories whose pid is

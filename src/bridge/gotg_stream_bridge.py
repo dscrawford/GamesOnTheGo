@@ -2,7 +2,9 @@
 
     gotg-stream-bridge serve    moonlight-web-stream on loopback, and the gate in front of it
     gotg-stream-bridge pair     pair the bridge with this host's Sunshine (a PIN, entered there),
-                                or with Wolf, which takes the PIN over its socket (--wolf)
+                                or with Wolf, which takes the PIN over its socket (--wolf);
+                                --json says the PIN and the outcome as JSON lines
+    gotg-stream-bridge paired   whether the bridge is paired (exit 0), not yet (1) or not running (3)
     gotg-stream-bridge check    whether the GOTG service reaches this gate, said plainly
 
 The gate is the only thing listening on the network (TCP 48100 unless --port says
@@ -320,7 +322,8 @@ def _pair_until_done(args, wait: float = 5.0) -> None:
             if pair(args):
                 return
         except SystemExit as said:
-            print(said.code, file=sys.stderr)
+            if isinstance(said.code, str):
+                print(said.code, file=sys.stderr)
         except (OSError, ValueError) as error:
             print(f"gotg-stream-bridge: pairing with Wolf failed ({error}); trying again", file=sys.stderr)
         time.sleep(wait)
@@ -369,15 +372,59 @@ def enter_pin_in_wolf(socket_path: str, pin: str, tries: int = 50, wait: float =
     raise OSError("Wolf never showed the bridge's pairing request")
 
 
+# `pair` and `paired` exit with this when moonlight-web-stream does not answer,
+# so a caller that has just started the unit knows to wait and ask again.
+NOT_RUNNING = 3
+
+
+def tell(args, text: str, **fields) -> None:
+    """One line: a sentence for a person, or JSON for `gotg stream host` to read.
+
+    Flushed: under `python -I` PYTHONUNBUFFERED is ignored, and a PIN left in a
+    pipe's buffer is a PIN nobody can enter.
+    """
+    if getattr(args, "json", False):
+        print(json.dumps(fields), flush=True)
+    else:
+        print(text, file=sys.stdout if "pin" in fields else sys.stderr, flush=True)
+
+
+def fail(args, text: str, code: int = 1, **fields):
+    if getattr(args, "json", False):
+        print(json.dumps({"paired": False, "error": text, **fields}), flush=True)
+        sys.exit(code)
+    if code == 1:
+        sys.exit(f"gotg-stream-bridge: {text}")
+    print(f"gotg-stream-bridge: {text}", file=sys.stderr, flush=True)
+    sys.exit(code)
+
+
+def bridge_hosts(bridge: Bridge) -> list[dict] | None:
+    """moonlight-web-stream's hosts, or None when it is not answering."""
+    status, body, _ = bridge.call("GET", "/hosts")
+    return (first_ndjson(body) or {}).get("hosts", []) if status == 200 else None
+
+
+def paired(args) -> int:
+    hosts = bridge_hosts(Bridge(args.bridge_port))
+    if hosts is None:
+        print("not running: moonlight-web-stream does not answer here")
+        return NOT_RUNNING
+    if any(h.get("paired") == "Paired" for h in hosts):
+        print("paired")
+        return 0
+    print("not paired")
+    return 1
+
+
 def pair(args) -> bool:
     bridge = Bridge(args.bridge_port)
-    status, body, _ = bridge.call("GET", "/hosts")
-    if status != 200:
-        sys.exit("gotg-stream-bridge: the bridge is not running here; start `gotg-stream-bridge serve` first")
-    hosts = (first_ndjson(body) or {}).get("hosts", [])
+    hosts = bridge_hosts(bridge)
+    if hosts is None:
+        fail(args, "the bridge is not running here; start `gotg-stream-bridge serve` first", NOT_RUNNING)
     backend = "Wolf" if args.wolf else "Sunshine"
     if any(h.get("paired") == "Paired" for h in hosts):
-        print(f"gotg-stream-bridge: already paired with this host's {backend}", file=sys.stderr)
+        tell(args, f"gotg-stream-bridge: already paired with this host's {backend}", paired=True, already=True)
         return True
     if hosts:
         host_id = hosts[0]["host_id"]
@@ -385,7 +432,7 @@ def pair(args) -> bool:
         asked = {"address": "127.0.0.1", "http_port": args.host_port}
         status, body, _ = bridge.call("POST", "/host", json.dumps(asked).encode(), {"Content-Type": "application/json"})
         if status != 200:
-            sys.exit(f"gotg-stream-bridge: the bridge could not reach {backend} on this machine ({status})")
+            fail(args, f"the bridge could not reach {backend} on this machine ({status})")
         host_id = json.loads(body)["host"]["host_id"]
     # The answer is two JSON lines: the PIN now, the outcome once it is entered.
     request = urllib.request.Request(
@@ -396,15 +443,16 @@ def pair(args) -> bool:
     with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
         first = json.loads(response.readline() or b"null")
         if not isinstance(first, dict) or "Pin" not in first:
-            sys.exit(f"gotg-stream-bridge: the bridge could not start pairing ({first})")
+            fail(args, f"the bridge could not start pairing ({first})")
+        pin = str(first["Pin"])
         if args.wolf:
-            enter_pin_in_wolf(args.wolf, str(first["Pin"]))
+            enter_pin_in_wolf(args.wolf, pin)
         else:
-            print(f"Enter PIN {first['Pin']} in Sunshine (https://localhost:47990, PIN tab) on this machine.")
+            tell(args, f"Enter PIN {pin} in Sunshine (https://localhost:47990, PIN tab) on this machine.", pin=pin)
         outcome = json.loads(response.readline() or b"null")
     if not (isinstance(outcome, dict) and "Paired" in outcome):
-        sys.exit("gotg-stream-bridge: pairing failed; run it again")
-    print(f"gotg-stream-bridge: paired with {backend}. Your browser can play this host now.", file=sys.stderr)
+        fail(args, f"pairing failed ({outcome}); run it again")
+    tell(args, f"gotg-stream-bridge: paired with {backend}. Your browser can play this host now.", paired=True)
     return True
 
 
@@ -446,13 +494,16 @@ def check(args, quiet_ok: bool = False) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gotg-stream-bridge", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("serve", "pair", "check"):
+    for command in ("serve", "pair", "paired", "check"):
         each = sub.add_parser(command)
         each.add_argument("--name", help="the name this host is registered as (default: what gotg stream host used)")
-        if command in ("serve", "pair"):
+        if command in ("serve", "pair", "paired"):
             each.add_argument("--bridge-port", type=int, default=BRIDGE_PORT, help="moonlight-web-stream, on loopback")
+        if command in ("serve", "pair"):
             each.add_argument("--host-port", type=int, default=MOONLIGHT_HTTP_PORT, help="the host's Moonlight port")
             each.add_argument("--wolf", metavar="SOCKET", help="pair with Wolf through its API socket, no PIN typed")
+        if command == "pair":
+            each.add_argument("--json", action="store_true", help="the PIN, then the outcome, as a JSON line each")
         if command == "serve":
             each.add_argument("--port", type=int, default=GATE_PORT, help="the gate, the one port on the network")
             each.add_argument("--udp", type=port_range, default=UDP_PORTS, help="WebRTC's ports, as LOW-HIGH")
@@ -464,6 +515,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "pair":
         pair(args)
         return 0
+    if args.command == "paired":
+        return paired(args)
     return check(args)
 
 

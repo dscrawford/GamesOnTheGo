@@ -30,6 +30,7 @@ setup() {
 # tree of recorders where the root goes.
 fake_library() {
   export GOTG_LIBRARY="$TEST_TMP/library-flake" GOTG_NIX="$TEST_TMP/bin/nix" BACKEND="$TEST_TMP/backend"
+  export BRIDGE="$TEST_TMP/bridge"
   mkdir -p "$GOTG_LIBRARY" "$BACKEND/bin"
   # --dry-run answers as Nix does: Sunshine among what it would build when
   # NVENC_UNCACHED is set (the desktop, with only cache.nixos.org).
@@ -40,12 +41,45 @@ fake_library() {
     '  echo "  /nix/store/bbbb-gotg-stream-backend-2026.914.233613.drv" >&2' \
     '  [ -z "${NVENC_UNCACHED:-}" ] || echo "these 129 paths will be fetched (973.6 MiB download, 3.9 GiB unpacked):" >&2' \
     '  exit 0 ;; esac' \
-    'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "'"$BACKEND"'" "$2"; shift; done'
+    'to="'"$BACKEND"'"; case "$*" in *#gotg-stream-bridge*) to="'"$BRIDGE"'" ;; esac' \
+    '[ "$to" != "'"$BRIDGE"'" ] || [ -z "${OLD_LIBRARY:-}" ] || {' \
+    '  echo "error: flake does not provide attribute packages.x86_64-linux.gotg-stream-bridge" >&2; exit 1; }' \
+    'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "$to" "$2"; shift; done'
   # No GPU but what a test gives it.
   export GOTG_SYS="$TEST_TMP/sys" GOTG_PROC="$TEST_TMP/proc"
   make_stub "$BACKEND/bin/sunshine" 'echo "$CONFIGURATION_DIRECTORY $*" >>"'"$TEST_TMP"'/sunshine.log"'
   make_stub "$BACKEND/bin/gotg-stream-session" 'true'
   make_stub "$BACKEND/bin/openssl" 'echo PUBKEY'
+  fake_bridge
+}
+
+# gotg-stream-bridge: paired once $TEST_TMP/bridge-paired exists, down while
+# bridge-down does. `pair --json` puts its own pairing among Sunshine's pending
+# ones, says PIN 5172, and is paired once the fake Sunshine is given it.
+fake_bridge() {
+  export GOTG_STREAM_BRIDGE_WAIT=2
+  : >"$TEST_TMP/bridge-paired"
+  make_stub "$BRIDGE/bin/gotg-stream-bridge" 't="'"$TEST_TMP"'"; echo "$*" >>"$t/bridge.log"' \
+    '[ ! -e "$t/bridge-down" ] || { echo "{\"paired\": false, \"error\": \"not running\"}"; exit 3; }' \
+    '[ ! -e "$t/bridge-old" ] || [ "$1" != paired ] || { echo "error: invalid choice: paired" >&2; exit 2; }' \
+    'case "$1" in' \
+    '  paired) [ -e "$t/bridge-paired" ] && exit 0; exit 1 ;;' \
+    '  pair) [ ! -e "$t/bridge-paired" ] || { echo "{\"paired\": true, \"already\": true}"; exit 0; }' \
+    '    p="{\"id\": \"b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0\", \"name\": \"roth\"}"' \
+    '    [ -z "${STRANGER:-}" ] || p="{\"id\": \"0123456789abcdef0123456789abcdef\", \"name\": \"steamdeck\"}, $p"' \
+    '    echo "{\"pairings\": [$p]}" >"$t/bridge-pending"' \
+    '    echo "{\"pin\": \"5172\"}"' \
+    '    for _ in $(seq 50); do [ -e "$t/bridge-entered" ] && break; sleep 0.1; done' \
+    '    rm -f "$t/bridge-pending"' \
+    '    [ -e "$t/bridge-entered" ] || { echo "{\"paired\": false, \"error\": \"PinWrong\"}"; exit 1; }' \
+    '    : >"$t/bridge-paired"; echo "{\"paired\": true}" ;;' \
+    'esac'
+}
+
+# A bridge that has never paired, with GOTG's Sunshine answering its API.
+unpaired_bridge() {
+  fake_sunshine_api
+  rm -f "$TEST_TMP/bridge-paired"
 }
 
 sunshine_dir() { printf '%s/stream/sunshine' "$GOTG_CONFIG_DIR"; }
@@ -59,8 +93,11 @@ fake_sunshine_api() {
     'while [ $# -gt 0 ]; do case "$1" in -X) method="$2"; shift ;; --data-binary) body="$2"; shift ;; https://*) url="$1" ;; esac; shift; done' \
     'echo "$method $url $body $cfg" >>"'"$TEST_TMP"'/api.log"' \
     'case "$method $url" in' \
-    '  "GET "*/api/pin) printf "%s" "${PENDING:-{\"pairings\": []\}}" ;;' \
-    '  "POST "*/api/pin) case "$body" in *\"1234\"*) echo "{\"status\": true}" ;; *) echo "{\"status\": false}" ;; esac ;;' \
+    '  "GET "*/api/pin) if [ -e "'"$TEST_TMP"'/bridge-pending" ]; then cat "'"$TEST_TMP"'/bridge-pending"; else printf "%s" "${PENDING:-{\"pairings\": []\}}"; fi ;;' \
+    '  "POST "*/api/pin) case "$body" in' \
+    '      *\"1234\"*) echo "{\"status\": true}" ;;' \
+    '      *b0b0b0b0*\"5172\"*) if [ -e "'"$TEST_TMP"'/sunshine-stale" ]; then echo "{\"status\": false}"; else : >"'"$TEST_TMP"'/bridge-entered"; echo "{\"status\": true}"; fi ;;' \
+    '      *) echo "{\"status\": false}" ;; esac ;;' \
     '  "GET "*/api/clients/list) echo "{\"named_certs\": [{\"name\": \"steamdeck\", \"uuid\": \"u1\"}]}" ;;' \
     '  "POST "*/api/apps/close) [ -z "${SESSION_PID:-}" ] || kill "$SESSION_PID"; echo "{\"status\": true}" ;;' \
     'esac'
@@ -212,7 +249,8 @@ running_on_old_build() {
   XDG_RUNTIME_DIR="$TEST_TMP/run" gotg stream run
   [ "$(cat "$GOTG_STATE_DIR/stream-running-root")" = "$BACKEND" ]
   cp -r "$BACKEND" "$TEST_TMP/backend-new"
-  make_stub "$GOTG_NIX" 'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "'"$TEST_TMP"'/backend-new" "$2"; shift; done'
+  make_stub "$GOTG_NIX" 'to="'"$TEST_TMP"'/backend-new"; case "$*" in *#gotg-stream-bridge*) to="'"$BRIDGE"'" ;; esac' \
+    'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "$to" "$2"; shift; done'
   make_stub "$GOTG_SYSTEMCTL" 'echo "$*" >>"'"$TEST_TMP"'/systemctl.log"' 'case "$*" in *is-active*) echo active ;; esac'
   : >"$TEST_TMP/systemctl.log"
 }
@@ -600,4 +638,298 @@ stop_watcher() {
   run --separate-stderr admin stream grant legacy
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"not a usable user name"* ]]
+}
+
+# --- the browser bridge ----------------------------------------------------------
+
+@test "host builds the bridge from the library and starts its unit with the backend" {
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  grep -q "build $GOTG_LIBRARY#gotg-stream-bridge -o $GOTG_STATE_DIR/stream-bridge --max-jobs 2 --cores 4" "$TEST_TMP/nix.log"
+  [ "$(readlink "$GOTG_STATE_DIR/stream-bridge")" = "$BRIDGE" ]
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service"
+  grep -q '^BindsTo=gotg-stream-backend.service$' "$unit"
+  grep -q '^After=gotg-stream-backend.service$' "$unit"
+  grep -q "^ExecStart=$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge serve$" "$unit"
+  grep -q '^WantedBy=gotg-stream-backend.service$' "$unit"
+  grep -q "^Environment=GOTG_BRIDGE_STATE=$GOTG_STATE_DIR/bridge$" "$unit"
+  grep -q "enable --now gotg-stream-bridge.service" "$TEST_TMP/systemctl.log"
+}
+
+@test "host pairs the bridge with GOTG's Sunshine by itself, and a second run leaves it paired" {
+  unpaired_bridge
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"the browser bridge is paired with GOTG's Sunshine"* ]]
+  grep -q '^pair --json --host-port 47989$' "$TEST_TMP/bridge.log"
+  grep -q '^POST https://127.0.0.1:47990/api/pin {"pairing_id":"b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0","pin":"5172","name":"GOTG browser"}' "$TEST_TMP/api.log"
+  [ -e "$TEST_TMP/bridge-paired" ]
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^pair ' "$TEST_TMP/bridge.log")" = 1 ]
+}
+
+@test "the PIN goes to the bridge's own pairing, never to a Moonlight client waiting beside it" {
+  unpaired_bridge
+  # Listed first, and still waiting while the bridge does.
+  export STRANGER=1 PENDING='{"pairings": [{"id": "0123456789abcdef0123456789abcdef", "name": "steamdeck"}]}'
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  ! grep -q '"pairing_id":"0123456789abcdef0123456789abcdef"' "$TEST_TMP/api.log"
+  grep -q '"pairing_id":"b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"' "$TEST_TMP/api.log"
+}
+
+@test "a stale pairing in Sunshine is cleared by a restart when nobody is connected" {
+  unpaired_bridge
+  : >"$TEST_TMP/sunshine-stale"
+  make_stub "$GOTG_SYSTEMCTL" 'echo "$*" >>"'"$TEST_TMP"'/systemctl.log"' \
+    'case "$*" in "--user restart gotg-stream-backend.service"*) rm -f "'"$TEST_TMP"'/sunshine-stale" "'"$TEST_TMP"'/bridge-pending" ;; esac'
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"restarting GOTG's Sunshine (nobody is connected)"* ]]
+  grep -q "restart gotg-stream-backend.service gotg-stream-bridge.service gotg-stream-heartbeat.service" "$TEST_TMP/systemctl.log"
+  [ "$(grep -c '^pair ' "$TEST_TMP/bridge.log")" = 2 ]
+  [ -e "$TEST_TMP/bridge-paired" ]
+}
+
+@test "with a client connected, a stale pairing is left for later and said so" {
+  unpaired_bridge
+  : >"$TEST_TMP/sunshine-stale"
+  mkdir -p "$GOTG_STATE_DIR"
+  echo '{"clients": 1, "since": "", "end_at": ""}' >"$GOTG_STATE_DIR/stream-clients.json"
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"a client is connected, so it was left alone"* ]]
+  ! grep -q "restart gotg-stream-backend" "$TEST_TMP/systemctl.log"
+  [ ! -e "$TEST_TMP/bridge-paired" ]
+}
+
+@test "a bridge that never starts is said, and the Moonlight host still comes up" {
+  : >"$TEST_TMP/bridge-down"
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"the browser bridge did not start"*"journalctl --user -u gotg-stream-bridge.service"* ]]
+  [[ "$stderr" == *"desk is streaming with sunshine"* ]]
+}
+
+@test "the bridge unit made by hand is replaced, its root and pairing kept" {
+  local units="$XDG_CONFIG_HOME/systemd/user"
+  mkdir -p "$units" "$GOTG_STATE_DIR/bridge"
+  printf '[Service]\nExecStart=/nix/store/old-gotg-stream-bridge/bin/gotg-stream-bridge serve\n' >"$units/gotg-stream-bridge.service"
+  echo paired-by-hand >"$GOTG_STATE_DIR/bridge/data.json"
+  gotg stream host --name desktop
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge serve$" "$units/gotg-stream-bridge.service"
+  [ "$(cat "$GOTG_STATE_DIR/bridge/data.json")" = paired-by-hand ]
+  ! grep -q '^pair ' "$TEST_TMP/bridge.log"
+}
+
+@test "status shows the bridge, its pairing, and a firewall to open when the service cannot reach it" {
+  gotg stream host --name desk
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"bridge     active, bridge"* ]]
+  [[ "$output" == *"browser    paired with GOTG's Sunshine"* ]]
+  [[ "$output" == *"reach      not reachable: the bridge on desk (192.168.0.42:48100)"* ]]
+  [[ "$output" == *"TCP 48100 from the GOTG service and UDP 48110-48119 from browsers"* ]]
+  rm "$TEST_TMP/bridge-paired"
+  gotg stream status
+  [[ "$output" == *"browser    not paired with GOTG's Sunshine; run: gotg stream host"* ]]
+}
+
+@test "stream stop removes the bridge's unit, root and pairing" {
+  gotg stream host --name desk
+  mkdir -p "$GOTG_STATE_DIR/bridge"
+  gotg stream stop
+  [ "$status" -eq 0 ]
+  grep -q "disable --now gotg-stream-bridge.service" "$TEST_TMP/systemctl.log"
+  [ ! -e "$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" ]
+  [ ! -L "$GOTG_STATE_DIR/stream-bridge" ]
+  [ ! -e "$GOTG_STATE_DIR/bridge" ]
+}
+
+@test "gotg update moves the bridge's root with the backend's" {
+  gotg stream host --name desk
+  : >"$TEST_TMP/nix.log"
+  load_client_libs
+  run stream_update_root "$GOTG_LIBRARY"
+  [ "$status" -eq 0 ]
+  grep -q "build $GOTG_LIBRARY#gotg-stream-bridge -o $GOTG_STATE_DIR/stream-bridge" "$TEST_TMP/nix.log"
+}
+
+@test "a Wolf host gets no bridge from host" {
+  GOTG_WOLF_CONFIG="$TEST_TMP/wolf.toml" gotg stream host --name desk --backend wolf
+  [ "$status" -eq 0 ]
+  ! grep -q "gotg-stream-bridge" "$TEST_TMP/nix.log"
+  [ ! -e "$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" ]
+}
+
+@test "a bridge from before paired is said to be older, not down, and is not asked to pair" {
+  gotg stream host --name desk
+  : >"$TEST_TMP/bridge-old"
+  : >"$TEST_TMP/bridge.log"
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"browser    unknown: this bridge is older than this gotg; run: gotg stream host"* ]]
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"older than this gotg, so it was not asked to pair; run gotg update, then gotg stream host"* ]]
+  ! grep -q '^pair ' "$TEST_TMP/bridge.log"
+}
+
+@test "a library whose gotg has no bridge says to update, and leaves the running bridge alone" {
+  gotg stream host --name desk
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service"
+  echo 'hand-made' >"$unit"
+  OLD_LIBRARY=1 gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"this library's gotg is older than this command and has no gotg-stream-bridge; run: gotg update"* ]]
+  [[ "$stderr" != *"does not provide attribute"* ]]
+  [ "$(cat "$unit")" = hand-made ]
+  [[ "$stderr" == *"desk is streaming with sunshine"* ]]
+}
+
+# --- a re-run keeps what was set ----------------------------------------------------
+
+@test "host run again without flags keeps the name and every setting the last run gave" {
+  make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
+  export GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit"
+  gotg stream host --name desktop --port 48000 --capacity 2 --gpu "Big GPU" --address 10.0.0.5 \
+    --output DP-2 --keep-awake --encoder default --end-after 90
+  [ "$status" -eq 0 ]
+  local before
+  before="$(jq -c . "$GOTG_CONFIG_DIR/stream.json")"
+  # The hostname and the default route both say something else now.
+  make_stub "$GOTG_IP" 'echo "1.1.1.1 via 192.168.0.1 dev eth0 src 192.168.0.99 uid 1000"'
+  gotg stream host
+  [ "$status" -eq 0 ]
+  [ "$(jq -c . "$GOTG_CONFIG_DIR/stream.json")" = "$before" ]
+  [[ "$stderr" == *"keeping the address 10.0.0.5 (this machine's default route is 192.168.0.99; --address changes it)"* ]]
+  [ "$(jq -r '"\(.output) \(.keep_awake) \(.encoder) \(.attr) \(.end_after)"' "$GOTG_CONFIG_DIR/stream-host.json")" = \
+    "DP-2 true default stream-backend 90" ]
+  grep -q "^ExecStart=$TEST_TMP/bin/systemd-inhibit " "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  [ "$(hosts_json | jq -c '[.hosts[].name]')" = '["desktop"]' ]
+}
+
+@test "a new --name takes the old one off the list rather than leaving a second host" {
+  gotg stream host --name nixos
+  gotg stream host --name desktop
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"nixos is off the list"* ]]
+  [ "$(hosts_json | jq -c '[.hosts[].name]')" = '["desktop"]' ]
+}
+
+@test "--no-keep-awake undoes --keep-awake" {
+  make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
+  GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit" gotg stream host --name desk --keep-awake
+  gotg stream host --no-keep-awake
+  [ "$status" -eq 0 ]
+  ! grep -q systemd-inhibit "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  [ "$(jq -r .keep_awake "$GOTG_CONFIG_DIR/stream-host.json")" = false ]
+}
+
+# --- whose host it is -----------------------------------------------------------------
+
+# A second credential, for the user the website signs in as: what `--as` is given.
+owner_api() {
+  local code token
+  code="$(GOTG_ADMIN_TOKEN=admin-token "$GOTG_BIN" admin invite web-desktop --user web 2>/dev/null | grep -o 'gotgi_[A-Za-z0-9_-]*' | head -1)"
+  token="$(curl -fsS -X POST "$GOTG_SERVICE_URL/claim" -d "{\"code\": \"$code\"}" | jq -r .token)"
+  admin stream grant web
+  export OWNER_API="$GOTG_CONFIG_DIR/stream-api.json" OWNER_TOKEN="$token"
+  jq -n --arg url "$GOTG_SERVICE_URL" --arg token "$token" '{url: $url, token: $token}' >"$OWNER_API"
+  chmod 600 "$OWNER_API"
+}
+
+names_for() { hosts_json "$1" | jq -c '[.hosts[] | select(.shared | not) | .name]'; }
+
+@test "host --as registers the host as that credential's user, and its units keep it" {
+  owner_api
+  gotg stream host --name desktop --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  [ "$(names_for "$OWNER_TOKEN")" = '["desktop"]' ]
+  [ "$(names_for "$DAN_TOKEN")" = '[]' ]
+  local units="$XDG_CONFIG_HOME/systemd/user"
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-heartbeat.service"
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-bridge.service"
+  ! grep -q GOTG_API_FILE "$units/gotg-stream-backend.service"
+  # The heartbeat as the unit runs it.
+  GOTG_API_FILE="$OWNER_API" gotg stream beat
+  [ "$status" -eq 0 ]
+  # Run again without --as: still the owner's.
+  gotg stream host
+  [ "$status" -eq 0 ]
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-heartbeat.service"
+  [ "$(names_for "$DAN_TOKEN")" = '[]' ]
+}
+
+@test "status asks as the owner: who it is, the registry, and the reach" {
+  owner_api
+  gotg stream host --name desktop --as "$OWNER_API"
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"owner      web ($OWNER_API)"* ]]
+  [[ "$output" == *"registry   listed, seen"* ]]
+  [[ "$output" == *"reach      not reachable: the bridge on desktop"* ]]
+}
+
+@test "the drop-ins made by hand are adopted: the host stays their user's" {
+  owner_api
+  local units="$XDG_CONFIG_HOME/systemd/user" unit
+  for unit in gotg-stream-heartbeat gotg-stream-bridge; do
+    mkdir -p "$units/$unit.service.d"
+    printf '[Service]\nEnvironment=GOTG_API_FILE=%s\n' "$OWNER_API" >"$units/$unit.service.d/owner.conf"
+  done
+  gotg stream host --name desktop
+  [ "$status" -eq 0 ]
+  [ "$(names_for "$OWNER_TOKEN")" = '["desktop"]' ]
+  [ "$(names_for "$DAN_TOKEN")" = '[]' ]
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-heartbeat.service"
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-bridge.service"
+  [ -f "$units/gotg-stream-heartbeat.service.d/owner.conf" ]
+  [ -f "$units/gotg-stream-bridge.service.d/owner.conf" ]
+  [[ "$stderr" == *"gotg-stream-heartbeat.service.d/owner.conf says what gotg-stream-heartbeat.service now does itself; it can be removed"* ]]
+}
+
+@test "a drop-in naming another credential than --as is said to override it" {
+  owner_api
+  local units="$XDG_CONFIG_HOME/systemd/user"
+  mkdir -p "$units/gotg-stream-bridge.service.d"
+  printf '[Service]\nEnvironment=GOTG_API_FILE=/elsewhere.json\n' >"$units/gotg-stream-bridge.service.d/owner.conf"
+  gotg stream host --name desktop --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"owner.conf sets GOTG_API_FILE=/elsewhere.json, which overrides $OWNER_API for gotg-stream-bridge.service"* ]]
+}
+
+@test "--as default goes back to api.json, and a bad --as file is refused before anything starts" {
+  owner_api
+  gotg stream host --name desktop --as "$TEST_TMP/missing.json"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no such file"*"gotg login --claim"* ]]
+  chmod 644 "$OWNER_API"
+  gotg stream host --name desktop --as "$OWNER_API"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"chmod 600"* ]]
+  [ ! -e "$TEST_TMP/systemctl.log" ] || ! grep -q "enable" "$TEST_TMP/systemctl.log"
+  chmod 600 "$OWNER_API"
+  gotg stream host --name desktop --as "$OWNER_API"
+  gotg stream host --as default
+  [ "$status" -eq 0 ]
+  ! grep -q GOTG_API_FILE "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  [ "$(names_for "$DAN_TOKEN")" = '["desktop"]' ]
+  # Not left listed under the owner it had.
+  [ "$(names_for "$OWNER_TOKEN")" = '[]' ]
+}
+
+@test "stream stop takes the host off its owner's list" {
+  owner_api
+  gotg stream host --name desktop --as "$OWNER_API"
+  gotg stream stop
+  [ "$status" -eq 0 ]
+  [ "$(names_for "$OWNER_TOKEN")" = '[]' ]
+  [ ! -e "$GOTG_CONFIG_DIR/stream-owner.json" ]
+  [ -f "$OWNER_API" ]
 }
