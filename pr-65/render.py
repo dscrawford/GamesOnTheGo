@@ -5,7 +5,7 @@ out = sys.argv[2]
 cards = re.findall(r"^(\d+)\. \*\*(.+?)\*\*", doc.split("## Follow-up cards", 1)[1].split("## What becomes", 1)[0], re.M)
 exps = re.findall(r"^- \*\*(E\d)\. (.+?)\*\*", doc, re.M)
 exps = [(n, t.rstrip(":. ")) for n, t in exps]
-W, H = 1400, 860
+W, H = 1400, 880
 e = html.escape
 s = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" font-family="DejaVu Sans" font-size="15">',
      f'<rect width="{W}" height="{H}" fill="#fff"/>']
@@ -36,7 +36,8 @@ arrow(320, 330, 420, 330, "request")
 arrow(680, 345, 780, 345, "claim")
 s.append('<path d="M320,410 C550,480 700,480 780,420" stroke="#080" stroke-width="2" fill="none" marker-end="url(#a)"/>')
 s.append('<text x="470" y="478" font-size="13" fill="#080">GameStream: only HEADLESS-1, only the game\'s sound</text>')
-y = 520
+s.append('<text x="20" y="500" font-size="14" fill="#06c">Second mode (§8, decided): a TV, a phone or the browser client starts app "GOTG", the host picker, on the same session display.</text>')
+y = 535
 s.append(f'<text x="20" y="{y}" font-size="20" font-weight="bold">Follow-up cards, in landing order ({len(cards)}, from docs/streaming-per-game.md)</text>')
 for i, (n, t) in enumerate(cards):
     s.append(f'<text x="30" y="{y+28+i*22}">{n}. {e(t)}</text>')
