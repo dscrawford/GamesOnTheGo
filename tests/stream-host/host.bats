@@ -727,7 +727,7 @@ nvidia_tree() {
   grep -qx "LD_LIBRARY_PATH=$d/lib" "$T/gpu/env"
   grep -qx "__EGL_VENDOR_LIBRARY_DIRS=$d/share/glvnd/egl_vendor.d" "$T/gpu/env"
   grep -qx "GBM_BACKENDS_PATH=$d/lib/gbm" "$T/gpu/env"
-  grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$T/gpu/egl_external_platform.d:$d/share/egl/egl_external_platform.d" "$T/gpu/env"
+  grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$T/gpu/egl_external_platform.d" "$T/gpu/env"
 }
 
 @test "gpu with no NVIDIA userspace anywhere builds nothing, and Wolf still starts" {
@@ -831,18 +831,27 @@ n64/usa.zelda" ]
   [[ "$stderr" == *"GPU: gamescope-wl (pid 102) draws in software (libgallium-25.so)"* ]]
 }
 
-@test "Xwayland's glamor gets NVIDIA's GBM: the tree's backend, and EGL's GBM platform it lacks beside its own" {
-  # On node3 gamescope's Xwayland logged "glamor: failed to setup GBM backend",
-  # so its X server had no GLX and Azahar showed "OpenGL shared contexts are not supported".
+@test "NVIDIA's EGL is shown the tree's platforms, by absolute path, so Xwayland's glamor can use GBM" {
+  # On node3 gamescope's Xwayland logged "glamor: failed to setup GBM backend" and
+  # never mapped libnvidia-egl-gbm: NVIDIA's EGL looks for platforms in /etc and
+  # /usr/share, which NixOS links to the tree and the pod does not.
   nvidia_tree "$T/ro"
+  rm "$T/ro/share/egl/egl_external_platform.d/10_nvidia_wayland.json"
+  touch "$T/ro/lib/libnvidia-egl-gbm.so.1"
+  echo '{"ICD":{"library_path":"libnvidia-egl-gbm.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/84_nvidia_gbm.json"
+  echo '{"ICD":{"library_path":"libnvidia-egl-wayland.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/89_nvidia_wayland.json"
+  echo '{"ICD":{"library_path":"libnvidia-egl-xcb.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/79_nvidia_xcb.json"
   GOTG_OPENGL_DRIVER="$T/ro" host gpu
   [ "$status" -eq 0 ]
+  local d="$T/gpu/egl_external_platform.d"
   grep -qx "GBM_BACKENDS_PATH=$T/ro/lib/gbm" "$T/gpu/env"
   grep -qx "__EGL_VENDOR_LIBRARY_DIRS=$T/ro/share/glvnd/egl_vendor.d" "$T/gpu/env"
-  grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$T/gpu/egl_external_platform.d:$T/ro/share/egl/egl_external_platform.d" "$T/gpu/env"
-  [ ! -e "$T/gpu/egl_external_platform.d/10_nvidia_wayland.json" ]
-  [[ "$(jq -r .ICD.library_path "$T/gpu/egl_external_platform.d/15_nvidia_gbm.json")" == */lib/libnvidia-egl-gbm.so.1 ]]
-  [[ "$stderr" == *"EGL platforms added: gbm"* ]]
+  grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$d" "$T/gpu/env"
+  [ "$(jq -r .ICD.library_path "$d/84_nvidia_gbm.json")" = "$T/ro/lib/libnvidia-egl-gbm.so.1" ]
+  [ "$(jq -r .ICD.library_path "$d/89_nvidia_wayland.json")" = "$T/ro/lib/libnvidia-egl-wayland.so.1" ]
+  # Nothing of the tree's left out, and nothing named twice.
+  [ "$(ls "$d" | paste -sd' ')" = "84_nvidia_gbm.json 89_nvidia_wayland.json" ]
+  [[ "$stderr" == *"EGL platform library libnvidia-egl-xcb.so.1 is nowhere here"* ]]
 }
 
 @test "gpu says when GBM cannot work: no render node, or nvidia_drm without modeset" {

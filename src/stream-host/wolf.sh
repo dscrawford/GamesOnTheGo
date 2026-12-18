@@ -106,11 +106,11 @@ gpu() {
   gpu_drm
 }
 
-# Xwayland's glamor, and so GLX for an X11 game (Azahar), is EGL on GBM: NVIDIA's
-# GBM backend, and EGL's GBM platform beside its Wayland one. Whatever the tree
-# lacks is added here; the env names the tree's dirs too, as it replaces them.
+# Xwayland's glamor, and so GLX for an X11 game (Azahar), is EGL on GBM. NVIDIA's
+# EGL finds its platforms only in /etc or /usr/share, where NixOS links the tree's
+# dir and the pod has none: copied here with absolute paths, plus what it lacks.
 gpu_gbm() {
-  local driver="$1" own="$2" lib="$1/lib" platforms="$1/share/egl/egl_external_platform.d" added="" name file so
+  local driver="$1" own="$2" lib="$1/lib" dir="$2/egl_external_platform.d" json so name
   if [[ -e "$lib/gbm/nvidia-drm_gbm.so" ]]; then
     gpu_env GBM_BACKENDS_PATH "$lib/gbm"
   else
@@ -120,18 +120,35 @@ gpu_gbm() {
     log "GBM backend: $own/gbm"
   fi
   gpu_env __EGL_VENDOR_LIBRARY_DIRS "$driver/share/glvnd/egl_vendor.d"
-  for name in wayland gbm; do
-    has_file "$platforms" "*nvidia_$name*.json" && continue
-    so="libnvidia-egl-$name.so.1"
-    if [[ -e "$lib/$so" ]]; then so="$lib/$so"; else so="$EGL_PLATFORMS/lib/$so"; fi
-    file="$own/egl_external_platform.d/$([[ $name == wayland ]] && echo 10 || echo 15)_nvidia_$name.json"
-    mkdir -p "${file%/*}"
-    icd_json "$so" >"$file"
-    added+=" $name"
+  mkdir -p "$dir"
+  for json in "$driver"/share/egl/egl_external_platform.d/*.json; do
+    [[ -e "$json" ]] || continue
+    so="$(jq -r '.ICD.library_path // empty' "$json" 2>/dev/null)" || so=""
+    [[ -n "$so" ]] || continue
+    so="$(egl_platform_lib "$lib" "$so")" || continue
+    icd_json "$so" >"$dir/${json##*/}"
   done
-  if [[ -n "$added" ]]; then
-    gpu_env __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS "$own/egl_external_platform.d:$platforms"
-    log "EGL platforms added:$added ($own/egl_external_platform.d)"
+  for name in wayland gbm; do
+    has_file "$dir" "*nvidia_$name*.json" && continue
+    so="$(egl_platform_lib "$lib" "libnvidia-egl-$name.so.1")" || continue
+    icd_json "$so" >"$dir/$([[ $name == wayland ]] && echo 10 || echo 15)_nvidia_$name.json"
+  done
+  gpu_env __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS "$dir"
+  log "EGL platforms: $(find "$dir" -name '*.json' -printf '%f ' | sed 's/ $//')"
+}
+
+# A platform's library, by the path that exists here: as named, in the tree, or carried.
+egl_platform_lib() {
+  local lib="$1" so="$2"
+  if [[ "$so" == /* && -e "$so" ]]; then
+    printf '%s' "$so"
+  elif [[ -e "$lib/${so##*/}" ]]; then
+    printf '%s' "$lib/${so##*/}"
+  elif [[ -e "$EGL_PLATFORMS/lib/${so##*/}" ]]; then
+    printf '%s' "$EGL_PLATFORMS/lib/${so##*/}"
+  else
+    log "EGL platform library $so is nowhere here"
+    return 1
   fi
 }
 

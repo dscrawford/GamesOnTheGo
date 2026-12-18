@@ -419,14 +419,18 @@ session_id() { local s; s="$(cat "$1")" && s="${s##*) }" && read -r _ _ _ s _ <<
 
 # The verdict an X11 game gets: GLX on gamescope's Xwayland, or none (no glamor).
 glx_check() {
-  local out
+  local out renderer
   sleep "${GOTG_STREAM_GLX_AFTER:-3}"
   if [[ -z "${DISPLAY:-}" ]]; then
     log "GLX: no X display in this session"
-  elif out="$(timeout 20 glxinfo -B 2>&1)"; then
-    log "GLX on $DISPLAY: $(sed -n 's/^OpenGL renderer string: //p' <<<"$out" | head -1)"
   else
-    log "GLX on $DISPLAY: none ($(grep -m1 -iE 'missing|error|unable|failed' <<<"$out" || echo "glxinfo failed"))"
+    out="$(timeout 20 glxinfo -B 2>&1)" || true
+    renderer="$(sed -n 's/^OpenGL renderer string: //p' <<<"$out" | head -1)"
+    if [[ -n "$renderer" ]]; then
+      log "GLX on $DISPLAY: $renderer"
+    else
+      log "GLX on $DISPLAY: none ($(grep -m1 -iE 'missing|error|unable|failed' <<<"$out" || echo "glxinfo said nothing"))"
+    fi
   fi
 }
 
