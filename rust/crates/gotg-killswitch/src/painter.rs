@@ -9,6 +9,7 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::Duration;
 
@@ -57,6 +58,9 @@ pub struct Painter {
     reap_by: Option<f64>,
     /// Painters in a row that went by themselves.
     failures: u32,
+    /// One died of a signal: those after it draw with SDL's software renderer.
+    /// On node3 the GL renderer segfaulted on an Xwayland offering no GLX fbconfigs.
+    software: bool,
     /// So an unchanged picture is not sent again: a joined seat's badge sits
     /// still for a second and a half, and the painter draws only what is new.
     last_sent: Option<[u8; frame::SIZE]>,
@@ -81,12 +85,17 @@ impl Painter {
 
     /// Start one if there is none and one is due: this binary, again.
     pub fn ensure(&mut self, now: f64) {
-        self.ensure_with(now, || {
-            Command::new("/proc/self/exe")
-                .arg("--paint")
-                .stdin(Stdio::piped())
-                .spawn()
-        });
+        let mut command = self.command();
+        self.ensure_with(now, move || command.stdin(Stdio::piped()).spawn());
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new("/proc/self/exe");
+        command.arg("--paint");
+        if self.software {
+            command.env("SDL_RENDER_DRIVER", "software");
+        }
+        command
     }
 
     /// `ensure`, told how to spawn: where a test stands a cheap process in
@@ -147,6 +156,13 @@ impl Painter {
         if let Ok(Some(status)) = child.try_wait() {
             if streamed() {
                 eprintln!("gotg-killswitch: painter {} exited ({status})", child.id());
+            }
+            if status.signal().is_some() && !self.software {
+                eprintln!(
+                    "gotg-killswitch: painter {} crashed; the next draws in software",
+                    child.id()
+                );
+                self.software = true;
             }
             self.child = None;
             self.reap_by = None;
@@ -436,6 +452,49 @@ mod tests {
         assert!(!p.open(), "EPIPE is a painter lost, not a frame dropped");
         p.tick(1.0);
         assert!(p.child.is_none(), "and it is reaped");
+    }
+
+    fn renders_in_software(p: &Painter) -> bool {
+        p.command()
+            .get_envs()
+            .any(|(key, value)| key == "SDL_RENDER_DRIVER" && value == Some("software".as_ref()))
+    }
+
+    /// Reap a painter that `spawn` stood in for, once it has gone by itself.
+    fn lose(p: &mut Painter, spawn: impl FnOnce() -> std::io::Result<Child>) {
+        p.ensure_with(0.0, spawn);
+        // Noticed on a send once it has gone; a core takes its time to be written.
+        for i in 0..200 {
+            p.send(&frame(f64::from(i % 20) / 20.0), 1.0);
+            p.tick(1.0);
+            if p.child.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(p.child.is_none(), "it is reaped");
+    }
+
+    #[test]
+    fn a_painter_that_crashed_is_followed_by_one_that_draws_in_software() {
+        let mut p = Painter::default();
+        assert!(!renders_in_software(&p), "the GPU first");
+        lose(&mut p, || {
+            Command::new("sh")
+                .args(["-c", "kill -SEGV $$"])
+                .stdin(Stdio::piped())
+                .spawn()
+        });
+        assert!(renders_in_software(&p));
+        p.ensure_with(p.retry_at, cat);
+        assert!(p.open(), "and one is started again");
+    }
+
+    #[test]
+    fn a_painter_that_exited_keeps_the_gpu() {
+        let mut p = Painter::default();
+        lose(&mut p, || Command::new("true").stdin(Stdio::piped()).spawn());
+        assert!(!renders_in_software(&p));
     }
 
     #[test]

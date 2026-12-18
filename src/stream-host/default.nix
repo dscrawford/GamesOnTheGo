@@ -8,6 +8,7 @@
   xwayland,
   curl,
   egl-gbm,
+  egl-x11,
   egl-wayland,
   findutils,
   gamescope,
@@ -65,6 +66,7 @@ writeShellApplication {
         paths = [
           egl-wayland
           egl-gbm
+          egl-x11
         ];
       }
     }

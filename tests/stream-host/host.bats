@@ -840,7 +840,7 @@ n64/usa.zelda" ]
   touch "$T/ro/lib/libnvidia-egl-gbm.so.1"
   echo '{"ICD":{"library_path":"libnvidia-egl-gbm.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/84_nvidia_gbm.json"
   echo '{"ICD":{"library_path":"libnvidia-egl-wayland.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/89_nvidia_wayland.json"
-  echo '{"ICD":{"library_path":"libnvidia-egl-xcb.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/79_nvidia_xcb.json"
+  echo '{"ICD":{"library_path":"libnvidia-egl-foo.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/79_nvidia_foo.json"
   GOTG_OPENGL_DRIVER="$T/ro" host gpu
   [ "$status" -eq 0 ]
   local d="$T/gpu/egl_external_platform.d"
@@ -850,8 +850,10 @@ n64/usa.zelda" ]
   [ "$(jq -r .ICD.library_path "$d/84_nvidia_gbm.json")" = "$T/ro/lib/libnvidia-egl-gbm.so.1" ]
   [ "$(jq -r .ICD.library_path "$d/89_nvidia_wayland.json")" = "$T/ro/lib/libnvidia-egl-wayland.so.1" ]
   # Nothing of the tree's left out, and nothing named twice.
-  [ "$(ls "$d" | paste -sd' ')" = "84_nvidia_gbm.json 89_nvidia_wayland.json" ]
-  [[ "$stderr" == *"EGL platform library libnvidia-egl-xcb.so.1 is nowhere here"* ]]
+  [ "$(ls "$d" | paste -sd' ')" = "20_nvidia_xcb.json 20_nvidia_xlib.json 84_nvidia_gbm.json 89_nvidia_wayland.json" ]
+  grep -qx "QT_XCB_GL_INTEGRATION=xcb_egl" "$T/gpu/env"
+  grep -qx "SDL_VIDEO_X11_FORCE_EGL=1" "$T/gpu/env"
+  [[ "$stderr" == *"EGL platform library libnvidia-egl-foo.so.1 is nowhere here"* ]]
 }
 
 @test "gpu says when GBM cannot work: no render node, or nvidia_drm without modeset" {
@@ -882,4 +884,12 @@ n64/usa.zelda" ]
   STUB_REQUEST="$ZELDA" service
   SESSION_RUNS_PICKER=1 PLAY_SLEEP=1 host game
   [[ "$stderr" == *"GLX: no X display in this session"* ]]
+}
+
+@test "an X11 with no GL says so for GLX, for mesa's GLX on the same server, and for EGL" {
+  STUB_REQUEST="$ZELDA" service
+  GAMESCOPE_DISPLAY=:97 SESSION_RUNS_PICKER=1 PLAY_SLEEP=2 host game
+  [[ "$stderr" == *"GLX on :97: none (Error: unable to open display :97)"* ]]
+  [[ "$stderr" == *"GLX on :97 for mesa in software: none ("* ]]
+  [[ "$stderr" == *"EGL on :97: none ("* ]]
 }

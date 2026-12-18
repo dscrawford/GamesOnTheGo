@@ -128,13 +128,20 @@ gpu_gbm() {
     so="$(egl_platform_lib "$lib" "$so")" || continue
     icd_json "$so" >"$dir/${json##*/}"
   done
-  for name in wayland gbm; do
+  for name in wayland gbm xcb xlib; do
     has_file "$dir" "*nvidia_$name*.json" && continue
     so="$(egl_platform_lib "$lib" "libnvidia-egl-$name.so.1")" || continue
-    icd_json "$so" >"$dir/$([[ $name == wayland ]] && echo 10 || echo 15)_nvidia_$name.json"
+    icd_json "$so" >"$dir/$(case $name in wayland) echo 10 ;; gbm) echo 15 ;; *) echo 20 ;; esac)_nvidia_$name.json"
   done
+  # Xwayland's GLX mirrors glamor's EGL configs, and on node3 NVIDIA's GLX
+  # client found none there. EGL on X11 needs no GLX: Qt and SDL take it.
+  if has_file "$dir" "*nvidia_xcb*.json"; then
+    gpu_env QT_XCB_GL_INTEGRATION xcb_egl
+    gpu_env SDL_VIDEO_X11_FORCE_EGL 1
+    gpu_env SDL_VIDEO_FORCE_EGL 1
+  fi
   gpu_env __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS "$dir"
-  log "EGL platforms: $(find "$dir" -name '*.json' -printf '%f ' | sed 's/ $//')"
+  log "EGL platforms: $(find "$dir" -name '*.json' -printf '%f\n' | sort | paste -sd' ')"
 }
 
 # A platform's library, by the path that exists here: as named, in the tree, or carried.

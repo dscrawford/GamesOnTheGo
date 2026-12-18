@@ -419,18 +419,34 @@ session_id() { local s; s="$(cat "$1")" && s="${s##*) }" && read -r _ _ _ s _ <<
 
 # The verdict an X11 game gets: GLX on gamescope's Xwayland, or none (no glamor).
 glx_check() {
-  local out renderer
+  local glx
   sleep "${GOTG_STREAM_GLX_AFTER:-3}"
   if [[ -z "${DISPLAY:-}" ]]; then
     log "GLX: no X display in this session"
+    return
+  fi
+  glx="$(gl_probe "OpenGL renderer string: " glxinfo -B)"
+  log "GLX on $DISPLAY: $glx"
+  # Whose the none is: mesa's own GLX in software is shown the server's
+  # fbconfigs as they are, NVIDIA's client or not.
+  if [[ "$glx" == none* && -d "$SESSION_MESA/lib" ]]; then
+    log "GLX on $DISPLAY for mesa in software: $(LD_LIBRARY_PATH="$SESSION_MESA/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+      LIBGL_DRIVERS_PATH="$SESSION_MESA/lib/dri" __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+      gl_probe "OpenGL renderer string: " glxinfo -B)"
+  fi
+  log "EGL on $DISPLAY: $(gl_probe "OpenGL core profile renderer: " eglinfo -B -p x11)"
+}
+
+# The line after <key> in what a GL info tool prints, or none (its first complaint).
+gl_probe() {
+  local key="$1" out line
+  shift
+  out="$(timeout 20 "$@" 2>&1)" || true
+  line="$(grep -m1 -F -- "$key" <<<"$out")" || line=""
+  if [[ -n "$line" ]]; then
+    echo "${line#*"$key"}"
   else
-    out="$(timeout 20 glxinfo -B 2>&1)" || true
-    renderer="$(sed -n 's/^OpenGL renderer string: //p' <<<"$out" | head -1)"
-    if [[ -n "$renderer" ]]; then
-      log "GLX on $DISPLAY: $renderer"
-    else
-      log "GLX on $DISPLAY: none ($(grep -m1 -iE 'missing|error|unable|failed' <<<"$out" || echo "glxinfo said nothing"))"
-    fi
+    echo "none ($(grep -m1 -iE 'missing|error|unable|failed|couldn' <<<"$out" || echo "$1 said nothing"))"
   fi
 }
 

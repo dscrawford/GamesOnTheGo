@@ -29,6 +29,7 @@ let
   # Notes how it was run and with what, then runs its client as gamescope would.
   gamescope = pkgs.writeShellScriptBin "gamescope" ''
     { echo "ARGS=$*"; env; } >"$GAMESCOPE_OUT"
+    if [ -n "''${GAMESCOPE_DISPLAY:-}" ]; then export DISPLAY="$GAMESCOPE_DISPLAY"; fi
     while [ "$1" != -- ]; do shift; done
     shift
     exec "$@"
