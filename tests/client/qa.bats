@@ -445,10 +445,11 @@ stub_ssh() {
 
 # --- the overlay ---
 #
-# A frame the way gotg-killswitch draws it, over a stand-in game: the bar
-# across the top (8.5% of 720 is 61 px), the exit ring part way closed in
-# its middle. Drawn with the same numbers scene.c uses, so a check that reads
-# the wrong band fails here rather than on the cluster.
+# A frame the way gotg-killswitch draws it, over a stand-in game: while the
+# chord is held, one card at the top centre (8.5% of 720 is 61 px tall,
+# exit_width 1.6 bars wide), the exit ring part way closed in it. Drawn with
+# the numbers scene.rs uses, so a check that reads the wrong place fails here
+# rather than on somebody's desktop.
 
 overlay_frames() {
   local dir="$1"
@@ -458,6 +459,13 @@ overlay_frames() {
     -fill none -stroke 'rgb(230,40,40)' -strokewidth 5 -draw 'arc 622,12 658,48 -90,90' \
     -stroke 'rgb(156,32,32)' -strokewidth 5 -draw 'line 632,22 648,38' -draw 'line 648,22 632,38' \
     "$dir/with-bar.png"
+  # The card as it is now, over a game bright all along its top (a jungle sky).
+  magick -size 1280x720 xc:'rgb(250,220,120)' "$dir/bright.png"
+  magick "$dir/bright.png" \
+    -fill 'rgba(18,18,20,0.88)' -draw 'rectangle 591,0 688,47' -draw 'roundrectangle 591,30 688,60 13,13' \
+    -fill none -stroke 'rgb(230,40,40)' -strokewidth 5 -draw 'arc 622,12 658,48 -90,90' \
+    -stroke 'rgb(156,32,32)' -strokewidth 5 -draw 'line 632,22 648,38' -draw 'line 648,22 632,38' \
+    "$dir/with-card.png"
   # A game that is dark along its top edge all by itself, and nothing else.
   magick "$dir/game.png" -fill 'rgb(10,10,10)' -draw 'rectangle 0,0 1279,60' "$dir/dark-top.png"
 }
@@ -465,6 +473,14 @@ overlay_frames() {
 @test "overlay: the bar and its ring over a game pass" {
   overlay_frames "$TEST_TMP"
   run -0 qa_overlay_judge "$(qa_overlay_signature "$TEST_TMP/game.png")" "$(qa_overlay_signature "$TEST_TMP/with-bar.png")"
+  [ "$(jq .pass <<<"$output")" = "true" ]
+}
+
+@test "overlay: the exit card alone, over a bright game, passes" {
+  # usa.donkey_kong_country: the ring drawn at the top centre, graded FAIL
+  # by a check that still wanted a full-width bar.
+  overlay_frames "$TEST_TMP"
+  run -0 qa_overlay_judge "$(qa_overlay_signature "$TEST_TMP/bright.png")" "$(qa_overlay_signature "$TEST_TMP/with-card.png")"
   [ "$(jq .pass <<<"$output")" = "true" ]
 }
 

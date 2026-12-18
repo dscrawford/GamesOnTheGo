@@ -122,19 +122,19 @@ qa_phash() {
 # Whether the overlay's bar is in `after` and was not in `before`: a JSON
 # object with `pass`.
 #
-# Read where gotg-killswitch draws it (scene.c: the bar is 8.5% of the
-# screen's height, 48 to 128 px, the exit ring in its middle) as one
-# signature: a band down the left of the bar that is near-black, and a middle
-# that is mostly near-black with red in it -- the ring and its X, part way
-# closed while the virtual pad holds the chord. A red ring on a dark bar, in the frame itself. It has to be
+# Read where gotg-killswitch draws it (scene.rs: the bar is 8.5% of the
+# screen's height, at least 48 px; while the chord is held it is one card at
+# the top centre, `exit_width` = 1.6 bars wide, with the exit ring in it) as
+# one signature: that card mostly near-black with red in it -- the ring and
+# its X, part way closed while the virtual pad holds the chord. It has to be
 # there once the chord is held and not before, so a game whose top edge is
 # dark, or red, cannot pass on its own; comparing the red *gained* instead
 # failed on a stand-in game that was red all over. What it cannot tell apart:
-# a game's own dark band with a red HUD element that appears exactly between
+# a game's own dark patch with a red HUD element that appears exactly between
 # the two frames sampled. The overlay log says which process drew, for a run
 # where that matters.
 qa_overlay_signature() {
-  local frame="$1" size w h bar band middle
+  local frame="$1" size w h bar card
   size="$(magick identify -format '%w %h' "$frame" 2>/dev/null)" || {
     printf '{"present": false}\n'
     return 0
@@ -142,16 +142,14 @@ qa_overlay_signature() {
   read -r w h <<<"$size"
   bar=$(((h * 85 + 500) / 1000))
   ((bar >= 48)) || bar=48
-  ((bar <= 128)) || bar=128
-  band="$((w / 4))x$((bar - 8))+8+4"
-  middle="$((bar * 2))x${bar}+$((w / 2 - bar))+0"
-  local dark red middle_dark
-  dark="$(qa_region_mean "$frame" "$band" 'max(r,max(g,b))')"
-  red="$(qa_region_mean "$frame" "$middle" '(r>0.55)*(g<0.35)*(b<0.35)')"
-  middle_dark="$(qa_region_mean "$frame" "$middle" 'max(r,max(g,b))<0.3')"
-  jq -n --argjson dark "${dark:-1}" --argjson red "${red:-0}" --argjson middle_dark "${middle_dark:-0}" \
-    '{present: ($dark <= 0.35 and $red >= 0.02 and $middle_dark >= 0.5),
-      bar_band: $dark, ring_red: $red, middle_dark: $middle_dark}'
+  # The card's straight part: its rounded lower corners are the game's.
+  local card_w=$((bar * 16 / 10 - 4)) card_h=$((bar * 3 / 4))
+  card="${card_w}x${card_h}+$((w / 2 - card_w / 2))+0"
+  local red card_dark
+  red="$(qa_region_mean "$frame" "$card" '(r>0.55)*(g<0.35)*(b<0.35)')"
+  card_dark="$(qa_region_mean "$frame" "$card" 'max(r,max(g,b))<0.3')"
+  jq -n --argjson red "${red:-0}" --argjson card_dark "${card_dark:-0}" \
+    '{present: ($red >= 0.02 and $card_dark >= 0.5), ring_red: $red, card_dark: $card_dark}'
 }
 
 # The mean of an fx expression over one crop of a frame; empty if it cannot
