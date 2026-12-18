@@ -1,72 +1,80 @@
 # Updating your other machines
 
-Updating GOTG on one machine offers the same update to your other machines,
-one by one ("Update deck too?"). The GOTG service carries the request. No
-machine connects to another.
+After GOTG updates on one of your machines, you are asked about each of your
+other machines that is behind: "Update deck too?". Nothing connects from one
+machine to another. The GOTG service passes the request along, the same way it
+already handles saves and stream hosts.
 
-## Pieces
+## What each machine does
 
-**Service (`src/gotg/machines.py`, `routes_machines.py`).** It uses SQLite, the
-same way `hosts.py` does. There is one row per device, keyed by the token's
-user and *name* (`daniel-deck`). The token sets the row; the request body
-never does.
+- **Reports.** `gotg machines sync` posts `{rev, current, busy}` to
+  `POST /machines/me`:
+  - `rev`: the library's locked `gotg` revision.
+  - `current`: whether the client and picker roots match the lock.
+  - `busy`: `game` or `stream` while it is in use.
 
-    POST /machines/me        {rev, current, busy, managed}   report: what this machine runs
-    GET  /machines           this user's machines: rev, last_seen, busy, wanted, outcome
-    POST /machines/<name>/update                             ask a machine of this user to update
-    POST /machines/me/outcome  {state, rev?, reason?}        what happened to the request
+  A `systemd --user` timer (`gotg machines enable`) runs it 1 minute after
+  start, every 5 minutes after that, and once more after a missed run. A
+  picker that opens also runs it once. A Deck that was asleep answers when it
+  wakes.
+- **Updates when asked.** If the report's answer says `wanted`, the machine runs
+  its own `gotg update self`, then posts `updated <rev>` or `failed: <last
+  line>` to `/machines/me/outcome`. It never updates during a game: the
+  launcher holds `locks/playing` (a shared flock taken just before the exec,
+  which the emulator inherits). It never updates while hosting a stream
+  either (`gotg-stream-session --list` is not empty). In both cases it posts
+  `waiting: in a game` or `waiting: hosting a stream` and tries again on the
+  next tick.
+- **Asks.** After `gotg update self` or `gotg update` in a terminal, it asks
+  `Update <machine> too? [y/N]` for each of your machines that has a pin on
+  another revision. `--all-machines`, or `"update_others": "always"` in
+  `config.json`, asks all of them with no prompt. `"never"` turns the prompt
+  off. The picker that restarts after **Update GOTG** shows the same question
+  (A yes, B no, Y all). After that it keeps the list on screen, refreshed
+  every 5 s, until B.
 
-- A request is only a flag (`wanted_at`, `wanted_by`). It holds no revision, URL or
-  command. The target runs its own `gotg update self`, which moves its library to
-  the head of that library's own `gotg` input. A stolen token can make a machine
-  update, and that is all it can make it do. Tests cover this: a body with
-  extra fields gets a 400, and nothing in the stored request comes from a body.
-- A device can only ask devices of its own user. Another user's device gets a 404
-  (not a 403), so a caller can't learn which device names exist.
-- `managed: true` marks a machine that reports but must not be asked, such as
-  the cluster's stream pod (its GOTG is its image). It is listed and never
-  offered, and asking it gets a 409.
-- `/admin` lists every machine, next to the stream hosts.
-- `GET /machines` is where "which revision is each of my machines on" can be
-  read, for example by the stream redesign card. `/stream/hosts` is unchanged.
+`gotg machines` lists your machines with each one's revision and state:
+current, behind, asked, waiting: …, updated to …, failed: …, or moves with
+its image. A machine you have asked that has not reported for 15 minutes shows
+`asked; waiting: asleep`.
 
-**Client (`src/client/lib/machines.sh`, `gotg machines …`).** Every external tool
-can be replaced through an env var.
+## The request carries only "update"
 
-    gotg machines               list: name, rev, behind?, waiting/updated/failed
-    gotg machines ask <name>    request an update
-    gotg machines sync          report, then act on a request if one is waiting
+An ask (`POST /machines/<name>/update`) has no body; a body gets a 400. The
+service stores who asked and when, and nothing else. The machine that was
+asked runs its own `gotg update self`, which moves its library to the head of
+that library's own `gotg` input. A stolen token can therefore make your
+machines update to the GOTG they already follow. It cannot make them build
+anything else. `tests/service/test_machines.py` tests this.
 
-`sync` runs from a `systemd --user` timer (`gotg-machines.timer`, every 5 min,
-plus `OnStartupSec`, so a Deck that wakes answers right away). It also runs
-from the picker's existing update check. When a request is waiting:
+A machine is identified by its token's name (`daniel-deck`) under its token's
+user, never by a name in the body. A device can ask only machines of its own
+user. Another user's machine answers 404, the same as a name that doesn't
+exist.
 
-- If a game is running, it reports `waiting: in a game`. The launcher holds
-  `locks/playing` (flock, taken just before the exec in `killswitch_start`, so
-  the game inherits it). `sync` tests the lock with `flock -n`.
-- If this machine is hosting a stream (`gotg-stream-session --list` is not empty),
-  it reports `waiting: hosting a stream`.
-- Otherwise it runs `gotg update self` and reports `updated <rev>` or
-  `failed: <last line>`.
+## The cluster's stream pod
 
-After a successful `gotg update self` in a terminal, the client lists the
-user's other machines whose rev differs from the new one and asks
-`Update <name> too? [y/N]` for each. `--all-machines` and the config key
-`update_others: always` ask none and request every one. `never` turns the
-prompt off.
+The stream pod is listed but never offered an update. Its GOTG moves with its
+image. Its heartbeat already posts to `/stream/hosts` with the `stream` token.
+When that post comes back `shared`, the client also reports the pod under
+`/machines/me` with the host's name. The service marks any machine the
+`stream` token reports as `managed`, shows it to every user, and refuses an
+ask for it. `/stream/hosts` is unchanged.
 
-**Picker (`gotg_ui/machines.py`, pure).** A frozen `Machines` model is
-built from `gotg machines --json`. Each machine is `behind | asked | waiting
-(why) | updated (rev) | failed (why) | current | managed`. After an update
-restarts the picker, it shows the prompt one machine at a time (A: yes,
-B: no, Y: all). Drawing lives in `draw_screens.py` and is not unit-tested.
+## For other features
 
-## Turning it on, once per machine
+`GET /machines` (or `gotg machines --json`) says which revision each of a
+user's machines runs and when each last reported. A stream that needs host and
+client on the same revision can read it from there.
 
-- Service: roll out the proxy and web images (`proxy-image`, `web-image`) from the
-  same commit. The importer is not touched.
-- Each machine: `nix run gotg#update`, then `gotg machines enable` (installs
-  and starts the timer). A machine that never ran it is never asked. It only
-  shows up once it has reported.
-- Stream pod: report with `managed: true` from its existing heartbeat
-  container. This is optional: until it does, it is not listed.
+## Rollout
+
+- **Service:** set `GOTG_MACHINES_DB` (e.g. `/data/state/machines.db`, next to
+  `GOTG_HOSTS_DB`) on the deployment. Then roll out `proxy-image` and
+  `web-image` built from the same commit. The importer is unchanged. Without
+  the variable, `/machines` answers 503 and nothing else changes.
+- **Each of your machines, once:** `nix run gotg#update`, then
+  `gotg machines enable`. A machine is offered updates only after it has
+  reported, so one that never ran `enable` is never asked.
+- **Stream pod:** nothing to run. It reports itself once its image includes
+  this change.

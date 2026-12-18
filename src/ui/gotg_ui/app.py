@@ -218,9 +218,8 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
     stream_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-hosts")
     stream_asking: Future | None = stream_asker.submit(streaming.ask)
 
-    # Your other machines, offered after an update here (machines.py). The
-    # restart into the new picker carries the wish; the list is the service's,
-    # so it is asked on a worker, and again every few seconds while shown.
+    # Your other machines, offered after an update here (machines.py); the
+    # list is the service's, so it is asked on a worker.
     offer: Offer | None = None
     machines_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="machines")
     machines_asking: Future | None = None
