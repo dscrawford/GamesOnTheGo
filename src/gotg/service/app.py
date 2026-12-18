@@ -51,6 +51,7 @@ from .._http import NO_REDIRECT_OPENER
 from ..catalog import CatalogStore
 from ..hosts import HostStore
 from ..logs import LogsStore
+from ..machines import MachineStore
 from ..ports import PortsStore
 from ..saves import SavesStore
 from ..tokens import TOKEN_RE, TokenStore
@@ -64,6 +65,7 @@ from .routes_art import ArtRoutes
 from .routes_catalog import CatalogRoutes
 from .routes_files import FileRoutes
 from .routes_logs import LogsRoutes
+from .routes_machines import MachineRoutes
 from .routes_oauth import ROUTES as OAUTH_ROUTES
 from .routes_oauth import OAuthRoutes
 from .routes_play import PlayRoutes
@@ -210,6 +212,7 @@ class Handler(
     StreamPlayRoutes,
     StreamSessionRoutes,
     StreamRoutes,
+    MachineRoutes,
     LogsRoutes,
     CatalogRoutes,
     FileRoutes,
@@ -223,6 +226,7 @@ class Handler(
     logs: LogsStore | None
     ports: PortsStore | None = None
     hosts: HostStore | None = None
+    machines: MachineStore | None = None
     catalog: CatalogStore | None
     files_dir: Path | None
     ejs_dir: Path | None = None
@@ -643,8 +647,8 @@ class Handler(
             self._problem(401, "a bearer token is required", close=True)
             return
 
-        # The stream token registers cluster hosts and is a wrong token anywhere else.
-        if principal == "stream" and prefix != "stream":
+        # The stream token registers cluster hosts and machines, and is a wrong token anywhere else.
+        if principal == "stream" and prefix not in ("stream", "machines"):
             self._problem(401, "a bearer token is required", close=True)
             return
 
@@ -777,6 +781,8 @@ class Handler(
             self._stream_sessions(rest, principal)
         elif prefix == "stream":
             self._stream(rest, body, principal)
+        elif prefix == "machines":
+            self._machines(rest, body, principal)
         elif prefix == "logs":
             self._logs(rest, body, principal)
         elif prefix == "catalog":
@@ -829,6 +835,7 @@ def make_server(
     ejs_dir: Path | None = None,
     ports: PortsStore | None = None,
     hosts: HostStore | None = None,
+    machines: MachineStore | None = None,
 ) -> ThreadingHTTPServer:
     """Threading, because one slow upstream must not block every other client.
 
@@ -847,6 +854,7 @@ def make_server(
             "logs": logs,
             "ports": ports,
             "hosts": hosts,
+            "machines": machines,
             "catalog": catalog,
             "files_dir": files_dir,
             "ejs_dir": ejs_dir,
