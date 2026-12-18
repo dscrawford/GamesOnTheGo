@@ -68,6 +68,8 @@ source "$GOTG_LIB/cmd-port.sh"
 source "$GOTG_LIB/cmd-stream.sh"
 # shellcheck source=lib/stream-bridge.sh
 source "$GOTG_LIB/stream-bridge.sh"
+# shellcheck source=lib/stream-owner.sh
+source "$GOTG_LIB/stream-owner.sh"
 # shellcheck source=lib/machines.sh
 source "$GOTG_LIB/machines.sh"
 # shellcheck source=lib/saves-history.sh

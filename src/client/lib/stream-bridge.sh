@@ -46,6 +46,7 @@ After=gotg-stream-backend.service
 [Service]
 Environment=GOTG_CONFIG_DIR=$GOTG_CONFIG_DIR
 Environment=GOTG_BRIDGE_STATE=$(stream_bridge_state)
+$(stream_owner_env)
 ExecStart=$(stream_bridge_bin) serve
 Restart=on-failure
 RestartSec=5

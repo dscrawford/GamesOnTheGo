@@ -10,13 +10,16 @@ usage: gotg stream <command>
   host [--backend sunshine|wolf] [--name <n>] [--address <a>] [--port <p>]
        [--gpu <g>] [--capacity <c>] [--output <screen>] [--encoder nvidia|default]
        [--keep-awake|--no-keep-awake] [--end-after <seconds>|never]
+       [--as <api file>|default]
                               make this machine one: build the backend from the
                               library, give it GOTG's app, and run it and the
                               heartbeat with the desktop session from now on,
                               and Sunshine's browser bridge, paired by itself;
                               a session nobody watches ends after --end-after
                               (default 30 s; 0 at once, never to keep it);
-                              run again, it keeps every setting not given
+                              run again, it keeps every setting not given;
+                              --as registers it as the user of another
+                              credential (GOTG_API_FILE=<f> gotg login makes one)
   pair <pin> [--client <name>]
                               pair the Moonlight client showing that PIN
   status                      backend, encoder, screen, paired clients, the app, the browser
@@ -36,12 +39,12 @@ cmd_stream() {
     hosts | ls) stream_hosts "$@" ;;
     host) stream_host "$@" ;;
     pair) stream_pair "$@" ;;
-    status) stream_status "$@" ;;
-    stop) stream_stop "$@" ;;
+    status) stream_use_owner && stream_status "$@" ;;
+    stop) stream_use_owner && stream_stop "$@" ;;
     end) stream_end "$@" ;;
     prep) stream_prep "$@" ;;
     undo) stream_undo "$@" ;;
-    beat) stream_beat "$@" ;;
+    beat) stream_use_owner && stream_beat "$@" ;;
     run) stream_run "$@" ;;
     help | -h | --help | "") stream_usage ;;
     *)
@@ -192,7 +195,7 @@ stream_focused_output() {
 
 stream_host() {
   local backend="" name="" address="" port="" gpu="" gpu_set=0 capacity=""
-  local output="" encoder="" keep_awake="" end_after=""
+  local output="" encoder="" keep_awake="" end_after="" as=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --keep-awake | --no-keep-awake)
@@ -200,7 +203,7 @@ stream_host() {
         [[ "$1" == --keep-awake ]] || keep_awake=0
         shift
         ;;
-      --backend | --name | --address | --port | --gpu | --capacity | --output | --encoder | --end-after)
+      --backend | --name | --address | --port | --gpu | --capacity | --output | --encoder | --end-after | --as)
         [[ $# -ge 2 ]] || die "$1 needs a value"
         case "$1" in
           --backend) backend="$2" ;;
@@ -212,6 +215,7 @@ stream_host() {
           --output) output="$2" ;;
           --encoder) encoder="$2" ;;
           --end-after) end_after="$2" ;;
+          --as) as="$2" ;;
         esac
         shift 2
         ;;
@@ -252,6 +256,7 @@ stream_host() {
     die "--encoder is nvidia or default, not $encoder"
   [[ -z "$output" || "$output" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die "not a screen name: $output"
   [[ -z "$end_after" || "$end_after" =~ ^([0-9]{1,6}|never)$ ]] || die "--end-after is seconds or never, not $end_after"
+  stream_owner_setup "$as"
   stream_need_service
   [[ -n "$name" ]] || name="$(stream_default_name)"
   [[ -n "$address" ]] || address="$(stream_default_address)"
@@ -269,8 +274,9 @@ stream_host() {
   stream_beat
   local old_name
   old_name="$(jq -r '.name // empty' <<<"$was")"
-  [[ -z "$old_name" || "$old_name" == "$name" ]] || stream_unlist "$old_name" ||
-    warn "$old_name stays listed until its heartbeats stop being expected"
+  if [[ -n "$old_name" && ("$old_name" != "$name" || "$STREAM_OWNER_WAS" != "${GOTG_API_FILE:-}") ]]; then
+    stream_unlist_as_before "$old_name" || warn "$old_name stays listed until its heartbeats stop being expected"
+  fi
   local running=""
   if [[ "$backend" == sunshine ]] && stream_systemctl is-active --quiet gotg-stream-backend.service 2>/dev/null; then
     running="$(cat "$(stream_running_file)" 2>/dev/null || readlink "$(stream_root)" 2>/dev/null || true)"
@@ -282,6 +288,7 @@ stream_host() {
     stream_app_wolf
   fi
   stream_write_units "$backend" "$keep_awake"
+  stream_owner_check_dropins
   stream_systemctl daemon-reload
   stream_systemctl enable --now gotg-stream-backend.service gotg-stream-heartbeat.service
   stream_switch_backend "$running"
@@ -591,6 +598,7 @@ PartOf=$target
 [Service]
 Environment=GOTG_CONFIG_DIR=$GOTG_CONFIG_DIR
 Environment=GOTG_STATE_DIR=$GOTG_STATE_DIR
+$(stream_owner_env)
 ExecStart=$exec_beat
 Restart=always
 RestartSec=10
@@ -738,6 +746,7 @@ stream_status() {
   state="$(stream_systemctl is-active gotg-stream-backend.service 2>/dev/null || true)"
   root="$(readlink "$(stream_root)" 2>/dev/null || true)"
   printf '%-10s %s (%s) at %s:%s\n' host "$name" "$backend" "$address" "$port"
+  printf '%-10s %s\n' owner "$(stream_owner_line)"
   printf '%-10s %s%s\n' backend "${state:-unknown}" "${root:+, ${root##*/}}"
   running="$(cat "$(stream_running_file)" 2>/dev/null || true)"
   if [[ "$state" == active && -n "$running" && "$running" != "$root" ]]; then
@@ -804,7 +813,7 @@ stream_stop() {
   stream_systemctl daemon-reload || true
   # GOTG's Sunshine only; a person's own ~/.config/sunshine is not ours.
   rm -rf "$(stream_conf_dir)"
-  rm -f "$(stream_local_file)" "$(stream_beat_state)" "$(stream_log_file)"
+  rm -f "$(stream_local_file)" "$(stream_beat_state)" "$(stream_log_file)" "$(stream_owner_file)"
   [[ -L "$(stream_root)" ]] && rm -f "$(stream_root)"
   [[ -f "$(stream_file)" ]] || return 0
   stream_need_service

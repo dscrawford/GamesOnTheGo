@@ -829,3 +829,107 @@ stop_watcher() {
   ! grep -q systemd-inhibit "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
   [ "$(jq -r .keep_awake "$GOTG_CONFIG_DIR/stream-host.json")" = false ]
 }
+
+# --- whose host it is -----------------------------------------------------------------
+
+# A second credential, for the user the website signs in as: what `--as` is given.
+owner_api() {
+  local code token
+  code="$(GOTG_ADMIN_TOKEN=admin-token "$GOTG_BIN" admin invite web-desktop --user web 2>/dev/null | grep -o 'gotgi_[A-Za-z0-9_-]*' | head -1)"
+  token="$(curl -fsS -X POST "$GOTG_SERVICE_URL/claim" -d "{\"code\": \"$code\"}" | jq -r .token)"
+  admin stream grant web
+  export OWNER_API="$GOTG_CONFIG_DIR/stream-api.json" OWNER_TOKEN="$token"
+  jq -n --arg url "$GOTG_SERVICE_URL" --arg token "$token" '{url: $url, token: $token}' >"$OWNER_API"
+  chmod 600 "$OWNER_API"
+}
+
+names_for() { hosts_json "$1" | jq -c '[.hosts[] | select(.shared | not) | .name]'; }
+
+@test "host --as registers the host as that credential's user, and its units keep it" {
+  owner_api
+  gotg stream host --name desktop --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  [ "$(names_for "$OWNER_TOKEN")" = '["desktop"]' ]
+  [ "$(names_for "$DAN_TOKEN")" = '[]' ]
+  local units="$XDG_CONFIG_HOME/systemd/user"
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-heartbeat.service"
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-bridge.service"
+  ! grep -q GOTG_API_FILE "$units/gotg-stream-backend.service"
+  # The heartbeat as the unit runs it.
+  GOTG_API_FILE="$OWNER_API" gotg stream beat
+  [ "$status" -eq 0 ]
+  # Run again without --as: still the owner's.
+  gotg stream host
+  [ "$status" -eq 0 ]
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-heartbeat.service"
+  [ "$(names_for "$DAN_TOKEN")" = '[]' ]
+}
+
+@test "status asks as the owner: who it is, the registry, and the reach" {
+  owner_api
+  gotg stream host --name desktop --as "$OWNER_API"
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"owner      web ($OWNER_API)"* ]]
+  [[ "$output" == *"registry   listed, seen"* ]]
+  [[ "$output" == *"reach      not reachable: the bridge on desktop"* ]]
+}
+
+@test "the drop-ins made by hand are adopted: the host stays their user's" {
+  owner_api
+  local units="$XDG_CONFIG_HOME/systemd/user" unit
+  for unit in gotg-stream-heartbeat gotg-stream-bridge; do
+    mkdir -p "$units/$unit.service.d"
+    printf '[Service]\nEnvironment=GOTG_API_FILE=%s\n' "$OWNER_API" >"$units/$unit.service.d/owner.conf"
+  done
+  gotg stream host --name desktop
+  [ "$status" -eq 0 ]
+  [ "$(names_for "$OWNER_TOKEN")" = '["desktop"]' ]
+  [ "$(names_for "$DAN_TOKEN")" = '[]' ]
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-heartbeat.service"
+  grep -qx "Environment=GOTG_API_FILE=$OWNER_API" "$units/gotg-stream-bridge.service"
+  [ -f "$units/gotg-stream-heartbeat.service.d/owner.conf" ]
+  [ -f "$units/gotg-stream-bridge.service.d/owner.conf" ]
+  [[ "$stderr" == *"gotg-stream-heartbeat.service.d/owner.conf says what gotg-stream-heartbeat.service now does itself; it can be removed"* ]]
+}
+
+@test "a drop-in naming another credential than --as is said to override it" {
+  owner_api
+  local units="$XDG_CONFIG_HOME/systemd/user"
+  mkdir -p "$units/gotg-stream-bridge.service.d"
+  printf '[Service]\nEnvironment=GOTG_API_FILE=/elsewhere.json\n' >"$units/gotg-stream-bridge.service.d/owner.conf"
+  gotg stream host --name desktop --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"owner.conf sets GOTG_API_FILE=/elsewhere.json, which overrides $OWNER_API for gotg-stream-bridge.service"* ]]
+}
+
+@test "--as default goes back to api.json, and a bad --as file is refused before anything starts" {
+  owner_api
+  gotg stream host --name desktop --as "$TEST_TMP/missing.json"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no such file"*"gotg login --claim"* ]]
+  chmod 644 "$OWNER_API"
+  gotg stream host --name desktop --as "$OWNER_API"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"chmod 600"* ]]
+  [ ! -e "$TEST_TMP/systemctl.log" ] || ! grep -q "enable" "$TEST_TMP/systemctl.log"
+  chmod 600 "$OWNER_API"
+  gotg stream host --name desktop --as "$OWNER_API"
+  gotg stream host --as default
+  [ "$status" -eq 0 ]
+  ! grep -q GOTG_API_FILE "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  [ "$(names_for "$DAN_TOKEN")" = '["desktop"]' ]
+  # Not left listed under the owner it had.
+  [ "$(names_for "$OWNER_TOKEN")" = '[]' ]
+}
+
+@test "stream stop takes the host off its owner's list" {
+  owner_api
+  gotg stream host --name desktop --as "$OWNER_API"
+  gotg stream stop
+  [ "$status" -eq 0 ]
+  [ "$(names_for "$OWNER_TOKEN")" = '[]' ]
+  [ ! -e "$GOTG_CONFIG_DIR/stream-owner.json" ]
+  [ -f "$OWNER_API" ]
+}

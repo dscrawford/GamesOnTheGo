@@ -152,6 +152,21 @@ service's `GET /stream/play/<name>/reach`). When the service cannot reach the
 gate, `reach` names the ports a firewall must let in. A Wolf host gets no
 bridge from `host`.
 
+**Whose host.** The website lists only the hosts of the user it signed in,
+which need not be the user of this machine's `gotg login` (saves and the
+picker stay that one's). `host --as <api file>` registers the host as another
+credential's user: `GOTG_API_FILE=~/.config/gotg/stream-api.json gotg login
+--claim <url>` makes one (0600). The heartbeat and bridge units get
+`Environment=GOTG_API_FILE=<file>`, and `status` (its `owner` row, the
+registry, `reach`) and `stop` ask as it. It is kept in `stream-owner.json`,
+so a later `host` keeps it, and `--as default` goes back to api.json. A host
+whose owner was set by hand with an `owner.conf` drop-in on the heartbeat is
+adopted as that owner. A drop-in naming another file than the one `host`
+writes is warned about, since it overrides the unit. A new name or a new owner
+takes the old entry off the list. Without a flag, a re-run of `host` keeps
+every setting the last one gave, the address included (it says when the
+default route disagrees).
+
 **Leftovers.** The GOTG app's `undo` is `gotg stream undo`: it runs
 `gotg-stream-session --sweep`, which removes session directories whose pid is
 gone (the launcher's existing `sweep_dead`, made a flag), and gives sway's
