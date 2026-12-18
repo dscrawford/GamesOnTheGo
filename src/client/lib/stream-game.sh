@@ -364,7 +364,11 @@ stream_game() {
   # One session at a time: the log is this session's, also for `status`.
   mkdir -p "$GOTG_STATE_DIR"
   : >"$log"
-  exec 2> >(tee -a "$log" >&2)
+  # stderr through tee; at exit the tee is waited for, or the last words
+  # (a die's) can reach neither the log nor the caller.
+  exec {STREAM_GAME_ERR}>&2 2> >(tee -a "$log" >&"$STREAM_GAME_ERR")
+  STREAM_GAME_TEE=$!
+  trap 'exec 2>&"$STREAM_GAME_ERR"; wait "$STREAM_GAME_TEE" 2>/dev/null || true' EXIT
   name="$(jq -r .name "$(stream_file)")"
   request="$(stream_game_request "$name")" || die "no request waits for $name: pick a game on your device"
   id="$(jq -r .id <<<"$request")"
@@ -458,34 +462,94 @@ stream_game_play() {
 stream_game_close() {
   ((STREAM_GAME_CLOSED)) && return 0
   STREAM_GAME_CLOSED=1
-  local ks game="" t=0 tenths=$((STREAM_GAME_GRACE * 10))
+  local ks argv="" watched="" leaves t=0 tenths=$((STREAM_GAME_GRACE * 10))
   ks="$(stream_session_killswitch "$STREAM_GAME_ID" | first_line)"
-  if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
-    game="$(stream_killswitch_game "$ks")"
-    log "$STREAM_GAME_ID: the stream closed; asked the kill switch (pid $ks) to exit the game (pid ${game:-unknown})"
-  else
-    log "$STREAM_GAME_ID: the stream closed, and no kill switch of its own was found to exit the game"
+  if [[ -n "$ks" ]]; then
+    argv="$(tr '\0' ' ' 2>/dev/null <"${GOTG_PROC:-/proc}/$ks/cmdline")"
+    watched="$(stream_killswitch_game "$ks")"
   fi
-  # The game first: gamescope can be slow to go after it, and that is no unclean exit.
-  if [[ -n "$game" ]]; then
-    while ((t < tenths)) && kill -0 "$game" 2>/dev/null; do
-      sleep 0.1
-      t=$((t + 1))
-    done
-    if kill -0 "$game" 2>/dev/null; then
-      log "$STREAM_GAME_ID: the game was still running ${STREAM_GAME_GRACE}s after the kill switch's exit$(kill -0 "$ks" 2>/dev/null && echo ", which is still at it" || echo ", which has gone")"
-    else
-      log "$STREAM_GAME_ID: the game exited $((t / 10)).$((t % 10))s after the kill switch's exit"
-      stream_wait_gone "$STREAM_GAME_CHILD" 30 && return 0
-      log "$STREAM_GAME_ID: gamescope did not leave with its game; stopping it"
-    fi
+  if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
+    log "$STREAM_GAME_ID: the stream closed; asked the kill switch (pid $ks) to exit the game (pid ${watched:-unknown})"
+    [[ -n "$watched" ]] || log "$STREAM_GAME_ID: the kill switch's command line names no game: $(printable "${argv:0:200}")"
   else
-    stream_wait_gone "$STREAM_GAME_CHILD" "$tenths" && return 0
-    log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope"
+    log "$STREAM_GAME_ID: the stream closed, and no kill switch of its own was found"
+  fi
+  if [[ -n "$watched" ]] && ! stream_pid_under "$watched" "$STREAM_GAME_CHILD"; then
+    log "$STREAM_GAME_ID: pid $watched is not under this session's gamescope; asking all under it instead"
+    watched=""
+  fi
+  # The emulator is asked itself, so it quits while gamescope's display is up.
+  leaves="$(stream_game_leaves "${watched:-$STREAM_GAME_CHILD}")"
+  if [[ -n "$leaves" ]]; then
+    local pids=()
+    mapfile -t pids < <(cut -d: -f1 <<<"$leaves")
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    log "$STREAM_GAME_ID: asked the game to quit: $(tr '\n' ' ' <<<"$leaves" | sed 's/ $//')"
+  fi
+  local until="${watched:-$STREAM_GAME_CHILD}"
+  while ((t < tenths)) && kill -0 "$until" 2>/dev/null; do
+    sleep 0.1
+    t=$((t + 1))
+  done
+  if kill -0 "$until" 2>/dev/null; then
+    log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
+  else
+    log "$STREAM_GAME_ID: the game exited by itself $((t / 10)).$((t % 10)) s after being asked"
+    # What is left (wrappers, tee, xdg-screensaver) is the session's plumbing.
+    stream_wait_gone "$STREAM_GAME_CHILD" 5 && return 0
   fi
   # No longer live, so undo's sweep takes all that carries its id, gamescope first.
   rm -f "$(stream_sessions_dir)/$STREAM_GAME_ID/session.json"
   GOTG_STREAM_LEFTOVER_WAIT=3 stream_end_leftovers
+}
+
+# Whether <pid> is <root> or below it.
+stream_pid_under() {
+  local pid="$1" root="$2" stat i
+  for ((i = 0; i < 64; i++)); do
+    [[ "$pid" == "$root" ]] && return 0
+    [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] || return 1
+    stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || return 1
+    stat="${stat##*) }"
+    pid="$(cut -d' ' -f2 <<<"$stat")"
+  done
+  return 1
+}
+
+# "pid:comm" per line: the innermost processes under <root>, or <root> with
+# none; not gamescope's own (itself, Xwayland, its reaper) nor the watchers.
+stream_game_leaves() {
+  local root="$1" f rest pid ppid comm
+  [[ "$root" =~ ^[0-9]+$ ]] || return 0
+  for f in /proc/[0-9]*/stat; do
+    rest="$(cat "$f" 2>/dev/null)" || continue
+    pid="${rest%% *}"
+    comm="${rest#*(}"
+    comm="${comm%)*}"
+    rest="${rest##*) }"
+    ppid="$(cut -d' ' -f2 <<<"$rest")"
+    printf '%s %s %s\n' "$pid" "$ppid" "${comm// /_}"
+  done | awk -v root="$root" '
+    { parent[$1] = $2; name[$1] = $3 }
+    END {
+      under[root] = 1
+      do {
+        grew = 0
+        for (p in parent) if (!(p in under) && (parent[p] in under)) { under[p] = 1; grew = 1 }
+      } while (grew)
+      for (p in under) if (p != root) has[parent[p]] = 1
+      for (p in under) {
+        if (p in has) continue
+        if (name[p] ~ /^(Xwayland|gamescope|gamescopereaper|gotg-killswitch)$/) continue
+        print p ":" name[p]
+      }
+    }' | sort -n | while IFS=: read -r pid comm; do
+    # The saves and log watchers finish on their own, as undo's sweep lets them.
+    case " $(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline")" in
+      *" saves watch "* | *" saves push "* | *" logs watch "*) continue ;;
+    esac
+    printf '%s:%s\n' "$pid" "$comm"
+  done
 }
 
 # The pid a kill switch watches: its --pid.
