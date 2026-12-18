@@ -167,8 +167,8 @@ machines_list() {
     return 1
   }
   if ((json)); then
-    jq -c "(.now) as \$now | (.here) as \$here | (.asleep_after) as \$asleep
-      | .machines |= map(. + {status: ($MACHINES_STATUS_JQ)})" "$out"
+    jq -c --arg others "$(machines_update_others)" "(.now) as \$now | (.here) as \$here | (.asleep_after) as \$asleep
+      | .update_others = \$others | .machines |= map(. + {status: ($MACHINES_STATUS_JQ)})" "$out"
   elif [[ "$(jq '.machines | length' "$out")" == 0 ]]; then
     log "no machine of yours has reported yet; on each one run: gotg machines enable"
   else
@@ -211,13 +211,23 @@ machines_behind() {
   rm -f "$out"
 }
 
+# ask (the default), always or never: `update_others` in the config.
+machines_update_others() {
+  local setting=""
+  ! config_exists || setting="$(config_get update_others 2>/dev/null || true)"
+  case "$setting" in
+    always | never) printf '%s' "$setting" ;;
+    *) printf ask ;;
+  esac
+}
+
 # After `gotg update` here: "Update <machine> too?" for each one behind. `all`
 # (or update_others: always) asks every one without a question; never asks none.
 machines_offer() {
-  local mode="${1:-ask}" setting="" name answer
+  local mode="${1:-ask}" setting name answer
   local -a behind=()
   service_have || return 0
-  ! config_exists || setting="$(config_get update_others 2>/dev/null || true)"
+  setting="$(machines_update_others)"
   [[ "$setting" != always ]] || mode=all
   [[ "$mode" == all || "$setting" != never ]] || return 0
   [[ "$mode" == all ]] || is_tty || return 0

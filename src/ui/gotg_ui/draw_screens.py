@@ -11,6 +11,7 @@ import pygame
 from . import filters, prepare
 from .catalog import Game
 from .draw_grid import SCALED
+from .machines import Offer
 from .saves_choice import HERE, REMOTE, Choice
 from .saves_choice import when as saves_when
 from .storage import Storage, human
@@ -158,6 +159,36 @@ def draw_storage(screen, font_at, storage: Storage, typing: str | None) -> None:
     hint = (
         "A / Enter — downloads go here   ·   Y / + — add a directory   ·   X / Delete — forget   ·   B / Escape — back"
     )
+    label = font_at(18).render(hint, True, TEXT_DIM)
+    screen.blit(label, (margin, height - margin - label.get_height()))
+
+
+def draw_machines(screen, font_at, offer: Offer) -> None:
+    """Your other machines after an update: each one's words, and the question."""
+    width, height = screen.get_size()
+    screen.fill(BACKGROUND)
+    margin = height // 16
+    screen.blit(font_at(30).render("GOTG is up to date here — your other machines", True, TEXT), (margin, margin))
+
+    y = margin + font_at(30).get_height() + margin // 2
+    row_h = font_at(22).get_height() + 16
+    for name, rev, words, current in offer.rows():
+        if current:
+            band = (margin - 8, y - 4, width - 2 * margin + 16, row_h)
+            pygame.draw.rect(screen, TILE_SELECTED, band, border_radius=6)
+        colour = TEXT if current else TEXT_DIM
+        screen.blit(font_at(22).render(name[:32], True, colour), (margin, y + 4))
+        screen.blit(font_at(18).render(rev, True, colour), (margin + width // 3, y + 8))
+        note = font_at(18).render(words[:80], True, colour)
+        screen.blit(note, (width - margin - note.get_width(), y + 8))
+        y += row_h
+
+    if offer.question:
+        question = font_at(30).render(offer.question, True, TEXT)
+        screen.blit(question, (margin, y + row_h))
+        hint = "A / Enter — yes   ·   B / Escape — no   ·   Y — yes to every one"
+    else:
+        hint = "B / Escape — back"
     label = font_at(18).render(hint, True, TEXT_DIM)
     screen.blit(label, (margin, height - margin - label.get_height()))
 

@@ -4,7 +4,7 @@
 depends on nothing but which pieces of state are open.
 
 The order is the input chain's: the loader, the saves check and choice, the
-saves list, storage, the menu, the filter panel, typing, the grid. The panel
+saves list, storage, your other machines after an update, the menu, the filter panel, typing, the grid. The panel
 with a search being typed into is its own screen: its keys are text (the
 typing screen's), but it stays drawn over the grid, as it always was.
 """
@@ -21,6 +21,7 @@ class Screen(Enum):
     SAVES_CHECK = "saves-check"
     SAVES = "saves"
     STORAGE = "storage"
+    MACHINES = "machines"
     MENU = "menu"
     PANEL = "panel"
     PANEL_TYPING = "panel-typing"
@@ -34,6 +35,7 @@ def screen_of(
     saves_check: bool,
     saves: bool,
     storage: bool,
+    machines: bool,
     menu: bool,
     panel: bool,
     typing: bool,
@@ -48,6 +50,8 @@ def screen_of(
         return Screen.SAVES
     if storage:
         return Screen.STORAGE
+    if machines:
+        return Screen.MACHINES
     if menu:
         return Screen.MENU
     if panel:

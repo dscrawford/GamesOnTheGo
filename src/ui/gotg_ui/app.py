@@ -36,6 +36,7 @@ from . import (
     filters,
     intents,
     keys,
+    machines,
     meter,
     pads,
     plans,
@@ -55,7 +56,7 @@ from .danstick import DaemonWatch, Danstick, ensure_daemon
 from .decode import PENDING, Decoder
 from .draw_grid import draw, draw_menu, draw_shelf, hovering, menu_rects, view_rects
 from .draw_keyboard import draw_keyboard, key_at
-from .draw_screens import draw_filters, draw_prepare, draw_saves_choice, draw_storage
+from .draw_screens import draw_filters, draw_machines, draw_prepare, draw_saves_choice, draw_storage
 from .fetch import Loader
 from .filters import Filters
 from .gridview import GridView
@@ -65,6 +66,7 @@ from .installs import Installs
 from .intents import BACK, Intent, keyboard_heard
 from .keyboard import Keyboard
 from .keys import KeyHold
+from .machines import Offer
 from .menu import Menu
 from .nav import Nav
 from .prepare import Preparer, is_ready
@@ -90,6 +92,9 @@ assert intents.Key.RETURN == pygame.K_RETURN and intents.Key.KP_ENTER == pygame.
 assert intents.Key.SPACE == pygame.K_SPACE and intents.Key.BACKSPACE == pygame.K_BACKSPACE
 assert intents.Key.UP == pygame.K_UP and intents.Key.DOWN == pygame.K_DOWN
 assert intents.Key.LEFT == pygame.K_LEFT and intents.Key.RIGHT == pygame.K_RIGHT
+
+# How often the machines screen asks again, so "asked" turns into "updated".
+MACHINES_REFRESH_SECONDS = 5.0
 
 
 def _intent(event) -> Intent:
@@ -213,6 +218,40 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
     stream_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-hosts")
     stream_asking: Future | None = stream_asker.submit(streaming.ask)
 
+    # Your other machines, offered after an update here (machines.py). The
+    # restart into the new picker carries the wish; the list is the service's,
+    # so it is asked on a worker, and again every few seconds while shown.
+    offer: Offer | None = None
+    machines_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="machines")
+    machines_asking: Future | None = None
+    machines_asked_at = 0.0
+    machines_sync: updates.Check | None = None
+    machines_synced = False
+
+    def ask_machines() -> None:
+        nonlocal machines_asking, machines_asked_at
+        machines_asking = machines_asker.submit(machines.ask)
+        machines_asked_at = time.monotonic()
+
+    if os.environ.pop(machines.OFFER_ENV, "") == "1":
+        ask_machines()
+
+    def land_machines() -> None:
+        nonlocal offer, machines_asking
+        if machines_asking is None:
+            if offer is not None and time.monotonic() - machines_asked_at >= MACHINES_REFRESH_SECONDS:
+                ask_machines()
+            return
+        if not machines_asking.done():
+            return
+        try:
+            heard = machines_asking.result()
+        except Exception as error:  # noqa: BLE001 - a machine list must never stop the grid
+            trace.say("machines-failed", why=str(error))
+            heard = None
+        machines_asking = None
+        offer = Offer.after_update(heard) if offer is None else offer.heard(heard)
+
     def land_stream() -> None:
         nonlocal stream, stream_asking
         if stream_asking is None or not stream_asking.done():
@@ -236,7 +275,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         )
 
     def apply_badges() -> None:
-        nonlocal learned, update_check
+        nonlocal learned, update_check, machines_sync, machines_synced
         answer = asker.poll()
         if answer is None:
             return
@@ -246,6 +285,10 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         browser.set_outdated(landed.outdated)
         if landed.start_check:
             update_check = updates.Check.start_after(learned.report)
+        # Once a picker opens: an update another machine asked of this one is
+        # done now, when nobody is in a game here.
+        if landed.start_check and not machines_synced:
+            machines_sync, machines_synced = updates.Check(("machines", "sync")), True
 
     def say_chip(phase: str | None) -> None:
         nonlocal chip
@@ -279,11 +322,13 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         if plan.action == plans.NOOP:
             say_chip(plan.chip)
             asker.refresh()
+            ask_machines()
         elif plan.action == plans.REFUSE:
             trace.say("restart-refused", root=root)
             say_chip(plan.chip)
         else:
             trace.say("restart", root=root)
+            os.environ[machines.OFFER_ENV] = "1"
             restart = Restart(root)
             running = False
 
@@ -466,6 +511,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             saves_check=checking is not None or choice is not None,
             saves=saves is not None,
             storage=storage is not None,
+            machines=offer is not None,
             menu=menu is not None,
             panel=panel is not None,
             typing=typing is not None,
@@ -557,6 +603,27 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             elif pressed == pads.Y:
                 # A Deck raises the Steam keyboard over this.
                 storage_typing = ""
+
+    def on_machines(event) -> None:
+        # A yes, a no, or Y for every one left; once the questions are done
+        # the list stays, its words refreshed, until B.
+        nonlocal offer, machines_asking
+        said, pressed = _heard(event)
+        if offer.done:
+            if said == BACK or said.confirms():
+                offer, machines_asking = None, None
+            return
+        if pressed == pads.Y or (event.type == pygame.KEYDOWN and event.key == pygame.K_y):
+            offer, names = offer.all()
+        elif said.confirms():
+            offer, names = offer.yes()
+        elif said == BACK:
+            offer, names = offer.no(), ()
+        else:
+            return
+        if names:
+            trace.say("machines-ask", names=list(names))
+            machines_asker.submit(machines.request, names)
 
     def confirm_menu() -> None:
         nonlocal menu
@@ -782,6 +849,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         Screen.SAVES_CHECK: on_saves_check,
         Screen.SAVES: on_saves,
         Screen.STORAGE: on_storage,
+        Screen.MACHINES: on_machines,
         Screen.MENU: on_menu,
         Screen.PANEL: on_panel,
         Screen.PANEL_TYPING: on_typing,
@@ -809,6 +877,9 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
 
     def paint_storage() -> None:
         draw_storage(screen, font_at, storage, storage_typing)
+
+    def paint_machines() -> None:
+        draw_machines(screen, font_at, offer)
 
     def paint_panel() -> None:
         # The grid behind it, so changing a filter is visibly changing the
@@ -851,6 +922,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         Screen.SAVES_CHECK: paint_saves_check,
         Screen.SAVES: paint_saves,
         Screen.STORAGE: paint_storage,
+        Screen.MACHINES: paint_machines,
         Screen.PANEL: paint_panel,
         Screen.PANEL_TYPING: paint_panel,
         Screen.MENU: paint_grid,
@@ -971,6 +1043,9 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
                 sync_cadence = sync_cadence.ran(now)
             apply_badges()
             land_stream()
+            land_machines()
+            if machines_sync is not None and machines_sync.done():
+                machines_sync = None
             # The saves answer: a conflict is a choice, anything else starts
             # the game. No answer at all (no client, no service, too slow)
             # starts it too -- a launch is never held on a question.
@@ -1082,6 +1157,9 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             preparer.cancel()
         if update_check is not None:
             update_check.stop()
+        if machines_sync is not None:
+            machines_sync.stop()
+        machines_asker.shutdown(wait=False, cancel_futures=True)
         if saves_sync is not None:
             saves_sync.stop(syncing.LAUNCH_WAITS_FOR_SYNC_SECONDS if chosen is not None else 0.0)
         asker.shutdown()

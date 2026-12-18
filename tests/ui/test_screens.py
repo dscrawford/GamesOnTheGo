@@ -8,7 +8,7 @@ import itertools
 from gotg_ui import buttons
 from gotg_ui.screens import Screen, grid_press, screen_of
 
-OFF = dict(preparing=False, saves_check=False, saves=False, storage=False, menu=False, panel=False, typing=False)
+OFF = dict.fromkeys(("preparing", "saves_check", "saves", "storage", "machines", "menu", "panel", "typing"), False)
 
 
 def of(**on) -> Screen:
@@ -24,6 +24,7 @@ def test_each_screen_alone():
     assert of(saves_check=True) is Screen.SAVES_CHECK
     assert of(saves=True) is Screen.SAVES
     assert of(storage=True) is Screen.STORAGE
+    assert of(machines=True) is Screen.MACHINES
     assert of(menu=True) is Screen.MENU
     assert of(panel=True) is Screen.PANEL
     assert of(typing=True) is Screen.TYPING
@@ -34,9 +35,10 @@ def test_the_filter_panel_keeps_the_keyboard_it_raised_but_stays_drawn():
 
 
 def test_the_order_is_the_one_the_input_chain_had():
-    order = ["preparing", "saves_check", "saves", "storage", "menu", "panel", "typing"]
+    order = ["preparing", "saves_check", "saves", "storage", "machines", "menu", "panel", "typing"]
     wanted = [
-        Screen.PREPARE, Screen.SAVES_CHECK, Screen.SAVES, Screen.STORAGE, Screen.MENU, Screen.PANEL, Screen.TYPING,
+        Screen.PREPARE, Screen.SAVES_CHECK, Screen.SAVES, Screen.STORAGE, Screen.MACHINES, Screen.MENU,
+        Screen.PANEL, Screen.TYPING,
     ]
     for i in range(len(order)):
         # Everything below `name` is open too; `name` still wins.
