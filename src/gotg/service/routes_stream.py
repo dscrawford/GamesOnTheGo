@@ -1,23 +1,37 @@
-"""`/stream/hosts`: where a user's Moonlight can point (docs/streaming-plan.md).
+"""`/stream/hosts` and `/stream/requests`: the registry and per-game requests
+(docs/streaming-plan.md; v2 and requests in docs/streaming-per-game.md §2-§4).
 
-    POST   /stream/hosts           {name, backend, address, port, gpu, capacity}   the 60 s heartbeat
-    GET    /stream/hosts           the caller's own hosts, then the shared (cluster) ones
-    DELETE /stream/hosts/<name>    the caller's own host, gone now rather than in three beats
+    POST   /stream/hosts                    the 60 s heartbeat: {name, backend, address, port, gpu,
+                                            capacity, gate?} and v2's {platforms, games_hash, protocol, busy}
+    GET    /stream/hosts[?version=2][&game=<platform>/<id>]
+                                            the caller's own hosts, then the shared (cluster) ones
+    DELETE /stream/hosts/<name>             the caller's own host, gone now rather than in three beats
+    PUT    /stream/hosts/<name>/games       {games: [...]}, the host's installed games
+    GET    /stream/hosts/<name>/inbox[?wait=s]   PINs and installs for the host, long-polled
+    POST   /stream/hosts/<name>/pair        {pin, client}, a PIN for the host to enter
+    POST   /stream/requests                 {host, game, variant?, version?, client, install?}
+    POST   /stream/requests/claim           {host}, the oldest live request for it, claimed
+    GET    /stream/requests/<id>            how it is going
+    POST   /stream/requests/<id>            {state, reason?}, as it goes
 
-The owner is the token's user, never the body's: nobody can register or see
+The owner is the token's user, never the body's: nobody can register, see or ask
 another person's machine. A user acts here only with the owner's `stream`
 grant (`gotg admin stream grant <user>`); the cluster's `stream` token is
-not a user and needs none. The wire format is the contract the picker and the
-web UI read; change it only on purpose.
+not a user and needs none. These are the contract the picker, the client, the hosts
+and the web UI read; change them only on purpose. A bare GET answers v1 exactly,
+because the picker that shipped refuses any other version.
 """
 
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qs
 
-from ..hosts import HEARTBEAT, NAME_RE, SHARED_OWNER, parse_host
+from ..hosts import HEARTBEAT, NAME_RE, SHARED_OWNER, parse_game, parse_games, parse_host, runs
+from ..stream_requests import APP, ID_RE, INBOX_WAIT, MAX_REASON, PIN_RE, STATES, TooMany, text
 
 WIRE_VERSION = 1
+WIRE_VERSION_2 = 2
 
 
 class StreamRoutes:
@@ -50,31 +64,55 @@ class StreamRoutes:
         if self.hosts is None:
             self._problem(503, "this service holds no stream hosts store")
             return
-        path = rest.partition("?")[0]
+        path, _, query = rest.partition("?")
         segments = [s for s in path.split("/") if s]
-        if not segments or segments[0] != "hosts" or len(segments) > 2:
-            self._problem(404, "nothing lives at /stream but hosts")
+        if not segments or segments[0] not in ("hosts", "requests") or len(segments) > 3:
+            self._problem(404, "nothing lives at /stream but hosts, requests, sessions and play")
             return
         owner = self._stream_owner(principal)
         if owner is None:
             return
-        if len(segments) == 2:
+        if segments[0] == "requests":
+            self._stream_requests(owner, segments[1:], body)
+        elif len(segments) == 3:
+            self._stream_host_item(owner, segments[1], segments[2], body, parse_qs(query))
+        elif len(segments) == 2:
             self._stream_delete(owner, segments[1])
         elif self.command in ("GET", "HEAD"):
-            self._json(200, {"version": WIRE_VERSION, "heartbeat": HEARTBEAT, "hosts": self.hosts.visible(owner)})
+            self._stream_list(owner, parse_qs(query))
         elif self.command == "POST":
             self._stream_beat(owner, body)
         else:
             self._problem(405, "/stream/hosts answers GET and POST")
 
+    def _stream_list(self, owner: str, query: dict) -> None:
+        game = query.get("game", [None])[-1]
+        if game is not None:
+            try:
+                parse_game(game)
+            except ValueError as error:
+                self._problem(400, str(error))
+                return
+        v2 = game is not None or query.get("version", [""])[-1] == str(WIRE_VERSION_2)
+        self._json(
+            200,
+            {
+                "version": WIRE_VERSION_2 if v2 else WIRE_VERSION,
+                "heartbeat": HEARTBEAT,
+                "hosts": self.hosts.visible(owner, v2=v2, game=game),
+            },
+        )
+
     def _stream_beat(self, owner: str, body: bytes | None) -> None:
         try:
-            host = parse_host(json.loads(body or b"null"))
+            asked = json.loads(body or b"null")
+            host = parse_host(asked)
         except ValueError as error:
             # json's own ValueError says where the syntax broke; ours says which field.
             self._problem(400, str(error))
             return
-        self._json(200, self.hosts.beat(owner, host))
+        # A host that sends v2's protocol reads v2's answer; a v1 host's stays as it was.
+        self._json(200, self.hosts.beat(owner, host, v2="protocol" in asked))
 
     def _stream_delete(self, owner: str, name: str) -> None:
         if self.command != "DELETE":
@@ -87,3 +125,171 @@ class StreamRoutes:
             self._json(200, {"deleted": name})
         else:
             self._problem(404, f"no host of yours named {name!r}")
+
+    def _stream_host_item(self, owner: str, name: str, item: str, body: bytes | None, query: dict) -> None:
+        allowed = {"games": "PUT", "inbox": "GET", "pair": "POST"}
+        if item not in allowed:
+            self._problem(404, "a host has games, an inbox and pair")
+            return
+        if self.command != allowed[item]:
+            self._problem(405, f"/stream/hosts/<name>/{item} answers {allowed[item]}")
+            return
+        if not NAME_RE.match(name):
+            self._problem(400, "not a host name")
+            return
+        if item == "games":
+            self._stream_games(owner, name, body)
+        elif item == "inbox":
+            self._stream_inbox(owner, name, query)
+        else:
+            self._stream_pair(owner, name, body)
+
+    def _stream_games(self, owner: str, name: str, body: bytes | None) -> None:
+        try:
+            games = parse_games(json.loads(body or b"null"))
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        digest = self.hosts.put_games(owner, name, games)
+        if digest is None:
+            # Not before its first beat: games are kept only while the host lives.
+            self._problem(404, f"no live host of yours named {name!r}")
+            return
+        self._json(200, {"name": name, "games": len(games), "games_hash": digest})
+
+    def _stream_inbox(self, owner: str, name: str, query: dict) -> None:
+        try:
+            wait = float(query.get("wait", [INBOX_WAIT])[-1])
+        except ValueError:
+            wait = -1.0
+        if not 0 <= wait <= INBOX_WAIT:
+            self._problem(400, f"wait is seconds from 0 to {INBOX_WAIT}")
+            return
+        self._json(200, self.hosts.requests.inbox(name, wait, **self._as_host(owner)))
+
+    def _stream_pair(self, owner: str, name: str, body: bytes | None) -> None:
+        if owner == SHARED_OWNER:
+            self._problem(403, "the cluster's token pairs nobody: a person's device does")
+            return
+        try:
+            asked = json.loads(body or b"null")
+            if not isinstance(asked, dict) or not isinstance(asked.get("pin"), str) or not PIN_RE.match(asked["pin"]):
+                raise ValueError('the body is {"pin": "<4 digits>", "client": "<this device>"}')
+            client = text(asked.get("client"), "client", required=True)
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        host = self.hosts.find(owner, name)
+        if host is None:
+            self._problem(404, f"no live host of yours named {name!r}")
+            return
+        try:
+            expires_at = self.hosts.requests.pair(owner, host["owner"], name, asked["pin"], client)
+        except TooMany:
+            self._problem(429, f"{owner} has PINs waiting already; let them lapse first")
+            return
+        self._json(200, {"host": name, "expires_at": expires_at})
+
+    def _as_host(self, owner: str) -> dict:
+        """How a host's own token finds its items: its user's, or every shared host's."""
+        return {"host_owner": SHARED_OWNER} if owner == SHARED_OWNER else {"user": owner}
+
+    def _stream_requests(self, owner: str, segments: list[str], body: bytes | None) -> None:
+        if not segments:
+            if self.command != "POST":
+                self._problem(405, "/stream/requests answers POST")
+            else:
+                self._stream_request_create(owner, body)
+        elif segments == ["claim"]:
+            if self.command != "POST":
+                self._problem(405, "/stream/requests/claim answers POST")
+            else:
+                self._stream_request_claim(owner, body)
+        elif len(segments) == 1 and ID_RE.match(segments[0]):
+            self._stream_request_one(owner, segments[0], body)
+        else:
+            self._problem(404, "no such stream request route")
+
+    def _stream_request_create(self, owner: str, body: bytes | None) -> None:
+        if owner == SHARED_OWNER:
+            self._problem(403, "the cluster's token asks for no games: a person's device does")
+            return
+        try:
+            asked = json.loads(body or b"null")
+            if not isinstance(asked, dict):
+                raise ValueError('the body is {"host": ..., "game": "<platform>/<id>", "client": ...}')
+            name = asked.get("host")
+            if not isinstance(name, str) or not NAME_RE.match(name):
+                raise ValueError("host is a host name")
+            game = parse_game(asked.get("game"))
+            install = asked.get("install", False)
+            if not isinstance(install, bool):
+                raise ValueError("install is true or false")
+            fields = {
+                "client": text(asked.get("client"), "client", required=True),
+                "variant": text(asked.get("variant"), "variant"),
+                "version": text(asked.get("version"), "version"),
+            }
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        host = self.hosts.find(owner, name)
+        if host is None:
+            self._problem(404, f"no live host of yours named {name!r}")
+            return
+        if not runs(host, game):
+            why = "takes no per-game requests" if host["protocol"] < 1 else f"does not run {game.partition('/')[0]}"
+            self._problem(409, f"{name} {why}")
+            return
+        if host["busy"] and not install:
+            self._problem(409, f"{name} is busy: {host['busy']}")
+            return
+        try:
+            record = self.hosts.requests.create(owner, host["owner"], name, game, install=install, **fields)
+        except TooMany:
+            self._problem(429, f"{owner} has requests waiting already; let them lapse first")
+            return
+        self._json(200, {**record, "app": APP})
+
+    def _stream_request_claim(self, owner: str, body: bytes | None) -> None:
+        try:
+            asked = json.loads(body or b"null")
+            name = asked.get("host") if isinstance(asked, dict) else None
+            if not isinstance(name, str) or not NAME_RE.match(name):
+                raise ValueError('the body is {"host": "<this host\'s name>"}')
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        record = self.hosts.requests.claim(name, **self._as_host(owner))
+        if record is None:
+            self._problem(404, f"no request waits for {name}")
+            return
+        self._json(200, record)
+
+    def _stream_request_one(self, owner: str, request_id: str, body: bytes | None) -> None:
+        found = self.hosts.requests.get(request_id)
+        # Somebody else's request is the same 404 as none.
+        if found is None or not (found[0]["user"] == owner or (owner == SHARED_OWNER and found[1] == SHARED_OWNER)):
+            self._problem(404, f"no request of yours with id {request_id}")
+            return
+        if self.command in ("GET", "HEAD"):
+            self._json(200, found[0])
+            return
+        if self.command != "POST":
+            self._problem(405, "a request answers GET, and POST of its state")
+            return
+        try:
+            asked = json.loads(body or b"null")
+            state = asked.get("state") if isinstance(asked, dict) else None
+            if state not in STATES:
+                raise ValueError(f'the body is {{"state": one of {", ".join(STATES)}, "reason": "..."}}')
+            reason = text(asked.get("reason") or None, "reason", MAX_REASON) or ""
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        try:
+            self._json(200, self.hosts.requests.advance(request_id, state, reason))
+        except LookupError:
+            self._problem(404, f"no request of yours with id {request_id}")
+        except ValueError as error:
+            self._problem(409, str(error))
