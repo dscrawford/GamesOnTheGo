@@ -364,7 +364,11 @@ stream_game() {
   # One session at a time: the log is this session's, also for `status`.
   mkdir -p "$GOTG_STATE_DIR"
   : >"$log"
-  exec 2> >(tee -a "$log" >&2)
+  # stderr through tee; at exit the tee is waited for, or the last words
+  # (a die's) can reach neither the log nor the caller.
+  exec {STREAM_GAME_ERR}>&2 2> >(tee -a "$log" >&"$STREAM_GAME_ERR")
+  STREAM_GAME_TEE=$!
+  trap 'exec 2>&"$STREAM_GAME_ERR"; wait "$STREAM_GAME_TEE" 2>/dev/null || true' EXIT
   name="$(jq -r .name "$(stream_file)")"
   request="$(stream_game_request "$name")" || die "no request waits for $name: pick a game on your device"
   id="$(jq -r .id <<<"$request")"
@@ -470,31 +474,52 @@ stream_game_close() {
   else
     log "$STREAM_GAME_ID: the stream closed, and no kill switch of its own was found"
   fi
-  # The emulator itself asked too, so it quits into a live display: gamescope
-  # and its Xwayland stay up, and the wrappers leave once it has.
-  leaves="$(stream_game_leaves "$STREAM_GAME_CHILD")"
+  if [[ -n "$watched" ]] && ! stream_pid_under "$watched" "$STREAM_GAME_CHILD"; then
+    log "$STREAM_GAME_ID: pid $watched is not under this session's gamescope; asking all under it instead"
+    watched=""
+  fi
+  # The emulator itself is asked too, so it quits into a live display:
+  # gamescope and its Xwayland stay up. The game's own tree when the kill
+  # switch names it, else all under gamescope.
+  leaves="$(stream_game_leaves "${watched:-$STREAM_GAME_CHILD}")"
   if [[ -n "$leaves" ]]; then
     local pids=()
     mapfile -t pids < <(cut -d: -f1 <<<"$leaves")
     kill -TERM "${pids[@]}" 2>/dev/null || true
     log "$STREAM_GAME_ID: asked the game to quit: $(tr '\n' ' ' <<<"$leaves" | sed 's/ $//')"
   fi
-  while ((t < tenths)) && kill -0 "$STREAM_GAME_CHILD" 2>/dev/null; do
+  local until="${watched:-$STREAM_GAME_CHILD}"
+  while ((t < tenths)) && kill -0 "$until" 2>/dev/null; do
     sleep 0.1
     t=$((t + 1))
   done
-  if ! kill -0 "$STREAM_GAME_CHILD" 2>/dev/null; then
-    log "$STREAM_GAME_ID: the game exited by itself in $((t / 10)).$((t % 10)) s"
-    return 0
+  if kill -0 "$until" 2>/dev/null; then
+    log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
+  else
+    log "$STREAM_GAME_ID: the game exited by itself $((t / 10)).$((t % 10)) s after being asked"
+    # What is left (wrappers, tee, xdg-screensaver) is the session's plumbing.
+    stream_wait_gone "$STREAM_GAME_CHILD" 5 && return 0
   fi
-  log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
   # No longer live, so undo's sweep takes all that carries its id, gamescope first.
   rm -f "$(stream_sessions_dir)/$STREAM_GAME_ID/session.json"
   GOTG_STREAM_LEFTOVER_WAIT=3 stream_end_leftovers
 }
 
-# "pid:comm" per line: the innermost processes under <root> (gamescope), the
-# game, and not gamescope's own (Xwayland, its reaper) nor the watchers.
+# Whether <pid> is <root> or below it.
+stream_pid_under() {
+  local pid="$1" root="$2" stat i
+  for ((i = 0; i < 64; i++)); do
+    [[ "$pid" == "$root" ]] && return 0
+    [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] || return 1
+    stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || return 1
+    stat="${stat##*) }"
+    pid="$(cut -d' ' -f2 <<<"$stat")"
+  done
+  return 1
+}
+
+# "pid:comm" per line: the innermost processes under <root>, or <root> with
+# none; not gamescope's own (itself, Xwayland, its reaper) nor the watchers.
 stream_game_leaves() {
   local root="$1" f rest pid ppid comm
   [[ "$root" =~ ^[0-9]+$ ]] || return 0
@@ -516,7 +541,7 @@ stream_game_leaves() {
       } while (grew)
       for (p in under) if (p != root) has[parent[p]] = 1
       for (p in under) {
-        if (p == root || (p in has)) continue
+        if (p in has) continue
         if (name[p] ~ /^(Xwayland|gamescope|gamescopereaper|gotg-killswitch)$/) continue
         print p ":" name[p]
       }

@@ -1709,7 +1709,7 @@ fake_killswitch() {
   kill -TERM "$game_pid"
   wait_for 15 gone "$game_pid"
   grep -q "asked the kill switch (pid $ks) to exit the game (pid $emu)" "$TEST_TMP/game.err"
-  grep -q "g$id: the game exited by itself in [0-9.]* s" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited by itself [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "stopping gamescope\|stopping it" "$TEST_TMP/game.err"
 }
 
@@ -1733,7 +1733,7 @@ fake_killswitch() {
   [ -e "$FLUSHED" ]
   grep -q "g$id: the kill switch's command line names no game: .*gotg-killswitch --hold-ms 300" "$TEST_TMP/game.err"
   grep -q "g$id: asked the game to quit: [0-9]*:python3" "$TEST_TMP/game.err"
-  grep -q "g$id: the game exited by itself in [0-9.]* s" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited by itself [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "stopping gamescope" "$TEST_TMP/game.err"
   kill "$KS_FAKE" 2>/dev/null || true
 }
@@ -1753,4 +1753,36 @@ fake_killswitch() {
   wait_for 15 gone "$game_pid"
   grep -q "request $id was already ended" "$TEST_TMP/game.err"
   ! grep -q "warning: could not tell" "$TEST_TMP/game.err"
+}
+
+@test "once the game the kill switch watches has gone, the session's plumbing is reaped at once" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  # Real processes throughout: the kill switch, the game and what the launcher leaves.
+  export GOTG_PROC=/proc GOTG_STREAM_GAME_GRACE=8 FLUSHED="$TEST_TMP/flushed"
+  make_stub "$BACKEND/bin/gamescope" \
+    'sleep 300 &' \
+    'bash -c "python3 -c \"import os,signal,sys,time; signal.signal(signal.SIGTERM, lambda *a: (open(os.environ[\\\"FLUSHED\\\"], \\\"w\\\").close(), sys.exit(0))); time.sleep(300)\"" &' \
+    'echo $! >"'"$TEST_TMP"'/game.pid"' \
+    'wait'
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  wait_for 5 test -s "$TEST_TMP/game.pid"
+  local watched
+  watched="$(cat "$TEST_TMP/game.pid")"
+  GOTG_STREAM_SESSION="g$id" bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$watched" &
+  local ks=$!
+  sleep 0.5
+  SECONDS=0
+  kill -TERM "$game_pid"
+  wait_for 15 gone "$game_pid"
+  ((SECONDS < 7))
+  [ -e "$FLUSHED" ]
+  grep -q "asked the kill switch (pid $ks) to exit the game (pid $watched)" "$TEST_TMP/game.err"
+  grep -q "asked the game to quit: [0-9]*:python3" "$TEST_TMP/game.err"
+  grep -q "the game exited by itself [0-9.]* s after being asked" "$TEST_TMP/game.err"
+  ! grep -q "still running after" "$TEST_TMP/game.err"
+  kill "$ks" 2>/dev/null || true
 }
