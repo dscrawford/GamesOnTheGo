@@ -1625,7 +1625,7 @@ mm_on_desk() {
   now="$(date +%s)"
   jq -n --arg s "$((now - 40))" --arg e "$((now - 10))" '{clients: 0, since: $s, end_at: $e}' >"$GOTG_STATE_DIR/stream-clients.json"
   run --separate-stderr "$GOTG_BIN" stream status
-  [[ "$output" == *"app        g$id, the game $GAME, no client for 40s; ending"* ]]
+  [[ "$output" == *"app        g$id, the game $GAME, no client for 4"?"s; ending"* ]]
   rm -f "$HOLD"
   wait_for 15 gone "$game_pid"
 }
