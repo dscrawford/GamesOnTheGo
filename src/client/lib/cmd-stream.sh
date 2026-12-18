@@ -74,7 +74,8 @@ stream_focus_file() { printf '%s' "$GOTG_STATE_DIR/stream-focus-before"; }
 stream_units_dir() { printf '%s' "${GOTG_SYSTEMD_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"; }
 stream_systemctl() { "${GOTG_SYSTEMCTL:-systemctl}" --user "$@"; }
 # The launcher under the root, never a bare name: nothing puts it on PATH.
-stream_session() { printf '%s' "${GOTG_STREAM_SESSION:-$(stream_root)/bin/gotg-stream-session}"; }
+# Not GOTG_STREAM_SESSION: inside a streamed session that is its id.
+stream_session() { printf '%s' "${GOTG_STREAM_SESSION_BIN:-$(stream_root)/bin/gotg-stream-session}"; }
 # A host set up by hand before `host` could (2026-12-17); its pairing is adopted.
 stream_adopt_dir() { printf '%s' "${GOTG_STREAM_ADOPT_DIR:-$GOTG_STATE_DIR/stream-host}"; }
 
