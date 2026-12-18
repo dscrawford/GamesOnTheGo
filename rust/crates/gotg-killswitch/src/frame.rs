@@ -65,7 +65,7 @@ pub struct MenuFrame {
     /// whole drawing.
     pub hover: i32,
     /// Bit 0: a reset can be offered (danstick knows `forget`). Bit 1: the
-    /// bar is saying a reset needs a newer danstick.
+    /// bar is saying a reset needs a newer danstick. Bit 2: Back to GOTG.
     pub flags: u32,
     pub saves: Saves,
 }
@@ -74,6 +74,8 @@ pub struct MenuFrame {
 pub const FLAG_RESET: u32 = 1;
 /// `flags` bit: the hint says a reset needs a newer danstick.
 pub const FLAG_NOTICE: u32 = 2;
+/// `flags` bit: a picker waits on the game, so Back to GOTG is a row.
+pub const FLAG_BACK: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Saves {
@@ -387,8 +389,8 @@ impl MenuFrame {
         Self {
             owner: from.get_i32(),
             rows: from.get_u32().min(ROWS_MAX as u32),
-            // A seat, the tester, the saves row, the states row, or Exit.
-            focus: from.get_u32().min(ROWS_MAX as u32 + 3),
+            // A seat, the tester, the saves row, the states row, Back, or Exit.
+            focus: from.get_u32().min(ROWS_MAX as u32 + 4),
             carried: from.get_i32(),
             a_fill: from.get_f32_within(0.0, 1.0),
             b_fill: from.get_f32_within(0.0, 1.0),
@@ -401,7 +403,7 @@ impl MenuFrame {
             hover: Some(from.get_i32())
                 .filter(|h| (-1..64).contains(h))
                 .unwrap_or(-1),
-            flags: from.get_u32() & (FLAG_RESET | FLAG_NOTICE),
+            flags: from.get_u32() & (FLAG_RESET | FLAG_NOTICE | FLAG_BACK),
             saves: Saves::get(from),
         }
     }
@@ -612,7 +614,7 @@ mod tests {
             sticks: [[-1.0, 1.0, -1.0, 1.0]; ROWS_MAX],
             testing: true,
             hover: 63,
-            flags: FLAG_RESET | FLAG_NOTICE,
+            flags: FLAG_RESET | FLAG_NOTICE | FLAG_BACK,
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -670,7 +672,7 @@ mod tests {
             Frame::decode(&past.encode())
                 .and_then(|f| f.menu)
                 .map(|m| m.focus),
-            Some(ROWS_MAX as u32 + 3),
+            Some(ROWS_MAX as u32 + 4),
             "a cursor past Exit is drawn on Exit"
         );
     }
@@ -1006,7 +1008,10 @@ mod tests {
         frame.flags = u32::MAX;
         let bytes = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(frame)).encode();
         let menu = Frame::decode(&bytes).and_then(|f| f.menu).expect("a menu");
-        assert_eq!((menu.hover, menu.flags), (-1, FLAG_RESET | FLAG_NOTICE));
+        assert_eq!(
+            (menu.hover, menu.flags),
+            (-1, FLAG_RESET | FLAG_NOTICE | FLAG_BACK)
+        );
     }
 
     #[test]

@@ -94,6 +94,28 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   [[ "$(cat "$WATCHER_LOG")" == *"--game env-n64"* ]]
 }
 
+@test "a picker waiting on the game is told to the watcher, which offers Back" {
+  fake_watcher
+  GOTG_LEAVE="$TEST_TMP/leave" gotg play usa.zelda
+  wait_for_watcher
+  [[ "$(cat "$WATCHER_LOG")" == *"--leave $TEST_TMP/leave"* ]]
+}
+
+@test "with no picker waiting, or a leave file nowhere, there is no Back" {
+  fake_watcher
+  gotg play usa.zelda
+  wait_for_watcher
+  [[ "$(cat "$WATCHER_LOG")" != *"--leave"* ]]
+  : >"$WATCHER_LOG"
+  GOTG_LEAVE="$TEST_TMP/no-such-dir/leave" gotg play usa.zelda
+  wait_for_watcher
+  [[ "$(cat "$WATCHER_LOG")" != *"--leave"* ]]
+  : >"$WATCHER_LOG"
+  GOTG_LEAVE="leave" gotg play usa.zelda
+  wait_for_watcher
+  [[ "$(cat "$WATCHER_LOG")" != *"--leave"* ]]
+}
+
 @test "it holds the combo for three seconds by default" {
   fake_watcher
   gotg play usa.zelda

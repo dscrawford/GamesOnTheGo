@@ -116,6 +116,17 @@ def button(event) -> str | None:
     return name
 
 
+def released(event) -> str | None:
+    """The name of the button coming back up, on a pad danstick published."""
+    if event.type not in (pygame.CONTROLLERBUTTONUP, pygame.JOYBUTTONUP) or not _allowed(event):
+        return None
+    if event.type == pygame.CONTROLLERBUTTONUP:
+        return name_for(event.button, standard=True)
+    if getattr(event, "instance_id", None) not in _mapped:
+        return name_for(event.button, standard=False)
+    return None
+
+
 def axis_move(event) -> tuple[int, float] | None:
     """A standard axis and where it is, on a pad danstick published.
 

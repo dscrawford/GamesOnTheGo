@@ -32,6 +32,7 @@ use gotg_killswitch::forgetting;
 use gotg_killswitch::frame::{Frame, ROWS_MAX, Saying};
 use gotg_killswitch::keyboard::Keyboard;
 use gotg_killswitch::killswitch::Input;
+use gotg_killswitch::leaving::{self, Leave};
 use gotg_killswitch::listeners::Listeners;
 use gotg_killswitch::loading;
 use gotg_killswitch::menu::Focused;
@@ -89,7 +90,7 @@ extern "C" fn on_exit_signal(_: libc::c_int) {
 const USAGE: &str =
     "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--hold-ms N] [--grace-ms N] [--poll-ms N]
                        [--quiet] [--no-overlay] [--overlay-only]
-                       [--saves ENV --client PATH] [--states SPEC]
+                       [--saves ENV --client PATH] [--states SPEC] [--leave FILE]
        gotg-killswitch --output    the size the overlay takes under gamescope, and why
 
 Watches every controller SDL can see. When both shoulders (or both
@@ -107,6 +108,10 @@ half a second loads it: the game starts again on it, everybody still
 seated), and Exit (A held half a second) -- which stops the game
 and, with --saves and --client, runs `CLIENT saves push ENV` on the way
 out. B held half a second closes it. SIGUSR1 is that Exit, from outside.
+
+--leave FILE is a picker waiting on the game: the menu offers Back to GOTG
+above Exit, the stop chord means Back, and the way out taken (`back` or
+`exit`) is written to FILE, held locked until the saves are pushed.
 
 While Steam's overlay is up (under gamescope; GOTG_OVERLAY_STEAM_FILE=PATH
 stands in for it: the file existing is the overlay up) every seated pad is
@@ -145,6 +150,9 @@ struct Options {
     /// The emulator's save states: slots and hotkeys (states.rs), for the
     /// menu to offer. None without.
     states: Option<Spec>,
+    /// Where a waiting picker reads which way out was taken; empty when no
+    /// picker waits.
+    leave: String,
 }
 
 /// Digits only. A leading minus is refused rather than wrapped: "--hold-ms
@@ -172,6 +180,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         saves: String::new(),
         client: String::new(),
         states: None,
+        leave: String::new(),
     };
     let mut target = 0u64;
     let mut args = args.iter();
@@ -210,6 +219,14 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 if options.states.is_none() {
                     eprintln!("gotg-killswitch: save states not understood ({text}); the menu offers none");
                 }
+                continue;
+            }
+            "--leave" => {
+                options.leave = args
+                    .next()
+                    .filter(|path| leaving::usable(path))
+                    .ok_or_else(|| format!("bad argument: {arg}"))?
+                    .clone();
                 continue;
             }
             "--client" => {
@@ -661,7 +678,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         });
     let mut menu = MenuDriver::new(loading::Session::from_env())
         .with_targets(views::targets(console))
-        .with_states(keyboard.is_some());
+        .with_states(keyboard.is_some())
+        .with_back(!options.leave.is_empty());
+    // The word for a waiting picker, held locked to the end of this function.
+    let mut _said: Option<std::fs::File> = None;
     let mut seat_icons: std::collections::HashMap<String, u8> = std::collections::HashMap::new();
     let mut next_alive_ms = 0;
     // Steam's overlay over the game: nothing is watched beside the picker,
@@ -1011,13 +1031,17 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             if showing {
                 std::thread::sleep(Duration::from_millis(LINGER_MS));
             }
+            _said = say_leaving(options, leaving::by_chord(!options.leave.is_empty()));
             game.stop(options.grace_ms, options.poll_ms);
+            push_saves(options, &mut painter, &bar);
             break;
         }
         if menu.exiting() || EXIT.load(Ordering::Relaxed) {
-            // The menu's Exit: the game asked to go (its own saves written in
-            // the grace it gets), then this machine's saves sent up, with the
-            // bar saying so until they are.
+            // The menu's Back or Exit: the game asked to go (its own saves
+            // written in the grace it gets), then this machine's saves sent
+            // up, with the bar saying so until they are. SIGUSR1 is a stream
+            // ending, so Exit.
+            _said = say_leaving(options, menu.leaving().unwrap_or(Leave::Exit));
             game.stop(options.grace_ms, options.poll_ms);
             push_saves(options, &mut painter, &bar);
             break;
@@ -1143,7 +1167,28 @@ fn press_state(
     });
 }
 
-/// After the menu's Exit: `CLIENT saves push ENV`, waited on (up to a minute)
+/// Which way out, for the picker waiting on the game; written before the game
+/// is stopped, or the picker could look before it is there.
+fn say_leaving(options: &Options, leave: Leave) -> Option<std::fs::File> {
+    if !options.quiet {
+        eprintln!("gotg-killswitch: leaving: {}", leave.word());
+    }
+    if options.leave.is_empty() {
+        return None;
+    }
+    match leaving::say(&options.leave, leave) {
+        Ok(file) => Some(file),
+        Err(error) => {
+            eprintln!(
+                "gotg-killswitch: could not tell the picker {}: {error}",
+                leave.word()
+            );
+            None
+        }
+    }
+}
+
+/// After the menu's Back or Exit, or the chord: `CLIENT saves push ENV`, waited on (up to a minute)
 /// with the bar down saying so. Nothing to push with, nothing is waited on.
 fn push_saves(options: &Options, painter: &mut Painter, bar: &Bar) {
     if options.saves.is_empty() || options.client.is_empty() {
@@ -1308,6 +1353,15 @@ mod tests {
         assert!(game("../etc").is_err());
         assert!(game("/etc").is_err());
         assert_eq!(parse(&args(&["--pid", "7"])).map(|o| o.game).as_deref(), Ok(""));
+    }
+
+    #[test]
+    fn a_waiting_pickers_leave_file_is_read_and_a_relative_one_refused() {
+        let parsed = parse(&args(&["--pid", "7", "--leave", "/run/user/1000/gotg/leave-9"]));
+        assert!(parsed.is_ok_and(|o| o.leave == "/run/user/1000/gotg/leave-9"));
+        assert!(parse(&args(&["--pid", "7"])).is_ok_and(|o| o.leave.is_empty()));
+        assert!(parse(&args(&["--pid", "7", "--leave", "leave"])).is_err());
+        assert!(parse(&args(&["--pid", "7", "--leave"])).is_err());
     }
 
     #[test]

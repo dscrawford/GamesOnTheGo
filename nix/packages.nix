@@ -102,6 +102,8 @@ envs
       export PATH="${
         pkgs.lib.makeBinPath [
           danstickPkgs.danstick
+          # The overlay over a stand-in game, for test_leaving.py.
+          gotg-killswitch
         ]
       }:$PATH"
       export PYTHONPATH="$root/src/ui''${PYTHONPATH:+:$PYTHONPATH}"
@@ -197,6 +199,8 @@ envs
         ../tests/e2e
         ../src/ui
         ../src/client/data
+        # test_leaving.py's stub client sources danstick.sh and killswitch.sh.
+        ../src/client/lib
         ../config
       ];
     };

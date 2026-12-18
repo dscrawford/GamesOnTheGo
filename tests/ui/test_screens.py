@@ -52,7 +52,7 @@ def test_every_combination_has_an_answer():
 
 def test_grid_presses_by_name():
     assert grid_press(buttons.A) == "menu"
-    assert grid_press(buttons.B) == "quit"
+    assert grid_press(buttons.B) == "leave"
     assert grid_press(buttons.LB) == "page-back"
     assert grid_press(buttons.RB) == "page-forward"
     assert grid_press(buttons.Y) == "platform"

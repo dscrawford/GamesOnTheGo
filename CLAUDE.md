@@ -258,17 +258,19 @@ its own a save to load (`loading.rs`: the wrapper starts the game again on it as
 the same process, so the danstick session and every seat survive), for an
 emulator with save states its slots (`states.rs`: A held saves, Y held
 loads -- the emulator's own hotkey, pressed on a uinput keyboard of the
-overlay's, `keyboard.rs`), and a held Exit that pushes the saves on the way out; B
-held closes it. Every hold in the menu is half a second. While it is open danstick is asked to hold that pad back from
+overlay's, `keyboard.rs`), and a held Exit that pushes the saves on the way out --
+over a game the picker started, a held Back to GOTG above it, and Exit leaves GOTG
+too (`leaving.rs`, `gotg_ui/leaving.py`); B held closes it. Every hold in the menu is half a second. While it is open danstick is asked to hold that pad back from
 the game (`focus`). A pad that goes away (switched off, a flat battery) gives
 up its seat: danstick keeps it for the pad's return, so the overlay asks for
 it back on the `controller` `removed` event (`departures.rs`), and a menu
 that pad opened closes. A game with nobody seated says "No controllers connected".
 Every session — picker or game — starts with nobody seated; danstick's daemon
 is started `--fresh --follow <pid>` and ends with the session. Seats survive a
-launch because the daemon follows the picker's pid, which the game inherits
-through execvp (`DANSTICK_FOLLOW`): what somebody paired in the picker is what
-they play with, and a daemon from another evening is still forgotten. Enforced
+launch because the daemon follows the picker's pid, and the picker waits on the
+game as its child (`DANSTICK_FOLLOW`, kept only when it names an ancestor):
+what somebody paired in the picker is what they play with, and still have when
+they come back to it, and a daemon from another evening is still forgotten. Enforced
 by `tests/e2e`; the picker's half of the rule is `clones.py` (match the GUID's
 name-CRC, because SDL renames clones) and `keys.py`.
 
@@ -323,8 +325,12 @@ name-CRC, because SDL renames clones) and `keys.py`.
   siblings itself. Over Bluetooth every device's `Phys` is the
   *adapter's* address (the phone's media keys share it with the pad), so
   siblings are matched by `Uniq`, never by `Phys`.
-- The picker `execvp`s into the game: its pid survives the hop, which is why
-  the daemon follows it and the launcher's `--follow $$` is the same pid.
+- The picker spawns the client and waits (`launch.play_and_wait`), so a game
+  can come back to it: the daemon follows the picker's pid, the client's
+  `--follow` is that pid too (`danstick_follow_pid`), and the client leads a
+  process group of its own so the overlay's group kill never reaches the
+  picker. The overlay's Back/Exit/chord says which way out in `GOTG_LEAVE`.
+  `gotg-ui --play` and `gotg play` from Steam or a terminal still exec.
 - **Latency is a thing the tests measure.** `tests/e2e` times a press from
   the source's `write()` to the clone's `read()`: under a frame (16.7 ms),
   against 0.03 ms seen in practice. Seating open used to cost ~108 ms of it;

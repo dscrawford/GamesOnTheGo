@@ -141,7 +141,12 @@ killswitch_start() {
   [[ -z "$attr" ]] || spec="$(saves_states_spec "$attr")"
   [[ -z "$spec" ]] || states=(--states "$spec")
 
+  # A picker waiting on this game (gotg_ui/leaving.py): Back to GOTG is offered,
+  # and the way out taken is said in this file.
+  local -a leave=()
+  [[ "${GOTG_LEAVE:-}" != /* || ! -d "${GOTG_LEAVE%/*}" ]] || leave=(--leave "$GOTG_LEAVE")
+
   "$bin" --pid "$pid" --hold-ms "$hold" ${console[@]+"${console[@]}"} ${picture[@]+"${picture[@]}"} \
-    ${saves[@]+"${saves[@]}"} ${states[@]+"${states[@]}"} &
+    ${saves[@]+"${saves[@]}"} ${states[@]+"${states[@]}"} ${leave[@]+"${leave[@]}"} &
   log "${C_DIM}hold L + R and Select for half a second for the menu; L + R and Start for $((hold / 1000))s stops the game${C_RESET}"
 }

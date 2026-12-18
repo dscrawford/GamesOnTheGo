@@ -65,7 +65,8 @@ def screen_of(
 # on a Steam Controller (buttons.py).
 _GRID_PRESSES = {
     buttons.A: "menu",
-    buttons.B: "quit",
+    # Held, not pressed: leaving.py.
+    buttons.B: "leave",
     buttons.LB: "page-back",
     buttons.RB: "page-forward",
     # The next platform: quicker than the panel when it is the next one wanted.

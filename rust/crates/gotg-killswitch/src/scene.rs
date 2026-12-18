@@ -765,6 +765,12 @@ pub const CLOSE_KEY: &str = "      hold B  close";
 pub const NEWER_DANSTICK: &str = "Reset needs a newer danstick";
 pub const TESTING_KEYS: &str = "hold Select  stop trying";
 pub const EXIT_KEYS: &str = "hold A  exit      hold B  close";
+pub const BACK_KEYS: &str = "hold A  back to GOTG      hold B  close";
+
+/// The way back to a picker waiting on the game, and the way out of it all.
+pub const BACK_ROW: &str = "Back to GOTG";
+pub const EXIT_GAME: &str = "Exit game";
+pub const EXIT_GOTG: &str = "Exit GOTG";
 pub const SAVES_ROW_KEYS: &str = "A  see your saves      hold B  close";
 pub const BROWSE_KEYS: &str = "up / down  choose      A  load this one      B  back";
 pub const LOAD_KEYS: &str = "hold A  load      B  back";
@@ -821,7 +827,10 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         .saves
         .states_row
         .then_some(seats + 1 + usize::from(menu.saves.row));
-    let extra_rows = usize::from(menu.saves.row) + usize::from(menu.saves.states_row);
+    let back = menu.flags & crate::frame::FLAG_BACK != 0;
+    let back_row =
+        back.then_some(seats + 1 + usize::from(menu.saves.row) + usize::from(menu.saves.states_row));
+    let extra_rows = usize::from(menu.saves.row) + usize::from(menu.saves.states_row) + usize::from(back);
     let exit_row = seats + 1 + extra_rows;
     let browse = menu.saves.browse;
     let on_tester = menu.focus as usize == tester_row && !menu.testing && browse.is_none();
@@ -850,6 +859,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         SAVES_ROW_KEYS.to_owned()
     } else if Some(menu.focus as usize) == states_row {
         STATES_ROW_KEYS.to_owned()
+    } else if Some(menu.focus as usize) == back_row {
+        BACK_KEYS.to_owned()
     } else if menu.focus as usize == exit_row {
         EXIT_KEYS.to_owned()
     } else {
@@ -926,10 +937,14 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     {
         build_tester(menu, console, &layout, marker, on_tester, drawing);
     }
-    for (at, (row, label)) in [(saves_row, LOAD_ROW), (states_row, STATES_ROW)]
-        .into_iter()
-        .filter(|(row, _)| row.is_some())
-        .enumerate()
+    for (at, (row, label)) in [
+        (saves_row, LOAD_ROW),
+        (states_row, STATES_ROW),
+        (back_row, BACK_ROW),
+    ]
+    .into_iter()
+    .filter(|(row, _)| row.is_some())
+    .enumerate()
     {
         let size = panel * 0.04;
         let y = top + panel * row_at(at);
@@ -948,11 +963,24 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
             colour: if on { Colour::rgb(theme::TEXT, 1.0) } else { dim },
             align: Align::Centre,
         });
+        // Back is held as Exit is, so it fills the same way.
+        if on && row == back_row && menu.a_fill > 0.0 {
+            let x = cx + text::width(label, size) / 2.0 + size * 0.8;
+            fill_ring(
+                &mut drawing.over,
+                x,
+                y,
+                size * 0.35,
+                menu.a_fill,
+                Colour::rgb(theme::TEXT, 1.0),
+            );
+        }
     }
+    let exit_label = if back { EXIT_GOTG } else { EXIT_GAME };
     let on_exit = menu.focus as usize == exit_row && !menu.testing && browse.is_none();
     let exit_size = panel * 0.045;
     let exit_y = top + panel * EXIT_AT;
-    let exit_w = text::width("Exit game", exit_size);
+    let exit_w = text::width(exit_label, exit_size);
     if on_exit {
         let (w, h) = (exit_w + exit_size * 4.0, exit_size * 1.8);
         drawing
@@ -960,7 +988,7 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
             .rect(cx - w / 2.0, exit_y - h / 2.0, w, h, RED.with_alpha(0.22));
     }
     drawing.labels.push(Label {
-        text: "Exit game".to_owned(),
+        text: exit_label.to_owned(),
         x: cx,
         y: exit_y,
         size: exit_size,
@@ -2228,6 +2256,37 @@ mod tests {
             !texts(&menu(0, 0.0)).iter().any(|t| t == LOAD_ROW),
             "and none without"
         );
+    }
+
+    fn with_back(focus: u32, a_fill: f32) -> Scene<'static> {
+        let mut scene = menu(focus, a_fill);
+        if let Some(frame) = scene.menu.as_mut() {
+            frame.flags = crate::frame::FLAG_BACK;
+        }
+        scene
+    }
+
+    #[test]
+    fn a_picker_waiting_puts_back_to_gotg_above_an_exit_that_says_gotg() {
+        // Three seats: the tester is 3, Back 4, Exit 5.
+        let said = texts(&with_back(4, 0.0));
+        assert!(said.iter().any(|t| t == BACK_ROW), "{said:?}");
+        assert!(said.iter().any(|t| t == BACK_KEYS), "{said:?}");
+        assert!(said.iter().any(|t| t == EXIT_GOTG));
+        assert!(!said.iter().any(|t| t == EXIT_GAME));
+        assert!(texts(&with_back(5, 0.0)).iter().any(|t| t == EXIT_KEYS));
+        let plain = texts(&menu(4, 0.0));
+        assert!(!plain.iter().any(|t| t == BACK_ROW), "no picker, no Back");
+        assert!(plain.iter().any(|t| t == EXIT_GAME));
+    }
+
+    #[test]
+    fn back_held_fills_its_ring() {
+        let mut idle = Drawing::default();
+        build(&with_back(4, 0.0), &mut idle);
+        let mut held = Drawing::default();
+        build(&with_back(4, 0.5), &mut held);
+        assert!(held.over.vertices.len() > idle.over.vertices.len());
     }
 
     #[test]

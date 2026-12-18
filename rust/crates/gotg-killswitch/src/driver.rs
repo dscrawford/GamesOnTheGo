@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::frame::Saying;
 use crate::hover::Target;
+use crate::leaving::Leave;
 use crate::loading::{self, Listing, SaveLine, Session};
 use crate::menu::{Action, Menu, Row, View};
 use crate::states::{self, StateLine};
@@ -71,7 +72,10 @@ pub enum Opening {
 #[derive(Debug, Default)]
 pub struct MenuDriver {
     menu: Option<Menu>,
-    exiting: bool,
+    /// Back or Exit has been taken: which.
+    leaving: Option<Leave>,
+    /// A picker is waiting on the game, so Back to GOTG is offered.
+    offer_back: bool,
     /// This play's session, if `gotg play` made one. See loading.rs.
     session: Option<Session>,
     /// The client listing the saves into the session.
@@ -107,6 +111,11 @@ impl MenuDriver {
         self
     }
 
+    pub fn with_back(mut self, offer: bool) -> Self {
+        self.offer_back = offer;
+        self
+    }
+
     pub fn is_open(&self) -> bool {
         self.menu.is_some()
     }
@@ -127,9 +136,14 @@ impl MenuDriver {
         self.menu.as_ref().map(|open| open.view(now))
     }
 
-    /// Whether the menu's Exit has been taken.
+    /// Whether the menu's Back or Exit has been taken.
     pub fn exiting(&self) -> bool {
-        self.exiting
+        self.leaving.is_some()
+    }
+
+    /// Which of them.
+    pub fn leaving(&self) -> Option<Leave> {
+        self.leaving
     }
 
     /// Whether a save is being loaded.
@@ -139,12 +153,12 @@ impl MenuDriver {
 
     /// Whether the menu has a reason to keep the bar down.
     pub fn wants_bar(&self) -> bool {
-        self.is_open() || self.reloading() || self.exiting
+        self.is_open() || self.reloading() || self.exiting()
     }
 
     /// What the bar says in words, Exit before a load.
     pub fn saying(&self) -> Saying {
-        if self.exiting {
+        if self.exiting() {
             Saying::Saving
         } else if self.reloading() {
             Saying::Loading
@@ -185,6 +199,9 @@ impl MenuDriver {
         }
         if self.can_state(client, saves) {
             opened = opened.with_states();
+        }
+        if self.offer_back {
+            opened = opened.with_back();
         }
         self.menu = Some(opened);
         Opening::Opened(owner)
@@ -228,9 +245,13 @@ impl MenuDriver {
                 self.menu = None;
                 Some(Step::Close { owner })
             }
-            Action::Exit => {
+            Action::Exit | Action::Back => {
                 self.menu = None;
-                self.exiting = true;
+                self.leaving = Some(if action == Action::Back {
+                    Leave::Back
+                } else {
+                    Leave::Exit
+                });
                 Some(Step::Exit { owner })
             }
             Action::Rebind(player) => {
@@ -474,6 +495,39 @@ mod tests {
         assert!(!driver.is_open());
         assert!(driver.exiting() && driver.wants_bar());
         assert_eq!(driver.saying(), Saying::Saving);
+        assert_eq!(driver.leaving(), Some(Leave::Exit));
+    }
+
+    #[test]
+    fn back_leaves_as_exit_does_and_says_which() {
+        let mut driver = opened(1);
+        assert_eq!(
+            driver.apply(Action::Back, 1, "", "", 0.0),
+            Some(Step::Exit { owner: 1 })
+        );
+        assert!(driver.exiting() && driver.wants_bar());
+        assert_eq!(
+            driver.saying(),
+            Saying::Saving,
+            "the saves go up on this way out too"
+        );
+        assert_eq!(driver.leaving(), Some(Leave::Back));
+    }
+
+    #[test]
+    fn back_is_offered_only_where_a_picker_waits() {
+        let rows = || {
+            vec![Row {
+                icon: Some(0),
+                off: false,
+            }]
+        };
+        let mut plain = MenuDriver::new(None);
+        plain.open(Some(1), &BTreeSet::new(), rows, "", "");
+        assert!(!plain.view(0.0).is_some_and(|v| v.back_row));
+        let mut waiting = MenuDriver::new(None).with_back(true);
+        waiting.open(Some(1), &BTreeSet::new(), rows, "", "");
+        assert!(waiting.view(0.0).is_some_and(|v| v.back_row));
     }
 
     #[test]

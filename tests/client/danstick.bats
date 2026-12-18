@@ -205,6 +205,34 @@ EOF
   [ "$(grep -c "^ensure-daemon --follow $game\$" "$DANSTICK_LOG")" -eq 1 ]
 }
 
+@test "a picker waiting on the launch keeps the daemon on its pid" {
+  # The picker spawns the client and waits: the seats are the picker's, and
+  # outlive the game. $PPID is this test's shell's parent, an ancestor.
+  DANSTICK_FOLLOW="$PPID" run danstick_ensure
+  [ "$status" -eq 0 ]
+  grep -q "danstick ensure-daemon --fresh --follow $PPID\$" "$DANSTICK_LOG"
+}
+
+@test "a DANSTICK_FOLLOW that is no ancestor is from another evening" {
+  sleep 5 &
+  local stranger=$!
+  DANSTICK_FOLLOW="$stranger" run danstick_ensure
+  kill "$stranger"
+  [ "$status" -eq 0 ]
+  ! grep -q "follow $stranger" "$DANSTICK_LOG"
+  grep -q "danstick ensure-daemon --fresh --follow [0-9]" "$DANSTICK_LOG"
+}
+
+@test "the keeper starts a daemon that has gone on the waiting picker's pid" {
+  keeper_daemon "no daemon running" "daemon is current"
+  sleep 1.2 &
+  local game=$!
+  DANSTICK_FOLLOW="$PPID" GOTG_DANSTICK_KEEPER_INTERVAL=0.2 danstick_keeper_start "$game"
+  wait "$game"
+  sleep 0.6
+  [ "$(grep -c "^ensure-daemon --follow $PPID\$" "$DANSTICK_LOG")" -eq 1 ]
+}
+
 @test "the keeper leaves a daemon running older code alone" {
   # That is a sync's business; swapping the daemon mid-level would drop the
   # clones the game is using.

@@ -63,11 +63,13 @@ danstick_ensure() {
   # replaces a daemon on other slots, and the seats go with it.
   export DANSTICK_SLOTS="${DANSTICK_SLOTS:-fixed}"
   # Which session this daemon is, for the gate that runs next: seats taken in
-  # the picker a moment ago belong to this launch -- the picker's pid is this
-  # shell's, through the execvp -- and seats a daemon has held since yesterday
-  # do not.
-  export DANSTICK_FOLLOW="$$"
-  if ! said="$("$(danstick_bin)" ensure-daemon --fresh --follow "$$" 2>&1)"; then
+  # the picker a moment ago belong to this launch -- the picker waits on this
+  # shell, so its pid is the session's -- and seats a daemon has held since
+  # yesterday do not.
+  local follow
+  follow="$(danstick_follow_pid)"
+  export DANSTICK_FOLLOW="$follow"
+  if ! said="$("$(danstick_bin)" ensure-daemon --fresh --follow "$follow" 2>&1)"; then
     warn "danstick has no current daemon; controllers will be whatever SDL finds"
     rm -f "$marker"
     # Not latched: this failure is worth asking about again. The latch used
@@ -90,6 +92,27 @@ danstick_ensure() {
     rm -f "$marker"
   fi
   export DANSTICK_SKIP_DAEMON_CHECK=1
+}
+
+# The pid the daemon follows: the picker's when a picker is waiting on this
+# launch (its DANSTICK_FOLLOW, and one of this shell's ancestors), so the
+# seats outlive the game; else this shell's, which the emulator becomes. A
+# DANSTICK_FOLLOW that is no ancestor is from another evening.
+danstick_follow_pid() {
+  local want="${DANSTICK_FOLLOW:-}" pid="$$" stat rest
+  if [[ "$want" =~ ^[0-9]+$ ]] && ((want > 1)); then
+    while ((pid > 1)); do
+      [[ "$pid" != "$want" ]] || {
+        printf '%s' "$want"
+        return 0
+      }
+      stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || break
+      # The name may hold spaces and parentheses; what follows its last ")" does not.
+      rest="${stat##*) }"
+      read -r _ pid _ <<<"$rest"
+    done
+  fi
+  printf '%s' "$$"
 }
 
 # ensure-daemon returns once the daemon is *running*, which is before it has
@@ -129,9 +152,11 @@ danstick_wait_published() {
 # ensure-daemon --check exits 1 for both, so the reason is read off what it
 # prints rather than off its status.
 danstick_keeper_start() {
-  local pid="$1"
+  local pid="$1" follow
   [[ "${GOTG_DANSTICK_KEEPER:-1}" != "0" ]] || return 0
   command -v "$(danstick_bin)" >/dev/null 2>&1 || return 0
+  follow="$(danstick_follow_pid)"
+  [[ "$follow" != "$$" ]] || follow="$pid"
   (
     interval="${GOTG_DANSTICK_KEEPER_INTERVAL:-5}"
     while kill -0 "$pid" 2>/dev/null; do
@@ -139,9 +164,9 @@ danstick_keeper_start() {
       kill -0 "$pid" 2>/dev/null || break
       said="$("$(danstick_bin)" ensure-daemon --check 2>&1)" && continue
       [[ "$said" == *"no daemon running"* ]] || continue
-      # Following the game, and not fresh: the seats it had are the ones
-      # the level is being played with.
-      if "$(danstick_bin)" ensure-daemon --follow "$pid" >/dev/null 2>&1; then
+      # Following the game -- or the picker waiting on it -- and not fresh:
+      # the seats it had are the ones the level is being played with.
+      if "$(danstick_bin)" ensure-daemon --follow "$follow" >/dev/null 2>&1; then
         warn "danstick had stopped; started it again"
       else
         warn "danstick stopped and would not start again"
