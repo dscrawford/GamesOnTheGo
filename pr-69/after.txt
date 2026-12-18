@@ -1,0 +1,3 @@
+$ bats tests/stream-host  # entrypoint stub = ensure-groups; node3's event0, event1, mice in place
+ok 24 node3's nodes are gone before Wolf's cont-init stats them, not while
+# 32 of 32 tests ok

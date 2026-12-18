@@ -1,0 +1,8 @@
+$ bats tests/stream-host  # entrypoint stub = ensure-groups; node3's event0, event1, mice in place
+not ok 24 node3's nodes are gone before Wolf's cont-init stats them, not while
+#   `[ "$status" -eq 0 ]' failed
+# gotg-stream-host nodes: publishing exactly this container's uinput devices into $T/input
+# gotg-stream-host nodes: remove $T/input/event0: not this pod's
+# gotg-stream-host nodes: remove $T/input/event1: not this pod's
+# gotg-stream-host nodes: remove $T/input/mice: not this pod's
+# stat: cannot statx '$T/input/event0': No such file or directory
