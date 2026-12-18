@@ -1,0 +1,8 @@
+$ gotg admin art warm --verbose
+  1/6 3ds/eur.35_classic_games: art
+  2/6 3ds/eur.mario_and_luigi_dream_team_bros_rev1: art
+  3/6 gb/usa.a_mazing_tater: art
+  4/6 gb/usa.chessmaster: art
+  5/6 nds/usa.new_super_mario_bros: art
+  6/6 nds/usa.nobody_has_this_game: miss
+{"catalog": 6, "known": 0, "art": 5, "misses": 1, "deferred": 0, "errors": 0}

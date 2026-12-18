@@ -1,0 +1,2 @@
+$ gotg admin art warm --verbose
+{"catalog": 6, "known": 0, "art": 0, "misses": 0, "deferred": 6, "errors": 0}

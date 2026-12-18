@@ -1,0 +1,8 @@
+$ gotg admin art warm --verbose
+  1/6 3ds/eur.35_classic_games: deferred (steamgriddb: http 503; libretro: libretro unreachable: HTTP Error 404: Not Found; GitHub: <urlopen error [Errno 111] Connection refused>)
+  2/6 3ds/eur.mario_and_luigi_dream_team_bros_rev1: deferred (steamgriddb: http 503; libretro: libretro unreachable: HTTP Error 404: Not Found; GitHub: <urlopen error [Errno 111] Connection refused>)
+  3/6 gb/usa.a_mazing_tater: deferred (steamgriddb: http 503; libretro: libretro unreachable: HTTP Error 404: Not Found; GitHub: <urlopen error [Errno 111] Connection refused>)
+  4/6 gb/usa.chessmaster: deferred (steamgriddb: http 503; libretro: libretro unreachable: HTTP Error 404: Not Found; GitHub: <urlopen error [Errno 111] Connection refused>)
+  5/6 nds/usa.new_super_mario_bros: deferred (steamgriddb: http 503; libretro: libretro unreachable: HTTP Error 404: Not Found; GitHub: <urlopen error [Errno 111] Connection refused>)
+  6/6 nds/usa.nobody_has_this_game: deferred (steamgriddb: http 503; libretro: libretro unreachable: HTTP Error 404: Not Found; GitHub: <urlopen error [Errno 111] Connection refused>)
+{"catalog": 6, "known": 0, "art": 0, "misses": 0, "deferred": 6, "errors": 0}
