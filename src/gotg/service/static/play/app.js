@@ -280,6 +280,21 @@
   }
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) autoFullscreen = false; });
 
+  // --- A controller in hand ------------------------------------------------------
+  // The on-screen buttons only cover the game while somebody plays on a pad, so a
+  // class hides them (app.css) and the player's own Virtual Gamepad setting is
+  // left alone: they come back when the last pad goes. Browsers report a pad only
+  // after one of its buttons is pressed, so that press is what hides them.
+  function followPads() {
+    const fit = () => {
+      const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+      document.body.classList.toggle("pad-in-hand", pads.some((pad) => pad && pad.connected));
+    };
+    window.addEventListener("gamepadconnected", fit);
+    window.addEventListener("gamepaddisconnected", fit);
+    fit();
+  }
+
   // Tab hidden (switching away, phone locking): the core is still alive, so ask
   // it to write the battery file now; its saveSaveFiles event queues the bytes.
   function pushOnExit() {
@@ -340,5 +355,6 @@
   window.addEventListener("beforeunload", () => { exiting = true; });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") pushOnExit(); });
   window.addEventListener("pagehide", pushOnExit);
+  followPads();
   run();
 })();

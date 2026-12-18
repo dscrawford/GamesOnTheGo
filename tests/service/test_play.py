@@ -255,3 +255,13 @@ def test_player_names_the_control_scheme_and_follows_a_phone_turned_sideways():
     assert "@media (orientation: landscape) and (pointer: coarse)" in play_page.STYLE
     assert "body.playing #game" in play_page.STYLE
     assert 'requestFullscreen({ navigationUI: "hide" })' in script
+
+
+def test_a_connected_pad_hides_the_on_screen_buttons_without_turning_them_off():
+    script = (Path(play_page.__file__).parent / "static/play/app.js").read_text()
+    assert 'window.addEventListener("gamepadconnected", fit)' in script
+    assert 'window.addEventListener("gamepaddisconnected", fit)' in script
+    assert 'classList.toggle("pad-in-hand"' in script and "followPads();" in script
+    # Hidden by a class, never through the setting, so they come back when the pad goes.
+    assert "changeSettingOption" not in script and "toggleVirtualGamepad" not in script
+    assert "body.pad-in-hand .ejs_virtualGamepad_parent { display: none !important; }" in play_page.STYLE
