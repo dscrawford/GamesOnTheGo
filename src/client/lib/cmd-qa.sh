@@ -375,7 +375,7 @@ qa_where() {
 # --rerun re-enters the loop with a recorded argument list.
 _qa_parse_args() {
   QA_WANT="" QA_VARIANT="" QA_DURATION=60 QA_BOOT_WAIT=15 QA_BLESS="" QA_MACHINE="desktop"
-  QA_OVERLAY_AT="" QA_SPEC="" QA_HELP=""
+  QA_OVERLAY_AT="" QA_SPEC="" QA_HELP="" QA_GRADE=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -h | --help)
@@ -390,6 +390,8 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
 
     --spec F       the launch spec a library's game carries, instead of an
                    id: its environment as Nix built it (docs/nix-games.md)
+    --grade R      grade the run R again from what it recorded, without
+                   running anything: after the grader changed
     --rerun R      run the run R again -- a directory name under
                    ~/.local/state/gotg/qa/runs, or `latest`. Flags after it
                    still win, so a rerun can be longer than the original.
@@ -415,6 +417,7 @@ EOF
       --bless) QA_BLESS=1; shift ;;
       --machine) QA_MACHINE="${2:-}"; shift 2 ;;
       --overlay-at) QA_OVERLAY_AT="${2:-}"; shift 2 ;;
+      --grade) QA_GRADE="${2:-latest}"; shift 2 ;;
       # A game as its Nix output runs it: the spec a library's game carries
       # (cmd-launch.sh), checked now, before anything is built or fetched.
       --spec)
@@ -736,9 +739,27 @@ _qa_report() {
   fi
 }
 
+# A recorded run graded again with this grader, as it was timed: nothing is
+# launched, only the captures are read. $1 the run directory.
+_qa_regrade() {
+  local rundir="$1" rec="$1/run.json"
+  [[ -f "$rec" && -f "$rundir/video.mkv" ]] || die "$rundir has no run.json or video.mkv to grade"
+  qa_tools_ensure
+  QA_ID="$(jq -r '.id' "$rec")"
+  QA_MACHINE="$(jq -r '.machine // "desktop"' "$rec")"
+  QA_DURATION="$(jq -r '.duration' "$rec")"
+  QA_BOOT_WAIT="$(jq -r '.boot_wait' "$rec")"
+  [[ "$QA_DURATION" =~ ^[0-9]+$ && "$QA_BOOT_WAIT" =~ ^[0-9]+$ ]] || die "$rec has no usable timings"
+  _qa_report "$rundir"
+}
+
 cmd_qa() {
   _qa_parse_args "$@"
   [[ -z "$QA_HELP" ]] || return 0
+  if [[ -n "$QA_GRADE" ]]; then
+    _qa_regrade "$(qa_run_dir "$QA_GRADE")"
+    return
+  fi
   _qa_check_args
 
   # The real machine, if there is one and it answers. Everything after this

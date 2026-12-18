@@ -119,37 +119,38 @@ qa_phash() {
   awk '{print $1}' <<<"$out"
 }
 
-# Whether the overlay's bar is in `after` and was not in `before`: a JSON
-# object with `pass`.
-#
-# Read where gotg-killswitch draws it (scene.rs: the bar is 8.5% of the
-# screen's height, at least 48 px; while the chord is held it is one card at
-# the top centre, `exit_width` = 1.6 bars wide, with the exit ring in it) as
-# one signature: that card mostly near-black with red in it -- the ring and
-# its X, part way closed while the virtual pad holds the chord. It has to be
-# there once the chord is held and not before, so a game whose top edge is
-# dark, or red, cannot pass on its own; comparing the red *gained* instead
-# failed on a stand-in game that was red all over. What it cannot tell apart:
-# a game's own dark patch with a red HUD element that appears exactly between
-# the two frames sampled. The overlay log says which process drew, for a run
-# where that matters.
+# What the overlay's exit card changes in a frame, read where gotg-killswitch
+# draws it (scene.rs: the bar is 8.5% of the screen's height, at least 48 px;
+# while the chord is held it is one card at the top centre, `exit_width` = 1.6
+# bars wide, with a red ring in it): for the card's rectangle and the same
+# rectangle beside it on either side, the share of red pixels and the mean
+# green -- the channel the ring has none of, so the card's dimming is read
+# without the ring brightening it.
 qa_overlay_signature() {
-  local frame="$1" size w h bar card
+  local frame="$1" size w h bar card_w card_h x
   size="$(magick identify -format '%w %h' "$frame" 2>/dev/null)" || {
-    printf '{"present": false}\n'
+    printf '{"read": false}\n'
     return 0
   }
   read -r w h <<<"$size"
   bar=$(((h * 85 + 500) / 1000))
   ((bar >= 48)) || bar=48
   # The card's straight part: its rounded lower corners are the game's.
-  local card_w=$((bar * 16 / 10 - 4)) card_h=$((bar * 3 / 4))
-  card="${card_w}x${card_h}+$((w / 2 - card_w / 2))+0"
-  local red card_dark
-  red="$(qa_region_mean "$frame" "$card" '(r>0.55)*(g<0.35)*(b<0.35)')"
-  card_dark="$(qa_region_mean "$frame" "$card" 'max(r,max(g,b))<0.3')"
-  jq -n --argjson red "${red:-0}" --argjson card_dark "${card_dark:-0}" \
-    '{present: ($red >= 0.02 and $card_dark >= 0.5), ring_red: $red, card_dark: $card_dark}'
+  card_w=$((bar * 16 / 10 - 4)) card_h=$((bar * 3 / 4))
+  x=$((w / 2 - card_w / 2))
+  local name at red green out='{"read": true}'
+  for name in card left right; do
+    case "$name" in
+      card) at=$x ;;
+      left) at=$((x - card_w * 3 / 2)) ;;
+      right) at=$((x + card_w * 3 / 2)) ;;
+    esac
+    red="$(qa_region_mean "$frame" "${card_w}x${card_h}+${at}+0" '(r>0.55)*(g<0.35)*(b<0.35)')"
+    green="$(qa_region_mean "$frame" "${card_w}x${card_h}+${at}+0" 'g')"
+    out="$(jq -c --arg n "$name" --argjson red "${red:-0}" --argjson green "${green:-0}" \
+      '. + {($n): {red: $red, green: $green}}' <<<"$out")"
+  done
+  printf '%s\n' "$out"
 }
 
 # The mean of an fx expression over one crop of a frame; empty if it cannot
@@ -158,10 +159,28 @@ qa_region_mean() {
   magick "$1" -crop "$2" +repage -fx "$3" -format '%[fx:mean]' info: 2>/dev/null
 }
 
-# Two signatures, before and after, to a verdict.
+# Two signatures, before the chord and while it is held, to a verdict. The
+# card in a real capture is translucent -- the game shows through, so nothing
+# about it is dark in absolute terms -- and the game moves between the two
+# frames. So what is graded is change, against the change beside it:
+#
+#   ring    red gained in the card's rectangle, at least GOTG_QA_RING_MIN
+#           more than in either neighbour (a game turning red does it
+#           everywhere)
+#   dimmed  the card's green fell by at least GOTG_QA_DIM_MIN more than its
+#           neighbours' did on average (the scene brightening or darkening as
+#           a whole cancels out)
+#
+# A game already red where the card goes cannot gain red there, and fails.
 qa_overlay_judge() {
   jq -n --argjson before "$1" --argjson after "$2" \
-    '{pass: ($after.present and ($before.present | not)), before: $before, after: $after}'
+    --argjson ring_min "${GOTG_QA_RING_MIN:-0.02}" --argjson dim_min "${GOTG_QA_DIM_MIN:-0.02}" '
+    def gained($k): ($after[$k].red // 0) - ($before[$k].red // 0);
+    def fell($k): ($before[$k].green // 0) - ($after[$k].green // 0);
+    ((gained("card") - ([gained("left"), gained("right")] | max)) * 1000 | round / 1000) as $ring |
+    ((fell("card") - ((fell("left") + fell("right")) / 2)) * 1000 | round / 1000) as $dim |
+    {pass: (($before.read // false) and ($after.read // false) and $ring >= $ring_min and $dim >= $dim_min),
+     ring: $ring, dimmed: $dim, before: $before, after: $after}'
 }
 
 # The overlay axis of a run that asked for it (`gotg qa --overlay-at N`): the
