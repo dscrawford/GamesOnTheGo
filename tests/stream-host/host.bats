@@ -25,6 +25,10 @@ setup() {
   # Wolf's display, and a cage that notes how it was run and runs its client.
   export WAYLAND_DISPLAY=wayland-1 GOTG_STREAM_CAGE="$T/cage" CAGE_OUT="$T/cage.out"
   python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/wayland-1"
+  # The game app's gamescope, the stub in nix/checks/stream-host.nix.
+  export GAMESCOPE_OUT="$T/gamescope" GOTG_STREAM_WATCH=0.1
+  # Never the real /run: the GPU step works in the test's own dirs.
+  export GOTG_GPU_DIR="$T/gpu" GOTG_OPENGL_DRIVER="$T/no-driver"
   cat >"$T/cage" <<EOF
 #!$BASH
 echo "WLR_RENDERER=\$WLR_RENDERER ARGS=\$*" >"\$CAGE_OUT"
@@ -296,9 +300,10 @@ import sys, tomllib
 cfg = tomllib.load(open(sys.argv[1], "rb"))
 (profile,) = cfg["profiles"]
 assert profile["id"] == "moonlight-profile-id"
-(app,) = profile["apps"]
-assert app["title"] == "GOTG" and app["start_virtual_compositor"] and app["start_audio_server"]
-assert app["runner"] == {"type": "process", "run_cmd": "/nix/var/gotg/hosts/alice/bin/gotg-stream-host session"}
+picker, game = profile["apps"]
+for app, title, command in ((picker, "GOTG", "session"), (game, "GOTG game", "game")):
+    assert app["title"] == title and app["start_virtual_compositor"] and app["start_audio_server"]
+    assert app["runner"] == {"type": "process", "run_cmd": f"/nix/var/gotg/hosts/alice/bin/gotg-stream-host {command}"}
 assert cfg["hostname"] == "GOTG alice" and cfg["config_version"] == 7 and cfg["uuid"]
 assert cfg["gstreamer"]["video"]["defaults"]["nvcodec"], "the encoder pipelines came along"
 EOF
@@ -317,7 +322,7 @@ EOF
   stub serverinfo 50989
   wait_for POST /stream/hosts
   [ "$(requests POST /stream/hosts | head -1 | jq -c '.body | fromjson')" = \
-    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2,"gate":51289}' ]
+    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2,"gate":51289,"protocol":1,"platforms":["n64","3ds"],"busy":""}' ]
   [ "$(requests POST /stream/hosts | head -1 | jq -r .auth)" = "Bearer gotg_host-token" ]
 }
 
@@ -540,4 +545,230 @@ EOF
   host bridge
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"no GOTG_STREAM_ADDRESS"* ]]
+}
+
+# --- "GOTG game": one requested game in gamescope (docs/streaming-per-game.md §9) ---
+
+ZELDA='{"id":"00000000000000aa","game":"n64/usa.zelda","variant":"hd","version":"1.1","state":"claimed"}'
+
+states() { requests POST /stream/requests/00000000000000aa | jq -c '.body | fromjson | [.state, .reason]'; }
+
+@test "the Wolf config of a pod from before the game app gains it once, and keeps what Wolf wrote" {
+  mkdir -p "$T/wolf/cfg"
+  printf 'paired_clients = []\n\n[[profiles]]\nid = "moonlight-profile-id"\n\n[[profiles.apps]]\ntitle = "GOTG"\n\n[gstreamer]\nx = 1\n' \
+    >"$T/wolf/cfg/config.toml"
+  host wolf-config "$T/wolf"
+  host wolf-config "$T/wolf"
+  [ "$status" -eq 0 ]
+  python3 - "$T/wolf/cfg/config.toml" <<'PY'
+import sys, tomllib
+cfg = tomllib.load(open(sys.argv[1], "rb"))
+(profile,) = cfg["profiles"]
+assert [a["title"] for a in profile["apps"]] == ["GOTG", "GOTG game"], profile
+assert profile["apps"][1]["runner"]["run_cmd"].endswith("gotg-stream-host game")
+assert cfg["gstreamer"] == {"x": 1}
+PY
+}
+
+@test "a game app started from Moonlight's own list says so on the stream, and mints no token" {
+  service
+  SDL_VIDEODRIVER=dummy GOTG_STREAM_NOTICE_SECONDS=0 host game
+  [ "$status" -eq 0 ]
+  [ -n "$(requests POST /stream/requests/claim)" ]
+  [ "$(requests POST /stream/requests/claim | jq -c '.body | fromjson')" = '{"host":"cluster"}' ]
+  grep -q '^ARGS=.* -- .*/python3 -I .*notice.py Pick a game on your device$' "$GAMESCOPE_OUT"
+  [ -z "$(requests POST /stream/sessions)" ]
+}
+
+@test "a claimed game plays in gamescope at the stream's size, with its variant and version" {
+  STUB_REQUEST="$ZELDA" service
+  GAMESCOPE_WIDTH=1920 GAMESCOPE_HEIGHT=1080 GAMESCOPE_REFRESH=60 SESSION_RUNS_PICKER=1 DISPLAY=:9 host game
+  [ "$status" -eq 0 ]
+  grep -q "^ARGS=--backend wayland -W 1920 -H 1080 -w 1920 -h 1080 -r 60 -f -- .*/gotg-stream-host game-play$" "$GAMESCOPE_OUT"
+  # Its X11 is gamescope's own Xwayland, not anything the app inherited.
+  ! grep -q "^DISPLAY=" "$GAMESCOPE_OUT"
+  grep -q "^play n64/usa.zelda hd --version 1.1 HOME=$GOTG_STREAM_HOME " "$GOTG_CALLS"
+  grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
+  [ "$(states | head -1)" = '["playing",""]' ]
+  wait_for DELETE /stream/sessions/alice-stream-000000
+  [ "$(states | tail -1)" = '["ended",""]' ]
+  # gotg play pushed its own saves on the way out.
+  ! grep -q "^saves" "$GOTG_CALLS"
+}
+
+@test "a game killed with Wolf's group gets its saves pushed with the session's token, then the token goes" {
+  STUB_REQUEST="$ZELDA" service
+  SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" game 2>/dev/null &
+  local pid=$!
+  for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
+  [ "$(cat "$XDG_RUNTIME_DIR/gotg-stream-host/busy")" = "streaming n64/usa.zelda" ]
+  kill -KILL -- "-$pid"
+  wait_for DELETE /stream/sessions/alice-stream-000000
+  grep -Eq '^saves saves push n64/usa.zelda hd config=\{"url":"http://127.0.0.1:[0-9]+","token":"gotg_session-token"\}$' "$GOTG_CALLS"
+  [ "$(states | tail -1)" = '["ended","the stream closed"]' ]
+  [ ! -e "$XDG_RUNTIME_DIR/gotg-stream-host/busy" ]
+  [ -z "$(find "$XDG_RUNTIME_DIR/gotg-stream-host" -name 'alice-stream-*')" ]
+}
+
+@test "a game that fails ends its request with the reason" {
+  STUB_REQUEST="$ZELDA" service
+  SESSION_RUNS_PICKER=1 PLAY_EXIT=3 host game
+  wait_for DELETE /stream/sessions/
+  [ "$(states | tail -1)" = '["ended","the game exited with status 3"]' ]
+}
+
+@test "a request this host cannot start is refused with the reason, and no token is minted" {
+  STUB_REQUEST='{"id":"00000000000000aa","game":"../../etc","state":"claimed"}' service
+  host game
+  [ "$status" -ne 0 ]
+  [ "$(states)" = '["refused","not a game: ../../etc"]' ]
+  [ -z "$(requests POST /stream/sessions)" ]
+}
+
+@test "a game whose session never started is refused, and the watcher pushes nothing" {
+  STUB_REQUEST="$ZELDA" service
+  GOTG_REFRESH_FAILS=1 host game
+  [ "$status" -ne 0 ]
+  [ "$(states)" = '["refused","no catalog could be fetched (see '"$GOTG_STREAM_HOME"'/.local/state/gotg/catalog-update.log)"]' ]
+  wait_for DELETE /stream/sessions/alice-stream-000000
+  ! grep -q "^saves" "$GOTG_CALLS"
+  [ "$(states | wc -l)" -eq 1 ]
+}
+
+@test "the heartbeat says what this host streams while a game plays" {
+  service
+  export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2 GOTG_STREAM_PLATFORMS="n64  gamecube"
+  mkdir -p "$XDG_RUNTIME_DIR/gotg-stream-host"
+  echo "streaming n64/usa.zelda" >"$XDG_RUNTIME_DIR/gotg-stream-host/busy"
+  stub serverinfo 52989
+  "$GOTG_STREAM_HOST_BIN" beat 2>/dev/null &
+  PIDS+=($!)
+  wait_for POST /stream/hosts
+  [ "$(requests POST /stream/hosts | head -1 | jq -c '.body | fromjson | [.platforms, .busy]')" = \
+    '[["n64","gamecube"],"streaming n64/usa.zelda"]' ]
+}
+
+@test "the inbox's PIN pairs the Moonlight waiting on Wolf, and an install is refused" {
+  echo '{"pair":[{"pin":"4321","client":"deck"}],"install":[{"id":"00000000000000bb"}]}' >"$T/inbox"
+  STUB_INBOX="$T/inbox" service
+  STUB_PENDING='[{"pair_secret":"abc123","client_ip":"192.168.0.40"}]' stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  export GOTG_STREAM_SLOT=6 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
+  stub serverinfo 53989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for POST /api/v1/pair/client
+  [ "$(requests POST /api/v1/pair/client | jq -c '.body | fromjson')" = '{"pair_secret":"abc123","pin":"4321"}' ]
+  [ "$(requests GET /stream/hosts/cluster/inbox | head -1 | jq -r .path)" = "/stream/hosts/cluster/inbox?wait=25" ]
+  wait_for POST /stream/requests/00000000000000bb
+  [ "$(requests POST /stream/requests/00000000000000bb | jq -c '.body | fromjson')" = \
+    '{"state":"refused","reason":"cluster does not install games"}' ]
+  ! grep -q 4321 "$T/beat.log"
+}
+
+# --- the GPU: /run/opengl-driver as node3's CDI mounts it, or built ----------
+
+# nvidia_tree <dir>: the NVIDIA half of a NixOS node's /run/opengl-driver.
+nvidia_tree() {
+  mkdir -p "$1/lib/gbm" "$1/share/glvnd/egl_vendor.d" "$1/share/vulkan/icd.d" "$1/share/egl/egl_external_platform.d"
+  touch "$1/lib/libEGL_nvidia.so.0" "$1/lib/libGLX_nvidia.so.0" "$1/lib/libnvidia-egl-wayland.so.1"
+  echo '{}' >"$1/share/glvnd/egl_vendor.d/10_nvidia.json"
+  echo '{}' >"$1/share/glvnd/egl_vendor.d/50_mesa.json"
+  echo '{}' >"$1/share/vulkan/icd.d/lvp_icd.x86_64.json"
+  echo '{}' >"$1/share/egl/egl_external_platform.d/10_nvidia_wayland.json"
+}
+
+@test "gpu uses node3's read-only /run/opengl-driver as it is, and adds only the Vulkan ICD it lacks" {
+  # On node3 CDI mounts the node's own tree there read-only; rm'ing in it
+  # failed file by file and left the game no GPU.
+  nvidia_tree "$T/ro"
+  local before
+  before="$(find "$T/ro" | sort)"
+  chmod -R a-w "$T/ro"
+  GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  chmod -R u+w "$T/ro"
+  [ "$status" -eq 0 ]
+  [ "$(find "$T/ro" | sort)" = "$before" ]
+  [[ "$stderr" == *"$T/ro: the node's NVIDIA userspace, used as mounted"* ]]
+  [[ "$stderr" == *"Vulkan ICD: $T/gpu/nvidia_icd.json"* ]]
+  [ "$(jq -r .ICD.library_path "$T/gpu/nvidia_icd.json")" = "$T/ro/lib/libGLX_nvidia.so.0" ]
+  [ "$(cat "$T/gpu/env")" = "VK_DRIVER_FILES=$T/gpu/nvidia_icd.json
+VK_ICD_FILENAMES=$T/gpu/nvidia_icd.json" ]
+}
+
+@test "gpu says which Vulkan ICD a mounted tree has, and then adds nothing" {
+  nvidia_tree "$T/ro"
+  echo '{}' >"$T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"
+  GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Vulkan ICD: $T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"* ]]
+  [ ! -s "$T/gpu/env" ]
+}
+
+@test "with no tree mounted, gpu builds one of its own from the driver CDI mounted, and names it by env" {
+  local root="$T/store/0123456789abcdfghijklmnpqrsvwxyz-nvidia-x11-580.196.07"
+  mkdir -p "$root/lib"
+  touch "$root/lib/libGLX_nvidia.so.0" "$root/lib/libEGL_nvidia.so.0" "$root/lib/libnvidia-allocator.so.1" \
+    "$root/lib/libcuda.so.1"
+  printf '1 0 0:1 / %s ro - ext4 /dev/x ro\n' "$root/lib/libGLX_nvidia.so.0" "$root/lib/libEGL_nvidia.so.0" >"$T/mountinfo"
+  host gpu
+  [ "$status" -eq 0 ]
+  local d="$T/gpu/opengl-driver"
+  [ "$(readlink "$d/lib/libcuda.so.1")" = "$root/lib/libcuda.so.1" ]
+  [ "$(readlink "$d/lib/gbm/nvidia-drm_gbm.so")" = "$d/lib/libnvidia-allocator.so.1" ]
+  [ -e "$d/lib/libnvidia-egl-wayland.so.1" ] && [ -e "$d/lib/libnvidia-egl-gbm.so.1" ]
+  [ "$(jq -r .ICD.library_path "$d/share/glvnd/egl_vendor.d/10_nvidia.json")" = "$d/lib/libEGL_nvidia.so.0" ]
+  [ "$(jq -r .ICD.library_path "$T/gpu/nvidia_icd.json")" = "$d/lib/libGLX_nvidia.so.0" ]
+  [ "$(jq -r .ICD.library_path "$T/gpu/egl_external_platform.d/10_nvidia_wayland.json")" = \
+    "$d/lib/libnvidia-egl-wayland.so.1" ]
+  grep -qx "LD_LIBRARY_PATH=$d/lib" "$T/gpu/env"
+  grep -qx "__EGL_VENDOR_LIBRARY_DIRS=$d/share/glvnd/egl_vendor.d" "$T/gpu/env"
+  grep -qx "GBM_BACKENDS_PATH=$d/lib/gbm" "$T/gpu/env"
+  grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$T/gpu/egl_external_platform.d" "$T/gpu/env"
+}
+
+@test "gpu with no NVIDIA userspace anywhere builds nothing, and Wolf still starts" {
+  host gpu
+  [ "$status" -eq 0 ] && [ ! -e "$T/gpu/opengl-driver" ] && [ ! -s "$T/gpu/env" ]
+}
+
+@test "the game's gamescope gets what gpu wrote, and nothing that is not a variable" {
+  STUB_REQUEST="$ZELDA" service
+  mkdir -p "$T/gpu"
+  printf 'VK_DRIVER_FILES=%s\nnot a line\n' "$T/gpu/nvidia_icd.json" >"$T/gpu/env"
+  SESSION_RUNS_PICKER=1 host game
+  [ "$status" -eq 0 ]
+  grep -qx "VK_DRIVER_FILES=$T/gpu/nvidia_icd.json" "$GAMESCOPE_OUT"
+}
+
+# --- a session its client left -------------------------------------------------
+
+@test "a session whose client left is ended after the grace, not kept for good" {
+  printf 'event: wolf::core::events::PauseStreamEvent\ndata: {"session_id":18446744073709551557}\n\n' >"$T/events"
+  STUB_EVENTS="$T/events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  GOTG_STREAM_END_AFTER=0.3 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  PIDS+=($!)
+  wait_for POST /api/v1/sessions/stop
+  [ "$(requests POST /api/v1/sessions/stop | head -1 | jq -r .body)" = '{"session_id":"18446744073709551557"}' ]
+  grep -q "session 18446744073709551557: its client left; ending it in 0.3s" "$T/inputs.log"
+}
+
+@test "a client that comes back within the grace keeps its session" {
+  printf 'event: wolf::core::events::PauseStreamEvent\ndata: {"session_id":8}\n\nevent: wolf::core::events::ResumeStreamEvent\ndata: {"session_id":8}\n\n' \
+    >"$T/events"
+  STUB_EVENTS="$T/events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  GOTG_STREAM_END_AFTER=0.5 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  PIDS+=($!)
+  sleep 2
+  grep -q "session 8: its client came back" "$T/inputs.log"
+  [ -z "$(requests POST /api/v1/sessions/stop)" ]
+}
+
+@test "a rolled pod is registered as soon as Wolf answers, not a heartbeat later" {
+  service
+  export GOTG_STREAM_SLOT=7 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60 GOTG_STREAM_READY_POLL=0.2
+  "$GOTG_STREAM_HOST_BIN" beat 2>/dev/null &
+  PIDS+=($!)
+  sleep 0.5
+  stub serverinfo 54989
+  wait_for POST /stream/hosts
 }

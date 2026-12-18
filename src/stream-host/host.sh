@@ -9,10 +9,14 @@ In the pod:
   seed [root]      init container: this image's closure into the PVC's /nix,
                    the shared library, this user's Wolf config, stale tokens revoked
   wolf             the Wolf container's command: this slot's ports, then Wolf
-  session          Wolf's app: a session token, then gotg-stream-session
+  session          Wolf's app "GOTG": a session token, then the picker in cage
+  game             Wolf's app "GOTG game": claim this host's request, play it in gamescope
+  gpu              (wolf, started by it) /run/opengl-driver from the mounted NVIDIA userspace
   inputs           follow Wolf's pads into this pod's /dev/input
+                   and end a session its client left (GOTG_STREAM_END_AFTER, 30 s)
   nodes            (wolf, started by it) nodes for this container's uinput devices
-  beat             register on /stream/hosts every minute while Wolf answers
+  beat             register on /stream/hosts every minute while Wolf answers, and
+                   read the host inbox (pairing PINs) through Wolf's socket
   bridge           the browser's gate and bridge on this slot's ports, paired with Wolf
   ready            exit 0 once Wolf answers on this slot
 
@@ -22,7 +26,7 @@ By hand (kubectl exec):
   pads             (-c wolf) Wolf's uhid pads, their input nodes, the HID modules
   ports [slot]     the slot's ports, as NAME=port lines
   sweep            revoke every session token this user holds
-  wolf-config <dir>  write this user's Wolf config under <dir>, if it has none
+  wolf-config <dir>  write this user's Wolf config under <dir>, or add "GOTG game" to it
 
 Environment:
   GOTG_STREAM_USER             whose pod this is (the host token's user)
@@ -33,12 +37,15 @@ Environment:
   GOTG_STREAM_HOME             a session's HOME (default: /home/retro, which must be a mount)
   GOTG_STREAM_HOST_NAME, GOTG_STREAM_GPU, GOTG_STREAM_CAPACITY
                                the registry entry (defaults: cluster, "", 2)
+  GOTG_STREAM_PLATFORMS        the platforms offered for one game (default: "n64 3ds")
   GOTG_BRIDGE_STATE            the bridge's pairing, kept across restarts (default /var/lib/gotg-bridge)
 EOF
 }
 
 die() {
   printf 'gotg-stream-host: %s\n' "$*" >&2
+  # What a claimed request is told before the app gives up on it.
+  [[ -z "${ON_DIE:-}" ]] || "$ON_DIE" "$*" || true
   exit 1
 }
 
@@ -63,7 +70,7 @@ api() {
   local reply http
   # The reply stays in memory: the image's containers may have no /tmp.
   # From a file, not argv: argv is readable in /proc by anything in the pod.
-  reply="$(curl -sS --max-time 20 -X "$method" -w '\n%{http_code}' \
+  reply="$(curl -sS --max-time "${API_MAX_TIME:-20}" -X "$method" -w '\n%{http_code}' \
     -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' <"$file")") \
     ${body:+-H 'Content-Type: application/json' -d "$body"} \
     "${GOTG_SERVICE_URL%/}$path")" || reply=$'\n000'
@@ -109,18 +116,18 @@ revoke() {
   api DELETE "/stream/sessions/$1" >/dev/null && log "revoked $1"
 }
 
-session() {
-  local user answer name token root netrc
+# A session's token, home, store and library, and its watcher, outside the
+# group Wolf kills: exec keeps this pid the app's to the end.
+session_start() {
+  local user answer token root
   user="$(stream_user)"
   root="$(host_root)"
   session_home
   answer="$(api POST /stream/sessions)" || die "the service would not start a session for $user"
-  name="$(jq -r .name <<<"$answer")"
+  SESSION_NAME="$(jq -r .name <<<"$answer")"
   token="$(jq -r .token <<<"$answer")"
-  netrc="$(session_netrc "$name" "$token")"
-  # Wolf ends a session by killing its process group, so the revocation waits
-  # outside it, on this pid: exec keeps it the picker's, then the game's.
-  setsid -f "$self" revoke-after "$$" "$name" "$netrc" </dev/null >/dev/null 2>&1
+  SESSION_DIR="$(session_dir)"
+  session_credentials "$SESSION_NAME" "$token"
   export GOTG_STREAM_TOKEN="$token" GOTG_STREAM_USER="$user"
   export GOTG_LIBRARY="${GOTG_LIBRARY:-/nix/var/gotg/library}"
   export PATH="$root/bin:$PATH"
@@ -130,7 +137,8 @@ session() {
 }experimental-features = nix-command flakes
 build-users-group =
 sandbox = false
-netrc-file = $netrc"
+netrc-file = $SESSION_DIR/$SESSION_NAME.netrc"
+  setsid -f "$self" "$@" "$$" "$SESSION_NAME" </dev/null >/dev/null 2>&1
   session_library
   session_catalog
   # danstick finds pads in sysfs and never retries one it failed to open
@@ -138,6 +146,11 @@ netrc-file = $netrc"
   # node before the picker starts danstick.
   GOTG_STREAM_NODES_ONCE=1 "$NODES_PYTHON" -I "$NODES_SCRIPT" || log "could not publish this container's input devices"
   session_display
+}
+
+session() {
+  session_start revoke-after
+  local name="$SESSION_NAME"
   # Wolf's compositor has no layer-shell and no Xwayland, so the overlay had
   # nowhere to draw; inside cage it takes its X11 way, as in QA. pixman: the
   # session's GL is mesa in software, whose buffers are shm.
@@ -197,17 +210,26 @@ session_home() {
   unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME GOTG_STATE_DIR
 }
 
-# Nix authenticates the catalog fetch only through a netrc; this one lives as
-# long as the session's token does.
-session_netrc() {
-  local name="$1" token="$2" dir host
-  dir="${XDG_RUNTIME_DIR:-/tmp}/gotg-stream-host"
-  host="${GOTG_SERVICE_URL#*://}"
-  host="${host%%[/:]*}"
+session_dir() {
+  local dir="${XDG_RUNTIME_DIR:-/tmp}/gotg-stream-host"
   mkdir -p "$dir"
   chmod 700 "$dir"
-  (umask 077 && printf 'machine %s login gotg password %s\n' "$host" "$token" >"$dir/$name.netrc")
-  printf '%s' "$dir/$name.netrc"
+  printf '%s' "$dir"
+}
+
+# A netrc for Nix's catalog fetch, and an api.json for the watcher's saves push
+# that the session's own sweep cannot remove.
+session_credentials() {
+  local name="$1" token="$2" dir host
+  dir="$(session_dir)"
+  host="${GOTG_SERVICE_URL#*://}"
+  host="${host%%[/:]*}"
+  (
+    umask 077
+    printf 'machine %s login gotg password %s\n' "$host" "$token" >"$dir/$name.netrc"
+    mkdir -p "$dir/$name.config"
+    jq -n --arg url "$GOTG_SERVICE_URL" --arg token "$token" '{url: $url, token: $token}' >"$dir/$name.config/api.json"
+  )
 }
 
 # A game is built from the library, so its client and the killswitch beside it
@@ -232,11 +254,124 @@ session_catalog() {
 }
 
 revoke_after() {
-  local pid="$1" name="$2" netrc="${3:-}"
+  local pid="$1" name="$2" dir
+  dir="$(session_dir)"
   while kill -0 "$pid" 2>/dev/null; do
     sleep 5
   done
-  [[ -z "$netrc" ]] || rm -f "$netrc"
+  rm -rf "$dir/$name".*
+  revoke "$name"
+}
+
+# "GOTG game": the oldest request for this host, streamed as one game in
+# gamescope on the GPU (docs/streaming-per-game.md §2, §9). No picker, no cage.
+game() {
+  local host request id key variant version
+  stream_user >/dev/null
+  host="${GOTG_STREAM_HOST_NAME:-cluster}"
+  if ! request="$(api POST /stream/requests/claim "$(jq -nc --arg host "$host" '{$host}')")"; then
+    log "no request to claim for $host: started from Moonlight's own list"
+    session_display
+    game_run "$NOTICE_PYTHON" -I "$NOTICE_SCRIPT" "Pick a game on your device"
+  fi
+  id="$(jq -r '.id // empty' <<<"$request")"
+  key="$(jq -r '.game // empty' <<<"$request")"
+  variant="$(jq -r '.variant // empty' <<<"$request")"
+  version="$(jq -r '.version // empty' <<<"$request")"
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "the claim answered no request id"
+  GAME_REQUEST="$id"
+  ON_DIE=game_refused
+  [[ "$key" =~ ^[a-z0-9_-]+/[A-Za-z0-9._-]+$ ]] || die "not a game: $key"
+  [[ "$variant" =~ ^[A-Za-z0-9._-]*$ && "$variant" != -* ]] || die "not a variant: $variant"
+  [[ "$version" =~ ^[A-Za-z0-9._+-]*$ ]] || die "not a version: $version"
+  log "request $id: $key${variant:+ ($variant)}${version:+ version $version}"
+
+  session_start game-after "$id" "$key" "$variant"
+  printf 'streaming %s\n' "$key" >"$(busy_file)"
+  ON_DIE=""
+  request_state "$id" playing "" >/dev/null || log "request $id: could not say it is playing"
+
+  local run="$SESSION_DIR/$SESSION_NAME.run"
+  export GOTG_STREAM_GAME="$key" GOTG_STREAM_GAME_VARIANT="$variant" GOTG_STREAM_GAME_VERSION="$version"
+  export GOTG_STREAM_GAME_STATUS="$SESSION_DIR/$SESSION_NAME.status"
+  # gotg-stream-session runs its picker with no arguments.
+  printf '#!%s\nexec %q game-run %q game-play\n' "$BASH" "$self" "$self" >"$run"
+  chmod 700 "$run"
+  GOTG_PICKER="$run" exec gotg-stream-session --id "${SESSION_NAME##*-stream-}" --backend "$RUNNER"
+}
+
+game_refused() {
+  request_state "$GAME_REQUEST" refused "$1" >/dev/null
+}
+
+request_state() {
+  api POST "/stream/requests/$1" "$(jq -nc --arg state "$2" --arg reason "$3" '{$state, $reason}')"
+}
+
+# What beat reports as busy while a game streams; this pod streams one at a time.
+busy_file() {
+  local dir="${XDG_RUNTIME_DIR:-/run/user/wolf}/gotg-stream-host"
+  mkdir -p "$dir"
+  printf '%s' "$dir/busy"
+}
+
+# gamescope is the one window on Wolf's display, at the stream's size: an
+# emulator's second window and an X11 game's (Azahar) land inside it, on the GPU.
+game_run() {
+  local w="${GAMESCOPE_WIDTH:-1280}" h="${GAMESCOPE_HEIGHT:-720}" r="${GAMESCOPE_REFRESH:-60}"
+  local env="${GOTG_GPU_DIR:-/run/gotg/gpu}/env" key value
+  unset DISPLAY
+  # What gpu found missing from /run/opengl-driver, and where it put it instead.
+  if [[ -r "$env" ]]; then
+    while IFS='=' read -r key value; do
+      if [[ "$key" =~ ^[A-Z_]+$ ]]; then export "$key=$value"; fi
+    done <"$env"
+  fi
+  exec "${GOTG_STREAM_GAMESCOPE:-gamescope}" --backend wayland -W "$w" -H "$h" -w "$w" -h "$h" -r "$r" -f -- "$@"
+}
+
+# Inside gamescope. The status tells the watcher gotg play ended (and pushed
+# its saves) rather than being killed with Wolf's group.
+game_play() {
+  local status=0 args=("$GOTG_STREAM_GAME")
+  [[ -z "${GOTG_STREAM_GAME_VARIANT:-}" ]] || args+=("$GOTG_STREAM_GAME_VARIANT")
+  [[ -z "${GOTG_STREAM_GAME_VERSION:-}" ]] || args+=(--version "$GOTG_STREAM_GAME_VERSION")
+  gotg play "${args[@]}" || status=$?
+  printf '%s\n' "$status" >"$GOTG_STREAM_GAME_STATUS"
+  exit "$status"
+}
+
+# Wolf SIGKILLs the group when the stream closes, so gotg play never pushed:
+# the saves are on the PVC, pushed here before the token is revoked.
+game_after() {
+  local id="$1" key="$2" variant="$3" pid="$4" name="$5" dir status reason
+  dir="$(session_dir)"
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep "${GOTG_STREAM_WATCH:-5}"
+  done
+  # No run file: the app gave up before the game (and said why).
+  if [[ ! -e "$dir/$name.run" ]]; then
+    rm -rf "$dir/$name".*
+    revoke "$name"
+    return 0
+  fi
+  status="$(cat "$dir/$name.status" 2>/dev/null)" || status=""
+  case "$status" in
+    "")
+      reason="the stream closed"
+      if GOTG_CONFIG_DIR="$dir/$name.config" gotg saves push "$key" ${variant:+"$variant"} >&2; then
+        log "request $id: pushed $key's saves after the stream closed"
+      else
+        reason="the stream closed; its saves could not be pushed"
+        log "request $id: could not push $key's saves"
+      fi
+      ;;
+    0) reason="" ;;
+    *) reason="the game exited with status $status" ;;
+  esac
+  request_state "$id" ended "$reason" >/dev/null || log "request $id: could not say it ended"
+  rm -f "$(busy_file)"
+  rm -rf "$dir/$name".*
   revoke "$name"
 }
 
@@ -261,30 +396,74 @@ ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/s
 
 # Registered as the user, not the shared `stream` principal: this pod is one
 # person's, and the registry shows a user's hosts to that user alone.
+# A v2 beat (§3): `protocol` and `platforms` let a client ask for one game here.
 beat() {
-  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body
+  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body busy inbox_pid=""
   [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for Moonlight"
   export_slot_ports
-  body="$(jq -nc --arg name "$name" --arg backend "$RUNNER" --arg address "$GOTG_STREAM_ADDRESS" \
-    --argjson port "$WOLF_HTTP_PORT" --arg gpu "${GOTG_STREAM_GPU:-}" \
-    --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" --argjson gate "$GOTG_BRIDGE_GATE_PORT" \
-    '{$name, $backend, $address, $port, $gpu, $capacity, $gate}')"
-  trap 'api DELETE "/stream/hosts/$name" >/dev/null 2>&1 || true; exit 0' TERM INT
+  # The platforms streamed on node3's GPU so far; the manifest widens it.
+  local platforms
+  platforms="$(tr -s ' ' '\n' <<<"${GOTG_STREAM_PLATFORMS:-n64 3ds}" | jq -nRc '[inputs | select(. != "")]')"
+  trap 'api DELETE "/stream/hosts/$name" >/dev/null 2>&1 || true; [[ -z "$inbox_pid" ]] || kill "$inbox_pid" 2>/dev/null; exit 0' TERM INT
   # Logged on a change only: once registered, and again after any gap.
-  local registered=""
+  local registered="" waiting=""
   while :; do
+    busy="$(head -c 200 "$(busy_file)" 2>/dev/null | head -1)" || busy=""
+    body="$(jq -nc --arg name "$name" --arg backend "$RUNNER" --arg address "$GOTG_STREAM_ADDRESS" \
+      --argjson port "$WOLF_HTTP_PORT" --arg gpu "${GOTG_STREAM_GPU:-}" \
+      --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" --argjson gate "$GOTG_BRIDGE_GATE_PORT" \
+      --argjson platforms "$platforms" --arg busy "$busy" \
+      '{$name, $backend, $address, $port, $gpu, $capacity, $gate, protocol: 1, $platforms, $busy}')"
+    # Polled until Wolf answers, so a rolled pod is listed within seconds.
     if ! ready; then
-      log "Wolf is not answering on $(stream_port); not registering"
-      registered=""
-    elif ! api POST /stream/hosts "$body" >/dev/null; then
+      [[ -n "$waiting" ]] || log "Wolf is not answering on $(stream_port); not registering"
+      registered="" waiting=1
+      sleep "${GOTG_STREAM_READY_POLL:-2}" &
+      wait $!
+      continue
+    fi
+    waiting=""
+    if ! api POST /stream/hosts "$body" >/dev/null; then
       log "the registry missed a heartbeat"
       registered=""
     elif [[ -z "$registered" ]]; then
       log "registered $name ($GOTG_STREAM_ADDRESS:$(stream_port)) for $(stream_user)"
       registered=1
     fi
+    # The inbox is the host's, so it is read once there is one.
+    if [[ -n "$registered" && -z "$inbox_pid" ]]; then
+      inbox "$name" &
+      inbox_pid=$!
+    fi
     sleep "${GOTG_STREAM_HEARTBEAT:-60}" &
     wait $!
+  done
+}
+
+# What reaches this host outside a stream (§3): a PIN completes the pairing
+# through Wolf's socket; installs are not done here yet, and are told so.
+inbox() {
+  local name="$1" answer pin id failing=""
+  while :; do
+    if answer="$(API_MAX_TIME=40 api GET "/stream/hosts/$name/inbox?wait=${GOTG_STREAM_INBOX_WAIT:-25}" 2>/dev/null)"; then
+      [[ -z "$failing" ]] || log "reading the inbox again"
+      failing=""
+      while IFS= read -r pin; do
+        [[ -n "$pin" ]] || continue
+        (pair "$pin") || log "a PIN from the inbox paired nobody"
+      done < <(jq -r '.pair[]?.pin // empty' <<<"$answer")
+      while IFS= read -r id; do
+        [[ -n "$id" ]] || continue
+        request_state "$id" refused "$name does not install games" >/dev/null || true
+        log "request $id: refused an install"
+      done < <(jq -r '.install[]?.id // empty' <<<"$answer")
+    else
+      [[ -n "$failing" ]] || log "could not read the inbox; trying again"
+      failing=1
+      sleep 4
+    fi
+    # A long-poll answers at once when something is there, and then waits.
+    sleep "${GOTG_STREAM_INBOX_PAUSE:-1}"
   done
 }
 
@@ -294,7 +473,12 @@ case "${1:-}" in
   wolf) wolf_run ;;
   session) session ;;
   sweep) sweep ;;
-  revoke-after) revoke_after "${2:?}" "${3:?}" "${4:-}" ;;
+  revoke-after) revoke_after "${2:?}" "${3:?}" ;;
+  game) game ;;
+  game-run) shift; game_run "$@" ;;
+  game-play) game_play ;;
+  game-after) shift; game_after "$@" ;;
+  gpu) gpu ;;
   inputs) inputs ;;
   nodes) shift; nodes "$@" ;;
   pads) pads ;;

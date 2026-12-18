@@ -5,10 +5,16 @@ let
   session = pkgs.writeShellScriptBin "gotg-stream-session" ''
     { echo "ARGS=$*"; echo "NODES_AT_START=$(ls "$GOTG_STREAM_INPUT_DIR" 2>/dev/null | sort | paste -sd' ')"; env; } >"$SESSION_OUT"
     [ -z "''${SESSION_SLEEP:-}" ] || exec sleep "$SESSION_SLEEP"
+    [ -z "''${SESSION_RUNS_PICKER:-}" ] || exec "$GOTG_PICKER"
   '';
   # `gotg refresh` as the session runs it: a catalog where the client keeps one.
+  # `play` and `saves` say what they got, and play exits with PLAY_EXIT.
   gotg = pkgs.writeShellScriptBin "gotg" ''
     echo "$* HOME=$HOME NIX_CONFIG=$NIX_CONFIG" >>"$GOTG_CALLS"
+    case "$1" in
+      play) [ -z "''${PLAY_SLEEP:-}" ] || sleep "$PLAY_SLEEP"; exit "''${PLAY_EXIT:-0}" ;;
+      saves) echo "saves $* config=$(tr -d " \n" <"$GOTG_CONFIG_DIR/api.json")" >>"$GOTG_CALLS"; exit 0 ;;
+    esac
     [ -z "''${GOTG_REFRESH_FAILS:-}" ] || exit 1
     mkdir -p "$HOME/.local/state/gotg"
     echo '{"version":2,"games":[]}' >"$HOME/.local/state/gotg/manifest.json"
@@ -19,8 +25,15 @@ let
   mesa = pkgs.runCommand "fake-mesa" { } "mkdir -p $out/lib/dri";
   # The real bridge builds moonlight-web-stream; `bridge` is tested by what it is run with.
   gotg-stream-bridge = pkgs.writeShellScriptBin "gotg-stream-bridge" "exit 0";
+  # Notes how it was run and with what, then runs its client as gamescope would.
+  gamescope = pkgs.writeShellScriptBin "gamescope" ''
+    { echo "ARGS=$*"; env; } >"$GAMESCOPE_OUT"
+    while [ "$1" != -- ]; do shift; done
+    shift
+    exec "$@"
+  '';
   host = pkgs.callPackage ../../src/stream-host {
-    inherit gotg mesa gotg-stream-bridge;
+    inherit gotg mesa gotg-stream-bridge gamescope;
     stream-session = session;
     wolf = pkgs.callPackage ../wolf.nix { } // {
       inherit nvrtc;

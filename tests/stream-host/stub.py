@@ -6,7 +6,8 @@
 
 Every request is a JSON line in <log>. STUB_PENDING is the pending pairs as
 JSON, STUB_SESSIONS the live session names; STUB_REFUSE=1 answers every service request 403; STUB_EVENTS is a file
-streamed as /api/v1/events; STUB_CLIENTS the paired clients.
+streamed as /api/v1/events; STUB_CLIENTS the paired clients. STUB_REQUEST is what a
+claim answers (a 404 unset); STUB_INBOX a file the inbox answers once.
 """
 
 import json
@@ -58,6 +59,21 @@ class Handler(BaseHTTPRequestHandler):
             self._answer(200, {"name": name, "user": "alice", "token": "gotg_session-token"})
         elif self.path == "/stream/sessions":
             self._answer(200, {"sessions": SESSIONS})
+        elif self.path == "/stream/requests/claim":
+            request = os.environ.get("STUB_REQUEST")
+            if request:
+                self._answer(200, json.loads(request))
+            else:
+                self._answer(404, {"error": "no request for this host"})
+        elif self.path.startswith("/stream/hosts/") and "/inbox" in self.path:
+            inbox = os.environ.get("STUB_INBOX", "")
+            if inbox and os.path.exists(inbox):
+                with open(inbox) as f:
+                    answer = json.load(f)
+                os.remove(inbox)
+                self._answer(200, answer)
+            else:
+                self._answer(200, {"pair": [], "install": []})
         elif self.path.startswith("/stream/sessions/"):
             name = self.path.rsplit("/", 1)[1]
             SESSIONS.remove(name)
