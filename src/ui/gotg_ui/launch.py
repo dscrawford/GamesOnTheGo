@@ -1,9 +1,9 @@
 """Handing a game to the client.
 
-exec rather than spawn-and-wait, so the process Steam is watching becomes the
-game: the overlay, the per-game controller layout and the playtime all attach
-to it rather than to a picker sitting in front of it. The cost is that quitting
-the emulator does not come back here, which is the trade docs/ui-plan.md takes.
+From the grid the client is spawned and waited on, so the picker can come back
+when the game is over (leaving.py): its pid is the danstick session's, and the
+game is a child of it, so the seats outlive the game. `--play`, a single game
+with no grid behind it, still execs.
 
 Nothing here knows how a game runs. `gotg play` already resolves the
 environment, builds it, downloads what is missing and pulls the saves, and all
@@ -13,7 +13,11 @@ of that is covered by the client's own suite.
 from __future__ import annotations
 
 import os
+import shutil
+import signal
+import subprocess
 
+from . import leaving
 from .catalog import Game
 
 
@@ -66,3 +70,48 @@ def play(game: Game, verb: str = "play", variant: str | None = None, version: st
         # it is the failure somebody will actually hit: the UI installed on a
         # machine where the client is not.
         raise LaunchError(f"could not start {command[0]}: {error}") from error
+
+
+def play_and_wait(
+    game: Game, verb: str = "play", variant: str | None = None, version: str | None = None
+) -> str:
+    """Run the client's verb and wait for it; say `back` or `exit` (leaving.py)."""
+    command = command_for(game, verb, variant, version)
+    where = leaving.leave_dir()
+    word_file = os.path.join(where, "leave")
+    try:
+        try:
+            # A group of its own, as the game led one when it was exec'd: the
+            # overlay's last resort is a kill of the game's group, and this
+            # process must not be in it.
+            child = subprocess.Popen(command, env={**os.environ, "GOTG_LEAVE": word_file}, process_group=0)
+        except OSError as error:
+            raise LaunchError(f"could not start {command[0]}: {error}") from error
+        stopped = _wait(child)
+        if stopped:
+            # Asked to go ourselves -- a session ending -- is out, whatever the overlay said.
+            return leaving.EXIT
+        return leaving.after(leaving.read_word(word_file))
+    finally:
+        shutil.rmtree(where, ignore_errors=True)
+
+
+def _wait(child: subprocess.Popen) -> bool:
+    """Wait for the client, passing on a signal meant for the session. True when one came."""
+    came: list[int] = []
+
+    def forward(signum, _frame) -> None:
+        came.append(signum)
+        try:
+            os.killpg(child.pid, signum)
+        except OSError:
+            pass
+
+    wanted = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    before = {sig: signal.signal(sig, forward) for sig in wanted}
+    try:
+        child.wait()
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+    return bool(came)

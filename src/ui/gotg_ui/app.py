@@ -49,12 +49,12 @@ from . import (
 from .art import ArtStore
 from .badges import Asker, Badges, land
 from .browser import INSTALLED, SHELF, Browser
-from .buttons import step_for
+from .buttons import B, step_for
 from .catalog import Game, Library
 from .chip import ChipState
 from .danstick import DaemonWatch, Danstick, ensure_daemon
 from .decode import PENDING, Decoder
-from .draw_grid import draw, draw_menu, draw_shelf, hovering, menu_rects, view_rects
+from .draw_grid import draw, draw_leaving, draw_menu, draw_shelf, hovering, menu_rects, view_rects
 from .draw_keyboard import draw_keyboard, key_at
 from .draw_screens import draw_filters, draw_machines, draw_prepare, draw_saves_choice, draw_storage
 from .fetch import Loader
@@ -66,6 +66,7 @@ from .installs import Installs
 from .intents import BACK, Intent, keyboard_heard
 from .keyboard import Keyboard
 from .keys import KeyHold
+from .leaving import Leaving
 from .machines import Offer
 from .menu import Menu
 from .nav import Nav
@@ -146,14 +147,15 @@ def _steered(steer: Nav, event, now: float) -> Nav:
 def run(library: Library, installed_only: bool = False) -> tuple | Restart | None:
     """Run the picker until somebody chooses an action or quits, and say which.
 
-    Returns (game, verb) -- play or configure -- both of which the caller
-    execs; or a Restart, after `gotg update self`, which the caller execs too:
-    this pid into the new picker (restart.py); or None for a quit.
+    Returns (game, verb) -- play or configure -- which the caller runs and
+    waits on, coming back here after (leaving.py); or a Restart, after `gotg
+    update self`, which the caller execs: this pid into the new picker
+    (restart.py); or None for a quit.
     `installed_only` shows only what is on disk.
 
-    The game is *returned* rather than launched here: exec has to happen after
-    pygame has given the display back, or the emulator inherits a window and a
-    grabbed GPU from a process that is about to stop existing.
+    The game is *returned* rather than launched here: it has to start after
+    pygame has given the display back, or the emulator shares a window and a
+    grabbed GPU with a picker it cannot see.
     """
     pygame.init()
     # One window for the whole program: full screen when the launcher says so,
@@ -391,9 +393,10 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
     # was player one two seconds after the grid opened, nobody had held
     # anything. Seen in a trace, not reasoned about.
     os.environ.setdefault("DANSTICK_NO_AUTOATTACH", "1")
-    # Unseated, and for as long as this process lives -- which, after a pick
-    # execvp's into a game, is the game. Nobody is seated when the picker
-    # opens; a hold seats them; the daemon goes when the session does.
+    # Unseated, and for as long as this process lives -- through every game
+    # played from here, which are its children. Nobody is seated when the
+    # picker opens; a hold seats them; the daemon goes when the session does.
+    # Back from a game the daemon is already ours, and this returns at once.
     danstick_trouble = ensure_daemon(fresh=True, follow=os.getpid())
     trace.say(
         "start",
@@ -428,6 +431,8 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
     # The space bar: tapped it opens the menu as it always did; held, danstick
     # seats the keyboard and the release is nothing. Decided on release.
     space = KeyHold()
+    # B held on the grid: leaving GOTG takes a hold, a tap only says so.
+    leave = Leaving()
     # The storage screen, and the path being typed to add to it.
     storage: Storage | None = None
     storage_typing: str | None = None
@@ -746,9 +751,9 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             browser.set_search(typing.text)
 
     def on_grid_key(event) -> None:
-        nonlocal running, typing, typing_from, panel, storage, menu
+        nonlocal typing, typing_from, panel, storage, menu, leave
         if event.key in (pygame.K_ESCAPE, pygame.K_q):
-            running = False
+            leave = leave.down(time.monotonic())
         elif event.key in (pygame.K_SLASH, pygame.K_f):
             typing, typing_from = Keyboard(browser.search), browser.search
         elif event.key == pygame.K_TAB:
@@ -780,13 +785,13 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
 
     def on_grid_press(pressed: str) -> None:
         # By name, not by index (screens.grid_press).
-        nonlocal running, typing, typing_from, panel, menu
+        nonlocal typing, typing_from, panel, menu, leave
         action = grid_press(pressed)
         if action == "menu":
             if state.game is not None:
                 menu = menu_for(state.game)
-        elif action == "quit":
-            running = False
+        elif action == "leave":
+            leave = leave.down(time.monotonic())
         elif action == "page-back":
             state.turn(-1)
         elif action == "page-forward":
@@ -801,8 +806,12 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             self_update()
 
     def on_grid(event) -> None:
-        nonlocal menu
-        if event.type == pygame.KEYDOWN:
+        nonlocal menu, leave
+        if event.type == pygame.KEYUP and event.key in (pygame.K_ESCAPE, pygame.K_q):
+            leave = leave.up(time.monotonic())
+        elif pads.released(event) == B:
+            leave = leave.up(time.monotonic())
+        elif event.type == pygame.KEYDOWN:
             on_grid_key(event)
         elif event.type == pygame.MOUSEMOTION:
             # Hover moves the cursor, so the pointer and the stick drive one
@@ -915,6 +924,8 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             draw_menu(screen, menu, view_rects(browser, screen.get_size()), font_at)
         if typing is not None:
             draw_keyboard(screen, font_at, typing)
+        if menu is None and typing is None and leave.showing(time.monotonic()):
+            draw_leaving(screen, font_at, leave.progress(time.monotonic()))
 
     painters = {
         Screen.PREPARE: paint_prepare,
@@ -1023,6 +1034,11 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
 
                 handlers[current_screen()](event)
 
+            # A hold is the grid's: one that began there and moved off it is let go.
+            if leave.since is not None and current_screen() != Screen.GRID:
+                leave = Leaving()
+            if leave.left(time.monotonic()):
+                running = False
             # Written when they change, not on the way out: a picker gamescope
             # closes has no way out to write on.
             kept = kept.keep(remembered.snapshot(browser))
@@ -1124,6 +1140,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             if (
                 danstick.heard != heard
                 or space.since is not None
+                or leave.showing(now)
                 or preparer is not None
                 # A failed install's ring is a mark that stays, not a motion.
                 or any(not failed for _, failed in installs.rings().values())

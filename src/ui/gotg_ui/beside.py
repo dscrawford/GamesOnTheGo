@@ -6,9 +6,9 @@ is moving its controller screens into that bar, so the same program runs
 beside the picker -- `--overlay-only`: the bar alone, no chord that stops
 anything and none that rebinds, since the picker has no console to rebind for.
 
-It follows this process by pid, and this process execvp's into the game with
-that pid, so it is stopped before the hand-off: the client starts the game's
-own, with the game's platform, and two bars would draw every join twice.
+It follows this process by pid, and is stopped while a game runs and started
+again after: the client starts the game's own, with the game's platform, and
+two bars would draw every join twice.
 """
 
 from __future__ import annotations

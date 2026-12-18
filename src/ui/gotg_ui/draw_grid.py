@@ -105,6 +105,23 @@ def draw_ring(screen, centre, radius: int, fraction: float | None, failed: bool)
         pygame.draw.arc(screen, colour, box, top - 2 * math.pi * fraction, top, stroke)
 
 
+LEAVE_HINT = "Hold B to leave GOTG"
+
+
+def draw_leaving(screen, font_at, progress: float) -> None:
+    """The hint a tap of B leaves on the grid, and the hold filling as B stays down."""
+    width, height = screen.get_size()
+    label = font_at(26).render(LEAVE_HINT, True, TEXT)
+    radius = label.get_height() // 2
+    pad = 14
+    w = label.get_width() + 3 * pad + 2 * radius
+    h = label.get_height() + 2 * pad
+    box = pygame.Rect((width - w) // 2, height - h - 40, w, h)
+    pygame.draw.rect(screen, TILE, box, border_radius=12)
+    screen.blit(label, (box.x + pad, box.y + pad))
+    draw_ring(screen, (box.right - pad - radius, box.centery), radius, progress, False)
+
+
 # Every cover that has been scaled to fit a tile, by game and size.
 #
 # The picker was rescaling all of them on every frame: 7.4 ms of a 16.7 ms
