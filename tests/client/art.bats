@@ -92,7 +92,6 @@ warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
 
 @test "a game nothing has art for is written down as a miss" {
   restart_sgdb --no-match
-  restart_libretro --empty
   add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
   warm
   [ "$status" -eq 0 ]
@@ -121,6 +120,53 @@ warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
   run curl -sS -D - -o /dev/null -H "Authorization: Bearer test-token" \
     "$GOTG_SERVICE_URL/art/n64/usa.unlucky_game"
   [[ "$output" == *"X-Gotg-Art: absent"* ]]
+}
+
+@test "an empty libretro listing is never recorded as a miss" {
+  # Seen 2026-12: libretro served pages with no names; every game read as "no match".
+  restart_sgdb --no-match
+  restart_libretro --empty
+  add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
+  warm
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.deferred' <<<"$output")" = "1" ]
+  [ "$(jq -r '.misses' <<<"$output")" = "0" ]
+}
+
+@test "a matched box that would not download is never recorded as a miss" {
+  restart_sgdb --no-match
+  restart_libretro --no-boxes
+  add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
+  warm
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.deferred' <<<"$output")" = "1" ]
+  [ "$(jq -r '.misses' <<<"$output")" = "0" ]
+}
+
+@test "--retry-misses asks again about misses and keeps the pictures" {
+  restart_sgdb --no-match
+  add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
+  add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
+  warm
+  [ "$(jq -r '.art' <<<"$output")" = "1" ]
+  [ "$(jq -r '.misses' <<<"$output")" = "1" ]
+
+  warm --retry-misses --dry-run
+  [[ "$output" == *"would warm 1 of 2"* ]]
+  warm --retry-misses
+  [ "$(jq -r '.known' <<<"$output")" = "1" ]
+  [ "$(jq -r '.misses' <<<"$output")" = "1" ]
+}
+
+@test "--catalog-service reads the catalog from there, not from --service" {
+  add_game n64 usa.some_game.z64 "rom" "Some Game"
+  # The SteamGridDB stand-in has no /catalog: asking it is what must fail.
+  warm --catalog-service "$SGDB_URL"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"would not give its catalog"* ]]
+  warm --catalog-service "$GOTG_SERVICE_URL"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.art' <<<"$output")" = "1" ]
 }
 
 @test "a second run asks about nothing it already knows" {
@@ -162,12 +208,18 @@ warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
   [ "$output" = "403" ]
 }
 
-@test "status counts what the cache holds" {
-  add_game n64 usa.some_game.z64 "rom" "Some Game"
+@test "status says, per platform, what has art, what missed and what nobody asked" {
+  restart_sgdb --no-match
+  add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
+  add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
   warm
+  add_game nds usa.new_platform_game.nds "rom" "New Platform Game"
   run "$GOTG_BIN" admin art status
   [ "$status" -eq 0 ]
-  [[ "$output" == *"art:    1"* ]]
+  [[ "$(grep '^platform' <<<"$output")" == *"never asked"* ]]
+  [ "$(awk '$1 == "n64" {print $2, $3, $4, $5}' <<<"$output")" = "2 1 1 0" ]
+  [ "$(awk '$1 == "nds" {print $2, $3, $4, $5}' <<<"$output")" = "1 0 0 1" ]
+  [ "$(awk '$1 == "total" {print $2, $3, $4, $5}' <<<"$output")" = "3 1 1 1" ]
 }
 
 # --- curating, because the cache is the source of truth ----------------------
@@ -232,7 +284,6 @@ curate() { run "$GOTG_BIN" admin art "$@"; }
 
 @test "forgetting a bad answer lets the next warm look again" {
   restart_sgdb --no-match
-  restart_libretro --empty
   add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
   warm
   [ "$(jq -r '.misses' <<<"$output")" = "1" ]

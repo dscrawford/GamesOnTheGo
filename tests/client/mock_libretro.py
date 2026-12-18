@@ -17,7 +17,7 @@ Endpoints:
     GET /<system>/<kind>/                 -> an Apache index of that folder
     GET /<system>/<kind>/<name>.png       -> a PNG
 
-Usage: mock_libretro.py <port> [--empty] [--no-logos]
+Usage: mock_libretro.py <port> [--empty] [--no-logos] [--no-boxes]
 """
 
 from __future__ import annotations
@@ -41,6 +41,8 @@ NAMES = [
     "Legend of Zelda, The - Majora's Mask (USA) (Debug)",
     "Super Mario 64 (USA)",
     "Perfect Dark (USA) (Beta)",
+    # libretro writes "&" as "_".
+    "Mario _ Luigi - Test Case (USA)",
 ]
 
 # Disc-era art is portrait, cartridge-era art is landscape. Keyed by the game so
@@ -63,6 +65,7 @@ def png(width: int, height: int) -> bytes:
 class Handler(BaseHTTPRequestHandler):
     empty = False
     no_logos = False
+    no_boxes = False
 
     def log_message(self, format, *args):  # noqa: A002 — quiet under bats
         pass
@@ -101,6 +104,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, body, "text/html;charset=UTF-8")
             return
 
+        if folder == "Named_Boxarts" and self.no_boxes:
+            # Listed, then refused: the download failing, not the art missing.
+            self._send(503, b"busy", "text/plain")
+            return
+
         stem = name[:-4] if name.endswith(".png") else name
         if stem not in NAMES:
             self._send(404, b"no such image", "text/plain")
@@ -113,6 +121,7 @@ def main() -> int:
     port = int(sys.argv[1])
     Handler.empty = "--empty" in sys.argv
     Handler.no_logos = "--no-logos" in sys.argv
+    Handler.no_boxes = "--no-boxes" in sys.argv
     HTTPServer(("127.0.0.1", port), Handler).serve_forever()
     return 0
 

@@ -97,6 +97,9 @@ def normalize(name: str) -> str:
     No-Intro moves them to the end and gotg's titles drop them entirely.
     """
     name = re.sub(r"\([^)]*\)|\[[^]]*\]", " ", name)
+    # libretro files "Mario & Luigi" as "Mario _ Luigi" (& is not allowed in
+    # its names); without this ~1000 boxes across nds/ps2/psx/gba/3ds never match.
+    name = re.sub(r"\s_\s", " & ", name)
     name = name.lower().replace("&", " and ")
     name = re.sub(r"[^a-z0-9]+", " ", name)
     return " ".join(w for w in name.split() if w not in ARTICLES)
@@ -156,6 +159,10 @@ def load_index(base_url: str, system: str, cache_dir: Path | None) -> list[str]:
 
     url = f"{base_url}/{urllib.parse.quote(system)}/{BOXARTS}/"
     names = parse_index(_get(url).decode("utf-8", "replace"))
+    if not names:
+        # Every system has thousands; an empty page is the server having a bad
+        # day (seen 2026-12), and read as "no match" it became permanent misses.
+        raise ValueError(f"{system} listed no names")
 
     if cache is not None and names:
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -256,7 +263,13 @@ def artwork(
     if not matched:
         return {}, {"skipped": "no match", "system": system}
 
-    return plan(fetch(base_url, system, matched)), {"matched": matched, "system": system}
+    images = fetch(base_url, system, matched)
+    note = {"matched": matched, "system": system}
+    if BOXARTS not in images:
+        # Listed but not downloaded is a failed download, not "no art": the
+        # warmer would otherwise write it down as a miss for good.
+        note["skipped"] = f"libretro unreachable: the box for {matched} did not download"
+    return plan(images), note
 
 
 def load_playlists(path: Path) -> dict[str, str]:

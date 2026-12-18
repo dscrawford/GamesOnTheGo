@@ -96,6 +96,13 @@ picked() { jq -r '.libretro.matched' <<<"$output"; }
   [[ "$(picked)" == "Perfect Dark (USA) (Beta)" ]]
 }
 
+@test "a title with & finds the name libretro wrote with _" {
+  run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "Mario & Luigi - Test Case" \
+    --id "usa.mario_and_luigi_test_case" --platform n64 --libretro-url "$LR_URL"
+  [ "$status" -eq 0 ]
+  [[ "$(picked)" == "Mario _ Luigi - Test Case (USA)" ]]
+}
+
 @test "a game the system does not list is reported, not invented" {
   run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "Some Game Nobody Has" \
     --id "usa.some_game_nobody_has" --platform n64 --libretro-url "$LR_URL"
