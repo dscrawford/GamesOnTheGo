@@ -713,17 +713,49 @@ nvidia_tree() {
   grep -qx "__GLX_VENDOR_LIBRARY_NAME=nvidia" "$T/gpu/env"
 }
 
-@test "the driver's libraries get what the node links them to from the image, and gpu says what is still missing" {
+@test "a driver library that needs what the pod lacks is copied to find the image's, and nothing is shadowed" {
   # node3: libGLX_nvidia's RUNPATH names the node's libX11 and libXext, which
   # CDI does not mount, so no Vulkan, EGL or GLX in anything not linking them.
   nvidia_tree "$T/ro"
-  cp "$ORPHAN_LIB" "$T/ro/lib/libnvidia-glcore.so.580"
+  cp "$ORPHAN_LIB" "$T/ro/lib/libGLX_nvidia.so.580"
+  ln -sf libGLX_nvidia.so.580 "$T/ro/lib/libGLX_nvidia.so.0"
+  local before
+  before="$(find "$T/ro" | sort)"
+  chmod -R a-w "$T/ro"
   GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  chmod -R u+w "$T/ro"
   [ "$status" -eq 0 ]
-  grep -qx "LD_LIBRARY_PATH=$T/gpu/deps" "$T/gpu/env"
-  [[ "$(readlink "$T/gpu/deps/libXext.so.6")" == */lib/libXext.so.6 ]]
-  [ -e "$T/gpu/deps/libX11.so.6" ]
-  [[ "$stderr" == *"driver libraries: supplied from the image: "*libX11.so.6*"; unresolved: libnvidia-nowhere.so.1"* ]]
+  [ "$(find "$T/ro" | sort)" = "$before" ]
+  local d="$T/gpu/driver"
+  # One copy, named as the tree names it; the image's libraries only on its RUNPATH.
+  [ "$(ls "$d" | paste -sd' ')" = "libGLX_nvidia.so.0 libGLX_nvidia.so.580" ]
+  [ -L "$d/libGLX_nvidia.so.580" ] || [ -L "$d/libGLX_nvidia.so.0" ]
+  grep -qx "LD_LIBRARY_PATH=$d" "$T/gpu/env"
+  ldd "$d/libGLX_nvidia.so.0" | grep -q "libXext.so.6 => /nix/store/.*-nvidia-x11-deps/lib/libXext.so.6"
+  [ "$(jq -r .ICD.library_path "$(sed -n 's/^VK_DRIVER_FILES=//p' "$T/gpu/env")")" = "$d/libGLX_nvidia.so.0" ]
+  [[ "$stderr" == *"driver libraries copied to take the image's: libGLX_nvidia.so.0; unresolved: libnvidia-nowhere.so.1 (libGLX_nvidia.so.0)"* ]]
+}
+
+@test "Wolf gets the pod's PATH and none of what gpu writes for the game" {
+  # node3, 0366609: with this script's tools first on PATH Wolf's EGL fell to
+  # mesa and it could stream nothing, the picker app included.
+  nvidia_tree "$T/ro"
+  cp "$ORPHAN_LIB" "$T/ro/lib/libGLX_nvidia.so.0"
+  printf '#!%s\nenv\n' "$BASH" >"$T/entrypoint"
+  chmod +x "$T/entrypoint"
+  echo '{}' >"$T/sysnames"
+  WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$T/input" GOTG_STREAM_NODES_ONCE=1 \
+    GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" GOTG_OPENGL_DRIVER="$T/ro" host wolf
+  [ "$status" -eq 0 ]
+  grep -q "^LD_LIBRARY_PATH=" "$T/gpu/env"
+  grep -qxF "PATH=$PATH" <<<"$output"
+  local key
+  while IFS='=' read -r key _; do
+    if grep -q "^$key=" <<<"$output"; then
+      echo "Wolf has $key" >&2
+      return 1
+    fi
+  done <"$T/gpu/env"
 }
 
 @test "with no tree mounted, gpu builds one of its own from the driver CDI mounted, and names it by env" {

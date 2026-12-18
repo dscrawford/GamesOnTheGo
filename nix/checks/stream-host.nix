@@ -52,6 +52,7 @@ pkgs.runCommand "check-stream-host"
       gnugrep
       python3
       util-linux
+      glibc.bin
     ];
     GOTG_STREAM_HOST_BIN = pkgs.lib.getExe host;
     NVRTC_LIB = "${nvrtc}/lib/libnvrtc.so";

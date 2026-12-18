@@ -43,9 +43,9 @@
   xprop,
   stream-session,
   wolf,
+  patchelf,
 }:
-writeShellApplication {
-  name = "gotg-stream-host";
+let
   runtimeInputs = [
     (cage.override { inherit xwayland; })
     coreutils
@@ -58,13 +58,20 @@ writeShellApplication {
     gnused
     jq
     mesa-demos
-    glibc.bin
     vulkan-tools
     nix
     util-linux
     stream-session
   ];
+in
+writeShellApplication {
+  name = "gotg-stream-host";
+  inherit runtimeInputs;
   text = ''
+    # What writeShellApplication put before the pod's PATH: Wolf gets the pod's.
+    RUNTIME_PATH=${lib.makeBinPath runtimeInputs}
+    LDD=${glibc.bin}/bin/ldd
+    PATCHELF=${lib.getExe patchelf}
     WOLF_DEFAULTS=${wolf.defaultConfig}
     NVRTC_LIB=${wolf.nvrtc}/lib/libnvrtc.so
     NODES_PYTHON=${python3}/bin/python3
@@ -77,11 +84,11 @@ writeShellApplication {
     NOTICE_PYTHON=${python3.withPackages (ps: [ ps.pygame-ce ])}/bin/python3
     NOTICE_SCRIPT=${./notice.py}
     # What the node's driver links by RUNPATH and CDI does not mount: nixpkgs'
-    # nvidia-x11 libPath, from the image (gpu_deps links what is missing).
+    # nvidia-x11 libPath, last on the RUNPATH of gpu_deps' copies.
     NVIDIA_DEPS=${
       symlinkJoin {
         name = "nvidia-x11-deps";
-        paths = [
+        paths = map lib.getLib [
           libdrm
           libxext
           libx11
@@ -89,12 +96,12 @@ writeShellApplication {
           libxrandr
           libxcb
           zlib
-          stdenv.cc.cc.lib
+          stdenv.cc.cc
           wayland
           libgbm
           libGL
           openssl
-          dbus.lib
+          dbus
         ];
       }
     }

@@ -63,6 +63,10 @@ wolf_run() {
   # beat reads these from the shared runtime dir; a restarted pod streams nothing.
   rm -f "$(shared_file busy)"
   games_list || log "could not list this pod's games"
+  # Wolf is upstream's Ubuntu image: with this script's tools first on PATH its
+  # init could take nixpkgs' ldconfig, and on node3 (0366609) its EGL fell to mesa.
+  PATH="${PATH#"$RUNTIME_PATH"}"
+  PATH="${PATH#:}"
   exec "${WOLF_ENTRYPOINT:-/entrypoint.sh}"
 }
 
@@ -75,11 +79,12 @@ nodes() { exec "$NODES_PYTHON" -I "$NODES_SCRIPT" "$@"; }
 # own tree there, read-only, and it is used as it is; what it lacks, or a whole
 # tree where there is none, goes in a dir of ours that game_run reads by env.
 gpu() {
-  local driver="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}" own="${GOTG_GPU_DIR:-/run/gotg/gpu}" lib root icd deps
+  local driver="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}" own="${GOTG_GPU_DIR:-/run/gotg/gpu}" lib root icd
   local ld=()
   rm -rf "$own"
   mkdir -p "$own"
   : >"$own/env"
+  GPU_FIXED="$own/driver"
   if gpu_usable "$driver"; then
     lib="$driver/lib"
     log "$driver: the node's NVIDIA userspace, used as mounted"
@@ -91,13 +96,17 @@ gpu() {
     driver="$own/opengl-driver"
     lib="$driver/lib"
     gpu_tree "$root" "$driver"
-    ld+=("$lib")
     log "$driver: the NVIDIA userspace at $root"
   fi
+  gpu_deps "$lib"
+  # The copies first, by name for glvnd's libGLX_nvidia; nothing else is there.
+  if has_file "$GPU_FIXED" 'lib*'; then ld+=("$GPU_FIXED"); fi
+  if [[ "$driver" == "$own/opengl-driver" ]]; then ld+=("$lib"); fi
+  if ((${#ld[@]})); then gpu_env LD_LIBRARY_PATH "$(IFS=:; echo "${ld[*]}")"; fi
   icd="$(find "$driver/share/vulkan/icd.d" -name 'nvidia_icd*.json' 2>/dev/null | sort | head -1)" || icd=""
-  if [[ -z "$icd" ]]; then
+  if [[ -z "$icd" || -e "$GPU_FIXED/libGLX_nvidia.so.0" ]]; then
     icd="$own/nvidia_icd.json"
-    icd_json "$lib/libGLX_nvidia.so.0" vulkan >"$icd"
+    icd_json "$(gpu_lib "$lib" libGLX_nvidia.so.0)" vulkan >"$icd"
   fi
   # NVIDIA's alone: node3's tree links mesa's ICDs and layers into a store
   # path the pod does not have.
@@ -107,42 +116,71 @@ gpu() {
   log "Vulkan ICD: $icd"
   gpu_env GOTG_AZAHAR_RENDERER vulkan
   gpu_gbm "$driver" "$own"
-  deps="$(gpu_deps "$lib" "$own")" || deps=""
-  if [[ -n "$deps" ]]; then ld+=("$deps"); fi
-  if ((${#ld[@]})); then gpu_env LD_LIBRARY_PATH "$(IFS=:; echo "${ld[*]}")"; fi
   gpu_drm
 }
 
-# The node's driver finds libX11, libdrm, ... by RUNPATH in the node's store,
-# which CDI does not mount: on node3 libGLX_nvidia loaded in nothing that had
-# not loaded them itself. What resolves nowhere here is linked from the image's
-# (NVIDIA_DEPS, nixpkgs' nvidia-x11 libPath) into a dir for LD_LIBRARY_PATH.
-gpu_deps() {
-  local lib="$1" dir="$2/deps" so missing added supplied=()
-  for _ in 1 2 3; do
-    missing="$(gpu_unresolved "$lib" "$dir")"
-    added=0
-    while read -r so; do
-      if [[ -n "$so" && -e "$NVIDIA_DEPS/lib/$so" && ! -e "$dir/$so" ]]; then
-        mkdir -p "$dir"
-        ln -s "$NVIDIA_DEPS/lib/$so" "$dir/$so"
-        supplied+=("$so")
-        added=1
-      fi
-    done <<<"$missing"
-    if ((!added)); then break; fi
-  done
-  missing="$(gpu_unresolved "$lib" "$dir" | paste -sd' ')"
-  log "driver libraries: supplied from the image: ${supplied[*]:-nothing}; unresolved: ${missing:-nothing}"
-  if [[ -d "$dir" ]]; then echo "$dir"; fi
+# A driver library by name: the copy gpu_deps made, else the tree's.
+gpu_lib() {
+  if [[ -e "$GPU_FIXED/$2" ]]; then printf '%s' "$GPU_FIXED/$2"; else printf '%s' "$1/$2"; fi
 }
 
-# The sonames the tree's libraries need that nothing here resolves.
+# The node's driver finds libX11, libdrm, ... by RUNPATH in node store paths CDI
+# does not mount: on node3 libGLX_nvidia loaded in nothing that had not loaded
+# them itself. A driver library that needs what nothing here resolves is copied
+# with the image's (NVIDIA_DEPS) last on its RUNPATH: only the copies look
+# there, so a process keeps the libraries it has, and Wolf sees none of it.
+gpu_deps() {
+  local lib="$1" so name real added missing copied=()
+  local -A copy=()
+  mkdir -p "$GPU_FIXED"
+  for _ in 1 2 3; do
+    added=0
+    for so in "$lib"/lib*.so*; do
+      name="${so##*/}"
+      if [[ ! -f "$so" || -e "$GPU_FIXED/$name" ]] || ! gpu_unresolved "$so" >/dev/null; then continue; fi
+      real="$(readlink -f "$so")"
+      if [[ -n "${copy[$real]:-}" ]]; then
+        ln -s "${copy[$real]}" "$GPU_FIXED/$name"
+      else
+        cp -L "$so" "$GPU_FIXED/$name"
+        chmod u+w "$GPU_FIXED/$name"
+        "$PATCHELF" --set-rpath "$GPU_FIXED:$(dirname "$real")$(gpu_rpath "$so"):$NVIDIA_DEPS/lib" "$GPU_FIXED/$name"
+        copy[$real]="$name"
+        copied+=("$name")
+      fi
+      added=1
+    done
+    if ((!added)); then break; fi
+  done
+  missing="$(gpu_unresolved_all "$lib")"
+  log "driver libraries copied to take the image's: ${copied[*]:-none needed}; unresolved: ${missing:-nothing}"
+}
+
+# ":"-led RUNPATH of a library, or nothing.
+gpu_rpath() {
+  local rpath
+  rpath="$("$PATCHELF" --print-rpath "$1" 2>/dev/null)" || rpath=""
+  if [[ -n "$rpath" ]]; then printf ':%s' "$rpath"; fi
+}
+
+# The sonames a library (its copy, if made) needs that nothing here resolves;
+# false when there are none.
 gpu_unresolved() {
-  local so
+  local so="$1" out
+  if [[ -e "$GPU_FIXED/${so##*/}" ]]; then so="$GPU_FIXED/${so##*/}"; fi
+  out="$("$LDD" "$so" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found$/\1/p')" || out=""
+  [[ -n "$out" ]] && printf '%s\n' "$out"
+}
+
+# Every soname still unresolved, each with the first library wanting it.
+gpu_unresolved_all() {
+  local so missing name
   for so in "$1"/lib*.so*; do
-    if [[ -f "$so" ]]; then LD_LIBRARY_PATH="$2" ldd "$so" 2>/dev/null || true; fi
-  done | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found$/\1/p' | sort -u
+    if [[ -f "$so" ]]; then
+      missing="$(gpu_unresolved "$so")" || continue
+      while read -r name; do printf '%s (%s)\n' "$name" "${so##*/}"; done <<<"$missing"
+    fi
+  done | sort -u -k1,1 | paste -sd',' | sed 's/,/, /g'
 }
 
 # Xwayland's glamor, and so GLX for an X11 game (Azahar), is EGL on GBM. NVIDIA's
@@ -160,6 +198,10 @@ gpu_gbm() {
   fi
   # NVIDIA's vendor files alone, as with Vulkan: mesa's dangle on node3.
   vendor="$(find "$driver/share/glvnd/egl_vendor.d" -name '*nvidia*.json' 2>/dev/null | sort | paste -sd:)" || vendor=""
+  if [[ -e "$GPU_FIXED/libEGL_nvidia.so.0" ]]; then
+    vendor="$own/10_nvidia.json"
+    icd_json "$GPU_FIXED/libEGL_nvidia.so.0" >"$vendor"
+  fi
   if [[ -n "$vendor" ]]; then
     gpu_env __EGL_VENDOR_LIBRARY_FILENAMES "$vendor"
   else
@@ -186,7 +228,9 @@ gpu_gbm() {
 # A platform's library, by the path that exists here: as named, in the tree, or carried.
 egl_platform_lib() {
   local lib="$1" so="$2"
-  if [[ "$so" == /* && -e "$so" ]]; then
+  if [[ -e "${GPU_FIXED:-/nonexistent}/${so##*/}" ]]; then
+    printf '%s' "$GPU_FIXED/${so##*/}"
+  elif [[ "$so" == /* && -e "$so" ]]; then
     printf '%s' "$so"
   elif [[ -e "$lib/${so##*/}" ]]; then
     printf '%s' "$lib/${so##*/}"
