@@ -29,7 +29,7 @@ def say(kind: str, **fields) -> None:
     if not _path:
         return
     # The pid, because the picker and the gate append to one file -- the
-    # picker execs into the launch, so their lines interleave and only this
+    # launch runs while the picker waits on it, so their lines interleave and only this
     # says which program decided what.
     line = {"t": round(time.monotonic() - _started, 3), "pid": os.getpid(), "kind": kind, **fields}
     try:

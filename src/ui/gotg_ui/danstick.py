@@ -51,8 +51,8 @@ def ensure_daemon(force: bool = False, *, fresh: bool = False, follow: int | Non
     together they make the daemon the session's: nobody is seated when a
     picker or a game opens, and nothing is left running when it closes.
     danstick treats the pair as a session name, so a daemon already following
-    this pid is left alone; that is what carries the seats across the
-    picker's execvp into the game, and what makes a launch with no picker
+    this pid is left alone; that is what carries the seats from the
+    picker into the game it waits on and back, and what makes a launch with no picker
     start clean.
 
     Returns None when there is now a current daemon, and a sentence when there
@@ -99,8 +99,8 @@ def ensure_daemon(force: bool = False, *, fresh: bool = False, follow: int | Non
         return (done.stderr or done.stdout or "danstick would not start").strip().splitlines()[-1]
     os.environ["DANSTICK_SKIP_DAEMON_CHECK"] = "1"
     if follow is not None:
-        # Which session this daemon belongs to, for whatever comes after the
-        # execvp: the launch that follows keeps the seats somebody took in the
+        # Which session this daemon belongs to, for the game the picker
+        # starts next: that launch keeps the seats somebody took in the
         # picker a moment ago rather than a daemon's from yesterday.
         # `danstick.sh` exports the same thing for the same reason.
         os.environ["DANSTICK_FOLLOW"] = str(follow)
