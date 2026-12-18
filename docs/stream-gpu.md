@@ -81,3 +81,62 @@ For one game per stream, gamescope fits best:
   plays with danstick's mapping instead of being held back (#63).
 - The library's GOTG is pinned to the image's commit, so a game's client and
   killswitch are the image's (#63).
+
+## E6: the runs (card 8)
+
+On node3, against an image built from `feat/stream-game-cluster` and rolled to
+`gotg-stream-dscrawford` (namespace `default`). Steps 1-3 need nothing from
+the service; 4-5 need card 2's `/stream/requests`, so `gotg-proxy` and
+`gotg-web` rolled out first.
+
+```bash
+W="kubectl -n default exec deploy/gotg-stream-dscrawford -c wolf --"
+H=/nix/var/gotg/hosts/dscrawford/bin
+NIXC=$'experimental-features = nix-command flakes\nbuild-users-group =\nsandbox = false'
+```
+
+1. **The tree.** `wolf_run` builds it before Wolf starts (`gotg-stream-host gpu`).
+   ```bash
+   kubectl -n default logs deploy/gotg-stream-dscrawford -c wolf | grep -E 'opengl-driver|NVIDIA'
+   $W awk '{print $5}' /proc/self/mountinfo | grep nvidia-x11 | head     # whole package, or files?
+   $W ls -l /run/opengl-driver/lib /run/opengl-driver/lib/gbm /run/opengl-driver/share/*/*
+   ```
+   Pass: `/run/opengl-driver: the NVIDIA userspace at /nix/store/…-nvidia-x11-580.196.07`,
+   and every link resolves (`$W find -L /run/opengl-driver -xtype l` prints nothing).
+2. **The 1080 Ti, not llvmpipe.**
+   ```bash
+   $W env NIX_CONFIG="$NIXC" $H/nix shell nixpkgs#vulkan-tools nixpkgs#mesa-demos -c \
+     sh -c 'vulkaninfo --summary | grep -E "deviceName|driverName"; eglinfo -B -p surfaceless | grep -iE "vendor|renderer"'
+   ```
+   Pass: `NVIDIA GeForce GTX 1080 Ti`, driver `NVIDIA` in both.
+3. **gamescope nested in Wolf's compositor**, as the game app runs it (`game-run`).
+   Add a test app once, then restart the pod (Wolf reads its config at start):
+   ```bash
+   $W sh -c 'cat >/etc/wolf/e6.sh && chmod +x /etc/wolf/e6.sh' <<EOF
+   #!/bin/bash
+   export PATH=$H:\$PATH NIX_CONFIG='$NIXC'
+   exec gotg-stream-host game-run nix shell nixpkgs#vulkan-tools nixpkgs#mesa-demos -c \
+     sh -c 'vkcube & glxgears -info; wait'
+   EOF
+   $W sh -c 'printf "\n[[profiles.apps]]\ntitle = \"E6\"\nstart_virtual_compositor = true\nstart_audio_server = true\n\n[profiles.apps.runner]\ntype = \"process\"\nrun_cmd = \"/etc/wolf/e6.sh\"\n" >>/etc/wolf/cfg/config.toml'
+   kubectl -n default rollout restart deploy/gotg-stream-dscrawford
+   ```
+   From the Deck's Moonlight, start "E6" on "GOTG dscrawford". Pass: vkcube and
+   glxgears in the stream at the client's size, `GL_RENDERER` naming the 1080 Ti in
+   `kubectl logs … -c wolf`, one NVENC session in `nvidia-smi` on node3.
+4. **Azahar under xcb in that gamescope.** Post a request, then start "GOTG game"
+   within 60 s:
+   ```bash
+   curl -fsS -H "Authorization: Bearer <dscrawford's token>" -H 'Content-Type: application/json' \
+     -d '{"host":"cluster","game":"3ds/usa.super_mario_3d_land","client":"deck"}' \
+     https://gotg.dcraw.net/stream/requests
+   ```
+   Pass: the game plays; no `qt.qpa.xcb: could not connect to display` and no
+   `Aborted` in the wolf log; `GET /stream/requests/<id>` reads `playing`, then
+   `ended` after Moonlight quits.
+5. **The overlay over it.** In that game: the wolf log has the killswitch's
+   `overlay up (gamescope, …)`, holding a pad's button shows the join bar, and
+   L+R+Select opens the menu.
+
+Then remove the test app (the `[[profiles.apps]]` "E6" block in
+`/etc/wolf/cfg/config.toml` and `/etc/wolf/e6.sh`).

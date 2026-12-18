@@ -2,11 +2,16 @@
 {
   lib,
   writeShellApplication,
+  symlinkJoin,
   cage,
   coreutils,
   xwayland,
   curl,
+  egl-gbm,
+  egl-wayland,
   findutils,
+  gamescope,
+  gawk,
   gotg,
   gotgRev ? "",
   gotg-stream-bridge,
@@ -29,6 +34,8 @@ writeShellApplication {
     coreutils
     curl
     findutils
+    gamescope
+    gawk
     gotg
     gnugrep
     gnused
@@ -47,6 +54,18 @@ writeShellApplication {
     XPROP=${lib.getExe xprop}
     WLR_RANDR=${lib.getExe wlr-randr}
     NODES_SCRIPT=${./nodes.py}
+    NOTICE_PYTHON=${python3.withPackages (ps: [ ps.pygame-ce ])}/bin/python3
+    NOTICE_SCRIPT=${./notice.py}
+    # NVIDIA's EGL platforms, where the node's driver package has none.
+    EGL_PLATFORMS=${
+      symlinkJoin {
+        name = "nvidia-egl-platforms";
+        paths = [
+          egl-wayland
+          egl-gbm
+        ];
+      }
+    }
     BRIDGE_BIN=${lib.getExe gotg-stream-bridge}
     LIBRARY_TEMPLATE=${../../templates/library}
     GOTG_REV=${gotgRev}

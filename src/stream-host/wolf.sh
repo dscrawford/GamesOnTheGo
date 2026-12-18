@@ -58,6 +58,8 @@ wolf_run() {
   # looks, not while. Then the loop, beside Wolf in its pid namespace.
   "$self" nodes --once
   "$self" nodes &
+  # Before Wolf: its sessions inherit the GPU from this container.
+  "$self" gpu || log "could not link the NVIDIA userspace; games get no GPU"
   exec "${WOLF_ENTRYPOINT:-/entrypoint.sh}"
 }
 
@@ -66,36 +68,86 @@ wolf_run() {
 # pod's device can be published here (nodes.py).
 nodes() { exec "$NODES_PYTHON" -I "$NODES_SCRIPT" "$@"; }
 
-# Written once: Wolf adds paired clients to this file itself, and the app's
-# run_cmd is a path on the PVC that never moves.
+# Nix programs find a GPU only in /run/opengl-driver (docs/stream-gpu.md); CDI
+# mounts the node's driver file by file or whole, and a tree of links serves both.
+gpu() {
+  local driver="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}" root lib name
+  root="$(nvidia_root)" || {
+    log "no NVIDIA userspace is mounted; games get no GPU"
+    return 0
+  }
+  rm -rf "$driver"
+  mkdir -p "$driver/lib/gbm" "$driver/share/glvnd/egl_vendor.d" "$driver/share/vulkan/icd.d" \
+    "$driver/share/egl/egl_external_platform.d"
+  for lib in "$root"/lib/lib*.so*; do
+    [[ -e "$lib" ]] && ln -sfn "$lib" "$driver/lib/${lib##*/}"
+  done
+  # The platform glue is open source and not always in the driver's package.
+  for name in libnvidia-egl-wayland.so.1 libnvidia-egl-gbm.so.1; do
+    [[ -e "$driver/lib/$name" ]] || ln -sfn "$EGL_PLATFORMS/lib/$name" "$driver/lib/$name"
+  done
+  ln -sfn "$driver/lib/libnvidia-allocator.so.1" "$driver/lib/gbm/nvidia-drm_gbm.so"
+  # Absolute paths, so no loader has to search for them.
+  icd "$driver/lib/libEGL_nvidia.so.0" >"$driver/share/glvnd/egl_vendor.d/10_nvidia.json"
+  icd "$driver/lib/libGLX_nvidia.so.0" vulkan >"$driver/share/vulkan/icd.d/nvidia_icd.x86_64.json"
+  icd "$driver/lib/libnvidia-egl-wayland.so.1" >"$driver/share/egl/egl_external_platform.d/10_nvidia_wayland.json"
+  icd "$driver/lib/libnvidia-egl-gbm.so.1" >"$driver/share/egl/egl_external_platform.d/15_nvidia_gbm.json"
+  log "$driver: the NVIDIA userspace at $root"
+}
+
+# The driver package's root: the store path CDI mounted libGLX_nvidia from.
+nvidia_root() {
+  local mounts="${GOTG_STREAM_MOUNTINFO:-/proc/self/mountinfo}" root
+  root="$(awk '{print $5}' "$mounts" | grep -Eo '^(/[^/ ]+)*/[a-z0-9]{32}-nvidia-x11-[^/ ]+' |
+    while IFS= read -r root; do [[ -e "$root/lib/libGLX_nvidia.so.0" ]] && echo "$root"; done | sort -u)"
+  [[ -n "$root" ]] || return 1
+  (($(grep -c . <<<"$root") == 1)) || log "more than one NVIDIA userspace mounted; taking $(head -1 <<<"$root")"
+  head -1 <<<"$root"
+}
+
+icd() {
+  if [[ "${2:-}" == vulkan ]]; then
+    jq -n --arg lib "$1" '{file_format_version: "1.0.1", ICD: {library_path: $lib, api_version: "1.4"}}'
+  else
+    jq -n --arg lib "$1" '{file_format_version: "1.0.0", ICD: {library_path: $lib}}'
+  fi
+}
+
+# Written once (Wolf adds paired clients itself); an older one gains "GOTG game"
+# at its end, which TOML files under the last profile.
 wolf_config() {
   local dir="$1" user="$2" cfg tmp
   cfg="$dir/cfg/config.toml"
-  [[ -f "$cfg" ]] && return 0
+  if [[ -f "$cfg" ]]; then
+    if ! grep -Eq "^title = [\"']${GAME_APP}[\"']" "$cfg"; then
+      { echo; wolf_app "$GAME_APP" game; } >>"$cfg"
+      log "added \"$GAME_APP\" to $cfg"
+    fi
+    return 0
+  fi
   mkdir -p "$dir/cfg"
   tmp="$(mktemp "$dir/cfg/.config.XXXXXX")"
   {
     printf 'uuid = "%s"\n' "$(cat /proc/sys/kernel/random/uuid)"
     printf 'hostname = "GOTG %s"\nconfig_version = 7\npaired_clients = []\n\n' "$user"
-    cat <<EOF
-[[profiles]]
-id = "moonlight-profile-id"
-
-[[profiles.apps]]
-title = "GOTG"
-start_virtual_compositor = true
-start_audio_server = true
-
-[profiles.apps.runner]
-type = "process"
-run_cmd = "$(host_root)/bin/gotg-stream-host session"
-
-EOF
+    printf '[[profiles]]\nid = "moonlight-profile-id"\n\n'
+    wolf_app GOTG session
+    echo
+    wolf_app "$GAME_APP" game
+    echo
     # The encoder pipelines, as upstream's default has them for this binary.
     sed -n '/^\[gstreamer\]$/,$p' "$WOLF_DEFAULTS" | grep -v '^)for_c++_include"$'
   } >"$tmp"
   mv "$tmp" "$cfg"
   log "wrote $cfg"
+}
+
+# The app Moonlight starts for one requested game (docs/streaming-per-game.md §2).
+GAME_APP="GOTG game"
+
+wolf_app() {
+  printf '[[profiles.apps]]\ntitle = "%s"\nstart_virtual_compositor = true\nstart_audio_server = true\n\n' "$1"
+  printf '[profiles.apps.runner]\ntype = "process"\nrun_cmd = "%s/bin/gotg-stream-host %s"\n' "$(host_root)" "$2"
 }
 
 wolf_socket() { printf '%s' "${WOLF_SOCKET_PATH:-${XDG_RUNTIME_DIR:-/run/user/wolf}/wolf.sock}"; }
