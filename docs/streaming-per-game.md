@@ -278,8 +278,8 @@ exactly what a local launch does, nothing stream-specific.
   join bar showed in the stream. But outside a Steam session the killswitch
   looks for a `steam` process's `DISPLAY`, finds none and opens on `:0`, the
   desk's Xwayland. It must take the nested gamescope's own `DISPLAY`, which
-  is in its environment (a killswitch change, card 3). A pad joining and the
-  menu are still to be checked with the owner. Wolf's nesting is card 8's.
+  is in its environment (a killswitch change, card 3). A pad joining, the
+  menu and Exit are checked in card 5's owner test. Wolf's nesting is card 8's.
 - #63's rule stays: a killswitch that cannot draw starts no rebind walk.
 - Cluster: `/dev/input` keeps its one writer (`gotg-stream-host nodes`) and
   Xbox pads only. Personal host: Sunshine's pads are system-wide uinput
@@ -384,11 +384,11 @@ yet.
   1280 -H 800 -- glxgears`, then a GOTG game under `gotg play`; the
   killswitch logs `overlay up (gamescope, …)`, a join bar shows, L+R+Select
   opens the menu. If not, the same with layer-shell on `HEADLESS-1`.
-  **PASS, interactive half pending.** Nested gamescope on the GPU, MangoHud's
+  **PASS; interactive half deferred to card 5.** Nested gamescope on the GPU, MangoHud's
   overlay composited nested, and the killswitch's join bar in the stream once
   a stand-in `steam` carried the nested `DISPLAY`; without it the bar opened
-  on the desk's `:0`. A pad joining and the menu wait for a run with the
-  owner.
+  on the desk's `:0`. A pad joining, the menu and Exit are checked in card 5's
+  owner test, through the picker, not as a hand-made Moonlight app.
 - **E3. Sound only from the game.** **PASS with the fix.** The stream
   records only `gotg-stream.monitor`; Sunshine moved the default sink to
   `sink-sunshine-stereo` (the desk went silent) until it was put back by
@@ -417,7 +417,8 @@ uses it, or it ships behind the step before.
    adds no revision field of its own.
 1. **Stream: experiments E1-E5** (owner-run; the card writes the commands,
    collects the verdicts into this doc). E6 stays with card 8. E1-E3 done
-   (E2's pad and menu pending); E4 and E5 to run.
+   (E2's pad, menu and Exit deferred to card 5). E5 is on the critical path
+   (card 4 waits on it); E4 only matters to card 12.
 2. **Service: per-game requests and the host inbox.** `/stream/requests`
    (+ claim, state), `/stream/hosts/<name>/inbox` and `/pair`, registry v2
    (`platforms`, `games_hash`, `PUT …/games`, `protocol`, `busy`,
@@ -436,7 +437,7 @@ uses it, or it ships behind the step before.
    layers, lsfg-vk, reached the test app); have the killswitch take the
    nested gamescope's `DISPLAY` outside a Steam session; find why Majora's
    Mask asked to generate its O2R files in the session although it is
-   installed; check a pad joining and the menu with the owner.
+   installed.
    Owns `cmd-stream.sh` (after the personal-host card merges). Tests:
    `stream.bats`, `client-tests`, `shellcheck`; owner: stream Zelda from the
    Deck's own Moonlight, `gotg qa <id>` in the session.
@@ -449,7 +450,11 @@ uses it, or it ships behind the step before.
    with `?game=`, suspend/resume around the child, danstick and hush let go
    and come back. Tests: `tests/ui`, ruff, and `nix run .#controllers-cluster
    -- -k stream` (it touches `danstick.py`/`hush.py`); owner: the whole flow
-   from the Deck, then `gotg qa` on the game in the host's session.
+   from the Deck, then `gotg qa` on the game in the host's session. The
+   owner test also closes E2c's interactive half: in the streamed game a pad
+   held to join brings the join bar down, L1 + R1 + Select opens the menu
+   with the game's pad drawn, B closes it, and the menu's Exit ends the game
+   and the stream.
 6. **Picker: retire "Stream to…".** After 5. `filters.py`, the panel row,
    its tests.
 7. **Personal host: the picker app on the headless output** (§8): "GOTG"
