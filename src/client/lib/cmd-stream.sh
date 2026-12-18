@@ -277,12 +277,17 @@ stream_host() {
   if [[ -n "$old_name" && ("$old_name" != "$name" || "$STREAM_OWNER_WAS" != "${GOTG_API_FILE:-}") ]]; then
     stream_unlist_as_before "$old_name" || warn "$old_name stays listed until its heartbeats stop being expected"
   fi
-  local running=""
+  local running="" active=0 conf_changed=0
   if [[ "$backend" == sunshine ]] && stream_systemctl is-active --quiet gotg-stream-backend.service 2>/dev/null; then
+    active=1
     running="$(cat "$(stream_running_file)" 2>/dev/null || readlink "$(stream_root)" 2>/dev/null || true)"
   fi
   if [[ "$backend" == sunshine ]]; then
     stream_setup_sunshine "$output" "$encoder" "$keep_awake" "$end_after"
+    # Sunshine reads its conf once: a new screen left it on the old name,
+    # which it no longer found, and it streamed monitor 0.
+    ((active == 0)) || [[ ! -f "$(stream_running_file)" ]] ||
+      [[ "$(cat "$(stream_running_settings)" 2>/dev/null)" == "$(stream_settings_hash)" ]] || conf_changed=1
   else
     stream_build_backend stream-backend
     stream_app_wolf
@@ -291,7 +296,7 @@ stream_host() {
   stream_owner_check_dropins
   stream_systemctl daemon-reload
   stream_systemctl enable --now gotg-stream-backend.service gotg-stream-heartbeat.service
-  stream_switch_backend "$running"
+  stream_switch_backend "$running" "$conf_changed"
   stream_session_target_hint
   if [[ "$backend" == sunshine ]]; then
     stream_bridge_setup
@@ -305,17 +310,23 @@ stream_host() {
   fi
 }
 
-# `enable --now` leaves a running unit on the root it started from.
+# `enable --now` leaves a running unit on the root and the conf it started with.
 stream_switch_backend() {
-  local running="$1" now
+  local running="$1" conf_changed="${2:-0}" now what
   now="$(readlink "$(stream_root)" 2>/dev/null || true)"
-  [[ -n "$running" && "$running" != "$now" ]] || return 0
+  if [[ -n "$running" && "$running" != "$now" ]]; then
+    what="the new build (${now##*/})"
+  elif ((conf_changed)); then
+    what="its new settings"
+  else
+    return 0
+  fi
   if [[ -n "$("$(stream_session)" --list 2>/dev/null)" ]]; then
-    warn "a client is connected, so the backend keeps running the old build; the new one starts at the next login"
+    warn "a client is connected, so the backend keeps running without $what; it takes them at the next login"
     log "  to switch once the stream ends: systemctl --user restart gotg-stream-backend gotg-stream-heartbeat"
     return 0
   fi
-  log "restarting the backend on the new build (${now##*/})"
+  log "restarting the backend on $what"
   stream_systemctl restart gotg-stream-backend.service gotg-stream-heartbeat.service ||
     warn "could not restart it; run: systemctl --user restart gotg-stream-backend gotg-stream-heartbeat"
 }
@@ -465,7 +476,7 @@ stream_sunshine_files() {
   local capture="$1" dir root output name port gotg
   dir="$(stream_sunshine_dir)"
   root="$(stream_root)"
-  output="$(stream_local output)"
+  output="$(stream_screen)"
   name="$(jq -r .name "$(stream_file)")"
   port="$(jq -r .port "$(stream_file)")"
   mkdir -p "$dir" "$(dirname "$(stream_log_file)")"
@@ -493,8 +504,11 @@ stream_run() {
   stream_find_display
   local capture
   capture="$(stream_capture)"
+  stream_headless_make
   stream_sunshine_files "$capture"
-  log "GOTG's Sunshine on ${WAYLAND_DISPLAY:-${DISPLAY:-}}, capture $capture, screen $(stream_local output | sed 's/^$/(the first)/')"
+  cp "$(stream_sunshine_dir)/sunshine.conf" "$(stream_running_conf)"
+  stream_settings_hash >"$(stream_running_settings)"
+  log "GOTG's Sunshine on ${WAYLAND_DISPLAY:-${DISPLAY:-}}, capture $capture, screen $(stream_screen | sed 's/^$/(the first)/')"
   export CONFIGURATION_DIRECTORY
   CONFIGURATION_DIRECTORY="$(stream_conf_dir)"
   readlink "$(stream_root)" >"$(stream_running_file)" 2>/dev/null || true
@@ -761,8 +775,10 @@ stream_status() {
     [[ -z "$note" || "$encoder" == *nvenc* ]] || encoder="$encoder; $note"
     printf '%-10s %s\n' encoder "$encoder"
     capture="$(sed -n 's/^capture = //p' "$(stream_sunshine_dir)/sunshine.conf" 2>/dev/null || true)"
-    output="$(stream_local output 2>/dev/null || true)"
+    output="$(stream_screen)"
     printf '%-10s %s, capture %s\n' screen "${output:-the first}" "${capture:-?}"
+    [[ ! -f "$(stream_refusal_file)" ]] ||
+      printf '%-10s %s\n' refused "$(jq -r '.reason' "$(stream_refusal_file)" | printable_lines)"
     clients="-"
     if [[ "$state" == active ]]; then
       clients="$(stream_sunshine_api GET /api/clients/list 2>/dev/null |
@@ -811,8 +827,10 @@ stream_stop() {
   # Drop-ins too: the hand-made host needed one to reach the graphical session.
   rm -rf "$(stream_units_dir)"/gotg-stream-{backend,heartbeat}.service{,.d}
   stream_systemctl daemon-reload || true
+  stream_headless_unplug
   # GOTG's Sunshine only; a person's own ~/.config/sunshine is not ours.
   rm -rf "$(stream_conf_dir)"
+  rm -f "$(stream_running_conf)" "$(stream_running_settings)" "$(stream_refusal_file)"
   rm -f "$(stream_local_file)" "$(stream_beat_state)" "$(stream_log_file)" "$(stream_owner_file)"
   [[ -L "$(stream_root)" ]] && rm -f "$(stream_root)"
   [[ -f "$(stream_file)" ]] || return 0
@@ -955,11 +973,13 @@ stream_end() {
   success "the session has ended"
 }
 
-# Sunshine runs these around GOTG's app. sway opens the picker on the focused
-# output, so that is made the captured one; `undo` gives the focus back.
+# Sunshine runs these around GOTG's app: the screen it captures made ready,
+# or the session refused. The picker opens on the focused output, so that is
+# made the captured one; `undo` gives the focus back.
 stream_prep() {
   local output capture swaymsg before
-  output="$(stream_local output)"
+  stream_screen_ready
+  output="$(stream_screen)"
   capture="$(sed -n 's/^capture = //p' "$(stream_sunshine_dir)/sunshine.conf" 2>/dev/null || true)"
   swaymsg="$(stream_swaymsg)"
   [[ "$capture" == wlr && -n "$output" && -n "$swaymsg" ]] || return 0
@@ -975,6 +995,7 @@ stream_prep() {
 stream_undo() {
   local before swaymsg
   "$(stream_session)" --sweep || true
+  stream_headless_disable
   [[ -f "$(stream_focus_file)" ]] || return 0
   before="$(first_line <"$(stream_focus_file)")"
   rm -f "$(stream_focus_file)"

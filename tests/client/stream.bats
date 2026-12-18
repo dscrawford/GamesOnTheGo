@@ -281,7 +281,7 @@ running_on_old_build() {
 }
 
 @test "the screen is the one named, and on sway the picker is sent to it" {
-  make_stub "$GOTG_SWAYMSG" 'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}]"'
+  make_stub "$GOTG_SWAYMSG" 'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}, {\"name\": \"DP-2\", \"active\": true}]"'
   gotg stream host --name desk --output DP-2
   [ "$status" -eq 0 ]
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock gotg stream run
@@ -290,7 +290,7 @@ running_on_old_build() {
   grep -q '^output_name = DP-2$' "$(sunshine_dir)/sunshine.conf"
   # What Sunshine runs as the app starts and ends: focus there, then back.
   make_stub "$GOTG_SWAYMSG" 'echo "$*" >>"'"$TEST_TMP"'/sway.log"' \
-    'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}]"'
+    'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}, {\"name\": \"DP-2\", \"active\": true}]"'
   gotg stream prep
   [ "$status" -eq 0 ]
   gotg stream undo
@@ -932,4 +932,146 @@ names_for() { hosts_json "$1" | jq -c '[.hosts[] | select(.shared | not) | .name
   [ "$(names_for "$OWNER_TOKEN")" = '[]' ]
   [ ! -e "$GOTG_CONFIG_DIR/stream-owner.json" ]
   [ -f "$OWNER_API" ]
+}
+
+# --- the stream's own screen (docs/streaming-per-game.md, §1) -----------------
+
+# A sway that keeps its outputs in a file: DP-1 at the desk, focused, and
+# headless outputs numbered from 3, so a name assumed rather than read back
+# fails. NO_HEADLESS=1: create_output fails.
+fake_sway() {
+  export SWAY_DIR="$TEST_TMP/sway"
+  mkdir -p "$SWAY_DIR"
+  echo '[{"name": "DP-1", "active": true, "focused": true}]' >"$SWAY_DIR/outputs.json"
+  echo 3 >"$SWAY_DIR/next"
+  # A literal bash: the nix build sandbox has no /usr/bin/env.
+  printf '#!%s\n' "$(command -v bash)" >"$GOTG_SWAYMSG"
+  cat >>"$GOTG_SWAYMSG" <<'EOF'
+echo "$*" >>"$SWAY_DIR/log"
+st="$SWAY_DIR/outputs.json"
+set_active() { jq --arg n "$1" --argjson a "$2" 'map(if .name == $n then .active = $a else . end)' "$st" >"$st.new" && mv "$st.new" "$st"; }
+case "$*" in
+  "-t get_outputs -r") cat "$st" ;;
+  "-q create_output")
+    [ -z "${NO_HEADLESS:-}" ] || exit 1
+    n="$(cat "$SWAY_DIR/next")"; echo $((n + 1)) >"$SWAY_DIR/next"
+    jq --arg n "HEADLESS-$n" '. + [{name: $n, active: false, focused: false}]' "$st" >"$st.new" && mv "$st.new" "$st" ;;
+  "-q output "*" enable "*) set -- $2; set_active "$2" true ;;
+  "-q output "*" disable") set -- $2; set_active "$2" false ;;
+  "-q output "*" unplug")
+    set -- $2
+    jq --arg n "$2" 'map(select(.name != $n))' "$st" >"$st.new" && mv "$st.new" "$st" ;;
+esac
+EOF
+  chmod +x "$GOTG_SWAYMSG"
+}
+
+sway_run() { WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock gotg "$@"; }
+
+@test "run makes the stream's headless output, born disabled away from the desk, and reads its name back" {
+  fake_sway
+  gotg stream host --name desk --output DP-1
+  sway_run stream run
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GOTG_STATE_DIR/stream-headless")" = HEADLESS-3 ]
+  grep -qx 'output_name = HEADLESS-3' "$(sunshine_dir)/sunshine.conf"
+  run grep -n -e 'output HEADLESS-3 disable pos 20000 0' -e create_output "$SWAY_DIR/log"
+  [ "$(cut -d: -f1 <<<"${lines[0]}")" -lt "$(cut -d: -f1 <<<"${lines[1]}")" ]
+  [ "$(jq -r '.[] | select(.name == "HEADLESS-3") | .active' "$SWAY_DIR/outputs.json")" = false ]
+  ! grep -q focus "$SWAY_DIR/log"
+  # The same sway keeps it; after a restart of sway (or a reboot) a new one is made.
+  sway_run stream run
+  [ "$(grep -c create_output "$SWAY_DIR/log")" = 1 ]
+  echo '[{"name": "DP-1", "active": true, "focused": true}]' >"$SWAY_DIR/outputs.json"
+  sway_run stream run
+  [ "$(cat "$GOTG_STATE_DIR/stream-headless")" = HEADLESS-4 ]
+  grep -qx 'output_name = HEADLESS-4' "$(sunshine_dir)/sunshine.conf"
+}
+
+@test "prep turns the headless output on at the client's mode and sends the picker there; undo turns it off" {
+  fake_sway
+  gotg stream host --name desk
+  sway_run stream run
+  : >"$SWAY_DIR/log"
+  SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 gotg stream prep
+  [ "$status" -eq 0 ]
+  gotg stream undo
+  run grep -E 'HEADLESS|focus' "$SWAY_DIR/log"
+  [ "$output" = "$(printf '%s\n' '-q output HEADLESS-3 enable mode 1280x800@60Hz pos 20000 0' \
+    'focus output HEADLESS-3' '-q output HEADLESS-3 disable' 'focus output DP-1')" ]
+}
+
+@test "a screen that is off refuses the session with a sentence, never a desk monitor in its place" {
+  # 2026-12-18: two monitors off, stream-host.json still naming DP-3; Sunshine
+  # took monitor 0, the owner's main screen.
+  fake_sway
+  export NO_HEADLESS=1
+  gotg stream host --name desk --output DP-3
+  sway_run stream run
+  grep -qx 'output_name = DP-3' "$(sunshine_dir)/sunshine.conf"
+  gotg stream prep
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"desk cannot stream: its screen DP-3 is off"* ]]
+  ! grep -q focus "$SWAY_DIR/log"
+  [ "$(jq -r .reason "$GOTG_STATE_DIR/stream-refusal.json")" = "desk cannot stream: its screen DP-3 is off" ]
+  run --separate-stderr "$GOTG_BIN" stream status
+  [[ "$output" == *"refused    desk cannot stream: its screen DP-3 is off"* ]]
+  # The screen Sunshine started with is what counts, not one written since.
+  sed -i 's/^output_name = .*/output_name = DP-1/' "$(sunshine_dir)/sunshine.conf"
+  gotg stream prep
+  [ "$status" -ne 0 ]
+  # A disabled one too; and a ready screen clears the refusal.
+  echo '[{"name": "DP-1", "active": true, "focused": true}, {"name": "DP-3", "active": false}]' >"$SWAY_DIR/outputs.json"
+  gotg stream prep
+  [[ "$stderr" == *"its screen DP-3 is disabled"* ]]
+  echo '[{"name": "DP-1", "active": true, "focused": true}, {"name": "DP-3", "active": true}]' >"$SWAY_DIR/outputs.json"
+  gotg stream prep
+  [ "$status" -eq 0 ]
+  [ ! -e "$GOTG_STATE_DIR/stream-refusal.json" ]
+}
+
+@test "no screen named on sway is refused too: Sunshine would take monitor 0" {
+  fake_sway
+  export NO_HEADLESS=1
+  echo '[{"name": "DP-1", "active": true, "focused": false}]' >"$SWAY_DIR/outputs.json"
+  gotg stream host --name desk
+  sway_run stream run
+  ! grep -q '^output_name' "$(sunshine_dir)/sunshine.conf"
+  gotg stream prep
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"desk cannot stream: it names no screen of its own"* ]]
+}
+
+# A backend that `run` started, as the unit does, now active.
+backend_running() {
+  sway_run stream run
+  make_stub "$GOTG_SYSTEMCTL" 'echo "$*" >>"'"$TEST_TMP"'/systemctl.log"' 'case "$*" in *is-active*) echo active ;; esac'
+  : >"$TEST_TMP/systemctl.log"
+}
+
+@test "host with a new screen restarts the running backend, which reads its conf only when it starts" {
+  fake_sway
+  gotg stream host --name desk --output DP-1
+  backend_running
+  gotg stream host --name desk --output DP-1
+  ! grep -q restart "$TEST_TMP/systemctl.log"
+  gotg stream host --name desk --output HEADLESS-2
+  [[ "$stderr" == *"restarting the backend on its new settings"* ]]
+  grep -qx -- "--user restart gotg-stream-backend.service gotg-stream-heartbeat.service" "$TEST_TMP/systemctl.log"
+  # With a client connected it is left alone, and says so.
+  backend_running
+  make_stub "$BACKEND/bin/gotg-stream-session" '[ "$1" = --list ] && echo "{\"id\": \"s1\"}"'
+  gotg stream host --name desk --output DP-1
+  ! grep -q restart "$TEST_TMP/systemctl.log"
+  [[ "$stderr" == *"a client is connected, so the backend keeps running without its new settings"* ]]
+}
+
+@test "stream stop unplugs the headless output" {
+  fake_sway
+  gotg stream host --name desk
+  sway_run stream run
+  gotg stream stop
+  [ "$status" -eq 0 ]
+  grep -qx -- '-q output HEADLESS-3 unplug' "$SWAY_DIR/log"
+  [ "$(jq -r '.[].name' "$SWAY_DIR/outputs.json")" = DP-1 ]
 }

@@ -56,6 +56,8 @@ source "$GOTG_LIB/pads-pcsx2.sh"
 source "$GOTG_LIB/keys.sh"
 # shellcheck source=lib/firmware.sh
 source "$GOTG_LIB/firmware.sh"
+# shellcheck source=lib/stream-headless.sh
+source "$GOTG_LIB/stream-headless.sh"
 # shellcheck source=lib/remote.sh
 source "$GOTG_LIB/remote.sh"
 # shellcheck source=lib/saves.sh
