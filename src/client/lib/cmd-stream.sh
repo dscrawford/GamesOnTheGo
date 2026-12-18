@@ -991,11 +991,11 @@ stream_live_sessions() { "$(stream_session)" --list 2>/dev/null || true; }
 stream_session_killswitch() {
   local id="$1" p argv
   for p in "${GOTG_PROC:-/proc}"/[0-9]*; do
-    [[ -r "$p/cmdline" ]] || continue
-    argv="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)" || continue
+    [[ -O "$p" && -r "$p/cmdline" ]] || continue
+    argv="$(tr '\0' ' ' 2>/dev/null <"$p/cmdline")" || continue
     [[ "${argv%% *}" == */gotg-killswitch || "${argv%% *}" == gotg-killswitch ]] || continue
     [[ "$argv" != *" --overlay-only "* ]] || continue
-    tr '\0' '\n' <"$p/environ" 2>/dev/null | grep -qxF "GOTG_STREAM_SESSION=$id" || continue
+    tr '\0' '\n' 2>/dev/null <"$p/environ" | grep -qxF "GOTG_STREAM_SESSION=$id" || continue
     printf '%s\n' "${p##*/}"
   done
 }
@@ -1067,11 +1067,13 @@ stream_end_leftovers() {
   for p in "${GOTG_PROC:-/proc}"/[0-9]*; do
     pid="${p##*/}"
     [[ "$pid" != "$$" && "$pid" != "$BASHPID" ]] || continue
+    # Another user's environ is unreadable, and theirs is no session's.
+    [[ -O "$p" ]] || continue
     kill -0 "$pid" 2>/dev/null || continue
-    id="$(tr '\0' '\n' <"$p/environ" 2>/dev/null | sed -n 's/^GOTG_STREAM_SESSION=//p' | first_line)" || continue
+    id="$(tr '\0' '\n' 2>/dev/null <"$p/environ" | sed -n 's/^GOTG_STREAM_SESSION=//p' | first_line)" || continue
     [[ -n "$id" ]] || continue
     ! grep -qxF "$id" <<<"$live" || continue
-    argv="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)" || continue
+    argv="$(tr '\0' ' ' 2>/dev/null <"$p/cmdline")" || continue
     [[ "$argv" != *" saves watch "* && "$argv" != *" saves push "* && "$argv" != *" logs watch "* ]] || continue
     pids+=("$pid")
   done

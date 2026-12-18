@@ -190,11 +190,11 @@ stream_games_hash() { stream_installed_keys | sha256sum | cut -d' ' -f1; }
 stream_killswitches() {
   local p argv session
   for p in "${GOTG_PROC:-/proc}"/[0-9]*; do
-    [[ -r "$p/cmdline" ]] || continue
-    argv="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)" || continue
+    [[ -O "$p" && -r "$p/cmdline" ]] || continue
+    argv="$(tr '\0' ' ' 2>/dev/null <"$p/cmdline")" || continue
     [[ "${argv%% *}" == */gotg-killswitch || "${argv%% *}" == gotg-killswitch ]] || continue
     [[ "$argv" != *" --overlay-only "* ]] || continue
-    session="$(tr '\0' '\n' <"$p/environ" 2>/dev/null | sed -n 's/^GOTG_STREAM_SESSION=//p' | first_line || true)"
+    session="$(tr '\0' '\n' 2>/dev/null <"$p/environ" | sed -n 's/^GOTG_STREAM_SESSION=//p' | first_line || true)"
     printf '%s %s\n' "${p##*/}" "$session"
   done
 }
@@ -252,10 +252,18 @@ stream_put_games() {
 
 # <id> <state> [reason]: how a claimed request is going.
 stream_request_state() {
-  local id="$1" state="$2" reason="${3:-}" http
-  http="$(stream_owner_send POST "/stream/requests/$id" /dev/null \
+  local id="$1" state="$2" reason="${3:-}" http out error
+  out="$(mktemp)"
+  http="$(stream_owner_send POST "/stream/requests/$id" "$out" \
     "$(jq -nc --arg s "$state" --arg r "$reason" '{state: $s} + (if $r == "" then {} else {reason: $r} end)')")"
-  [[ "$http" == 200 ]] || warn "could not tell the service request $id is $state (HTTP $http)"
+  error="$(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
+  rm -f "$out"
+  if [[ "$http" == 409 && "$error" =~ is\ (ended|refused)\ cannot ]]; then
+    # The page's DELETE got there first.
+    log "request $id was already ${BASH_REMATCH[1]}"
+  elif [[ "$http" != 200 ]]; then
+    warn "could not tell the service request $id is $state (HTTP $http)${error:+: $error}"
+  fi
 }
 
 # The oldest live request for this host, now ours; fails when none waits.
@@ -450,15 +458,39 @@ stream_game_play() {
 stream_game_close() {
   ((STREAM_GAME_CLOSED)) && return 0
   STREAM_GAME_CLOSED=1
-  local ks
-  log "$STREAM_GAME_ID: the stream closed; stopping the game"
+  local ks game="" t=0 tenths=$((STREAM_GAME_GRACE * 10))
   ks="$(stream_session_killswitch "$STREAM_GAME_ID" | first_line)"
-  [[ -z "$ks" ]] || kill -USR1 "$ks" 2>/dev/null || true
-  stream_wait_gone "$STREAM_GAME_CHILD" "$((STREAM_GAME_GRACE * 10))" && return 0
-  log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope"
+  if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
+    game="$(stream_killswitch_game "$ks")"
+    log "$STREAM_GAME_ID: the stream closed; asked the kill switch (pid $ks) to exit the game (pid ${game:-unknown})"
+  else
+    log "$STREAM_GAME_ID: the stream closed, and no kill switch of its own was found to exit the game"
+  fi
+  # The game first: gamescope can be slow to go after it, and that is no unclean exit.
+  if [[ -n "$game" ]]; then
+    while ((t < tenths)) && kill -0 "$game" 2>/dev/null; do
+      sleep 0.1
+      t=$((t + 1))
+    done
+    if kill -0 "$game" 2>/dev/null; then
+      log "$STREAM_GAME_ID: the game was still running ${STREAM_GAME_GRACE}s after the kill switch's exit$(kill -0 "$ks" 2>/dev/null && echo ", which is still at it" || echo ", which has gone")"
+    else
+      log "$STREAM_GAME_ID: the game exited $((t / 10)).$((t % 10))s after the kill switch's exit"
+      stream_wait_gone "$STREAM_GAME_CHILD" 30 && return 0
+      log "$STREAM_GAME_ID: gamescope did not leave with its game; stopping it"
+    fi
+  else
+    stream_wait_gone "$STREAM_GAME_CHILD" "$tenths" && return 0
+    log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope"
+  fi
   # No longer live, so undo's sweep takes all that carries its id, gamescope first.
   rm -f "$(stream_sessions_dir)/$STREAM_GAME_ID/session.json"
   GOTG_STREAM_LEFTOVER_WAIT=3 stream_end_leftovers
+}
+
+# The pid a kill switch watches: its --pid.
+stream_killswitch_game() {
+  tr '\0' '\n' 2>/dev/null <"${GOTG_PROC:-/proc}/$1/cmdline" | sed -n '/^--pid$/{n;p;q}' | grep -E '^[0-9]+$' || true
 }
 
 # <sid> <game> [variant]: this desk's saves of the game sent up, as its own

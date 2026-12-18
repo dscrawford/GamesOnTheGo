@@ -488,8 +488,15 @@ session_process() {
   # A session that still runs keeps everything it has.
   live_session s2
   other="$(session_process s2 "/nix/store/x-ares/bin/ares")"
+  # A process whose environ cannot be read (another user's) says nothing.
+  sleep 300 &
+  local theirs=$!
+  mkdir -p "$GOTG_PROC/$theirs/environ"
+  printf 'sleep\0' >"$GOTG_PROC/$theirs/cmdline"
   gotg stream undo
   [ "$status" -eq 0 ]
+  kill "$theirs"
+  [[ "$stderr" != *environ* ]]
   [[ "$stderr" == *"stopping what it left running"* ]]
   [[ "$stderr" == *"still running 2 s after SIGTERM, killed: $deaf"* ]]
   wait_for 3 gone "$game"
@@ -1674,4 +1681,73 @@ mm_on_desk() {
   grep -q "^  push: " "$log"
   run --separate-stderr "$GOTG_BIN" stream status
   [[ "$output" == *"saves      g$id: saves "*"($log)"* ]]
+}
+
+# A kill switch for session <sid> watching <game pid>: on SIGUSR1 it runs <action>.
+fake_killswitch() {
+  bash -c 'trap "'"$3"'; exit 0" USR1; while :; do sleep 0.1; done' &
+  KS_FAKE=$!
+  mkdir -p "$GOTG_PROC/$KS_FAKE"
+  printf '/nix/store/x-gotg-killswitch/libexec/gotg-killswitch\0--pid\0%s\0' "$2" >"$GOTG_PROC/$KS_FAKE/cmdline"
+  printf 'GOTG_STREAM_SESSION=%s\0' "$1" >"$GOTG_PROC/$KS_FAKE/environ"
+}
+
+@test "a closed stream says whether the kill switch's exit ended the game, and when" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  export HOLD="$TEST_TMP/hold" GOTG_STREAM_GAME_GRACE=2
+  touch "$HOLD"
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  # The emulator, which leaves when told; gamescope (the stub) leaves with it.
+  sleep 300 &
+  local emu=$!
+  fake_killswitch "g$id" "$emu" "kill $emu; rm -f $HOLD"
+  local ks=$KS_FAKE
+  kill -TERM "$game_pid"
+  wait_for 15 gone "$game_pid"
+  grep -q "asked the kill switch (pid $ks) to exit the game (pid $emu)" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited [0-9.]*s after the kill switch's exit" "$TEST_TMP/game.err"
+  ! grep -q "stopping gamescope\|stopping it" "$TEST_TMP/game.err"
+}
+
+@test "a game that outlives the kill switch's exit is named in the log, then stopped" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  export HOLD="$TEST_TMP/hold" GOTG_STREAM_GAME_GRACE=1
+  touch "$HOLD"
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  sleep 300 &
+  local emu=$!
+  mkdir -p "$GOTG_PROC/$emu"
+  printf 'GOTG_STREAM_SESSION=g%s\0' "$id" >"$GOTG_PROC/$emu/environ"
+  printf 'ares\0' >"$GOTG_PROC/$emu/cmdline"
+  fake_killswitch "g$id" "$emu" "true"
+  kill -TERM "$game_pid"
+  rm -f "$HOLD"
+  wait_for 15 gone "$game_pid"
+  grep -q "g$id: the game was still running 1s after the kill switch's exit, which has gone" "$TEST_TMP/game.err"
+  wait_for 5 gone "$emu"
+}
+
+@test "a request the page already ended is said calmly, not warned about" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  export HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests/$id" \
+    -d '{"state": "ended", "reason": "the page stopped the stream"}' >/dev/null
+  rm -f "$HOLD"
+  wait_for 15 gone "$game_pid"
+  grep -q "request $id was already ended" "$TEST_TMP/game.err"
+  ! grep -q "warning: could not tell" "$TEST_TMP/game.err"
 }
