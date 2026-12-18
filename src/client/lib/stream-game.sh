@@ -400,9 +400,8 @@ stream_game_play() {
   log "$sid: ended"
 }
 
-# Moonlight's Quit or a vanished client: the menu's Exit (the game writes
-# its own saves in its grace), then gamescope's whole group, so a closed
-# stream is a stopped game within seconds. The push comes after.
+# A closed stream: the menu's Exit (the game writes its saves in its grace),
+# then undo's sweep of whatever still carries the session's id.
 stream_game_close() {
   ((STREAM_GAME_CLOSED)) && return 0
   STREAM_GAME_CLOSED=1
