@@ -1,36 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1766" height="396" font-family="DejaVu Sans Mono">
+<svg xmlns="http://www.w3.org/2000/svg" width="1953" height="522" font-family="DejaVu Sans Mono">
 <rect width="100%" height="100%" fill="#f4f4f2"/>
-<text x="16" y="30" font-family="DejaVu Sans" font-size="20" font-weight="bold">PR #91: NVIDIA EGL is shown its platforms, so Xwayland can get GLX</text>
-<text x="16" y="54" font-family="DejaVu Sans" font-size="13" fill="#444">The real gpu step at master and at this branch, on a node3-like tree. The pod has no /etc/egl or /usr/share/egl, where NVIDIA EGL looks by default.</text>
+<text x="16" y="30" font-family="DejaVu Sans" font-size="20" font-weight="bold">PR #91: NVIDIA EGL gets its platforms, X11 included, so GL can skip GLX</text>
+<text x="16" y="54" font-family="DejaVu Sans" font-size="13" fill="#444">The real gpu step at master and at this branch, on a node3-like tree (only a wayland platform JSON, as on node3).</text>
 <text x="16.0" y="82" font-family="DejaVu Sans" font-size="15" font-weight="bold">Before: master</text>
-<rect x="16.0" y="92" width="859" height="266" rx="6" fill="#1e1f24"/>
+<rect x="16.0" y="92" width="952" height="392" rx="6" fill="#1e1f24"/>
 <text x="32.0" y="120" font-size="13" fill="#9ab3ff" xml:space="preserve">$ gotg-stream-host gpu     # node3: read-only /run/opengl-driver, render node, modeset=Y</text>
 <text x="32.0" y="138" font-size="13" fill="#e6e6e6" xml:space="preserve">/run/opengl-driver: the node&#x27;s NVIDIA userspace, used as mounted</text>
 <text x="32.0" y="156" font-size="13" fill="#e6e6e6" xml:space="preserve">Vulkan ICD: /run/opengl-driver/share/vulkan/icd.d/nvidia_icd.x86_64.json</text>
 <text x="32.0" y="174" font-size="13" fill="#9ab3ff" xml:space="preserve">$ cat /run/gotg/gpu/env    # what the game&#x27;s gamescope, and its Xwayland, get</text>
-<text x="890.8" y="82" font-family="DejaVu Sans" font-size="15" font-weight="bold">After: this PR</text>
-<rect x="890.8" y="92" width="859" height="266" rx="6" fill="#1e1f24"/>
-<text x="906.8" y="120" font-size="13" fill="#9ab3ff" xml:space="preserve">$ gotg-stream-host gpu     # node3: read-only /run/opengl-driver, render node, modeset=Y</text>
-<text x="906.8" y="138" font-size="13" fill="#e6e6e6" xml:space="preserve">/run/opengl-driver: the node&#x27;s NVIDIA userspace, used as mounted</text>
-<text x="906.8" y="156" font-size="13" fill="#e6e6e6" xml:space="preserve">Vulkan ICD: /run/opengl-driver/share/vulkan/icd.d/nvidia_icd.x86_64.json</text>
-<rect x="894.8" y="161" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="174" font-size="13" fill="#8fd18f" xml:space="preserve">EGL platforms: 15_nvidia_gbm.json 10_nvidia_wayland.json</text>
-<rect x="894.8" y="179" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="192" font-size="13" fill="#8fd18f" xml:space="preserve">DRM: render nodes /dev/dri/renderD128; nvidia_drm modeset=Y</text>
-<text x="906.8" y="210" font-size="13" fill="#9ab3ff" xml:space="preserve">$ cat /run/gotg/gpu/env    # what the game&#x27;s gamescope, and its Xwayland, get</text>
-<rect x="894.8" y="215" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="228" font-size="13" fill="#8fd18f" xml:space="preserve">GBM_BACKENDS_PATH=/run/opengl-driver/lib/gbm</text>
-<rect x="894.8" y="233" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="246" font-size="13" fill="#8fd18f" xml:space="preserve">__EGL_VENDOR_LIBRARY_DIRS=/run/opengl-driver/share/glvnd/egl_vendor.d</text>
-<rect x="894.8" y="251" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="264" font-size="13" fill="#8fd18f" xml:space="preserve">__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=/run/gotg/gpu/egl_external_platform.d</text>
-<rect x="894.8" y="269" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="282" font-size="13" fill="#8fd18f" xml:space="preserve">$ jq -c . /run/gotg/gpu/egl_external_platform.d/10_nvidia_wayland.json</text>
-<rect x="894.8" y="287" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="300" font-size="13" fill="#8fd18f" xml:space="preserve">{&quot;file_format_version&quot;:&quot;1.0.0&quot;,&quot;ICD&quot;:{&quot;library_path&quot;:&quot;/run/opengl-driver/lib/libnvidia-egl-wayland.so.1&quot;}}</text>
-<rect x="894.8" y="305" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="318" font-size="13" fill="#8fd18f" xml:space="preserve">$ jq -c . /run/gotg/gpu/egl_external_platform.d/15_nvidia_gbm.json</text>
-<rect x="894.8" y="323" width="851" height="18" fill="#2c4a2c"/>
-<text x="906.8" y="336" font-size="13" fill="#8fd18f" xml:space="preserve">{&quot;file_format_version&quot;:&quot;1.0.0&quot;,&quot;ICD&quot;:{&quot;library_path&quot;:&quot;/run/opengl-driver/lib/libnvidia-egl-gbm.so.1&quot;}}</text>
-<text x="16" y="380" font-family="DejaVu Sans" font-size="12" fill="#555">Green: lines only the PR branch prints. Run from the repo's real scripts at each commit (capture*.sh).</text>
+<text x="984.4" y="82" font-family="DejaVu Sans" font-size="15" font-weight="bold">After: this PR</text>
+<rect x="984.4" y="92" width="952" height="392" rx="6" fill="#1e1f24"/>
+<text x="1000.4" y="120" font-size="13" fill="#9ab3ff" xml:space="preserve">$ gotg-stream-host gpu     # node3: read-only /run/opengl-driver, render node, modeset=Y</text>
+<text x="1000.4" y="138" font-size="13" fill="#e6e6e6" xml:space="preserve">/run/opengl-driver: the node&#x27;s NVIDIA userspace, used as mounted</text>
+<text x="1000.4" y="156" font-size="13" fill="#e6e6e6" xml:space="preserve">Vulkan ICD: /run/opengl-driver/share/vulkan/icd.d/nvidia_icd.x86_64.json</text>
+<rect x="988.4" y="161" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="174" font-size="13" fill="#8fd18f" xml:space="preserve">EGL platforms: 10_nvidia_wayland.json 15_nvidia_gbm.json 20_nvidia_xcb.json 20_nvidia_xlib.json</text>
+<rect x="988.4" y="179" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="192" font-size="13" fill="#8fd18f" xml:space="preserve">DRM: render nodes /dev/dri/renderD128; nvidia_drm modeset=Y</text>
+<text x="1000.4" y="210" font-size="13" fill="#9ab3ff" xml:space="preserve">$ cat /run/gotg/gpu/env    # what the game&#x27;s gamescope, and its Xwayland, get</text>
+<rect x="988.4" y="215" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="228" font-size="13" fill="#8fd18f" xml:space="preserve">GBM_BACKENDS_PATH=/run/opengl-driver/lib/gbm</text>
+<rect x="988.4" y="233" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="246" font-size="13" fill="#8fd18f" xml:space="preserve">__EGL_VENDOR_LIBRARY_DIRS=/run/opengl-driver/share/glvnd/egl_vendor.d</text>
+<rect x="988.4" y="251" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="264" font-size="13" fill="#8fd18f" xml:space="preserve">QT_XCB_GL_INTEGRATION=xcb_egl</text>
+<rect x="988.4" y="269" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="282" font-size="13" fill="#8fd18f" xml:space="preserve">SDL_VIDEO_X11_FORCE_EGL=1</text>
+<rect x="988.4" y="287" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="300" font-size="13" fill="#8fd18f" xml:space="preserve">SDL_VIDEO_FORCE_EGL=1</text>
+<rect x="988.4" y="305" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="318" font-size="13" fill="#8fd18f" xml:space="preserve">__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=/run/gotg/gpu/egl_external_platform.d</text>
+<rect x="988.4" y="323" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="336" font-size="13" fill="#8fd18f" xml:space="preserve">$ jq -c . /run/gotg/gpu/egl_external_platform.d/10_nvidia_wayland.json</text>
+<rect x="988.4" y="341" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="354" font-size="13" fill="#8fd18f" xml:space="preserve">{&quot;file_format_version&quot;:&quot;1.0.0&quot;,&quot;ICD&quot;:{&quot;library_path&quot;:&quot;/run/opengl-driver/lib/libnvidia-egl-wayland.so.1&quot;}}</text>
+<rect x="988.4" y="359" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="372" font-size="13" fill="#8fd18f" xml:space="preserve">$ jq -c . /run/gotg/gpu/egl_external_platform.d/15_nvidia_gbm.json</text>
+<rect x="988.4" y="377" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="390" font-size="13" fill="#8fd18f" xml:space="preserve">{&quot;file_format_version&quot;:&quot;1.0.0&quot;,&quot;ICD&quot;:{&quot;library_path&quot;:&quot;/run/opengl-driver/lib/libnvidia-egl-gbm.so.1&quot;}}</text>
+<rect x="988.4" y="395" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="408" font-size="13" fill="#8fd18f" xml:space="preserve">$ jq -c . /run/gotg/gpu/egl_external_platform.d/20_nvidia_xcb.json</text>
+<rect x="988.4" y="413" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="426" font-size="13" fill="#8fd18f" xml:space="preserve">{&quot;file_format_version&quot;:&quot;1.0.0&quot;,&quot;ICD&quot;:{&quot;library_path&quot;:&quot;/nix/store/…-nvidia-egl-platforms/lib/libnvidia-egl-xcb.so.1&quot;}}</text>
+<rect x="988.4" y="431" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="444" font-size="13" fill="#8fd18f" xml:space="preserve">$ jq -c . /run/gotg/gpu/egl_external_platform.d/20_nvidia_xlib.json</text>
+<rect x="988.4" y="449" width="944" height="18" fill="#2c4a2c"/>
+<text x="1000.4" y="462" font-size="13" fill="#8fd18f" xml:space="preserve">{&quot;file_format_version&quot;:&quot;1.0.0&quot;,&quot;ICD&quot;:{&quot;library_path&quot;:&quot;/nix/store/…-nvidia-egl-platforms/lib/libnvidia-egl-xlib.so.1&quot;}}</text>
+<text x="16" y="506" font-family="DejaVu Sans" font-size="12" fill="#555">Green: lines only the PR branch prints. Run from the repo's real scripts at each commit (capture*.sh).</text>
 </svg>
