@@ -1,6 +1,7 @@
 import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf } from "../model.js";
+import { choices } from "../stream.js";
 
 export async function detail(root, ctx) {
   const [platform, id] = ctx.segs;
@@ -25,6 +26,11 @@ export async function detail(root, ctx) {
         h("p", {}, "With the Nix launcher: ", h("code", {}, plan.nix)));
     }
   }).catch(() => { /* the page still works without a play button */ });
+  // Stream: shown to anyone the service lets stream; the machines are asked when it is chosen.
+  const stream = h("div", { class: "stream" });
+  api.streamHosts().then((data) => {
+    if (data) stream.replaceChildren(streamButton(game, stream));
+  }).catch(() => { /* the page still works without it */ });
   // The flake's native ports and variants of this game, filled in when the service answers.
   const ports = h("div", { class: "ports" });
   api.ports(platform, id).then((list) => {
@@ -36,6 +42,7 @@ export async function detail(root, ctx) {
       h("h1", {}, game.title),
       h("p", { class: "dim" }, `${game.platform} · ${regionOf(game)} · ${game.handler}`),
       play,
+      stream,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
       ports,
       h("p", {}, h("a", { href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
@@ -64,6 +71,58 @@ export function downloadButton(game, file) {
     }
   };
   return button;
+}
+
+function streamButton(game, where) {
+  const button = h("button", { class: "primary", id: "stream" }, "⇶ Stream");
+  button.onclick = () => {
+    button.disabled = true;
+    chooser(game, where).finally(() => { button.disabled = false; });
+  };
+  return button;
+}
+
+/** The person's machines that could stream this game, each with what it can do today.
+ * Shown even when only one can: choosing the machine is the person's step. */
+async function chooser(game, where) {
+  const key = `${game.platform}/${game.id}`;
+  where.querySelector(".chooser")?.remove();
+  const list = h("ul", { class: "machines" }, h("li", { class: "dim" }, "Asking your machines…"));
+  const close = h("button", { class: "close", "aria-label": "Close" }, "✕");
+  const panel = h("div", { class: "card chooser", id: "chooser" },
+    h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), list);
+  close.onclick = () => panel.remove();
+  where.append(panel);
+  let hosts;
+  let machines;
+  try {
+    [hosts, machines] = await Promise.all([api.streamHostsFor(key), api.machines()]);
+  } catch (e) {
+    if (e.login) location.href = api.loginUrl();
+    list.replaceChildren(h("li", { class: "bad" }, `Could not ask the service: ${e.message}`));
+    return;
+  }
+  const reaches = new Map();
+  const draw = () => {
+    const rows = choices(hosts, reaches, machines, key);
+    list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, key)) : [h("li", { class: "dim", id: "no-machines" },
+      "None of your machines is streaming. On one, run ", h("code", {}, "gotg stream host"), ".")]));
+  };
+  draw();
+  await Promise.all(hosts.filter((x) => !x.shared).map((x) => api.streamReach(x.name)
+    .catch((e) => e)
+    .then((said) => { reaches.set(x.name, said); draw(); })));
+}
+
+function machineRow(row, key) {
+  const chip = h("span", { class: `chip ${row.state}` }, row.label);
+  const name = row.can
+    ? h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key) }, row.name)
+    : h("button", { class: "machine", disabled: true, title: row.reason }, row.name);
+  return h("li", { "data-host": row.name, "data-state": row.state, class: row.can ? "" : "off" },
+    name, " ", chip,
+    row.reason ? h("div", { class: "dim reason" }, row.reason) : null,
+    row.picker ? h("div", { class: "reason" }, h("a", { href: api.streamPlayUrl(row.name) }, `Stream ${row.name}'s GOTG picker instead`)) : null);
 }
 
 const mib = (n) => `${Math.max(1, Math.round(n / 1048576))} MiB`;

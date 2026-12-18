@@ -90,13 +90,24 @@ with sync_playwright() as p:
 
     # Stream: admin's own hosts, then the cluster's; bob's laptop is nobody else's.
     page.goto(f"{base}/ui/#/stream")
-    expect(page.locator("#mine tr[data-host]")).to_have_count(2)
+    expect(page.locator("#mine tr[data-host]")).to_have_count(5)
     expect(page.locator("#shared tr[data-host]")).to_have_count(1)
     expect(page.locator("[data-host=bobs-laptop]")).to_have_count(0)
     expect(page.locator("[data-host=desk] a.moonlight")).to_have_attribute("href", "moonlight://192.168.0.20")
     expect(page.locator("[data-host=htpc] a.moonlight")).to_have_attribute("href", "moonlight://[fd00::20]:48010")
     expect(page.locator("[data-host=node2] a.browser")).to_have_attribute("href", "/stream/play/node2")
     page.screenshot(path=out / "6-stream.png")
+
+    # One Stream action on a game; the chooser lists every machine, greyed with its reason.
+    page.goto(f"{base}/ui/#/game/n64/usa.game_00")
+    page.locator("#stream").click()
+    expect(page.locator("#chooser li[data-host]")).to_have_count(5)
+    expect(page.locator("#chooser li[data-host=desk] a.machine")).to_have_attribute(
+        "href", "/stream/play/desk?game=n64%2Fusa.game_00"
+    )
+    expect(page.locator("#chooser li[data-state=busy] button.machine")).to_be_disabled()
+    expect(page.locator("#chooser li[data-host=htpc] a")).to_have_attribute("href", "/stream/play/htpc")
+    page.screenshot(path=out / "7-stream-chooser.png")
 
     # A non-admin session sees no Admin tab and is refused the screen.
     page.goto(f"{base}/auth/login?as=bob&next=/ui/")

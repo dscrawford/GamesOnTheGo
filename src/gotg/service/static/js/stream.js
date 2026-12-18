@@ -1,0 +1,50 @@
+// Pure logic, no DOM: which of a person's machines can stream one game, and what
+// each says. docs/streaming-per-game.md §2-§4; the picker's game menu says the same.
+
+/** The per-game request protocol this page speaks (§3 `protocol`). */
+export const PROTOCOL = 1;
+
+/**
+ * One row per live host of the caller's own, in the registry's order.
+ *  hosts:    GET /stream/hosts?game=<platform>/<id> (v2; a v1 answer reads as protocol 0)
+ *  reaches:  Map name -> GET /stream/play/<name>/reach, or an Error when it could not be asked
+ *  machines: GET /machines' list, or [] when the service keeps none
+ * Able machines first. Each row is {name, state, label, reason, can, picker}: `can` is whether choosing it
+ * streams the game, `picker` whether that machine streams its GOTG picker instead.
+ */
+export function choices(hosts, reaches, machines, game, now = Date.now() / 1000) {
+  const platform = game.split("/")[0];
+  const rows = hosts.filter((x) => !x.shared && x.expires_at > now).map((x) => {
+    const machine = machines.find((m) => m.name === x.name && m.owner === x.owner);
+    return { name: x.name, ...verdict(x, reaches.get(x.name), machine, platform) };
+  });
+  // The machines that can stream it first; otherwise the registry's order (by name).
+  return [...rows.filter((r) => r.can), ...rows.filter((r) => !r.can)];
+}
+
+function verdict(host, reach, machine, platform) {
+  const older = machine ? machine.current === false : false;
+  const row = (state, label, reason, can = false, picker = false) => ({ state, label, reason, can, picker });
+  if (reach === undefined) return row("asking", "asking…", "");
+  if (reach instanceof Error || !reach.reachable) {
+    const why = reach instanceof Error ? reach.message : reach.error;
+    return row("unreachable", "not reachable", why ? `not offering browser play: ${why}` : "not offering browser play");
+  }
+  if ((host.protocol || 0) < PROTOCOL) {
+    return row(older ? "older" : "picker", older ? "older GOTG" : "picker only",
+      `${older ? "runs an older GOTG and " : ""}streams its GOTG picker only today, not one game`, false, true);
+  }
+  if (!reach.game) {
+    return row("older", "older GOTG", "its browser bridge is older: it would stream the picker, not this game", false, true);
+  }
+  const busy = host.busy || "";
+  if (busy === "locked") return row("locked", "locked", `${host.name} is locked`);
+  if (busy) return row("busy", "busy", `${host.name} is busy: ${busy}`);
+  const has = host.game || {};
+  if (!has.runnable) return row("cannot", "cannot run it", `${host.name} does not run ${platform}`);
+  // Until install-then-stream (card 9), a game the host lacks is not offered.
+  if (!has.installed) return row("install", "installs first", `not installed on ${host.name} yet`);
+  if (older) return row("ready", "ready · older GOTG", `${host.name} runs an older GOTG; it can still stream this`, true);
+  return row("ready", "ready", "", true);
+}
+

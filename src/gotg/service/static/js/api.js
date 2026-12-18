@@ -36,6 +36,12 @@
  *  GET /stream/hosts -> {version:1, heartbeat, hosts:[{name, backend, address, port, gpu,
  *    capacity, owner, shared, registered_at, last_seen, expires_at}]}: the caller's own, then
  *    the shared (cluster) ones. 503 without a store, 403 without the stream grant. The browser player is /stream/play/<name>.
+ *  GET /stream/hosts?game=<platform>/<id> -> {version:2, ...}: each host adds platforms, protocol, busy
+ *    and game: {installed, runnable} (docs/streaming-per-game.md §3).
+ *  GET /stream/play/<name>/reach -> {reachable, address, port, udp, game, error}: whether the service
+ *    reaches that host's bridge, and whether the bridge can start one game ("GOTG game").
+ *    /stream/play/<name>?game=<platform>/<id> plays that game from it (POST /stream/requests, §2).
+ *  GET /machines -> {version:1, now, machines:[{name, owner, rev, current, busy, ...}]} (docs/machine-updates.md).
  *
  *  Admin (existing): GET /admin/info {public_url}; GET /admin/invites
  *    {invites:[{name,user,created_at,expires_at}]}; POST /admin/invites
@@ -201,6 +207,15 @@ export const streamHosts = () =>
     throw e;
   });
 export const streamPlayUrl = (name) => `${BASE}/stream/play/${encodeURIComponent(name)}`;
+/** The browser player for one game from that host ("GOTG game", not its picker). */
+export const streamGameUrl = (name, game) => `${streamPlayUrl(name)}?${new URLSearchParams({ game })}`;
+
+/** GET /stream/hosts?game=: v2 records, each saying whether it has and can run that game. */
+export const streamHostsFor = (game) => call("/stream/hosts", { query: { game } }).then((r) => r.hosts);
+/** Whether the service reaches a host's bridge, and whether that bridge starts one game. */
+export const streamReach = (name) => call(`/stream/play/${encodeURIComponent(name)}/reach`);
+/** The caller's machines and the GOTG each runs; [] when the service keeps none. */
+export const machines = () => call("/machines").then((r) => r.machines).catch(() => []);
 
 export const admin = {
   tokens: () => call("/admin/tokens").then((r) => r.tokens),

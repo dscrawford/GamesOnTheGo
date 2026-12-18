@@ -4,7 +4,8 @@
     POST   /stream/play/<host>/webrtc             an SDP offer, relayed to the host's gate
     DELETE /stream/play/<host>/webrtc/<id>        the stream stopped, relayed
     GET    /stream/play/-/ticket                  the gate asks whether a ticket is good
-    GET    /stream/play/<host>/reach              whether this service reaches the host's gate
+    GET    /stream/play/<host>/reach              whether this service reaches the host's gate, and
+                                                  whether its bridge can start one game ("GOTG game")
 
 Only the caller's own hosts are reachable: the registry's lookup, with its owner, is
 the whole of the authorisation. stream_play_page.py says why the relay carries tickets.
@@ -162,19 +163,30 @@ class StreamPlayRoutes:
         if host is None:
             return
         url = play.gate_url(host["address"], host["gate"], "healthz")
-        udp = ""
+        udp, game = "", False
         try:
             with NO_REDIRECT_OPENER.open(url, timeout=REACH_TIMEOUT) as response:  # noqa: S310
                 said = response.read(256).decode("utf-8", "replace")
             ok = response.status == 200 and said.startswith("gotg-stream-bridge")
             udp = play.udp_range(said) if ok else ""
+            game = ok and play.offers_game(said)
             error = "" if ok else f"something else answers on {host['address']}:{host['gate']}"
         except urllib.error.HTTPError as failure:
             failure.close()
             ok, error = False, f"something else answers on {host['address']}:{host['gate']} ({failure.code})"
         except (urllib.error.URLError, OSError, ValueError) as failure:
             ok, error = False, _unreachable(name, host, failure)
-        self._json(200, {"reachable": ok, "address": host["address"], "port": host["gate"], "udp": udp, "error": error})
+        self._json(
+            200,
+            {
+                "reachable": ok,
+                "address": host["address"],
+                "port": host["gate"],
+                "udp": udp,
+                "game": game,
+                "error": error,
+            },
+        )
 
 
 def _unreachable(name: str, host: dict, error: object) -> str:

@@ -16,6 +16,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from gotg.service import stream_play_page as play
 from gotg.service.routes_static import static_file
 
 PNG = bytes.fromhex(
@@ -90,6 +91,41 @@ def host(owner, name, backend, address, gpu="", capacity=1, port=47989, seen=10)
     }
 
 
+def v2(platforms=(), protocol=0, busy="", games=()):
+    """A host's registry v2 fields (docs/streaming-per-game.md §3), and its installed games."""
+    return {"platforms": list(platforms), "games_hash": "", "protocol": protocol, "busy": busy, "games": set(games)}
+
+
+# Every state the website's machine chooser shows, for admin and n64/usa.game_00.
+N64 = ("n64", "snes", "gb")
+V2 = {
+    "desk": v2(N64, 1, games=("n64/usa.game_00", "n64/usa.game_01")),
+    "htpc": v2(),
+    "attic": v2(N64, 1, games=("n64/usa.game_00",)),
+    "den": v2(N64, 1, "locked", ("n64/usa.game_00",)),
+    "laptop": v2(N64, 1, "streaming snes/jpn.mario", ("n64/usa.game_00",)),
+    "node2": v2(N64, 1),
+}
+# What GET /stream/play/<host>/reach answers for each: htpc's bridge predates "GOTG game".
+REACH = {
+    "desk": {"reachable": True, "udp": "48110-48119", "game": True, "error": ""},
+    "htpc": {"reachable": True, "udp": "48110-48119", "game": False, "error": ""},
+    "attic": {
+        "reachable": False,
+        "udp": "",
+        "game": False,
+        "error": "the bridge on attic (192.168.0.40:48100) did not answer",
+    },
+    "den": {"reachable": True, "udp": "48110-48119", "game": True, "error": ""},
+    "laptop": {"reachable": True, "udp": "48110-48119", "game": True, "error": ""},
+}
+# GET /machines: htpc and laptop run an older GOTG.
+MACHINES = [
+    {"name": n, "owner": "admin", "rev": "a" * 40, "current": n not in ("htpc", "laptop"), "busy": "", "managed": False}
+    for n in ("desk", "htpc", "laptop")
+]
+
+
 class State:
     def __init__(self):
         self.lock = threading.Lock()
@@ -129,9 +165,13 @@ class State:
         self.hosts = [
             host("admin", "desk", "sunshine", "192.168.0.20", "RTX 4070"),
             host("admin", "htpc", "sunshine", "fd00::20", port=48010, seen=95),
+            host("admin", "attic", "sunshine", "192.168.0.40"),
+            host("admin", "den", "sunshine", "192.168.0.41"),
+            host("admin", "laptop", "sunshine", "192.168.0.42"),
             host("bob", "bobs-laptop", "sunshine", "192.168.0.31"),
             host("stream", "node2", "wolf", "gotg-stream.dcraw.net", "RTX 3090", capacity=4),
         ]
+        self.requests = {}
         self.invites = [{"name": "friend", "user": "guest", "created_at": 1700000000, "expires_at": 1900000000}]
 
 
@@ -161,6 +201,10 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         path, query = parts.path, parse_qs(parts.query)
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if path.startswith("/stream/play/") and self.command == "GET":
+            found = play.page_for(path.lstrip("/"))
+            if found:
+                return self._send(200, found[0], found[1])
         if path.startswith("/ui/"):
             found = static_file(path.lstrip("/"))
             if not found:
@@ -179,13 +223,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"name": who, "user": who, "admin": admin, "stream": who not in UNGRANTED})
         if path == "/saves":
             return self._json(200, {"version": 1, "saves": self._save_list()})
-        if path == "/stream/hosts" and who in UNGRANTED:
+        if path.startswith("/stream/") and who in UNGRANTED:
             return self._json(403, {"error": f"{who} may not stream"})
         if path == "/stream/hosts":
-            # The registry's rule: the caller's own hosts, then the shared ones, each by name.
-            mine = sorted((x for x in self.state.hosts if x["owner"] == who), key=lambda x: x["name"])
-            shared = sorted((x for x in self.state.hosts if x["shared"]), key=lambda x: x["name"])
-            return self._json(200, {"version": 1, "heartbeat": 60, "hosts": mine + shared})
+            return self._hosts(who, query)
+        if path == "/machines":
+            mine = [m for m in MACHINES if m["owner"] == who]
+            return self._json(200, {"version": 1, "now": int(time.time()), "machines": mine})
+        if path.startswith("/stream/requests"):
+            return self._requests(who, path, body)
+        m = re.fullmatch(r"/stream/play/([a-z0-9_-]+)/(reach|webrtc)", path)
+        if m:
+            return self._play(who, *m.groups(), body)
         if path == "/catalog":
             return self._json(200, {"version": 2, "games": games()})
         if path.startswith("/art/"):
@@ -204,6 +253,76 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": "admin only"})
             return self._admin(path, body)
         self._json(404, {"error": "nothing here"})
+
+    def _own(self, who, name):
+        return next((x for x in self.state.hosts if x["owner"] == who and x["name"] == name), None)
+
+    def _hosts(self, who, query):
+        # The registry's rule: the caller's own hosts, then the shared ones, each by name.
+        mine = sorted((x for x in self.state.hosts if x["owner"] == who), key=lambda x: x["name"])
+        shared = sorted((x for x in self.state.hosts if x["shared"]), key=lambda x: x["name"])
+        game = query.get("game", [None])[-1]
+        if game is None and query.get("version", [""])[-1] != "2":
+            return self._json(200, {"version": 1, "heartbeat": 60, "hosts": mine + shared})
+        out = []
+        for x in mine + shared:
+            extra = V2.get(x["name"], v2())
+            record = {**x, **{k: v for k, v in extra.items() if k != "games"}}
+            if game is not None:
+                runnable = extra["protocol"] >= 1 and game.partition("/")[0] in extra["platforms"]
+                record["game"] = {"installed": game in extra["games"], "runnable": runnable}
+            out.append(record)
+        return self._json(200, {"version": 2, "heartbeat": 60, "hosts": out})
+
+    def _requests(self, who, path, body):
+        """/stream/requests as card 2 answers it; nothing claims one here, so it lapses."""
+        rest = path.removeprefix("/stream/requests").strip("/")
+        if not rest and self.command == "POST":
+            asked = json.loads(body or b"null")
+            target = self._own(who, asked.get("host"))
+            extra = V2.get(asked.get("host"), v2())
+            if target is None:
+                return self._json(404, {"error": f"no live host of yours named {asked.get('host')!r}"})
+            if extra["protocol"] < 1:
+                return self._json(409, {"error": f"{target['name']} takes no per-game requests"})
+            if extra["busy"]:
+                return self._json(409, {"error": f"{target['name']} is busy: {extra['busy']}"})
+            now = int(time.time())
+            record = {
+                "id": f"{len(self.state.requests) + 1:016x}",
+                "user": who,
+                "host": target["name"],
+                "game": asked.get("game"),
+                "variant": asked.get("variant", ""),
+                "version": asked.get("version", ""),
+                "client": asked.get("client", ""),
+                "install": False,
+                "state": "pending",
+                "reason": "",
+                "created_at": now,
+                "updated_at": now,
+                "expires_at": now + 60,
+            }
+            self.state.requests[record["id"]] = record
+            return self._json(200, {**record, "app": "GOTG game"})
+        record = self.state.requests.get(rest)
+        if record is None or record["user"] != who:
+            return self._json(404, {"error": "no such request"})
+        if self.command == "POST":
+            asked = json.loads(body or b"null")
+            record.update(state=asked["state"], reason=asked.get("reason", ""), updated_at=int(time.time()))
+        return self._json(200, record)
+
+    def _play(self, who, name, what, body):
+        if self._own(who, name) is None:
+            return self._json(404, {"error": f"no host of yours named {name!r} is streaming"})
+        if what == "reach":
+            return self._json(200, {"address": "192.168.0.20", "port": 48100, **REACH.get(name, REACH["attic"])})
+        # No bridge here: the request it would have started is said to be refused, as a host would.
+        for record in self.state.requests.values():
+            if record["host"] == name and record["state"] == "pending" and b"a=x-gotg-app:game" in body:
+                record.update(state="refused", reason="the mock has no host to start the game")
+        return self._send(409, f"{name} is the mock's: there is no bridge behind it".encode(), "text/plain")
 
     def _save_list(self):
         out = []
