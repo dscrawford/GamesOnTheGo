@@ -1,9 +1,11 @@
 // /stream/play/<host>: one of your own hosts, in this tab, over WebRTC. The
 // signalling goes to this service, which relays it to the host's bridge; the
 // picture, sound and pads go straight between this tab and the host.
+// With ?game=<platform>/<id>, that one game ("GOTG game") instead of the host's picker.
 import {
   IDLE, arrival, controllerState, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
 } from "./pads.js";
+import { asGame, finished, requestText, wanted } from "./game.js";
 import { offering, problemText } from "./problem.js";
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +15,11 @@ const signal = `${encodeURIComponent(host)}/webrtc`;
 const RESEND_MS = 100;
 // How often a host that is not offering browser play is asked again.
 const REACH_MS = 15000;
+// How often a game's request is asked how it is going.
+const REQUEST_MS = 2000;
+const want = wanted(location.search);
+// Relative to /stream/play/<host>, so a path prefix survives.
+const requests = "../requests";
 
 let pc = null;
 let pads = null;
@@ -22,8 +29,11 @@ let sent = new Map();
 let lastSend = 0;
 let udp = "";
 let reachTimer = null;
+let request = null;
+let requestTimer = null;
 
-$("host").textContent = host;
+$("host").textContent = want ? `${want.game} from ${host}` : host;
+document.title = want ? `GOTG: ${want.game} from ${host}` : document.title;
 const say = (text) => { $("status").textContent = text; };
 
 function mode() {
@@ -59,7 +69,7 @@ async function reach(kept = "") {
       offer({ play: false, text: await refusal(response) }, kept);
       return;
     }
-    said = offering(host, await response.json());
+    said = offering(host, await response.json(), !!want);
   } catch (error) {
     said = { play: false, text: `The GOTG service did not answer (${error.message}).` };
   }
@@ -100,15 +110,17 @@ async function start() {
     if (state === "disconnected") say("Reconnecting…");
   };
 
+  if (want && !(await ask())) return;
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
   await gathered(pc);
+  const sdp = withOfferAttrs(pc.localDescription.sdp, mode());
   let response;
   try {
     response = await fetch(signal, {
       method: "POST",
       headers: { "Content-Type": "application/sdp" },
-      body: withOfferAttrs(pc.localDescription.sdp, mode()),
+      body: want ? asGame(sdp) : sdp,
       credentials: "same-origin",
     });
   } catch (error) {
@@ -125,7 +137,65 @@ async function start() {
   $("stop").hidden = false;
 }
 
+// Posts the game's request before the bridge starts "GOTG game", which claims it.
+async function ask() {
+  say(`Asking ${host} for ${want.game}…`);
+  let response;
+  try {
+    response = await fetch(requests, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host, game: want.game, client: "browser", ...(want.variant ? { variant: want.variant } : {}) }),
+      credentials: "same-origin",
+    });
+  } catch (error) {
+    stop(`The GOTG service did not answer (${error.message}).`);
+    return false;
+  }
+  if (!response.ok) {
+    stop(await refusal(response));
+    return false;
+  }
+  request = await response.json();
+  watch();
+  return true;
+}
+
+async function watch() {
+  clearTimeout(requestTimer);
+  if (!request || finished(request)) return;
+  try {
+    const response = await fetch(`${requests}/${request.id}`, { credentials: "same-origin" });
+    if (response.ok) request = await response.json();
+  } catch {
+    // Asked again on the next tick; the stream does not depend on it.
+  }
+  if (!pc) return;
+  if (finished(request)) {
+    stop(requestText(host, request));
+    return;
+  }
+  // Once the picture arrives it is the game, whether or not the host has said "playing" yet.
+  if (pc.connectionState !== "connected") say(requestText(host, request));
+  requestTimer = setTimeout(watch, REQUEST_MS);
+}
+
+function letGo() {
+  clearTimeout(requestTimer);
+  if (request && !finished(request)) {
+    fetch(`${requests}/${request.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state: "ended", reason: "closed in the browser" }),
+      credentials: "same-origin",
+      keepalive: true,
+    }).catch(() => {});
+  }
+  request = null;
+}
+
 function stop(reason) {
+  letGo();
   if (streamUrl) {
     fetch(streamUrl, { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
   }

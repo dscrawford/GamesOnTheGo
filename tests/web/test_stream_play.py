@@ -31,6 +31,7 @@ class FakeBridge(BaseHTTPRequestHandler):
     """moonlight-web-stream's API as far as the gate uses it."""
 
     seen: list = []
+    apps = b'{"apps":[{"app_id":1,"title":"Desktop"},{"app_id":42,"title":"GOTG"},{"app_id":43,"title":"GOTG game"}]}'
 
     def log_message(self, *args):
         pass
@@ -54,7 +55,7 @@ class FakeBridge(BaseHTTPRequestHandler):
         if self.path == "/api/hosts":
             self._answer(200, b'{"hosts":[{"host_id":7,"paired":"Paired"}]}\n', "application/x-ndjson")
         elif self.path == "/api/apps?host_id=7":
-            self._answer(200, b'{"apps":[{"app_id":1,"title":"Desktop"},{"app_id":42,"title":"GOTG"}]}')
+            self._answer(200, self.apps)
         else:
             self._answer(404)
 
@@ -155,6 +156,50 @@ def test_an_offer_reaches_the_owners_host_through_its_gate(world):
     assert "a=x-moonlight-host-id:7\r\na=x-moonlight-app-id:42\r\nm=video" in sdp
 
 
+def test_an_offer_for_one_game_starts_gotg_game_and_says_nothing_else(world):
+    svc, minted, _ = world
+    status, _, body = offer(svc, minted["alice-deck"], body=OFFER.replace("m=video", "a=x-gotg-app:game\r\nm=video"))
+    assert status == 201, body
+    sdp = FakeBridge.seen[-1][3]
+    assert "a=x-moonlight-app-id:43\r\nm=video" in sdp and "x-gotg-app" not in sdp
+
+
+class OlderHost(FakeBridge):
+    """A host whose backend has the picker app and no "GOTG game" yet."""
+
+    apps = b'{"apps":[{"app_id":1,"title":"Desktop"},{"app_id":42,"title":"GOTG"}]}'
+
+
+def test_a_game_never_falls_back_to_the_picker():
+    OlderHost.seen = []
+    with serve_stub(FrontDoor) as door, serve_stub(OlderHost) as fake:
+        gate = make_gate(door.url, "host-token", "desk", fake.port)
+        try:
+            game = OFFER.replace("m=video", "a=x-gotg-app:game\r\nm=video").encode()
+            status, _, said = at_gate(gate, "POST", "/webrtc", game, "any")
+            assert (status, said) == (409, b"desk has no 'GOTG game' app yet: it streams its GOTG picker only\n")
+            assert at_gate(gate, "POST", "/webrtc", OFFER.encode(), "any")[0] == 201
+            other = OFFER.replace("m=video", "a=x-gotg-app:Desktop\r\nm=video").encode()
+            assert at_gate(gate, "POST", "/webrtc", other, "any")[0] == 400
+        finally:
+            gate.shutdown()
+            gate.server_close()
+    assert [p for m, p, _, _ in OlderHost.seen if m == "POST"] == ["/api/host/stream/webrtc"]
+
+
+@pytest.mark.parametrize(
+    ("healthz", "game"),
+    [
+        ("gotg-stream-bridge desk udp 48110-48119 game", True),
+        ("gotg-stream-bridge desk udp 48110-48119", False),
+        ("gotg-stream-bridge game udp 48110-48119", False),
+        ("something game", False),
+    ],
+)
+def test_reach_says_whether_the_bridge_starts_one_game(healthz, game):
+    assert play.offers_game(healthz) is game
+
+
 def test_the_stream_is_stopped_through_the_same_gate(world):
     svc, minted, _ = world
     assert send(f"{svc.url}/stream/play/desk/webrtc/5", "DELETE", minted["alice-deck"])[0] == 204
@@ -234,6 +279,7 @@ def test_reach_says_yes_and_names_the_bridges_udp_ports(world):
         "address": "127.0.0.1",
         "port": gate.server_port,
         "udp": "48110-48119",
+        "game": True,
         "error": "",
     }
 
@@ -531,6 +577,13 @@ def test_play_is_offered_only_for_a_host_whose_bridge_answers():
     }
     up = {"reachable": True, "udp": "48299-48308", "error": ""}
     assert page_js("problem.js", f"p.offering('cluster', {json.dumps(up)})")["udp"] == "48299-48308"
+    # A game asked of a bridge that would start the picker instead is not offered.
+    assert page_js("problem.js", f"p.offering('cluster', {json.dumps(up)}, true)") == {
+        "play": False,
+        "text": "cluster's browser bridge is older: it streams its GOTG picker only",
+        "udp": "",
+    }
+    assert page_js("problem.js", f"p.offering('cluster', {json.dumps({**up, 'game': True})}, true)")["play"] is True
 
 
 def page_js(module: str, expression: str):
@@ -542,7 +595,8 @@ def page_js(module: str, expression: str):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
 def test_the_page_script_parses():
-    subprocess.run(["node", "--check", str(ROOT / "src/gotg/service/static/stream/app.js")], check=True)
+    for name in ("app.js", "game.js"):
+        subprocess.run(["node", "--check", str(ROOT / "src/gotg/service/static/stream" / name)], check=True)
 
 
 class SunshinePairingBridge(BaseHTTPRequestHandler):

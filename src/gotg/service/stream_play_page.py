@@ -126,6 +126,11 @@ def udp_range(healthz: str) -> str:
     return found.group(1) if found else ""
 
 
+def offers_game(healthz: str) -> bool:
+    """Whether a gate's healthz says its bridge can start "GOTG game" (`... game`)."""
+    return healthz.startswith("gotg-stream-bridge ") and "game" in healthz.split()[2:]
+
+
 def gate_url(address: str, port: int, path: str) -> str:
     """The gate's URL for a host the registry holds (an IPv6 literal in brackets)."""
     where = f"[{address}]" if ":" in address else address

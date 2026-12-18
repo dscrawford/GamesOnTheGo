@@ -1,0 +1,209 @@
+"""Streaming one game from the website: the machine chooser, the play page's request, and the mock's v2."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path[:0] = [str(ROOT / "tests" / "service"), str(Path(__file__).parent)]
+from harness import send, serve  # noqa: E402
+from mock_server import MACHINES, REACH  # noqa: E402
+from mock_server import serve as mock  # noqa: E402
+
+from gotg.service.app import Config  # noqa: E402
+
+STATIC = ROOT / "src" / "gotg" / "service" / "static"
+GAME = "n64/usa.game_00"
+node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
+
+
+@pytest.fixture
+def mocked():
+    server = mock()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+
+
+def as_admin(base, path, method="GET", body=None):
+    headers = {"Cookie": "gotg_session=admin", "Content-Type": "application/json"}
+    status, _, said = send(f"{base}{path}", method, None, json.dumps(body).encode() if body else None, headers)
+    return status, json.loads(said)
+
+
+def js(module: Path, expression: str, prelude: str = ""):
+    script = f"import * as m from {json.dumps(str(module))}; {prelude} console.log(JSON.stringify({expression}));"
+    run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def chooser(hosts, reaches, machines, game=GAME):
+    prelude = f"const reaches = new Map(Object.entries({json.dumps(reaches)}));"
+    expression = f"m.choices({json.dumps(hosts)}, reaches, {json.dumps(machines)}, {json.dumps(game)})"
+    return js(STATIC / "js" / "stream.js", expression, prelude)
+
+
+# --- the chooser -------------------------------------------------------------------
+
+
+@node
+def test_every_machine_is_listed_with_what_it_can_do_and_why_not(mocked):
+    hosts = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]["hosts"]
+    rows = {r["name"]: r for r in chooser(hosts, REACH, MACHINES)}
+    # The cluster's shared host is not playable in a browser; only the person's own are listed.
+    assert list(rows) == ["desk", "attic", "den", "htpc", "laptop"]
+    assert {n: (r["state"], r["can"]) for n, r in rows.items()} == {
+        "attic": ("unreachable", False),
+        "den": ("locked", False),
+        "desk": ("ready", True),
+        "htpc": ("older", False),
+        "laptop": ("busy", False),
+    }
+    assert rows["htpc"]["picker"] and "streams its GOTG picker only today" in rows["htpc"]["reason"]
+    assert rows["laptop"]["reason"] == "laptop is busy: streaming snes/jpn.mario"
+    assert rows["den"]["reason"] == "den is locked"
+    assert rows["attic"]["reason"].startswith("not offering browser play: the bridge on attic")
+
+
+@node
+def test_a_game_the_machine_lacks_says_installs_first_and_is_not_offered(mocked):
+    hosts = as_admin(mocked, "/stream/hosts?game=n64/usa.game_02")[1]["hosts"]
+    desk = next(r for r in chooser(hosts, REACH, MACHINES, "n64/usa.game_02") if r["name"] == "desk")
+    assert (desk["state"], desk["label"], desk["can"]) == ("install", "installs first", False)
+    assert desk["reason"] == "not installed on desk yet"
+
+
+@node
+def test_a_platform_the_machine_does_not_run_is_said(mocked):
+    hosts = as_admin(mocked, "/stream/hosts?game=switch/usa.zelda")[1]["hosts"]
+    desk = next(r for r in chooser(hosts, REACH, MACHINES, "switch/usa.zelda") if r["name"] == "desk")
+    assert (desk["state"], desk["reason"]) == ("cannot", "desk does not run switch")
+
+
+@node
+def test_a_bridge_that_would_start_the_picker_is_older_gotg_and_offers_the_picker():
+    host = {"name": "desk", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1, "busy": ""}
+    host["game"] = {"installed": True, "runnable": True}
+    [row] = chooser([host], {"desk": {"reachable": True, "game": False}}, [])
+    assert (row["state"], row["label"], row["can"], row["picker"]) == ("older", "older GOTG", False, True)
+
+
+@node
+def test_an_older_gotg_that_can_stream_the_game_still_may():
+    host = {"name": "desk", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1, "busy": ""}
+    host["game"] = {"installed": True, "runnable": True}
+    machines = [{"name": "desk", "owner": "admin", "current": False}]
+    [row] = chooser([host], {"desk": {"reachable": True, "game": True}}, machines)
+    assert (row["state"], row["label"], row["can"]) == ("ready", "ready · older GOTG", True)
+
+
+@node
+def test_a_machine_still_being_asked_says_so_and_a_failed_ask_is_its_reason():
+    host = {"name": "desk", "owner": "admin", "shared": False, "expires_at": 4e9}
+    [row] = chooser([host], {}, [])
+    assert (row["state"], row["can"]) == ("asking", False)
+    prelude = "const reaches = new Map([['desk', new Error('the service answered 503')]]);"
+    [row] = js(
+        STATIC / "js" / "stream.js", f"m.choices([{json.dumps(host)}], reaches, [], {json.dumps(GAME)})", prelude
+    )
+    assert row["reason"] == "not offering browser play: the service answered 503"
+
+
+def test_the_chooser_links_to_the_play_page_for_that_game():
+    api = (STATIC / "js" / "api.js").read_text()
+    assert "streamGameUrl = (name, game) => `${streamPlayUrl(name)}?${new URLSearchParams({ game })}`" in api
+    assert "api.streamGameUrl(row.name, key)" in (STATIC / "js" / "views" / "detail.js").read_text()
+
+
+def test_the_game_page_has_one_stream_action_not_a_row_per_host():
+    detail = (STATIC / "js" / "views" / "detail.js").read_text()
+    assert detail.count('"⇶ Stream"') == 1 and "Stream from" not in detail
+
+
+# --- the play page with ?game= ------------------------------------------------------
+
+
+@node
+@pytest.mark.parametrize(
+    ("search", "want"),
+    [
+        ("?game=n64/usa.game_00", {"game": GAME, "variant": ""}),
+        ("?game=n64/usa.game_00&variant=hd", {"game": GAME, "variant": "hd"}),
+        ("", None),
+        ("?game=../admin", None),
+        ("?game=n64", None),
+    ],
+)
+def test_the_play_page_takes_a_game_or_plays_the_picker(search, want):
+    assert js(STATIC / "stream" / "game.js", f"m.wanted({json.dumps(search)})") == want
+
+
+@node
+def test_the_offer_asks_the_bridge_for_gotg_game_once():
+    sdp = "v=0\r\ns=-\r\na=x-gotg-app:picker\r\nm=video 9 UDP 96\r\n"
+    assert js(STATIC / "stream" / "game.js", f"m.asGame({json.dumps(sdp)})") == (
+        "v=0\r\ns=-\r\na=x-gotg-app:game\r\nm=video 9 UDP 96\r\n"
+    )
+
+
+@node
+@pytest.mark.parametrize(
+    ("record", "said"),
+    [
+        ({"state": "pending"}, "Asking desk to start the game…"),
+        ({"state": "claimed", "reason": "building"}, "desk is starting the game: building"),
+        ({"state": "refused", "reason": "busy"}, "desk refused: busy"),
+        ({"state": "ended"}, "The game ended"),
+    ],
+)
+def test_the_requests_state_is_said(record, said):
+    assert js(STATIC / "stream" / "game.js", f"m.requestText('desk', {json.dumps(record)})") == said
+
+
+# --- the mock keeps to card 2's wire --------------------------------------------------
+
+
+def test_the_mock_answers_v1_without_v2_fields_and_v2_with_them(mocked):
+    v1 = as_admin(mocked, "/stream/hosts")[1]
+    assert v1["version"] == 1 and "protocol" not in v1["hosts"][0]
+    v2 = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]
+    assert v2["version"] == 2
+    desk = next(x for x in v2["hosts"] if x["name"] == "desk")
+    assert desk["game"] == {"installed": True, "runnable": True} and desk["protocol"] == 1
+
+
+def test_the_mocks_v2_record_has_the_registrys_shape(mocked, tmp_path):
+    hosts = pytest.importorskip("gotg.hosts")
+    store = hosts.HostStore(db=tmp_path / "hosts.db")
+    stub = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]
+    node2 = stub["hosts"][-1]
+    fields = {k: v for k, v in node2.items() if k in (*hosts.FIELDS, *hosts.V2_FIELDS)}
+    store.beat(hosts.SHARED_OWNER, hosts.parse_host(fields))
+    with serve(Config(token="legacy-token", stream_token="stream-token"), hosts=store) as svc:
+        real = json.loads(svc.call("GET", f"/stream/hosts?game={GAME}", token="stream-token")[2])
+    assert real.keys() == stub.keys() and real["version"] == stub["version"]
+    assert {k: type(v) for k, v in real["hosts"][0].items()} == {k: type(v) for k, v in node2.items()}
+
+
+def test_a_request_is_posted_read_and_let_go(mocked):
+    status, made = as_admin(mocked, "/stream/requests", "POST", {"host": "desk", "game": GAME, "client": "browser"})
+    assert status == 200 and made["state"] == "pending" and made["app"] == "GOTG game"
+    assert as_admin(mocked, f"/stream/requests/{made['id']}")[1]["state"] == "pending"
+    status, ended = as_admin(mocked, f"/stream/requests/{made['id']}", "POST", {"state": "ended", "reason": "x"})
+    assert status == 200 and ended["state"] == "ended"
+    status, said = as_admin(mocked, "/stream/requests", "POST", {"host": "htpc", "game": GAME, "client": "browser"})
+    assert (status, said["error"]) == (409, "htpc takes no per-game requests")
+
+
+def test_the_mock_serves_the_play_page(mocked):
+    status, _, body = send(f"{mocked}/stream/play/desk?game={GAME}", token=None)
+    assert status == 200 and b"-/app.js" in body
+    status, _, body = send(f"{mocked}/stream/play/-/game.js", token=None)
+    assert status == 200 and b"export function wanted" in body

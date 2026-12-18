@@ -43,6 +43,11 @@ MAX_BODY = 64 * 1024
 # decided it is them.
 BRIDGE_USER = "gotg"
 APP_TITLE = "GOTG"
+# The page asks for one game with this offer attribute; the request it posted
+# first says which game, so the attribute names an app and nothing else.
+GAME_TITLE = "GOTG game"
+APP_ATTR = "x-gotg-app"
+APPS = {"picker": APP_TITLE, "game": GAME_TITLE}
 STREAM_PATH_RE = re.compile(r"^/webrtc(/[0-9]{1,10})?$")
 SDP_TYPES = {"POST": "application/sdp", "DELETE": ""}
 # A POST waits for Sunshine to start the app; the bridge answers once it has.
@@ -124,12 +129,23 @@ def port_range(text: str) -> tuple[int, int]:
     return ports
 
 
-def pick_app(apps: list[dict]) -> int | None:
-    """The GOTG session if this host has one, else its first app."""
+def asked_app(sdp: str) -> str:
+    """Which of APPS the offer asks for: `a=x-gotg-app:<kind>`, else the picker."""
+    for line in sdp.splitlines():
+        if line.startswith(f"a={APP_ATTR}:"):
+            return line.partition(":")[2].strip()
+    return "picker"
+
+
+def pick_app(apps: list[dict], title: str = APP_TITLE) -> int | None:
+    """That app if this host has it; for the picker, else its first app.
+
+    A game never falls back: another app would stream something other than the game asked for.
+    """
     for app in apps:
-        if app.get("title") == APP_TITLE:
+        if app.get("title") == title:
             return app["app_id"]
-    return apps[0]["app_id"] if apps else None
+    return apps[0]["app_id"] if apps and title == APP_TITLE else None
 
 
 class Bridge:
@@ -159,9 +175,9 @@ class Bridge:
         hosts = (first_ndjson(body) or {}).get("hosts", [])
         return next((h["host_id"] for h in hosts if h.get("paired") == "Paired"), None)
 
-    def app_for(self, host_id: int) -> int | None:
+    def app_for(self, host_id: int, title: str = APP_TITLE) -> int | None:
         status, body, _ = self.call("GET", f"/apps?host_id={host_id}")
-        return pick_app(json.loads(body).get("apps", [])) if status == 200 else None
+        return pick_app(json.loads(body).get("apps", []), title) if status == 200 else None
 
 
 class Gate(BaseHTTPRequestHandler):
@@ -186,7 +202,8 @@ class Gate(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         if self.path == "/healthz":
             # The service reads the UDP range off this, so the page can say what to open.
-            self._plain(200, f"gotg-stream-bridge {self.name} udp {self.udp[0]}-{self.udp[1]}")
+            # `game`: this bridge starts "GOTG game" when an offer asks (APP_ATTR).
+            self._plain(200, f"gotg-stream-bridge {self.name} udp {self.udp[0]}-{self.udp[1]} game")
         else:
             self._plain(404, "the gate answers the service's stream requests only")
 
@@ -216,13 +233,22 @@ class Gate(BaseHTTPRequestHandler):
         if SDP_TYPES[self.command]:
             headers["Content-Type"] = SDP_TYPES[self.command]
         if self.command == "POST":
+            sdp = body.decode("utf-8", "replace")
+            title = APPS.get(asked_app(sdp))
+            if title is None:
+                self._plain(400, f"the offer asks for an app this bridge does not start ({asked_app(sdp)!r})")
+                return
             host_id = self.bridge.paired_host()
-            app_id = self.bridge.app_for(host_id) if host_id is not None else None
-            if app_id is None:
+            if host_id is None:
                 self._plain(409, f"{self.name} is not paired with its bridge yet: run `gotg-stream-bridge pair` there")
                 return
+            app_id = self.bridge.app_for(host_id, title)
+            if app_id is None:
+                self._plain(409, f"{self.name} has no {title!r} app yet: it streams its GOTG picker only")
+                return
             attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
-            body = with_session_attrs(body.decode("utf-8", "replace"), attrs).encode()
+            sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))
+            body = with_session_attrs(sdp, attrs).encode()
         status, payload, answer = self.bridge.call(
             self.command,
             "/host/stream" + path,

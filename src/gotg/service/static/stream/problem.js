@@ -19,7 +19,11 @@ export function problemText(status, contentType, text) {
 }
 
 // `reach`'s answer, as whether Play is offered and what the status line says.
-export function offering(host, reach) {
+// `game`: one game is asked for, which an older bridge would answer with the picker.
+export function offering(host, reach, game = false) {
+  if (reach?.reachable && game && !reach.game) {
+    return { play: false, text: `${host}'s browser bridge is older: it streams its GOTG picker only`, udp: "" };
+  }
   if (reach?.reachable) return { play: true, text: "Not connected", udp: reach.udp || "" };
   const why = reach?.error ? `: ${reach.error}` : "";
   return { play: false, text: `${host} is not offering browser play${why}`, udp: "" };
