@@ -1,10 +1,7 @@
-//! Which way out of a game: back to the picker that started it, or out of GOTG.
+//! Which way out of a game: back to the picker waiting on it, or out of GOTG.
 //!
-//! A picker that starts a game waits for it, and names a file (`--leave`) for
-//! the overlay to say in. The word is written, and the file locked, before the
-//! game is stopped: the picker takes the lock once the game is gone, so it
-//! reads the word only after the saves are pushed. Nothing written -- the game
-//! quit on its own -- is back to the picker too.
+//! The word goes in the picker's `--leave` file, locked, before the game is
+//! stopped, and the lock is held until the saves are pushed.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Seek, Write};
