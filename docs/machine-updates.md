@@ -14,9 +14,9 @@ already handles saves and stream hosts.
   - `busy`: `game` or `stream` while it is in use.
 
   A `systemd --user` timer (`gotg machines enable`) runs it 1 minute after
-  start, every 5 minutes after that, and once more after a missed run. A
-  picker that opens also runs it once. A Deck that was asleep answers when it
-  wakes.
+  start and every 5 minutes after that. A picker that opens also runs it once.
+  A Deck that was asleep answers within 5 minutes of waking, or as soon as its
+  picker opens.
 - **Updates when asked.** If the report's answer says `wanted`, the machine runs
   its own `gotg update self`, then posts `updated <rev>` or `failed: <last
   line>` to `/machines/me/outcome`. It never updates during a game: the

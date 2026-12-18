@@ -271,7 +271,6 @@ Description=GOTG: report this machine every few minutes
 [Timer]
 OnStartupSec=1min
 OnUnitActiveSec=${GOTG_MACHINES_INTERVAL:-5min}
-Persistent=true
 
 [Install]
 WantedBy=timers.target
