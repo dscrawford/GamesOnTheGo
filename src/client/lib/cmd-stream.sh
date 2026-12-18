@@ -980,6 +980,38 @@ stream_end() {
   success "the session has ended"
 }
 
+# Sunshine's Quit SIGTERMs only the picker's group; a game leads its own and its
+# kill switch leaves on SIGTERM, so a slow or deaf game outlived its session.
+# The saves and log watchers are left to finish.
+stream_end_leftovers() {
+  local live p id argv pid tenths=$((${GOTG_STREAM_LEFTOVER_WAIT:-10} * 10)) pids=() left=()
+  live="$(stream_live_sessions | jq -r .id 2>/dev/null || true)"
+  for p in "${GOTG_PROC:-/proc}"/[0-9]*; do
+    pid="${p##*/}"
+    [[ "$pid" != "$$" && "$pid" != "$BASHPID" ]] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    id="$(tr '\0' '\n' <"$p/environ" 2>/dev/null | sed -n 's/^GOTG_STREAM_SESSION=//p' | first_line)" || continue
+    [[ -n "$id" ]] || continue
+    ! grep -qxF "$id" <<<"$live" || continue
+    argv="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)" || continue
+    [[ "$argv" != *" saves watch "* && "$argv" != *" saves push "* && "$argv" != *" logs watch "* ]] || continue
+    pids+=("$pid")
+  done
+  ((${#pids[@]})) || return 0
+  log "the session has ended; stopping what it left running (pids ${pids[*]})"
+  kill -TERM "${pids[@]}" 2>/dev/null || true
+  while ((tenths-- > 0)); do
+    left=()
+    for pid in "${pids[@]}"; do
+      ! kill -0 "$pid" 2>/dev/null || left+=("$pid")
+    done
+    ((${#left[@]})) || return 0
+    sleep 0.1
+  done
+  warn "still running ${GOTG_STREAM_LEFTOVER_WAIT:-10} s after SIGTERM, killed: ${left[*]}"
+  kill -KILL "${left[@]}" 2>/dev/null || true
+}
+
 # Sunshine runs these around GOTG's app: the screen it captures made ready,
 # or the session refused. The picker opens on the focused output, so that is
 # made the captured one; `undo` gives the focus back.
@@ -1001,6 +1033,7 @@ stream_prep() {
 
 stream_undo() {
   local before swaymsg
+  stream_end_leftovers
   "$(stream_session)" --sweep || true
   stream_headless_disable
   [[ -f "$(stream_focus_file)" ]] || return 0

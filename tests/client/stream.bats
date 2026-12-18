@@ -453,6 +453,74 @@ stop_watcher() {
   [[ "$output" == *"app        none"* ]]
 }
 
+# A process of session <id> under $GOTG_PROC: argv, and a TERM it obeys or not.
+session_process() {
+  local id="$1" argv="$2" deaf="${3:-}" pid
+  if [[ -n "$deaf" ]]; then
+    bash -c 'trap "" TERM; while :; do sleep 0.1; done' >/dev/null 2>&1 3>&- &
+  else
+    sleep 300 >/dev/null 2>&1 3>&- &
+  fi
+  pid=$!
+  mkdir -p "$GOTG_PROC/$pid"
+  # shellcheck disable=SC2086 # split into argv on purpose
+  printf '%s\0' $argv >"$GOTG_PROC/$pid/cmdline"
+  if [[ -n "$id" ]]; then
+    printf 'HOME=/h\0GOTG_STREAM_SESSION=%s\0' "$id" >"$GOTG_PROC/$pid/environ"
+  else
+    printf 'HOME=/h\0' >"$GOTG_PROC/$pid/environ"
+  fi
+  echo "$pid"
+}
+
+@test "Moonlight's Quit: undo stops what the ended session left, deaf or not, and nothing else" {
+  fake_sunshine_api
+  gotg stream host --name desk
+  export GOTG_STREAM_LEFTOVER_WAIT=2
+  # s1 was Quit: Sunshine took the picker, its game led a group of its own.
+  local game deaf saves other mine
+  game="$(session_process s1 "/nix/store/x-ares/bin/ares --fullscreen")"
+  deaf="$(session_process s1 "/nix/store/x-gamescope/bin/gamescope -- ares" deaf)"
+  saves="$(session_process s1 "bash /nix/store/x-gotg/bin/gotg saves watch env-n64 --follow 1")"
+  mine="$(session_process "" "/usr/bin/firefox")"
+  # A session that still runs keeps everything it has.
+  live_session s2
+  other="$(session_process s2 "/nix/store/x-ares/bin/ares")"
+  gotg stream undo
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"stopping what it left running"* ]]
+  [[ "$stderr" == *"still running 2 s after SIGTERM, killed: $deaf"* ]]
+  wait_for 3 gone "$game"
+  wait_for 3 gone "$deaf"
+  kill -0 "$saves" && kill -0 "$mine" && kill -0 "$other" && kill -0 "$SESSION_PID"
+  grep -q sweep "$TEST_TMP/session.log"
+  gotg stream undo
+  [[ "$stderr" != *"stopping what it left running"* ]]
+  kill "$saves" "$mine" "$other" "$SESSION_PID"
+}
+
+@test "a client gone without a word, a sleeping Deck, ends the session after the grace" {
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 1
+  live_session s1 game
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  # No CLIENT DISCONNECTED ever comes: Sunshine's pings time out instead.
+  sunshine_says "192.168.0.80: Ping Timeout"
+  wait_for 10 gone "$SESSION_PID"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
+@test "stream status inside a streamed session still finds the session" {
+  fake_sunshine_api
+  gotg stream host --name desk
+  live_session s1
+  GOTG_STREAM_SESSION=s1 gotg stream status
+  [[ "$output" == *"app        s1, the picker"* ]]
+  kill "$SESSION_PID"
+}
+
 @test "stream pair sends the PIN with the pending request's id and GOTG's credentials" {
   gotg stream host --name desk
   fake_sunshine_api
