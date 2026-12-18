@@ -29,6 +29,7 @@ setup() {
   export GAMESCOPE_OUT="$T/gamescope" GOTG_STREAM_WATCH=0.1
   # Never the real /run: the GPU step works in the test's own dirs.
   export GOTG_GPU_DIR="$T/gpu" GOTG_OPENGL_DRIVER="$T/no-driver"
+  export GOTG_STREAM_SHARED="$T/shared" GOTG_STREAM_WITNESS_ROUNDS=0 SDL_VIDEODRIVER=dummy
   cat >"$T/cage" <<EOF
 #!$BASH
 echo "WLR_RENDERER=\$WLR_RENDERER ARGS=\$*" >"\$CAGE_OUT"
@@ -322,7 +323,7 @@ EOF
   stub serverinfo 50989
   wait_for POST /stream/hosts
   [ "$(requests POST /stream/hosts | head -1 | jq -c '.body | fromjson')" = \
-    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2,"gate":51289,"protocol":1,"platforms":["n64","3ds"],"busy":""}' ]
+    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2,"gate":51289,"protocol":1,"platforms":["n64","3ds"],"busy":"","games_hash":""}' ]
   [ "$(requests POST /stream/hosts | head -1 | jq -r .auth)" = "Bearer gotg_host-token" ]
 }
 
@@ -582,16 +583,18 @@ PY
 
 @test "a claimed game plays in gamescope at the stream's size, with its variant and version" {
   STUB_REQUEST="$ZELDA" service
-  GAMESCOPE_WIDTH=1920 GAMESCOPE_HEIGHT=1080 GAMESCOPE_REFRESH=60 SESSION_RUNS_PICKER=1 DISPLAY=:9 host game
+  GAMESCOPE_WIDTH=1920 GAMESCOPE_HEIGHT=1080 GAMESCOPE_REFRESH=60 SESSION_RUNS_PICKER=1 DISPLAY=:9 PLAY_SLEEP=2 host game
   [ "$status" -eq 0 ]
   grep -q "^ARGS=--backend wayland -W 1920 -H 1080 -w 1920 -h 1080 -r 60 -f -- .*/gotg-stream-host game-play$" "$GAMESCOPE_OUT"
   # Its X11 is gamescope's own Xwayland, not anything the app inherited.
   ! grep -q "^DISPLAY=" "$GAMESCOPE_OUT"
   grep -q "^play n64/usa.zelda hd --version 1.1 HOME=$GOTG_STREAM_HOME " "$GOTG_CALLS"
   grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
-  [ "$(states | head -1)" = '["playing",""]' ]
   wait_for DELETE /stream/sessions/alice-stream-000000
-  [ "$(states | tail -1)" = '["ended",""]' ]
+  # A first play here: the build is said, on the request and on the stream.
+  [ "$(states | paste -sd" ")" = '["claimed","starting"] ["claimed","building n64/usa.zelda, a first play on this host"] ["playing",""] ["ended",""]' ]
+  # And afterwards the registry can be told the pod has it.
+  [ "$(cat "$T/shared/gotg-stream-host/games")" = "n64/usa.zelda" ]
   # gotg play pushed its own saves on the way out.
   ! grep -q "^saves" "$GOTG_CALLS"
 }
@@ -601,12 +604,12 @@ PY
   SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" game 2>/dev/null &
   local pid=$!
   for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
-  [ "$(cat "$XDG_RUNTIME_DIR/gotg-stream-host/busy")" = "streaming n64/usa.zelda" ]
+  [ "$(cat "$T/shared/gotg-stream-host/busy")" = "streaming n64/usa.zelda" ]
   kill -KILL -- "-$pid"
   wait_for DELETE /stream/sessions/alice-stream-000000
   grep -Eq '^saves saves push n64/usa.zelda hd config=\{"url":"http://127.0.0.1:[0-9]+","token":"gotg_session-token"\}$' "$GOTG_CALLS"
   [ "$(states | tail -1)" = '["ended","the stream closed"]' ]
-  [ ! -e "$XDG_RUNTIME_DIR/gotg-stream-host/busy" ]
+  [ ! -e "$T/shared/gotg-stream-host/busy" ]
   [ -z "$(find "$XDG_RUNTIME_DIR/gotg-stream-host" -name 'alice-stream-*')" ]
 }
 
@@ -638,8 +641,8 @@ PY
 @test "the heartbeat says what this host streams while a game plays" {
   service
   export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2 GOTG_STREAM_PLATFORMS="n64  gamecube"
-  mkdir -p "$XDG_RUNTIME_DIR/gotg-stream-host"
-  echo "streaming n64/usa.zelda" >"$XDG_RUNTIME_DIR/gotg-stream-host/busy"
+  mkdir -p "$T/shared/gotg-stream-host"
+  echo "streaming n64/usa.zelda" >"$T/shared/gotg-stream-host/busy"
   stub serverinfo 52989
   "$GOTG_STREAM_HOST_BIN" beat 2>/dev/null &
   PIDS+=($!)
@@ -771,4 +774,57 @@ VK_ICD_FILENAMES=$T/gpu/nvidia_icd.json" ]
   sleep 0.5
   stub serverinfo 54989
   wait_for POST /stream/hosts
+}
+
+@test "a game this pod has built plays at once, with nothing on the stream before it" {
+  STUB_REQUEST="$ZELDA" service
+  mkdir -p "$GOTG_STREAM_HOME/.local/state/gotg/games/n64.usa.zelda.hd/bin"
+  SESSION_RUNS_PICKER=1 PLAY_SLEEP=2 host game
+  wait_for DELETE /stream/sessions/
+  [ "$(states | paste -sd" ")" = '["claimed","starting"] ["playing",""] ["ended",""]' ]
+}
+
+@test "a stream closed under a game says it is closing while its saves are pushed" {
+  STUB_REQUEST="$ZELDA" service
+  SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" game 2>/dev/null &
+  local pid=$!
+  for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
+  kill -KILL -- "-$pid"
+  wait_for DELETE /stream/sessions/alice-stream-000000
+  [ "$(states | tail -2 | paste -sd" ")" = '["playing","closing: the stream closed, saving"] ["ended","the stream closed"]' ]
+}
+
+@test "the pod's built games reach the registry when its copy is stale, and not every beat" {
+  # The chooser read "not installed on cluster" for the game the pod had just played.
+  mkdir -p "$GOTG_STREAM_HOME/.local/state/gotg/games/"{3ds.eur.horses_3d.bin,n64.usa.zelda.hd,n64.usa.dk64,junk}
+  mkdir -p "$GOTG_STREAM_HOME/.local/state/gotg/games/"{n64.usa.zelda.hd,n64.usa.dk64}/bin
+  "$GOTG_STREAM_HOST_BIN" games-list
+  [ "$(cat "$T/shared/gotg-stream-host/games")" = "n64/usa.dk64
+n64/usa.zelda" ]
+  STUB_GAMES=stale service
+  export GOTG_STREAM_SLOT=8 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
+  stub serverinfo 55989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for PUT /stream/hosts/cluster/games
+  [ "$(requests PUT /stream/hosts/cluster/games | head -1 | jq -c '.body | fromjson')" = '{"games":["n64/usa.dk64","n64/usa.zelda"]}' ]
+  sleep 1
+  [ "$(requests PUT /stream/hosts/cluster/games | wc -l)" -eq 1 ]
+  [ "$(requests POST /stream/hosts | head -1 | jq -r '.body | fromjson | .games_hash')" = \
+    "$(printf 'n64/usa.dk64\nn64/usa.zelda\n' | sha256sum | cut -d' ' -f1)" ]
+}
+
+@test "the witness says which of the session's programs draw on NVIDIA and which in software" {
+  local p="$T/fakeproc"
+  mkdir -p "$p/100" "$p/101" "$p/102"
+  echo '100 (bash) S 1 100 77 0' >"$p/100/stat"
+  echo '101 (azahar (qt)) S 100 100 77 0' >"$p/101/stat"
+  echo '102 (gamescope-wl) S 100 100 77 0' >"$p/102/stat"
+  echo azahar >"$p/101/comm"
+  echo gamescope-wl >"$p/102/comm"
+  echo '7f00 r-xp /run/opengl-driver/lib/libnvidia-glcore.so.580.196.07' >"$p/101/maps"
+  echo '7f00 r-xp /nix/store/x-mesa/lib/libgallium-25.so' >"$p/102/maps"
+  GOTG_STREAM_PROC="$p" GOTG_STREAM_WITNESS_SELF=100 GOTG_STREAM_WITNESS_ROUNDS=1 GOTG_STREAM_WITNESS_EVERY=0 host gpu-witness
+  [[ "$stderr" == *"GPU: azahar (pid 101) draws on NVIDIA (libnvidia-glcore.so.580.196.07)"* ]]
+  [[ "$stderr" == *"GPU: gamescope-wl (pid 102) draws in software (libgallium-25.so)"* ]]
 }
