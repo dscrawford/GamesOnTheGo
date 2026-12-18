@@ -1170,6 +1170,9 @@ fn press_state(
 /// Which way out, for the picker waiting on the game; written before the game
 /// is stopped, or the picker could look before it is there.
 fn say_leaving(options: &Options, leave: Leave) -> Option<std::fs::File> {
+    if !options.quiet {
+        eprintln!("gotg-killswitch: leaving: {}", leave.word());
+    }
     if options.leave.is_empty() {
         return None;
     }
