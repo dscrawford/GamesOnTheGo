@@ -129,7 +129,7 @@ def test_the_page_is_static_and_served_without_a_token(world):
     svc, _, _ = world
     status, headers, body = svc.call("GET", "/stream/play/desk", token=None)
     assert status == 200 and headers["Content-Type"].startswith("text/html")
-    assert b'src="-/app.js"' in body
+    assert b'src="-/app.js"' in body and b'<div id="cover" hidden></div>' in body
     assert headers["Content-Security-Policy"] == play.POLICY
     status, headers, body = svc.call("GET", "/stream/play/-/pads.js", token=None)
     assert status == 200 and headers["Content-Type"].startswith("text/javascript") and b"controllerState" in body

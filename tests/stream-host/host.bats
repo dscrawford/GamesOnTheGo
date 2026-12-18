@@ -323,7 +323,7 @@ EOF
   stub serverinfo 50989
   wait_for POST /stream/hosts
   [ "$(requests POST /stream/hosts | head -1 | jq -c '.body | fromjson')" = \
-    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2,"gate":51289,"protocol":1,"platforms":["n64","3ds"],"busy":"","games_hash":""}' ]
+    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2,"gate":51289,"protocol":1,"platforms":["n64","3ds"],"busy":"","games_hash":"","builds_on_play":true}' ]
   [ "$(requests POST /stream/hosts | head -1 | jq -r .auth)" = "Bearer gotg_host-token" ]
 }
 

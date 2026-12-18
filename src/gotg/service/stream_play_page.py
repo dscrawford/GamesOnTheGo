@@ -54,6 +54,7 @@ PAGE = """<!doctype html>
 <body>
 <main id="stage">
   <video id="screen" autoplay playsinline></video>
+  <div id="cover" hidden></div>
   <div id="bar">
     <span id="host"></span>
     <span id="status">Not connected</span>

@@ -58,9 +58,11 @@ def test_every_machine_is_listed_with_what_it_can_do_and_why_not(mocked):
     hosts = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]["hosts"]
     rows = {r["name"]: r for r in chooser(hosts, REACH, MACHINES)}
     # The cluster's shared host is not playable in a browser; only the person's own are listed.
-    assert list(rows) == ["desk", "attic", "den", "htpc", "laptop"]
+    # Ready first, then the machine that builds it first, then the rest by name.
+    assert list(rows) == ["desk", "cluster", "attic", "den", "htpc", "laptop"]
     assert {n: (r["state"], r["can"]) for n, r in rows.items()} == {
         "attic": ("unreachable", False),
+        "cluster": ("install", True),
         "den": ("locked", False),
         "desk": ("ready", True),
         "htpc": ("older", False),
@@ -78,6 +80,29 @@ def test_a_game_the_machine_lacks_says_installs_first_and_is_not_offered(mocked)
     desk = next(r for r in chooser(hosts, REACH, MACHINES, "n64/usa.game_02") if r["name"] == "desk")
     assert (desk["state"], desk["label"], desk["can"]) == ("install", "installs first", False)
     assert desk["reason"] == "not installed on desk yet"
+
+
+@node
+def test_a_machine_whose_first_play_builds_the_game_is_offered_and_says_so(mocked):
+    # The cluster pod, as the real registry has it: installed nothing, and gotg play builds unattended.
+    hosts = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]["hosts"]
+    cluster = next(x for x in hosts if x["name"] == "cluster")
+    assert cluster["game"] == {"installed": False, "runnable": True} and cluster["builds_on_play"] is True
+    row = next(r for r in chooser(hosts, REACH, MACHINES) if r["name"] == "cluster")
+    assert (row["state"], row["label"], row["can"], row["builds"]) == ("install", "installs first", True, True)
+    assert row["reason"] == "builds it first, about a minute"
+
+
+@node
+def test_a_busy_machine_that_would_build_it_is_still_busy():
+    host = {"name": "cluster", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1}
+    host |= {
+        "busy": "streaming n64/usa.game_01",
+        "builds_on_play": True,
+        "game": {"installed": False, "runnable": True},
+    }
+    [row] = chooser([host], {"cluster": {"reachable": True, "game": True}}, [])
+    assert (row["state"], row["can"]) == ("busy", False)
 
 
 @node
@@ -118,8 +143,8 @@ def test_a_machine_still_being_asked_says_so_and_a_failed_ask_is_its_reason():
 
 def test_the_chooser_links_to_the_play_page_for_that_game():
     api = (STATIC / "js" / "api.js").read_text()
-    assert "streamGameUrl = (name, game) => `${streamPlayUrl(name)}?${new URLSearchParams({ game })}`" in api
-    assert "api.streamGameUrl(row.name, key)" in (STATIC / "js" / "views" / "detail.js").read_text()
+    assert "export const streamGameUrl = (name, game, builds = false) =>" in api
+    assert "api.streamGameUrl(row.name, key, row.builds)" in (STATIC / "js" / "views" / "detail.js").read_text()
 
 
 def test_the_game_page_has_one_stream_action_not_a_row_per_host():
@@ -134,8 +159,9 @@ def test_the_game_page_has_one_stream_action_not_a_row_per_host():
 @pytest.mark.parametrize(
     ("search", "want"),
     [
-        ("?game=n64/usa.game_00", {"game": GAME, "variant": ""}),
-        ("?game=n64/usa.game_00&variant=hd", {"game": GAME, "variant": "hd"}),
+        ("?game=n64/usa.game_00", {"game": GAME, "variant": "", "builds": False}),
+        ("?game=n64/usa.game_00&variant=hd", {"game": GAME, "variant": "hd", "builds": False}),
+        ("?game=n64/usa.game_00&builds=1", {"game": GAME, "variant": "", "builds": True}),
         ("", None),
         ("?game=../admin", None),
         ("?game=n64", None),
@@ -165,6 +191,24 @@ def test_the_offer_asks_the_bridge_for_gotg_game_once():
 )
 def test_the_requests_state_is_said(record, said):
     assert js(STATIC / "stream" / "game.js", f"m.requestText('desk', {json.dumps(record)})") == said
+
+
+@node
+def test_a_first_play_says_it_builds_until_the_host_says_more():
+    said = js(STATIC / "stream" / "game.js", "m.requestText('cluster', {state: 'claimed'}, true)")
+    assert said == "cluster is building the game first; about a minute"
+    said = js(
+        STATIC / "stream" / "game.js", "m.requestText('cluster', {state: 'claimed', reason: 'building 40%'}, true)"
+    )
+    assert said == "cluster is starting the game: building 40%"
+
+
+@node
+@pytest.mark.parametrize(
+    ("state", "covered"), [("pending", True), ("claimed", True), ("playing", False), ("ended", False)]
+)
+def test_the_video_is_covered_until_the_host_says_playing(state, covered):
+    assert js(STATIC / "stream" / "game.js", f"m.waiting({{state: {json.dumps(state)}}})") is covered
 
 
 # --- the mock keeps to card 2's wire --------------------------------------------------

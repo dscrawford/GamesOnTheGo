@@ -1,12 +1,12 @@
 // /stream/play/<host>?game=<platform>/<id>: the request (docs/streaming-per-game.md §2)
 // and the offer that has the bridge start "GOTG game", which claims it. No fetching here.
 
-/** `?game=n64/usa.zelda[&variant=v]`, or null for the host's picker. */
+/** `?game=n64/usa.zelda[&variant=v][&builds=1]`, or null for the host's picker. */
 export function wanted(search) {
   const q = new URLSearchParams(search);
   const game = q.get("game") || "";
   if (!/^[a-z0-9][a-z0-9_-]{0,15}\/[a-z]{3,5}\.[a-z0-9][a-z0-9_]*$/.test(game)) return null;
-  return { game, variant: q.get("variant") || "" };
+  return { game, variant: q.get("variant") || "", builds: q.get("builds") === "1" };
 }
 
 /** The offer, asking the bridge for "GOTG game" rather than the picker. */
@@ -18,19 +18,24 @@ export function asGame(sdp) {
   return lines.join(nl);
 }
 
-/** What a request's state reads as (§2's states). */
-export function requestText(host, record) {
+/** What a request's state reads as (§2's states); `builds`: the host builds the game first. */
+export function requestText(host, record, builds = false) {
   if (!record) return "";
   const why = record.reason ? `: ${record.reason}` : "";
   switch (record.state) {
     case "pending": return `Asking ${host} to start the game…`;
-    case "claimed": return `${host} is starting the game${why}`;
+    case "claimed":
+      if (builds && !record.reason) return `${host} is building the game first; about a minute`;
+      return `${host} is starting the game${why}`;
     case "playing": return "Playing";
     case "refused": return `${host} refused${why}`;
     case "ended": return `The game ended${why}`;
     default: return "";
   }
 }
+
+/** Whether the picture is not the game yet: the cover stays over the video until the host says "playing". */
+export const waiting = (record) => !!record && (record.state === "pending" || record.state === "claimed");
 
 /** Whether a request is over, so the page stops asking after it. */
 export const finished = (record) => !!record && (record.state === "ended" || record.state === "refused");
