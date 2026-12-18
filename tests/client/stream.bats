@@ -1709,30 +1709,33 @@ fake_killswitch() {
   kill -TERM "$game_pid"
   wait_for 15 gone "$game_pid"
   grep -q "asked the kill switch (pid $ks) to exit the game (pid $emu)" "$TEST_TMP/game.err"
-  grep -q "g$id: the game exited [0-9.]*s after the kill switch's exit" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited by itself in [0-9.]* s" "$TEST_TMP/game.err"
   ! grep -q "stopping gamescope\|stopping it" "$TEST_TMP/game.err"
 }
 
-@test "a game that outlives the kill switch's exit is named in the log, then stopped" {
+@test "the emulator under gamescope is asked to quit itself, so it flushes before gamescope goes" {
   game_host
   gotg stream request desk "$GAME"
   local id="$output"
-  export HOLD="$TEST_TMP/hold" GOTG_STREAM_GAME_GRACE=1
-  touch "$HOLD"
+  export GOTG_STREAM_GAME_GRACE=5 FLUSHED="$TEST_TMP/flushed"
+  # gamescope runs the game and leaves when it does; the game writes its save on SIGTERM.
+  make_stub "$BACKEND/bin/gamescope" \
+    'python3 -c "import os,signal,sys,time; signal.signal(signal.SIGTERM, lambda *a: (open(os.environ[\"FLUSHED\"], \"w\").close(), sys.exit(0))); time.sleep(300)" &' \
+    'wait $!'
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
   wait_for 10 request_is "$id" playing
-  sleep 300 &
-  local emu=$!
-  mkdir -p "$GOTG_PROC/$emu"
-  printf 'GOTG_STREAM_SESSION=g%s\0' "$id" >"$GOTG_PROC/$emu/environ"
-  printf 'ares\0' >"$GOTG_PROC/$emu/cmdline"
-  fake_killswitch "g$id" "$emu" "true"
+  # A kill switch whose command line names no game, as on the desktop.
+  fake_killswitch "g$id" "" "true"
+  printf '%s\0' /nix/store/x-gotg-killswitch/libexec/gotg-killswitch --hold-ms 300 >"$GOTG_PROC/$KS_FAKE/cmdline"
   kill -TERM "$game_pid"
-  rm -f "$HOLD"
   wait_for 15 gone "$game_pid"
-  grep -q "g$id: the game was still running 1s after the kill switch's exit, which has gone" "$TEST_TMP/game.err"
-  wait_for 5 gone "$emu"
+  [ -e "$FLUSHED" ]
+  grep -q "g$id: the kill switch's command line names no game: .*gotg-killswitch --hold-ms 300" "$TEST_TMP/game.err"
+  grep -q "g$id: asked the game to quit: [0-9]*:python3" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited by itself in [0-9.]* s" "$TEST_TMP/game.err"
+  ! grep -q "stopping gamescope" "$TEST_TMP/game.err"
+  kill "$KS_FAKE" 2>/dev/null || true
 }
 
 @test "a request the page already ended is said calmly, not warned about" {

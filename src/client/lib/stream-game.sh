@@ -458,34 +458,75 @@ stream_game_play() {
 stream_game_close() {
   ((STREAM_GAME_CLOSED)) && return 0
   STREAM_GAME_CLOSED=1
-  local ks game="" t=0 tenths=$((STREAM_GAME_GRACE * 10))
+  local ks argv="" watched="" leaves t=0 tenths=$((STREAM_GAME_GRACE * 10))
   ks="$(stream_session_killswitch "$STREAM_GAME_ID" | first_line)"
+  if [[ -n "$ks" ]]; then
+    argv="$(tr '\0' ' ' 2>/dev/null <"${GOTG_PROC:-/proc}/$ks/cmdline")"
+    watched="$(stream_killswitch_game "$ks")"
+  fi
   if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
-    game="$(stream_killswitch_game "$ks")"
-    log "$STREAM_GAME_ID: the stream closed; asked the kill switch (pid $ks) to exit the game (pid ${game:-unknown})"
+    log "$STREAM_GAME_ID: the stream closed; asked the kill switch (pid $ks) to exit the game (pid ${watched:-unknown})"
+    [[ -n "$watched" ]] || log "$STREAM_GAME_ID: the kill switch's command line names no game: $(printable "${argv:0:200}")"
   else
-    log "$STREAM_GAME_ID: the stream closed, and no kill switch of its own was found to exit the game"
+    log "$STREAM_GAME_ID: the stream closed, and no kill switch of its own was found"
   fi
-  # The game first: gamescope can be slow to go after it, and that is no unclean exit.
-  if [[ -n "$game" ]]; then
-    while ((t < tenths)) && kill -0 "$game" 2>/dev/null; do
-      sleep 0.1
-      t=$((t + 1))
-    done
-    if kill -0 "$game" 2>/dev/null; then
-      log "$STREAM_GAME_ID: the game was still running ${STREAM_GAME_GRACE}s after the kill switch's exit$(kill -0 "$ks" 2>/dev/null && echo ", which is still at it" || echo ", which has gone")"
-    else
-      log "$STREAM_GAME_ID: the game exited $((t / 10)).$((t % 10))s after the kill switch's exit"
-      stream_wait_gone "$STREAM_GAME_CHILD" 30 && return 0
-      log "$STREAM_GAME_ID: gamescope did not leave with its game; stopping it"
-    fi
-  else
-    stream_wait_gone "$STREAM_GAME_CHILD" "$tenths" && return 0
-    log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope"
+  # The emulator itself asked too, so it quits into a live display: gamescope
+  # and its Xwayland stay up, and the wrappers leave once it has.
+  leaves="$(stream_game_leaves "$STREAM_GAME_CHILD")"
+  if [[ -n "$leaves" ]]; then
+    local pids=()
+    mapfile -t pids < <(cut -d: -f1 <<<"$leaves")
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    log "$STREAM_GAME_ID: asked the game to quit: $(tr '\n' ' ' <<<"$leaves" | sed 's/ $//')"
   fi
+  while ((t < tenths)) && kill -0 "$STREAM_GAME_CHILD" 2>/dev/null; do
+    sleep 0.1
+    t=$((t + 1))
+  done
+  if ! kill -0 "$STREAM_GAME_CHILD" 2>/dev/null; then
+    log "$STREAM_GAME_ID: the game exited by itself in $((t / 10)).$((t % 10)) s"
+    return 0
+  fi
+  log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
   # No longer live, so undo's sweep takes all that carries its id, gamescope first.
   rm -f "$(stream_sessions_dir)/$STREAM_GAME_ID/session.json"
   GOTG_STREAM_LEFTOVER_WAIT=3 stream_end_leftovers
+}
+
+# "pid:comm" per line: the innermost processes under <root> (gamescope), the
+# game, and not gamescope's own (Xwayland, its reaper) nor the watchers.
+stream_game_leaves() {
+  local root="$1" f rest pid ppid comm
+  [[ "$root" =~ ^[0-9]+$ ]] || return 0
+  for f in /proc/[0-9]*/stat; do
+    rest="$(cat "$f" 2>/dev/null)" || continue
+    pid="${rest%% *}"
+    comm="${rest#*(}"
+    comm="${comm%)*}"
+    rest="${rest##*) }"
+    ppid="$(cut -d' ' -f2 <<<"$rest")"
+    printf '%s %s %s\n' "$pid" "$ppid" "${comm// /_}"
+  done | awk -v root="$root" '
+    { parent[$1] = $2; name[$1] = $3 }
+    END {
+      under[root] = 1
+      do {
+        grew = 0
+        for (p in parent) if (!(p in under) && (parent[p] in under)) { under[p] = 1; grew = 1 }
+      } while (grew)
+      for (p in under) if (p != root) has[parent[p]] = 1
+      for (p in under) {
+        if (p == root || (p in has)) continue
+        if (name[p] ~ /^(Xwayland|gamescope|gamescopereaper|gotg-killswitch)$/) continue
+        print p ":" name[p]
+      }
+    }' | sort -n | while IFS=: read -r pid comm; do
+    # The saves and log watchers finish on their own, as undo's sweep lets them.
+    case " $(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline")" in
+      *" saves watch "* | *" saves push "* | *" logs watch "*) continue ;;
+    esac
+    printf '%s:%s\n' "$pid" "$comm"
+  done
 }
 
 # The pid a kill switch watches: its --pid.
