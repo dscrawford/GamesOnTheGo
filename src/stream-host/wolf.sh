@@ -53,7 +53,10 @@ wolf_run() {
     export GST_CUDA_NVRTC_LIBNAME="$NVRTC_LIB"
     log "nvrtc for Wolf's NVENC pipelines: $NVRTC_LIB"
   fi
-  # Beside Wolf, in its pid namespace: the uinput devices this container makes.
+  # The runtime puts node3's nodes into /dev/input at every start, and Wolf's
+  # cont-init (ensure-groups) stats each one it globbed: they go before it
+  # looks, not while. Then the loop, beside Wolf in its pid namespace.
+  "$self" nodes --once
   "$self" nodes &
   exec "${WOLF_ENTRYPOINT:-/entrypoint.sh}"
 }
@@ -61,7 +64,7 @@ wolf_run() {
 # Run in the wolf container: Wolf's pads and danstick's clones are made through
 # /dev/uinput by processes only this container's /proc shows, so no other
 # pod's device can be published here (nodes.py).
-nodes() { exec "$NODES_PYTHON" -I "$NODES_SCRIPT"; }
+nodes() { exec "$NODES_PYTHON" -I "$NODES_SCRIPT" "$@"; }
 
 # Written once: Wolf adds paired clients to this file itself, and the app's
 # run_cmd is a path on the PVC that never moves.

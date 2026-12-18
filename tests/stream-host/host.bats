@@ -372,6 +372,30 @@ EOF
   ! grep -q "etc/x\|hidraw" "$T/inputs.log"
 }
 
+@test "node3's nodes are gone before Wolf's cont-init stats them, not while" {
+  local dir="$T/input"
+  mkdir -p "$dir" "$T/proc"
+  # As the runtime leaves a privileged container's /dev/input at every start.
+  touch "$dir/event0" "$dir/event1" "$dir/mice"
+  printf '100 1 0:5 / %s rw - tmpfs input rw\n' "$dir" >"$T/mountinfo"
+  # Wolf's 15-setup_devices.sh: ensure-groups over the event nodes it globbed.
+  cat >"$T/entrypoint" <<EOF
+#!$BASH
+set -e
+for dev in $dir/event*; do
+  if [ -e "\$dev" ]; then sleep 0.5; stat -c %g "\$dev" >/dev/null; echo "group of \$dev"; fi
+done
+echo "init done"
+EOF
+  chmod +x "$T/entrypoint"
+  echo '{}' >"$T/sysnames"
+  WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_PROC="$T/proc" \
+    GOTG_STREAM_MOUNTINFO="$T/mountinfo" GOTG_STREAM_NODES_ONCE=1 GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" host wolf
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "init done" ]
+  [ -z "$(ls "$dir")" ]
+}
+
 @test "nodes publishes exactly the uinput devices this container's processes made, and drops them when they go" {
   local proc="$T/proc" sys="$T/sys" dir="$T/input"
   # pid 10 (danstick) holds two uinput fds, pid 11 (Wolf) one, pid 12 only a tty.

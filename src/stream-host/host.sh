@@ -275,7 +275,7 @@ case "${1:-}" in
   sweep) sweep ;;
   revoke-after) revoke_after "${2:?}" "${3:?}" "${4:-}" ;;
   inputs) inputs ;;
-  nodes) nodes ;;
+  nodes) shift; nodes "$@" ;;
   pads) pads ;;
   beat) beat ;;
   ready) ready ;;

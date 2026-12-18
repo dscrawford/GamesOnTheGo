@@ -157,7 +157,7 @@ def main() -> None:
         log(f"{refused}: adding only, removing nothing")
     log(f"publishing exactly this container's uinput devices into {DEV}")
     made: dict[str, tuple[int, int]] = {}
-    once = os.environ.get("GOTG_STREAM_NODES_ONCE")
+    once = "--once" in sys.argv[1:] or os.environ.get("GOTG_STREAM_NODES_ONCE")
     while True:
         made = scan(made, prune=not refused)
         if once:
