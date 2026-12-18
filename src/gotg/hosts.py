@@ -33,6 +33,9 @@ HOSTNAME_RE = re.compile(rf"^(?=.{{1,253}}$){_LABEL}(\.{_LABEL})*$")
 MAX_GPU = 64
 MAX_CAPACITY = 64
 FIELDS = ("name", "backend", "address", "port", "gpu", "capacity")
+# The browser bridge's gate (src/bridge). Optional: a host without one is still a
+# Moonlight host, and a personal host's gate is on the bridge's default port.
+GATE_PORT = 48100
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS hosts (
@@ -45,6 +48,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     capacity INTEGER NOT NULL,
     registered_at INTEGER NOT NULL,
     last_seen INTEGER NOT NULL,
+    gate INTEGER NOT NULL DEFAULT 48100,
     PRIMARY KEY (owner, name)
 );
 """
@@ -90,11 +94,12 @@ def parse_host(asked: object) -> dict:
         "port": _int(asked["port"], "port", 1, 65535),
         "gpu": gpu,
         "capacity": _int(asked["capacity"], "capacity", 1, MAX_CAPACITY),
+        "gate": _int(asked.get("gate", GATE_PORT), "gate", 1, 65535),
     }
 
 
 def _record(row: sqlite3.Row) -> dict:
-    out = {f: row[f] for f in FIELDS}
+    out = {f: row[f] for f in (*FIELDS, "gate")}
     out["owner"] = row["owner"]
     out["shared"] = row["owner"] == SHARED_OWNER
     out["registered_at"] = row["registered_at"]
@@ -112,6 +117,9 @@ class HostStore:
         self._write = connect(self.db)
         with self._write_lock, self._write:
             self._write.executescript(_SCHEMA)
+            columns = {r[1] for r in self._write.execute("PRAGMA table_info(hosts)")}
+            if "gate" not in columns:
+                self._write.execute(f"ALTER TABLE hosts ADD COLUMN gate INTEGER NOT NULL DEFAULT {GATE_PORT}")
 
     @contextmanager
     def _read(self):
@@ -133,12 +141,12 @@ class HostStore:
         with self._write_lock, self._write:
             self._prune(now)
             self._write.execute(
-                "INSERT INTO hosts (owner, name, backend, address, port, gpu, capacity, registered_at, last_seen)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO hosts (owner, name, backend, address, port, gpu, capacity, gate, registered_at, last_seen)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (owner, name) DO UPDATE SET backend = excluded.backend,"
                 " address = excluded.address, port = excluded.port, gpu = excluded.gpu,"
-                " capacity = excluded.capacity, last_seen = excluded.last_seen",
-                (owner, *(host[f] for f in FIELDS), now, now),
+                " capacity = excluded.capacity, gate = excluded.gate, last_seen = excluded.last_seen",
+                (owner, *(host[f] for f in (*FIELDS, "gate")), now, now),
             )
             row = self._write.execute(
                 "SELECT * FROM hosts WHERE owner = ? AND name = ?", (owner, host["name"])

@@ -25,6 +25,12 @@ from . import stream_play_page as play
 RELAY_TIMEOUT = 30
 REACH_TIMEOUT = 3
 
+# Cloudflare, in front of the site, swaps an origin 502 or 504 for its own HTML
+# page, and the person read that page instead of our sentence. A 503 passes.
+UNREACHABLE = 503
+# A refusal from the gate or the bridge is shown to the person; never a page of it.
+MAX_REASON = 300
+
 # No PATCH: the page sends its offer with every ICE candidate in it, so nothing trickles.
 SDP_TYPES = {"POST": "application/sdp", "DELETE": ""}
 
@@ -96,7 +102,7 @@ class StreamPlayRoutes:
         key = play.ticket_key(self.config.token)
         ticket = play.issue(key, owner, name, self.command, path, body, time.time())
         request = urllib.request.Request(
-            play.gate_url(host["address"], play.GATE_PORT, path),
+            play.gate_url(host["address"], host["gate"], path),
             data=body if self.command != "DELETE" else None,
             method=self.command,
         )
@@ -109,7 +115,10 @@ class StreamPlayRoutes:
         except urllib.error.HTTPError as error:
             status, payload, headers = error.code, error.read(), error.headers
         except (urllib.error.URLError, OSError, ValueError) as error:
-            self._problem(502, _unreachable(name, host["address"], error))
+            self._problem(UNREACHABLE, _unreachable(name, host, error))
+            return
+        if status >= 400:
+            self._problem(UNREACHABLE if status in (502, 504) else status, _reason(name, status, payload))
             return
         extra = {}
         location = (headers or {}).get("Location", "")
@@ -152,22 +161,34 @@ class StreamPlayRoutes:
         host = self._own_host(owner, name)
         if host is None:
             return
-        url = play.gate_url(host["address"], play.GATE_PORT, "healthz")
+        url = play.gate_url(host["address"], host["gate"], "healthz")
+        udp = ""
         try:
             with NO_REDIRECT_OPENER.open(url, timeout=REACH_TIMEOUT) as response:  # noqa: S310
-                ok = response.status == 200 and response.read(64).startswith(b"gotg-stream-bridge")
-            error = "" if ok else "something else answers on that port"
+                said = response.read(256).decode("utf-8", "replace")
+            ok = response.status == 200 and said.startswith("gotg-stream-bridge")
+            udp = play.udp_range(said) if ok else ""
+            error = "" if ok else f"something else answers on {host['address']}:{host['gate']}"
         except urllib.error.HTTPError as failure:
             failure.close()
-            ok, error = False, f"it answered {failure.code}"
+            ok, error = False, f"something else answers on {host['address']}:{host['gate']} ({failure.code})"
         except (urllib.error.URLError, OSError, ValueError) as failure:
-            ok, error = False, _unreachable(name, host["address"], failure)
-        self._json(200, {"reachable": ok, "address": host["address"], "port": play.GATE_PORT, "error": error})
+            ok, error = False, _unreachable(name, host, failure)
+        self._json(200, {"reachable": ok, "address": host["address"], "port": host["gate"], "udp": udp, "error": error})
 
 
-def _unreachable(name: str, address: str, error: object) -> str:
+def _unreachable(name: str, host: dict, error: object) -> str:
     reason = getattr(error, "reason", error)
+    where = f"{host['address']}:{host['gate']}"
     return (
-        f"the bridge on {name} ({address}:{play.GATE_PORT}) did not answer ({reason}): "
-        f"is gotg-stream-bridge running there, and is TCP {play.GATE_PORT} open in its firewall?"
+        f"the bridge on {name} ({where}) did not answer ({reason}): "
+        f"is gotg-stream-bridge running there, and is TCP {host['gate']} open in its firewall?"
     )
+
+
+def _reason(name: str, status: int, payload: bytes) -> str:
+    """What the gate said, as one short line, or what its status means if that was not text."""
+    text = " ".join(payload.decode("utf-8", "replace").split())
+    if not text or "<" in text or len(text) > MAX_REASON:
+        return f"the bridge on {name} answered {status}"
+    return text

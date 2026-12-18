@@ -74,7 +74,7 @@ envs
 
   # A cluster host's pod, around the runner nix/wolf.nix pins: docs/stream-host.md.
   stream-host = pkgs.callPackage ../src/stream-host {
-    inherit gotg gotgRev stream-session;
+    inherit gotg gotgRev stream-session gotg-stream-bridge;
     wolf = pkgs.callPackage ./wolf.nix { };
   };
 

@@ -4,12 +4,15 @@
 import {
   IDLE, arrival, controllerState, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
 } from "./pads.js";
+import { offering, problemText } from "./problem.js";
 
 const $ = (id) => document.getElementById(id);
 const host = decodeURIComponent(location.pathname.replace(/\/+$/, "").split("/").pop());
 const signal = `${encodeURIComponent(host)}/webrtc`;
 // A lost pad packet is not resent, so an unchanged state is repeated this often.
 const RESEND_MS = 100;
+// How often a host that is not offering browser play is asked again.
+const REACH_MS = 15000;
 
 let pc = null;
 let pads = null;
@@ -17,6 +20,8 @@ let streamUrl = null;
 let seats = new Map();
 let sent = new Map();
 let lastSend = 0;
+let udp = "";
+let reachTimer = null;
 
 $("host").textContent = host;
 const say = (text) => { $("status").textContent = text; };
@@ -39,13 +44,34 @@ async function gathered(peer) {
 }
 
 async function refusal(response) {
-  if (response.status === 401) return "Sign in on the GOTG site first, then come back to this page.";
-  const text = (await response.text()).trim();
+  return problemText(response.status, response.headers.get("Content-Type"), await response.text());
+}
+
+// Play is offered only once the service has reached the host's bridge.
+// `kept`: what a stream that just ended said, shown while Play is still offered.
+async function reach(kept = "") {
+  clearTimeout(reachTimer);
+  if (pc) return;
+  let said;
   try {
-    return JSON.parse(text).error || text;
-  } catch {
-    return text || `the service answered ${response.status}`;
+    const response = await fetch(`${encodeURIComponent(host)}/reach`, { credentials: "same-origin" });
+    if (!response.ok) {
+      offer({ play: false, text: await refusal(response) }, kept);
+      return;
+    }
+    said = offering(host, await response.json());
+  } catch (error) {
+    said = { play: false, text: `The GOTG service did not answer (${error.message}).` };
   }
+  offer(said, kept);
+}
+
+function offer(said, kept) {
+  if (pc) return;
+  udp = said.udp || "";
+  $("go").disabled = !said.play;
+  say(said.play && kept ? kept : said.text);
+  if (!said.play) reachTimer = setTimeout(reach, REACH_MS);
 }
 
 async function start() {
@@ -67,7 +93,10 @@ async function start() {
   pc.onconnectionstatechange = () => {
     const state = pc?.connectionState;
     if (state === "connected") say("Playing");
-    if (state === "failed") stop(`The connection to ${host} failed: UDP 48110-48119 has to be open on it.`);
+    if (state === "failed") {
+      const ports = udp ? `UDP ${udp}` : "the bridge's UDP ports";
+      stop(`The connection to ${host} failed: ${ports} has to be open on it, from this network.`);
+    }
     if (state === "disconnected") say("Reconnecting…");
   };
 
@@ -109,6 +138,7 @@ function stop(reason) {
   $("stop").hidden = true;
   $("go").hidden = false;
   say(reason || "Stopped");
+  reach(reason || "Stopped");
 }
 
 function send(bytes) {
@@ -158,4 +188,7 @@ $("stop").addEventListener("click", () => stop());
 $("full").addEventListener("click", () => $("stage").requestFullscreen?.());
 window.addEventListener("pagehide", () => stop());
 showPads();
+$("go").disabled = true;
+say("Asking whether this host is offering browser play…");
+reach();
 requestAnimationFrame(poll);

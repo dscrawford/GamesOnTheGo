@@ -317,7 +317,7 @@ EOF
   stub serverinfo 50989
   wait_for POST /stream/hosts
   [ "$(requests POST /stream/hosts | head -1 | jq -c '.body | fromjson')" = \
-    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2}' ]
+    '{"name":"cluster","backend":"wolf","address":"192.168.0.6","port":50989,"gpu":"GTX 1080 Ti","capacity":2,"gate":51289}' ]
   [ "$(requests POST /stream/hosts | head -1 | jq -r .auth)" = "Bearer gotg_host-token" ]
 }
 
@@ -518,4 +518,26 @@ EOF
   TMPDIR="$T/no-such-dir" host sweep
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"GET /stream/sessions: 403 refused"* ]]
+}
+
+@test "the bridge serves this slot's gate and UDP ports, offers the node's address and pairs through Wolf's socket" {
+  printf '#!%s\n{ echo "ARGS=$*"; env; } >"%s"\n' "$BASH" "$T/bridge.out" >"$T/bridge"
+  chmod +x "$T/bridge"
+  export GOTG_STREAM_BRIDGE="$T/bridge" GOTG_BRIDGE_STATE="$T/bridge-state"
+  export GOTG_STREAM_SLOT=1 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_SERVICE_URL=http://127.0.0.1:1
+  host bridge
+  [ "$status" -eq 0 ]
+  grep -qx "ARGS=serve --port 49289 --bridge-port 49290 --udp 49299-49308 --address 192.168.0.6 --host-port 48989 --wolf $XDG_RUNTIME_DIR/wolf.sock" "$T/bridge.out"
+  grep -qx "GOTG_STREAM_HOST_NAME=cluster" "$T/bridge.out"
+  grep -qx "GOTG_STREAM_HOST_TOKEN_FILE=$T/token" "$T/bridge.out"
+  grep -qx "GOTG_BRIDGE_STATE=$T/bridge-state" "$T/bridge.out"
+  [ -d "$T/bridge-state" ]
+}
+
+@test "the bridge will not start without the node's address" {
+  export GOTG_STREAM_BRIDGE=/bin/false GOTG_SERVICE_URL=http://127.0.0.1:1
+  unset GOTG_STREAM_ADDRESS
+  host bridge
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no GOTG_STREAM_ADDRESS"* ]]
 }
