@@ -125,16 +125,19 @@ REFUSALS = {
 }
 
 
-def known(service: str, token: str) -> set[tuple[str, str]]:
-    """Everything the service already has an answer for — pictures and misses
-    alike. One request, so resuming costs nothing."""
+def known(service: str, token: str) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """What the service already has: (pictures, misses). One request, so
+    resuming costs nothing."""
     status, body, _ = request(f"{service}/art", token)
     if status != 200:
         detail = REFUSALS.get(status) or body[:200].decode(errors="replace")
         raise SystemExit(f"the service would not give its art index (http {status}): {detail}")
     index = json.loads(body)
-    seen = set(index.get("art", {})) | set(index.get("misses", []))
-    return {tuple(key.split("/", 1)) for key in seen if "/" in key}
+
+    def keys(names) -> set[tuple[str, str]]:
+        return {tuple(key.split("/", 1)) for key in names if "/" in key}
+
+    return keys(index.get("art", {})), keys(index.get("misses", []))
 
 
 def catalog(service: str, token: str, path: Path | None) -> list[dict]:
@@ -212,10 +215,15 @@ def warm(args) -> dict:
     names_cache = Path(args.names_cache)
     names_cache.mkdir(parents=True, exist_ok=True)
 
-    games = catalog(service, args.token, Path(args.catalog) if args.catalog else None)
+    catalog_service = (args.catalog_service or service).rstrip("/")
+    games = catalog(catalog_service, args.token, Path(args.catalog) if args.catalog else None)
     if args.platform:
         games = [game for game in games if game["platform"] in args.platform]
-    skip = set() if args.refresh else known(service, args.token)
+    if args.refresh:
+        skip = set()
+    else:
+        art, misses = known(service, args.token)
+        skip = art if args.retry_misses else art | misses
     todo = [game for game in games if (game["platform"], game["id"]) not in skip]
     if args.limit:
         todo = todo[: args.limit]
@@ -266,6 +274,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--service", required=True, help="the GOTG service url")
     parser.add_argument("--catalog", help="a manifest.json to read instead of asking the service")
+    # In the cluster /catalog is gotg-library and /art is gotg-api; outside it
+    # one ingress routes both, so this defaults to --service.
+    parser.add_argument("--catalog-service", help="where /catalog is, when it is not --service")
     parser.add_argument("--playlists", default=str(artwork.DEFAULT_PLAYLISTS))
     parser.add_argument(
         "--names-cache",
@@ -276,6 +287,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="stop after this many, for a run on a timer")
     parser.add_argument("--platform", action="append", help="only this platform; repeatable")
     parser.add_argument("--refresh", action="store_true", help="look again at games the service already knows")
+    parser.add_argument(
+        "--retry-misses", action="store_true", help="look again at recorded misses, keeping the pictures"
+    )
     parser.add_argument("--dry-run", action="store_true", help="say how much there is to do, ask nobody")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)

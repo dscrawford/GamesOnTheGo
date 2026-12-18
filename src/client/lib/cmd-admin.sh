@@ -37,15 +37,16 @@ usage: gotg admin <command> [args]
                                 --match indexes only the sources whose name
                                 the pattern is found in (case-insensitive),
                                 and skips the sweep: seconds, not twenty minutes
-  art warm [--rate <n>] [--limit <n>] [--platform <p>] [--refresh]
+  art warm [--rate <n>] [--limit <n>] [--platform <p>] [--retry-misses] [--refresh]
                                 resolve tile pictures for the whole catalog
                                 and store them in the service, so no client
                                 ever asks SteamGridDB again. Slow on purpose
                                 (default 0.5 games/second) and resumable: a
                                 second run only looks at what is still unknown.
+                                --retry-misses asks again about recorded misses.
                                 Needs GOTG_INDEX_TOKEN
-  art status                    how much of the catalog has a picture, a
-                                recorded miss, or has never been looked at
+  art status                    per platform: games, pictures, recorded misses,
+                                and games never looked at
   art search <title> [--assets N] [--limit N]
                                 what SteamGridDB has under that name, through
                                 the service's proxy — the first half of fixing
@@ -491,14 +492,35 @@ admin_art_warm() {
 # /admin and nothing else, so this asks with the ordinary api.json credential.
 admin_art_status() {
   service_have || die "no service configured — run: gotg login"
-  local index
+  local index catalog
   index="$(service_curl -sS --max-time 60 "$(service_url)/art")" || die "could not reach the service"
   # An error body has no .art, and `null | length` is 0 — which would report an
   # empty cache for a service that has no cache at all, or would not say who we
   # are. Distinguished here rather than counted blindly.
   jq -e 'has("art")' <<<"$index" >/dev/null ||
     die "the service did not answer with an art index: $(jq -r '.error // .' <<<"$index")"
-  jq -r '"art:    \(.art | length)\nmisses: \(.misses | length)"' <<<"$index"
+  catalog="$(service_curl -sS --max-time 60 "$(service_url)/catalog")" || die "could not reach the service"
+  jq -e 'has("games")' <<<"$catalog" >/dev/null ||
+    die "the service did not answer with a catalog: $(jq -r '.error // .' <<<"$catalog")"
+  # Per platform, because a platform the importer added and nobody warmed is
+  # invisible in two totals (nds, ps2, psx and 3ds were, for months).
+  # Files, not --argjson: a catalog is megabytes, past what one argv string may be.
+  jq -rn --slurpfile index <(printf '%s' "$index") --slurpfile catalog <(printf '%s' "$catalog") '
+    def left($n): tostring | . + " " * ([$n - length, 0] | max);
+    def right($n): tostring | " " * ([$n - length, 0] | max) + .;
+    ($index[0].art | map_values("art")) as $art
+    | (reduce $index[0].misses[] as $key ({}; .[$key] = "miss")) as $miss
+    | [$catalog[0].games[] | {platform, state: ($art[.platform + "/" + .id] // $miss[.platform + "/" + .id] // "never")}]
+    | group_by(.platform)
+    | map({platform: .[0].platform, games: length,
+           art: map(select(.state == "art")) | length,
+           misses: map(select(.state == "miss")) | length,
+           never: map(select(.state == "never")) | length})
+    | . + [{platform: "total", games: (map(.games) | add // 0), art: (map(.art) | add // 0),
+            misses: (map(.misses) | add // 0), never: (map(.never) | add // 0)}]
+    | (["platform", "games", "art", "misses", "never asked"]), (.[] | [.platform, .games, .art, .misses, .never])
+    | (.[0] | left(12)) + (.[1:] | map(right(13)) | join(""))
+  '
 }
 
 # Curating: the cache is the source of truth, so a wrong picture and a wrong
