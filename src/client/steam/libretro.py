@@ -11,6 +11,14 @@ There is no API. The Apache directory index *is* the search, so finding a game
 means fetching the list of names for its system and matching against it. That
 list is a few hundred kilobytes, so it is cached on disk.
 
+That server is a copy of the libretro-thumbnails GitHub organisation, one
+repository per system, and when it does not answer (2026-12-17: a 404 for every
+listing and every box) the same pictures come from there: the listing from the
+git tree, the box from raw.githubusercontent.com. The names are the same files'
+names; what differs is the repository's ("Nintendo - Game Boy" is
+Nintendo_-_Game_Boy), and that git keeps a duplicate box as a symlink, which
+raw.githubusercontent.com serves as the name of its target rather than a PNG.
+
 Three things make the matching work, and all three were checked against the
 live index rather than assumed:
 
@@ -27,8 +35,11 @@ Only the standard library.
 
 from __future__ import annotations
 
+import gzip
 import html
 import json
+import os
+import posixpath
 import re
 import struct
 import time
@@ -38,6 +49,10 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_BASE_URL = "https://thumbnails.libretro.com"
+GITHUB_API = "https://api.github.com"
+GITHUB_RAW = "https://raw.githubusercontent.com"
+GITHUB_ORG = "libretro-thumbnails"
+GITHUB_BRANCH = "master"
 
 # Identify ourselves. libretro's server does not insist, but SteamGridDB's
 # Cloudflare does — a 403 for the default python agent — and there is no reason
@@ -83,10 +98,31 @@ INDEX_TTL = 7 * 24 * 60 * 60  # a week; new box art is not urgent
 TIMEOUT = 20
 
 
-def _get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def _get(url: str, accept: str | None = None) -> bytes:
+    headers = {"User-Agent": USER_AGENT}
+    if accept:
+        headers["Accept"] = accept
+    request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310
-        return response.read()
+        body = response.read()
+        # Some proxies compress whether or not it was asked for.
+        if response.headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+        return body
+
+
+def github_api() -> str:
+    """Where the trees API is; the tests stand a mock in for it."""
+    return os.environ.get("GOTG_LIBRETRO_GITHUB_API") or GITHUB_API
+
+
+def github_raw() -> str:
+    return os.environ.get("GOTG_LIBRETRO_GITHUB_RAW") or GITHUB_RAW
+
+
+def repository(system: str) -> str:
+    """The GitHub repository a system's thumbnails are kept in."""
+    return system.replace(" ", "_")
 
 
 def normalize(name: str) -> str:
@@ -149,20 +185,55 @@ def parse_index(body: str) -> list[str]:
     return names
 
 
-def load_index(base_url: str, system: str, cache_dir: Path | None) -> list[str]:
-    """The names for one system, from disk when it was fetched recently."""
-    cache = None
-    if cache_dir is not None:
-        cache = cache_dir / (re.sub(r"[^A-Za-z0-9]+", "_", system) + ".txt")
-        if cache.exists() and time.time() - cache.stat().st_mtime < INDEX_TTL:
-            return cache.read_text().splitlines()
-
+def server_index(base_url: str, system: str) -> list[str]:
     url = f"{base_url}/{urllib.parse.quote(system)}/{BOXARTS}/"
     names = parse_index(_get(url).decode("utf-8", "replace"))
     if not names:
         # Every system has thousands; an empty page is the server having a bad
         # day (seen 2026-12), and read as "no match" it became permanent misses.
         raise ValueError(f"{system} listed no names")
+    return names
+
+
+def github_index(system: str) -> list[str]:
+    """The box names from the git tree: one request, all of them.
+
+    The contents API stops at 1000 entries, and a recursive tree of the whole
+    repository is four folders' worth; the tree of the one folder is neither.
+    Unauthenticated that is 60 requests an hour, and there is one per system
+    per week, because the result is cached like the server's.
+    """
+    tree_ish = urllib.parse.quote(f"{GITHUB_BRANCH}:{BOXARTS}")
+    url = f"{github_api()}/repos/{GITHUB_ORG}/{repository(system)}/git/trees/{tree_ish}"
+    tree = json.loads(_get(url, accept="application/vnd.github+json"))
+    if tree.get("truncated"):
+        # A partial list would make the rest of the system look like misses.
+        raise ValueError(f"GitHub truncated the {system} tree")
+    names = [e["path"][:-4] for e in tree.get("tree", []) if e.get("path", "").endswith(".png")]
+    if not names:
+        raise ValueError(f"{system} listed no names on GitHub")
+    return names
+
+
+def load_index(base_url: str, system: str, cache_dir: Path | None) -> list[str]:
+    """The names for one system, from disk when it was fetched recently.
+
+    From the thumbnails server, or GitHub when the server does not answer.
+    Both failing raises, which the warmer reads as "ask again next run".
+    """
+    cache = None
+    if cache_dir is not None:
+        cache = cache_dir / (re.sub(r"[^A-Za-z0-9]+", "_", system) + ".txt")
+        if cache.exists() and time.time() - cache.stat().st_mtime < INDEX_TTL:
+            return cache.read_text().splitlines()
+
+    try:
+        names = server_index(base_url, system)
+    except (urllib.error.URLError, OSError, ValueError) as server_error:
+        try:
+            names = github_index(system)
+        except (urllib.error.URLError, OSError, ValueError) as github_error:
+            raise OSError(f"{server_error}; GitHub: {github_error}") from github_error
 
     if cache is not None and names:
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -187,13 +258,30 @@ def png_size(body: bytes) -> tuple[int, int] | None:
     return width, height
 
 
+def github_file(system: str, path: str) -> bytes:
+    """One picture from raw.githubusercontent.com, following symlinks.
+
+    git keeps a duplicate box as a symlink, and raw serves a symlink as the
+    path it points at: "Brain Drain (Japan) (SGB Enhanced).png", 48 bytes of
+    text where the PNG should be. 3528 of the 10864 DS boxes are links.
+    """
+    for _ in range(4):
+        repo = urllib.parse.quote(repository(system))
+        body = _get(f"{github_raw()}/{GITHUB_ORG}/{repo}/{GITHUB_BRANCH}/{urllib.parse.quote(path)}")
+        if png_size(body) or len(body) > 1024 or not body.endswith(b".png"):
+            return body
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(path), body.decode("utf-8", "replace").strip()))
+    raise OSError(f"{path}: too many symlinks")
+
+
 def fetch(
     base_url: str,
     system: str,
     matched: str,
     kinds: tuple[str, ...] = (BOXARTS, LOGOS, SNAPS, TITLES),
 ) -> dict[str, bytes]:
-    """The bytes of each kind that exists for this release."""
+    """The bytes of each kind that exists for this release, from the server or
+    else from GitHub."""
     out: dict[str, bytes] = {}
     for kind in kinds:
         url = "{}/{}/{}/{}.png".format(
@@ -204,6 +292,11 @@ def fetch(
         )
         try:
             out[kind] = _get(url)
+            continue
+        except (urllib.error.URLError, OSError):
+            pass
+        try:
+            out[kind] = github_file(system, f"{kind}/{matched}.png")
         except (urllib.error.URLError, OSError):
             # One missing picture is not a reason to abandon the others.
             continue
@@ -268,7 +361,7 @@ def artwork(
     if BOXARTS not in images:
         # Listed but not downloaded is a failed download, not "no art": the
         # warmer would otherwise write it down as a miss for good.
-        note["skipped"] = f"libretro unreachable: the box for {matched} did not download"
+        note["skipped"] = f"libretro unreachable: the box for {matched} did not download from the server or GitHub"
     return plan(images), note
 
 
