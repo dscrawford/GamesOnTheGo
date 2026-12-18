@@ -19,6 +19,7 @@ from collections.abc import Sequence
 
 from .catalog import Game
 from .layout import COLUMNS
+from .streaming import Choice, Chooser
 
 # Label and verb. The verb is what reaches the client — `gotg <verb>` — except
 # steam-add, which is two words and mapped where the command is built, and
@@ -53,6 +54,11 @@ SAVES: tuple[str, str] = ("Saves", "saves")
 MODS = "mods"
 VERSIONS = "versions"
 BACK = "back"
+# One row for every machine: choosing it opens the machines that could run
+# the game, so the machine is chosen in a list that says what each is doing.
+STREAM = "stream"
+STREAM_ROW: tuple[str, str] = ("Stream", STREAM)
+ASKING = "asking"
 
 # What the plain game is called in a list of mods. Not "none": the row is a
 # thing to choose, and every other row in that list is a name.
@@ -78,6 +84,7 @@ class Menu:
         installing: bool = False,
         saves: frozenset[str | None] = frozenset(),
         outdated: bool = False,
+        streamable: bool = False,
     ):
         self.game = game
         self.tile_index = tile_index
@@ -101,6 +108,9 @@ class Menu:
         # Which list is open, if any.
         self.expanded: str | None = None
         self.selected = 0
+        # Whether the account has a machine besides this one to stream from.
+        self.streamable = streamable
+        self.chooser: Chooser | None = None
 
     @property
     def actions(self) -> list[tuple[str, str]]:
@@ -111,6 +121,13 @@ class Menu:
         if self.expanded == VERSIONS:
             rows = [("Back", BACK), (AUTOMATIC, "version:")]
             return rows + [(name, f"version:{name}") for name in self.versions]
+        if self.expanded == STREAM:
+            rows = [("Back", BACK)]
+            if self.chooser is None or self.chooser.asking:
+                return rows + [("Asking…", ASKING)]
+            if not self.chooser.choices:
+                return rows + [("No machine can stream this", ASKING)]
+            return rows + [(c.label, f"stream:{c.key}") for c in self.chooser.choices]
 
         if self.installed:
             own = [SAVES] if self.variant in self.saves else []
@@ -120,6 +137,8 @@ class Menu:
             verbs = [ACTIONS[0], CANCEL_INSTALL if self.installing else INSTALL, *ACTIONS[1:]]
         # Above the verbs, because they decide what every row under them means.
         # A game with one version has nothing to choose, so it gets no row.
+        if self.streamable:
+            verbs.insert(1, STREAM_ROW)
         chooser = []
         if self.variants:
             chooser.append((f"Mods: {self.variant or PLAIN}", MODS))
@@ -138,6 +157,20 @@ class Menu:
             names = [None, *self.versions]
             current = self.version
         self.selected = names.index(current) + 1 if current in names else 1
+
+    def heard(self, chooser: Chooser) -> None:
+        """The machines for this game arrived; the cursor goes to the first that can be chosen."""
+        if self.chooser is None or chooser.game != self.chooser.game:
+            return
+        self.chooser = chooser
+        if self.expanded == STREAM and chooser.choices:
+            self.selected = 1 + chooser.first_able
+
+    def choice(self, index: int) -> Choice | None:
+        """The machine on a row of the open chooser, for drawing it greyed."""
+        if self.expanded != STREAM or self.chooser is None or not self.chooser.choices:
+            return None
+        return self.chooser.choices[index - 1] if 1 <= index <= len(self.chooser.choices) else None
 
     def close_list(self) -> None:
         """Back out of an open list without choosing from it."""
@@ -178,6 +211,16 @@ class Menu:
         """Take the current row. Returns the verb for the client to run, or
         None when the row was about the menu itself."""
         verb = self.action
+        if verb == STREAM:
+            self.expanded = STREAM
+            self.chooser = Chooser(f"{self.game.platform}/{self.game.id}")
+            self.selected = 1
+            return None
+        if verb == ASKING:
+            return None
+        if verb.startswith("stream:"):
+            picked = self.choice(self.selected)
+            return verb if picked is not None and picked.able else None
         if verb in (MODS, VERSIONS):
             self.open_list(verb)
             return None
