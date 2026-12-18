@@ -6,9 +6,15 @@ STREAM_PROTOCOL=1
 STREAM_SINK=gotg-stream
 STREAM_GAME_APP="GOTG game"
 # Sunshine's group SIGTERM waits this long before its SIGKILL: the game's
-# kill switch gets its grace and a saves push (stream_end_session's 90 s).
+# grace, the hard stop and the saves push (STREAM_GAME_PUSH_SECONDS).
 # shellcheck disable=SC2034 # read by stream_sunshine_files, in cmd-stream.sh
-STREAM_GAME_EXIT_TIMEOUT=120
+STREAM_GAME_EXIT_TIMEOUT=90
+# A closed stream: the kill switch's Exit gets this long, then gamescope's group goes.
+STREAM_GAME_GRACE="${GOTG_STREAM_GAME_GRACE:-8}"
+STREAM_GAME_PUSH_SECONDS=60
+# With nobody watching, a game ends after this long at most (--end-after can say less).
+# shellcheck disable=SC2034 # read by stream_watch, in cmd-stream.sh
+STREAM_GAME_END_AFTER="${GOTG_STREAM_GAME_END_AFTER:-10}"
 
 stream_sink_before_file() { printf '%s' "$GOTG_STATE_DIR/stream-sink-before"; }
 stream_sessions_dir() { printf '%s' "${GOTG_STREAM_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gotg-stream}"; }
@@ -36,6 +42,9 @@ stream_service_send() {
   rm -f "$file"
   printf '%s' "$http"
 }
+
+# The same, as the host's owner: what the registry and the inbox are told.
+stream_owner_send() { (stream_as_owner && stream_service_send "$@"); }
 
 # The null sink every app plays into and Sunshine records from, so the
 # desk's sounds stay on the desk and out of the stream (E3).
@@ -76,8 +85,13 @@ stream_sink_restore() {
   [[ -f "$(stream_sink_before_file)" ]] || return 0
   before="$(first_line <"$(stream_sink_before_file)")"
   [[ -n "$pactl" && "$before" =~ ^[A-Za-z0-9_.:@-]{1,200}$ ]] || return 0
-  "$pactl" set-default-sink "$before" >/dev/null 2>&1 &&
+  [[ "$("$pactl" get-default-sink 2>/dev/null | first_line || true)" != "$before" ]] || return 0
+  if "$pactl" set-default-sink "$before" >/dev/null 2>&1; then
     log "gave the desk its sound back: default sink $before"
+  else
+    warn "could not give the desk its default sink $before back"
+  fi
+  return 0
 }
 
 # What this host can play: an environment for each platform the client
@@ -196,7 +210,7 @@ stream_beat_body() {
 # PUT the installed list, when a beat's answer said the service's is stale.
 stream_put_games() {
   local name="$1" http
-  http="$(stream_service_send PUT "/stream/hosts/$name/games" /dev/null \
+  http="$(stream_owner_send PUT "/stream/hosts/$name/games" /dev/null \
     "$(stream_installed_keys | jq -Rnc '{games: [inputs]}')")"
   [[ "$http" == 200 ]] || warn "the GOTG service did not take this host's games (HTTP $http)"
 }
@@ -204,7 +218,7 @@ stream_put_games() {
 # <id> <state> [reason]: how a claimed request is going.
 stream_request_state() {
   local id="$1" state="$2" reason="${3:-}" http
-  http="$(stream_service_send POST "/stream/requests/$id" /dev/null \
+  http="$(stream_owner_send POST "/stream/requests/$id" /dev/null \
     "$(jq -nc --arg s "$state" --arg r "$reason" '{state: $s} + (if $r == "" then {} else {reason: $r} end)')")"
   [[ "$http" == 200 ]] || warn "could not tell the service request $id is $state (HTTP $http)"
 }
@@ -213,7 +227,7 @@ stream_request_state() {
 stream_claim() {
   local name="$1" out http
   out="$(mktemp)"
-  http="$(stream_service_send POST /stream/requests/claim "$out" "$(jq -nc --arg h "$name" '{host: $h}')")"
+  http="$(stream_owner_send POST /stream/requests/claim "$out" "$(jq -nc --arg h "$name" '{host: $h}')")"
   if [[ "$http" == 200 ]]; then
     cat "$out"
     rm -f "$out"
@@ -248,19 +262,63 @@ stream_game_refusal() {
   fi
 }
 
-# The "GOTG game" app: claim the request, play it in gamescope on the
-# headless output, and end it with the stream (or the stream with it).
+stream_claimed_file() { printf '%s' "$GOTG_STATE_DIR/stream-game-claimed.json"; }
+
+# `prep --game`, before Sunshine launches "GOTG game": the request claimed and
+# checked, or the launch refused with a sentence the bridge gives the browser.
+stream_game_prepare() {
+  local name request id game variant why
+  name="$(jq -r .name "$(stream_file)")"
+  rm -f "$(stream_claimed_file)"
+  (stream_as_owner && service_have) ||
+    stream_refuse "$name cannot stream a game: no GOTG service is configured for its owner"
+  request="$(stream_claim "$name")" ||
+    stream_refuse "$name has no game waiting: pick one on your device first"
+  id="$(jq -r .id <<<"$request")"
+  game="$(jq -r .game <<<"$request")"
+  variant="$(jq -r '.variant // empty' <<<"$request")"
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]] || stream_refuse "the service gave a request id that is not one: $(printable "$id")"
+  if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
+    why="$name does not install on request yet"
+  else
+    why="$(stream_game_refusal "$game" "$variant" "$name")"
+  fi
+  if [[ -n "$why" ]]; then
+    stream_request_state "$id" refused "$why"
+    stream_refuse "$name will not play $(printable "$game"): $why"
+  fi
+  jq -c --argjson at "$(date +%s)" '. + {claimed_at: $at}' <<<"$request" >"$(stream_claimed_file)"
+}
+
+# What prep claimed, if it is this launch's; else claimed now (a prep from
+# before this command, or none).
+stream_game_request() {
+  local name="$1" file at
+  file="$(stream_claimed_file)"
+  if [[ -f "$file" ]]; then
+    at="$(jq -r '.claimed_at // 0' "$file" 2>/dev/null || echo 0)"
+    if (($(date +%s) - at <= 60)); then
+      jq -c 'del(.claimed_at)' "$file"
+      rm -f "$file"
+      return 0
+    fi
+    rm -f "$file"
+  fi
+  stream_claim "$name"
+}
+
+# The "GOTG game" app: play the claimed request in gamescope on the headless
+# output, and end it with the stream (or the stream with it).
 stream_game() {
   [[ $# -eq 0 ]] || die "usage: gotg stream game"
   stream_need_host
-  stream_need_service
+  # The registry and the request are the host owner's; the game itself plays
+  # as this desk's own login, its saves too.
+  (stream_as_owner && service_have) || die "no GOTG service is configured for this host's owner; run: gotg stream host"
   stream_find_display
   local name request id game variant version why
   name="$(jq -r .name "$(stream_file)")"
-  request="$(stream_claim "$name")" || {
-    log "no request waits for $name: pick a game on your device"
-    return 0
-  }
+  request="$(stream_game_request "$name")" || die "no request waits for $name: pick a game on your device"
   id="$(jq -r .id <<<"$request")"
   game="$(jq -r .game <<<"$request")"
   variant="$(jq -r '.variant // empty' <<<"$request")"
@@ -304,7 +362,10 @@ stream_game_play() {
     [[ -n "${PULSE_SERVER:-}" || ! -S "$outer/pulse/native" ]] || export PULSE_SERVER="unix:$outer/pulse/native"
     [[ -n "${PIPEWIRE_REMOTE:-}" || ! -S "$outer/pipewire-0" ]] || export PIPEWIRE_REMOTE="$outer/pipewire-0"
     [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" || ! -S "$outer/bus" ]] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$outer/bus"
-    export XDG_RUNTIME_DIR="$dir/runtime" GOTG_STREAM_SESSION="$sid" PULSE_SINK="$STREAM_SINK" GOTG_FULLSCREEN=1
+    # The saves go up from here once gamescope is gone (stream_game_push), not
+    # from a kill switch drawing in a compositor that is going away.
+    export XDG_RUNTIME_DIR="$dir/runtime" GOTG_STREAM_SESSION="$sid" PULSE_SINK="$STREAM_SINK" GOTG_FULLSCREEN=1 \
+      GOTG_KILLSWITCH_SAVES=0
     # Placed by pid as it maps, so the desk's focus never moves.
     "$swaymsg" -q "assign [pid=$BASHPID] output $hl" >/dev/null 2>&1 || true
     "$swaymsg" -q "for_window [pid=$BASHPID] fullscreen enable" >/dev/null 2>&1 || true
@@ -322,32 +383,56 @@ stream_game_play() {
     wait "$child" || rc=$?
   done
   trap - TERM INT HUP
+  local why saves
   if ((STREAM_GAME_CLOSED)); then
-    stream_request_state "$id" ended "the stream was closed"
+    why="the stream was closed"
   elif ((rc == 0)); then
-    stream_request_state "$id" ended "the game exited"
+    why="the game exited"
   else
-    stream_request_state "$id" ended "the game stopped with status $rc"
+    why="the game stopped with status $rc"
   fi
+  # Ignored from here: Sunshine's SIGTERM must not cut the push short.
+  trap '' TERM INT HUP
+  saves="$(stream_game_push "$sid" "$game" "$variant")"
+  stream_request_state "$id" ended "$why; $saves"
   rm -rf "$dir"
   (stream_post_once >/dev/null 2>&1 &)
   log "$sid: ended"
 }
 
-# Moonlight's Quit or a vanished client: the menu's Exit, so the game
-# pushes its saves, then gamescope if it is still there.
+# Moonlight's Quit or a vanished client: the menu's Exit (the game writes
+# its own saves in its grace), then gamescope's whole group, so a closed
+# stream is a stopped game within seconds. The push comes after.
 stream_game_close() {
   ((STREAM_GAME_CLOSED)) && return 0
   STREAM_GAME_CLOSED=1
   local ks
+  log "$STREAM_GAME_ID: the stream closed; stopping the game"
   ks="$(stream_session_killswitch "$STREAM_GAME_ID" | first_line)"
-  if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
-    log "$STREAM_GAME_ID: the stream closed; stopping the game and pushing its saves"
-    stream_wait_gone "$ks" 900 || warn "$STREAM_GAME_ID: the kill switch is still at it after 90 s"
-  fi
-  stream_wait_gone "$STREAM_GAME_CHILD" 100 && return 0
-  kill -TERM "$STREAM_GAME_CHILD" 2>/dev/null || true
-  stream_wait_gone "$STREAM_GAME_CHILD" 100 || kill -KILL "$STREAM_GAME_CHILD" 2>/dev/null || true
+  [[ -z "$ks" ]] || kill -USR1 "$ks" 2>/dev/null || true
+  stream_wait_gone "$STREAM_GAME_CHILD" "$((STREAM_GAME_GRACE * 10))" && return 0
+  log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope"
+  # No longer live, so undo's sweep takes all that carries its id, gamescope first.
+  rm -f "$(stream_sessions_dir)/$STREAM_GAME_ID/session.json"
+  GOTG_STREAM_LEFTOVER_WAIT=3 stream_end_leftovers
+}
+
+# <sid> <game> [variant]: this desk's saves of the game sent up, as its own
+# login; what happened, in a few words for the request and the log.
+stream_game_push() {
+  local sid="$1" game="$2" variant="$3" out rc=0 said
+  out="$(mktemp)"
+  timeout "$STREAM_GAME_PUSH_SECONDS" "$(stream_gotg)" saves push "$game" ${variant:+"$variant"} \
+    </dev/null >"$out" 2>&1 || rc=$?
+  said="$(printable "$(grep -v '^[[:space:]]*$' "$out" | tail -n 1 | sed 's/\x1b\[[0-9;]*m//g')" | cut -c1-120)"
+  rm -f "$out"
+  case "$rc" in
+    0) said="saves pushed" ;;
+    124) said="the saves push took over ${STREAM_GAME_PUSH_SECONDS}s and was stopped" ;;
+    *) said="saves not pushed: ${said:-status $rc}" ;;
+  esac
+  log "$sid: $said"
+  printf '%s' "$said"
 }
 
 # One look at the inbox, waiting up to <seconds>: PINs are paired, installs
@@ -356,7 +441,7 @@ stream_inbox_once() {
   local wait="${1:-0}" name out http item pin client id
   name="$(jq -r .name "$(stream_file)")"
   out="$(mktemp)"
-  http="$(service_curl -sS --max-time "$((wait + 15))" -o "$out" -w '%{http_code}' \
+  http="$(stream_as_owner && service_curl -sS --max-time "$((wait + 15))" -o "$out" -w '%{http_code}' \
     "$(service_url)/stream/hosts/$name/inbox?wait=$wait")" || http=000
   if [[ "$http" != 200 ]]; then
     rm -f "$out"

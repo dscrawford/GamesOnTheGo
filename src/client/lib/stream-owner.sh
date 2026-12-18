@@ -30,6 +30,23 @@ stream_use_owner() {
   [[ -z "$file" ]] || export GOTG_API_FILE="$file"
 }
 
+# The service as the host's owner, whatever this process was started with:
+# for the registry and the inbox from a process that also plays as the
+# desk's own login (`stream game`). Meant for a subshell.
+stream_as_owner() {
+  local file
+  if [[ -f "$(stream_owner_file)" ]]; then
+    file="$(jq -r '.api_file // empty' "$(stream_owner_file)")"
+    if [[ -n "$file" ]]; then
+      export GOTG_API_FILE="$file"
+    else
+      unset GOTG_API_FILE
+    fi
+  else
+    stream_use_owner
+  fi
+}
+
 # `host --as <file>|default`, or what was set before; exported for the rest of host.
 stream_owner_setup() {
   local as="$1" file dropin

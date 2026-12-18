@@ -50,6 +50,8 @@ fake_library() {
   make_stub "$BACKEND/bin/sunshine" 'echo "$CONFIGURATION_DIRECTORY $*" >>"'"$TEST_TMP"'/sunshine.log"'
   make_stub "$BACKEND/bin/gotg-stream-session" 'true'
   make_stub "$BACKEND/bin/openssl" 'echo PUBKEY'
+  make_stub "$BACKEND/bin/gamescope" 'true'
+  make_stub "$BACKEND/bin/pactl" 'true'
   fake_bridge
 }
 
@@ -408,7 +410,7 @@ stop_watcher() {
   sleep 1.5
   kill -0 "$SESSION_PID"
   gotg stream status
-  [[ "$output" == *"app        s1, a game, no client for "*"s; kept (--end-after never)"* ]]
+  [[ "$output" == *"app        s1, the picker, playing a game, no client for "*"s; kept (--end-after never)"* ]]
   stop_watcher
   kill "$KS_PID" "$SESSION_PID" 2>/dev/null || true
   gotg stream host --name desk --end-after soon
@@ -440,7 +442,7 @@ stop_watcher() {
   [[ "$stderr" == *"no session is running"* ]]
   live_session s1 game
   gotg stream status
-  [[ "$output" == *"app        s1, a game"* ]]
+  [[ "$output" == *"app        s1, the picker, playing a game"* ]]
   gotg stream end
   [ "$status" -eq 0 ]
   [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
@@ -1208,7 +1210,7 @@ game_host() {
   make_stub "$GOTG_SETSID" 'exec "$@"'
   # gamescope records how it was started, then is the game until $HOLD goes.
   make_stub "$BACKEND/bin/gamescope" \
-    'printf "%s\n" "$*" "PULSE_SINK=$PULSE_SINK" "GOTG_STREAM_SESSION=$GOTG_STREAM_SESSION" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >"'"$TEST_TMP"'/gamescope.log"' \
+    'printf "%s\n" "$*" "PULSE_SINK=$PULSE_SINK" "GOTG_STREAM_SESSION=$GOTG_STREAM_SESSION" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" "GOTG_API_FILE=${GOTG_API_FILE:-}" "GOTG_KILLSWITCH_SAVES=${GOTG_KILLSWITCH_SAVES:-}" >"'"$TEST_TMP"'/gamescope.log"' \
     'while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' 'exit "${GAME_RC:-0}"'
   make_stub "$BACKEND/bin/gotg-stream-session" \
     'case "$1" in --list) for f in "$GOTG_STREAM_DIR"/*/session.json; do [ -f "$f" ] && kill -0 "$(jq -r .pid "$f")" 2>/dev/null && jq -c . "$f"; done ;; esac; true'
@@ -1244,7 +1246,7 @@ request_is() { [ "$(request_record "$1" | jq -r .state)" = "$2" ]; }
   [ "$(jq -r .env.PULSE_SINK "$apps")" = gotg-stream ]
   [ "$(jq -r '[.apps[].name] | join(",")' "$apps")" = "GOTG,GOTG game" ]
   run jq -r '.apps[1] | "\(.cmd)|\(."auto-detach")|\(."exit-timeout")|\(."prep-cmd"[0].do)|\(."prep-cmd"[0].undo)"' "$apps"
-  [[ "$output" == *" stream game|false|120|"*" stream prep --game|"*" stream undo" ]]
+  [[ "$output" == *" stream game|false|90|"*" stream prep --game|"*" stream undo" ]]
   # A second run does not load a second sink.
   sway_run stream run
   [ "$(grep -c load-module "$PA_DIR/log")" = 1 ]
@@ -1268,6 +1270,7 @@ request_is() { [ "$(request_record "$1" | jq -r .state)" = "$2" ]; }
 
 @test "prep enables the headless output at the client's mode; a game's moves no focus, the picker's does and gives it back" {
   game_host
+  gotg stream request desk "$GAME"
   : >"$SWAY_DIR/log"
   SUNSHINE_CLIENT_WIDTH=1920 SUNSHINE_CLIENT_HEIGHT=1080 SUNSHINE_CLIENT_FPS=60 gotg stream prep --game
   [ "$status" -eq 0 ]
@@ -1318,12 +1321,14 @@ EOF
   [ "${lines[1]}" = PULSE_SINK=gotg-stream ]
   [ "${lines[2]}" = "GOTG_STREAM_SESSION=g$id" ]
   [ "${lines[3]}" = "XDG_RUNTIME_DIR=$GOTG_STREAM_DIR/g$id/runtime" ]
+  # The session pushes the saves, not a kill switch in a closing compositor.
+  [ "${lines[5]}" = "GOTG_KILLSWITCH_SAVES=0" ]
   # Placed by pid, never by focus.
   grep -q -- '-q assign \[pid=[0-9]*\] output HEADLESS-3' "$SWAY_DIR/log"
   grep -q -- '-q for_window \[pid=[0-9]*\] fullscreen enable' "$SWAY_DIR/log"
   ! grep -q focus "$SWAY_DIR/log"
   run request_record "$id"
-  [ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" = "ended the game exited" ]
+  [[ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" == "ended the game exited; saves "* ]]
   [ ! -e "$GOTG_STREAM_DIR/g$id" ]
 }
 
@@ -1357,7 +1362,7 @@ EOF
   wait_for 15 gone "$game_pid"
   [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
   run request_record "$id"
-  [ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" = "ended the stream was closed" ]
+  [[ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" == "ended the stream was closed; saves "* ]]
   gotg stream beat
   [ "$(hosts_v2 | jq -r .busy)" = "" ]
 }
@@ -1389,12 +1394,21 @@ EOF
   [[ "$output" == *"desk is busy: locked"* ]]
 }
 
-@test "GOTG game with no request waiting says to pick a game on the device, and ends" {
+@test "GOTG game with no request waiting is refused at prep, in a sentence the bridge gives the browser" {
   game_host
+  sway_run stream prep --game
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"desk has no game waiting: pick one on your device first"* ]]
+  [ "$(jq -r .reason "$GOTG_STATE_DIR/stream-refusal.json")" = "desk has no game waiting: pick one on your device first" ]
   sway_run stream game
-  [ "$status" -eq 0 ]
+  [ "$status" -ne 0 ]
   [[ "$stderr" == *"pick a game on your device"* ]]
   [ ! -e "$TEST_TMP/gamescope.log" ]
+  # A prep that claims one clears the refusal.
+  gotg stream request desk "$GAME"
+  sway_run stream prep --game
+  [ "$status" -eq 0 ]
+  [ ! -e "$GOTG_STATE_DIR/stream-refusal.json" ]
 }
 
 @test "a PIN through the host's inbox pairs the waiting Moonlight, and is never printed" {
@@ -1433,7 +1447,7 @@ EOF
   sway_run stream game
   wait_for 10 gone "$req"
   grep -q '^pending$' "$TEST_TMP/req.err"
-  grep -q '^ended: the game exited$' "$TEST_TMP/req.err"
+  grep -q '^ended: the game exited; saves ' "$TEST_TMP/req.err"
 }
 
 @test "stream request to a host that streams no games says why" {
@@ -1490,4 +1504,145 @@ mm_on_desk() {
   printf 5.0.0 >"$data/.gotg-archive-version"
   gotg stream beat
   [ "$(mm_on_desk)" = '{"installed":true,"runnable":true}' ]
+}
+
+# --- the owner's registry, the desk's own login --------------------------------------
+
+@test "a host registered --as its owner claims the owner's request, and plays as the desk's login" {
+  owner_api
+  game_host
+  gotg stream host --name desk --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  gotg stream beat
+  # The owner (web) asks, from the website or a terminal signed in as them.
+  run --separate-stderr env GOTG_API_FILE="$OWNER_API" "$GOTG_BIN" stream request desk "$GAME"
+  [ "$status" -eq 0 ]
+  local id="$output"
+  sway_run stream prep --game
+  [ "$status" -eq 0 ]
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  # gotg play saw no owner credential: the game and its saves are the desk's login's.
+  [ "$(sed -n 5p "$TEST_TMP/gamescope.log")" = "GOTG_API_FILE=" ]
+  run curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" "$GOTG_SERVICE_URL/stream/requests/$id"
+  [[ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" == "ended the game exited; saves "* ]]
+}
+
+@test "a host that is its login's own claims and plays with the same credential" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  sway_run stream prep --game
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .id "$GOTG_STATE_DIR/stream-game-claimed.json")" = "$id" ]
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [ ! -e "$GOTG_STATE_DIR/stream-game-claimed.json" ]
+  request_is "$id" ended
+}
+
+@test "a request for a game not installed is refused at prep with the reason, for the browser" {
+  game_host
+  gotg stream request desk gba/usa.metroid_fusion
+  local id="$output"
+  sway_run stream prep --game
+  [ "$status" -ne 0 ]
+  [ "$(jq -r .reason "$GOTG_STATE_DIR/stream-refusal.json")" = "desk will not play gba/usa.metroid_fusion: not installed on desk" ]
+  [ "$(request_record "$id" | jq -r '"\(.state) \(.reason)"')" = "refused not installed on desk" ]
+}
+
+@test "Sunshine setting audio_sink as the default is undone too, and the desk's sink is saved when it starts" {
+  game_host
+  [ "$(cat "$GOTG_STATE_DIR/stream-sink-before")" = alsa_output.analog-stereo ]
+  echo gotg-stream >"$PA_DIR/default"
+  start_watcher
+  sunshine_says "Setting default sink to: [gotg-stream]"
+  wait_for 5 grep -qx alsa_output.analog-stereo "$PA_DIR/default"
+  stop_watcher
+  grep -q "gave the desk its sound back" "$TEST_TMP/watch.err"
+}
+
+@test "host keeps a backend root that has gamescope and pactl over an older library's without them" {
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"older than this command"* ]]
+  mkdir -p "$TEST_TMP/backend-old/bin"
+  make_stub "$TEST_TMP/backend-old/bin/sunshine" 'true'
+  make_stub "$GOTG_NIX" 'echo "$*" >>"'"$TEST_TMP"'/nix.log"' \
+    'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "'"$TEST_TMP"'/backend-old" "$2"; shift; done'
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"without gamescope pactl: its gotg is older than this command; kept the backend already at $GOTG_STATE_DIR/stream (bring the library up: gotg update)"* ]]
+  [ "$(readlink "$GOTG_STATE_DIR/stream")" = "$BACKEND" ]
+  [ ! -e "$GOTG_STATE_DIR/stream.new" ]
+  # With no root yet, the old one is installed, and said to stream no games.
+  gotg stream stop
+  rm -f "$GOTG_STATE_DIR/stream"
+  gotg stream host --name desk
+  [ "$(readlink "$GOTG_STATE_DIR/stream")" = "$TEST_TMP/backend-old" ]
+  [[ "$stderr" == *"no game can be streamed from here until: gotg update"* ]]
+}
+
+@test "a closed stream stops a game that ignores its kill switch within seconds, then pushes and says so" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  export HOLD="$TEST_TMP/hold" GOTG_STREAM_GAME_GRACE=1
+  touch "$HOLD"
+  # gamescope, which nothing but a signal ends, as undo's sweep sees it in /proc.
+  make_stub "$BACKEND/bin/gamescope" 'mkdir -p "$GOTG_PROC/$$"' \
+    'printf "GOTG_STREAM_SESSION=%s\0" "$GOTG_STREAM_SESSION" >"$GOTG_PROC/$$/environ"' \
+    'printf "gamescope\0" >"$GOTG_PROC/$$/cmdline"' 'while :; do sleep 0.1; done'
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  SECONDS=0
+  kill -TERM "$game_pid"
+  wait_for 15 gone "$game_pid"
+  ((SECONDS < 8))
+  grep -q "still running after 1s; stopping gamescope" "$TEST_TMP/game.err"
+  grep -q "g$id: saves " "$TEST_TMP/game.err"
+  [[ "$(request_record "$id" | jq -r .reason)" == "the stream was closed; saves "* ]]
+}
+
+@test "status names the game a session streams, and says it is ending once its time is up" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  export HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>/dev/null &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  local now
+  now="$(date +%s)"
+  jq -n --arg s "$((now - 40))" --arg e "$((now - 10))" '{clients: 0, since: $s, end_at: $e}' >"$GOTG_STATE_DIR/stream-clients.json"
+  run --separate-stderr "$GOTG_BIN" stream status
+  [[ "$output" == *"app        g$id, the game $GAME, no client for 40s; ending"* ]]
+  rm -f "$HOLD"
+  wait_for 15 gone "$game_pid"
+}
+
+@test "a game nobody watches ends after a few seconds, not the picker's --end-after" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  export HOLD="$TEST_TMP/hold" GOTG_STREAM_GAME_END_AFTER=1
+  touch "$HOLD"
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>/dev/null &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  [ "$(jq -r .end_after "$GOTG_CONFIG_DIR/stream-host.json")" = 30 ]
+  # The game's kill switch, which ends it as the menu's Exit does.
+  bash -c 'trap "rm -f '"$HOLD"'; exit 0" USR1; while :; do sleep 0.1; done' &
+  local ks=$!
+  mkdir -p "$GOTG_PROC/$ks"
+  printf '/nix/store/x-gotg-killswitch/bin/gotg-killswitch\0--pid\0%s\0' 1 >"$GOTG_PROC/$ks/cmdline"
+  printf 'GOTG_STREAM_SESSION=g%s\0' "$id" >"$GOTG_PROC/$ks/environ"
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 15 gone "$game_pid"
+  stop_watcher
+  [[ "$(request_record "$id" | jq -r .reason)" == "the stream was closed; saves "* ]]
 }

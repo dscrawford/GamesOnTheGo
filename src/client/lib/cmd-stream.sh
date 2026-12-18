@@ -54,7 +54,7 @@ cmd_stream() {
     run) stream_run "$@" ;;
     game) stream_game "$@" ;;
     request) stream_request "$@" ;;
-    inbox) stream_inbox "$@" ;;
+    inbox) stream_use_owner && stream_inbox "$@" ;;
     help | -h | --help | "") stream_usage ;;
     *)
       printf 'error: unknown stream command: %s\n\n' "$sub" >&2
@@ -435,15 +435,47 @@ stream_library() {
   printf '%s' "$library"
 }
 
+# What this client runs from the backend root: Sunshine, and gamescope and
+# pactl for a streamed game. The names <root> lacks, on one line.
+stream_root_lacks() {
+  local root="$1" bin missing=()
+  for bin in sunshine gamescope pactl; do
+    [[ -x "$root/bin/$bin" ]] || missing+=("$bin")
+  done
+  printf '%s' "${missing[*]}"
+}
+
 stream_build_backend() {
-  local attr="$1" library
-  library="$(stream_library)"
+  local attr="$1" library="${2:-}" root new lacks
+  [[ -n "$library" ]] || library="$(stream_library)"
+  root="$(stream_root)"
   log "building $attr from $library"
+  # A root with all this client needs is not swapped for one without: the
+  # library's gotg pin can be older than this command (an owner testing a branch).
+  if [[ -L "$root" && -z "$(stream_root_lacks "$root")" ]]; then
+    new="$root.new"
+    stream_nix_backend "$library" "$attr" "$new"
+    lacks="$(stream_root_lacks "$new")"
+    rm -f "$new"
+    if [[ -n "$lacks" ]]; then
+      warn "$library builds a $attr without $lacks: its gotg is older than this command; kept the backend already at $root (bring the library up: gotg update)"
+      return 0
+    fi
+  fi
+  stream_nix_backend "$library" "$attr" "$root"
+  lacks="$(stream_root_lacks "$root")"
+  [[ -z "$lacks" ]] ||
+    warn "$library builds a $attr without $lacks: its gotg is older than this command, and no game can be streamed from here until: gotg update"
+}
+
+# <library> <attr> <out link>
+stream_nix_backend() {
   # A CUDA Sunshine that no cache has is a long compile on a desktop somebody uses.
-  "$(nix_bin)" build "$library#$attr" -o "$(stream_root)" --max-jobs 2 --cores 4 >&2 || {
-    [[ "$attr" == stream-backend-nvidia ]] &&
+  "$(nix_bin)" build "$1#$2" -o "$3" --max-jobs 2 --cores 4 >&2 || {
+    [[ "$2" == stream-backend-nvidia ]] &&
       log "  the NVENC build comes from cache.nixos-cuda.org; trust that cache, or pass --encoder default"
-    die "could not build $attr from $library"
+    rm -f "$(stream_root).new"
+    die "could not build $2 from $1"
   }
 }
 
@@ -453,7 +485,7 @@ stream_update_root() {
   [[ -L "$(stream_root)" && -f "$(stream_local_file)" ]] || return 0
   attr="$(stream_local attr)"
   [[ "$attr" == stream-backend || "$attr" == stream-backend-nvidia ]] || return 0
-  "$(nix_bin)" build "$library#$attr" -o "$(stream_root)" --max-jobs 2 --cores 4 >&2 || return 1
+  (stream_build_backend "$attr" "$library") || return 1
   log "$attr: up to date (the running host picks it up at the next login)"
   stream_bridge_update_root "$library"
 }
@@ -530,6 +562,7 @@ stream_run() {
   # A new backend on a new screen: the last refusal is not about it.
   rm -f "$(stream_refusal_file)"
   stream_sink_ensure || true
+  stream_sink_save
   stream_sunshine_files "$capture"
   cp "$(stream_sunshine_dir)/sunshine.conf" "$(stream_running_conf)"
   stream_settings_hash >"$(stream_running_settings)"
@@ -674,7 +707,7 @@ stream_beat() {
 stream_post_once() {
   local out http error shared games
   out="$(mktemp)"
-  http="$(stream_service_send POST /stream/hosts "$out" "$(stream_beat_body)")"
+  http="$(stream_owner_send POST /stream/hosts "$out" "$(stream_beat_body)")"
   error="$(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
   shared="$(jq -r 'select(.shared == true) | .name' "$out" 2>/dev/null)" || shared=""
   games="$(jq -r '.games // empty' "$out" 2>/dev/null)" || games=""
@@ -900,14 +933,20 @@ stream_watch() {
           clients=$((clients + 1)) since="" deadline=""
           stream_clients_record "$clients" "" ""
           ;;
-        *"Setting default sink to: [sink-sunshine-"*)
-          stream_sink_restore
+        *"Setting default sink to: ["*)
+          # Its own sink or audio_sink: either way the desk's sound would go
+          # into the stream. Twice: the log line can come before the change.
+          (stream_sink_restore && sleep 1 && stream_sink_restore) </dev/null &
           ;;
         *"CLIENT DISCONNECTED"* | *": Ping Timeout"*)
           ((clients == 0)) || clients=$((clients - 1))
           if ((clients == 0)); then
             since="$(date +%s)" deadline=""
             after="$(stream_end_after)"
+            # A game nobody watches is not kept for a resume.
+            [[ "$after" == never ]] || ((after <= STREAM_GAME_END_AFTER)) ||
+              [[ -z "$(stream_live_sessions | jq -r '.game // empty' 2>/dev/null)" ]] ||
+              after=$STREAM_GAME_END_AFTER
             [[ "$after" == never ]] || deadline=$((since + after))
             stream_clients_record 0 "$since" "$deadline"
           fi
@@ -918,8 +957,9 @@ stream_watch() {
     fi
     now="$(date +%s)"
     if [[ -n "$deadline" ]] && ((now >= deadline)); then
+      # end_at stays, now past: status says it is ending.
+      stream_clients_record 0 "$since" "$deadline"
       deadline=""
-      stream_clients_record 0 "$since" ""
       if [[ -n "$(stream_live_sessions)" ]]; then
         log "nobody has watched for $after s: ending the session"
         stream_end_session || warn "could not end the session; see: gotg stream status"
@@ -975,6 +1015,15 @@ stream_end_session() {
   while IFS= read -r line; do
     id="$(jq -r .id <<<"$line")"
     pid="$(jq -r .pid <<<"$line")"
+    if [[ -n "$(jq -r '.game // empty' <<<"$line")" ]]; then
+      # `stream game` stops it, pushes its saves and ends the request.
+      log "$id: stopping the game"
+      kill -TERM "$pid" 2>/dev/null || true
+      stream_wait_gone "$pid" "$(((STREAM_GAME_EXIT_TIMEOUT - 5) * 10))" && continue
+      warn "$id: still ending after $((STREAM_GAME_EXIT_TIMEOUT - 5)) s"
+      left+=("$pid")
+      continue
+    fi
     ks="$(stream_session_killswitch "$id" | first_line)"
     if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
       log "$id: stopping the game and pushing its saves"
@@ -1050,9 +1099,14 @@ stream_prep() {
   esac
   stream_screen_ready
   stream_sink_save
+  if ((game)); then
+    stream_game_prepare
+    rm -f "$(stream_refusal_file)"
+    return 0
+  fi
+  rm -f "$(stream_refusal_file)"
   capture="$(sed -n 's/^capture = //p' "$(stream_live_conf)" 2>/dev/null || true)"
   swaymsg="$(stream_swaymsg)"
-  ((game == 0)) || return 0
   output="$(stream_screen)"
   [[ "$capture" == wlr && -n "$output" && -n "$swaymsg" ]] || return 0
   before="$(stream_focused_output)"
@@ -1086,8 +1140,14 @@ stream_session_line() {
     return
   }
   id="$(jq -r .id <<<"$sessions" | first_line)"
-  what="the picker"
-  [[ -z "$(stream_session_killswitch "$id")" ]] || what="a game"
+  what="$(jq -r '.game // empty' <<<"$sessions" | first_line)"
+  if [[ -n "$what" ]]; then
+    what="the game $(printable "$what")"
+  elif [[ -n "$(stream_session_killswitch "$id")" ]]; then
+    what="the picker, playing a game"
+  else
+    what="the picker"
+  fi
   printf '%s, %s' "$id" "$what"
   [[ -f "$(stream_clients_file)" ]] || {
     echo
@@ -1101,8 +1161,10 @@ stream_session_line() {
     echo ", a client watching"
   elif [[ -z "$since" ]]; then
     echo ", no client yet"
+  elif [[ -n "$end_at" ]] && ((end_at <= now)); then
+    echo ", no client for $((now - since))s; ending"
   elif [[ -n "$end_at" ]]; then
-    echo ", no client for $((now - since))s; ends in $((end_at > now ? end_at - now : 0))s"
+    echo ", no client for $((now - since))s; ends in $((end_at - now))s"
   else
     echo ", no client for $((now - since))s; kept (--end-after $(stream_end_after))"
   fi
