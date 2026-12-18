@@ -90,6 +90,8 @@ MAX_BODY = 64 * 1024
 # A catalog entry lists every member file of a game; decrypted WiiU trees run
 # to five figures of rows.
 CATALOG_MAX_BODY = 8 * 1024 * 1024
+# PUT /stream/hosts/<name>/games: up to hosts.MAX_GAMES keys of ~50 bytes.
+STREAM_GAMES_MAX_BODY = 2 * 1024 * 1024
 
 # A tile picture. SteamGridDB's 600x900 grids run to a few hundred kilobytes
 # and the thumbnails the warmer prefers are a tenth of that; a megabyte is
@@ -200,6 +202,8 @@ def body_cap(prefix: str, command: str, store: SavesStore | None, logs: LogsStor
         return CATALOG_MAX_BODY
     if prefix == "art" and command == "PUT":
         return ART_MAX_BODY
+    if prefix == "stream" and command == "PUT":
+        return STREAM_GAMES_MAX_BODY
     return MAX_BODY
 
 

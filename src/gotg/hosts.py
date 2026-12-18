@@ -2,13 +2,15 @@
 
 A host is registered under the user whose token posts it, and lives while it
 keeps posting: one that missed `MISSED_BEATS` heartbeats is gone. The registry
-says where to point Moonlight and nothing more -- pairing stays with the host's
-PIN, so nothing here is an auth path. SQLite as tokens.py keeps it.
+says where to point Moonlight and, since v2 (docs/streaming-per-game.md §3),
+which games the host can run; nothing here is an auth path. SQLite as tokens.py keeps it.
 """
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
 import re
 import sqlite3
 import threading
@@ -17,6 +19,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ._db import connect
+from .contract import ENTRY_ID_RE, PLATFORM_RE
+from .stream_requests import RequestStore
 
 HEARTBEAT = 60
 MISSED_BEATS = 3
@@ -37,6 +41,16 @@ FIELDS = ("name", "backend", "address", "port", "gpu", "capacity")
 # Moonlight host, and a personal host's gate is on the bridge's default port.
 GATE_PORT = 48100
 
+# v2's fields, all optional in a beat: a v1 host reads back as one that streams
+# no games (protocol 0, no platforms).
+V2_FIELDS = ("platforms", "games_hash", "protocol", "busy")
+MAX_PLATFORMS = 64
+MAX_PROTOCOL = 999
+MAX_BUSY = 64
+MAX_GAMES = 20000
+GAME_RE = re.compile(rf"^{PLATFORM_RE.pattern[1:-1]}/{ENTRY_ID_RE.pattern[1:-1]}$")
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS hosts (
     owner TEXT NOT NULL,
@@ -51,7 +65,48 @@ CREATE TABLE IF NOT EXISTS hosts (
     gate INTEGER NOT NULL DEFAULT 48100,
     PRIMARY KEY (owner, name)
 );
+CREATE TABLE IF NOT EXISTS host_games (
+    owner TEXT NOT NULL,
+    name TEXT NOT NULL,
+    game TEXT NOT NULL,
+    PRIMARY KEY (owner, name, game),
+    FOREIGN KEY (owner, name) REFERENCES hosts (owner, name) ON DELETE CASCADE
+);
 """
+
+# Columns added after v1 shipped; an existing database gains them on start.
+_LATER_COLUMNS = {
+    "gate": f"INTEGER NOT NULL DEFAULT {GATE_PORT}",
+    "platforms": "TEXT NOT NULL DEFAULT '[]'",
+    "games_hash": "TEXT NOT NULL DEFAULT ''",
+    "protocol": "INTEGER NOT NULL DEFAULT 0",
+    "busy": "TEXT NOT NULL DEFAULT ''",
+    # The hash of what the last PUT sent, computed here, so a beat can be told "stale".
+    "games_held": "TEXT NOT NULL DEFAULT ''",
+}
+
+
+def games_hash(games) -> str:
+    """sha256 hex of the unique keys sorted bytewise, each ending in a newline:
+    `printf '%s\\n' "${keys[@]}" | LC_ALL=C sort -u | sha256sum` in bash."""
+    text = "".join(f"{g}\n" for g in sorted(set(games), key=str.encode))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def parse_game(value: object) -> str:
+    if not isinstance(value, str) or not GAME_RE.match(value):
+        raise ValueError("a game is <platform>/<catalog id>, as n64/usa.the_legend_of_zelda")
+    return value
+
+
+def parse_games(asked: object) -> list[str]:
+    """A PUT's `{"games": [...]}`, checked; a ValueError's message is the 400."""
+    games = asked.get("games") if isinstance(asked, dict) else None
+    if not isinstance(games, list):
+        raise ValueError('the body is {"games": ["<platform>/<id>", ...]}')
+    if len(games) > MAX_GAMES:
+        raise ValueError(f"at most {MAX_GAMES} games")
+    return sorted({parse_game(g) for g in games})
 
 
 def _address(value: object) -> str:
@@ -95,17 +150,50 @@ def parse_host(asked: object) -> dict:
         "gpu": gpu,
         "capacity": _int(asked["capacity"], "capacity", 1, MAX_CAPACITY),
         "gate": _int(asked.get("gate", GATE_PORT), "gate", 1, 65535),
+        **_parse_v2(asked),
     }
 
 
-def _record(row: sqlite3.Row) -> dict:
+def _parse_v2(asked: dict) -> dict:
+    platforms = asked.get("platforms", [])
+    if (
+        not isinstance(platforms, list)
+        or len(platforms) > MAX_PLATFORMS
+        or not all(isinstance(p, str) and PLATFORM_RE.match(p) for p in platforms)
+    ):
+        raise ValueError(f"platforms is a list of up to {MAX_PLATFORMS} platform names")
+    digest, busy = asked.get("games_hash", ""), asked.get("busy", "")
+    if not isinstance(digest, str) or not (digest == "" or SHA256_HEX.match(digest)):
+        raise ValueError("games_hash is a sha256 in lowercase hex, or empty")
+    if not isinstance(busy, str) or len(busy) > MAX_BUSY or not busy.isprintable():
+        raise ValueError(f"busy is printable text up to {MAX_BUSY} characters, empty when idle")
+    return {
+        "platforms": list(dict.fromkeys(platforms)),
+        "games_hash": digest,
+        "protocol": _int(asked.get("protocol", 0), "protocol", 0, MAX_PROTOCOL),
+        "busy": busy,
+    }
+
+
+def _record(row: sqlite3.Row, v2: bool = False) -> dict:
+    """A host as the wire has it: v1's fields exactly, unless v2 is asked for."""
     out = {f: row[f] for f in (*FIELDS, "gate")}
     out["owner"] = row["owner"]
     out["shared"] = row["owner"] == SHARED_OWNER
     out["registered_at"] = row["registered_at"]
     out["last_seen"] = row["last_seen"]
     out["expires_at"] = row["last_seen"] + TTL
+    if v2:
+        out["platforms"] = json.loads(row["platforms"])
+        out["games_hash"] = row["games_hash"]
+        out["protocol"] = row["protocol"]
+        out["busy"] = row["busy"]
     return out
+
+
+def runs(host: dict, game: str) -> bool:
+    """Whether a host's v2 record takes per-game requests on the game's platform."""
+    return host["protocol"] >= 1 and game.partition("/")[0] in host["platforms"]
 
 
 class HostStore:
@@ -118,8 +206,11 @@ class HostStore:
         with self._write_lock, self._write:
             self._write.executescript(_SCHEMA)
             columns = {r[1] for r in self._write.execute("PRAGMA table_info(hosts)")}
-            if "gate" not in columns:
-                self._write.execute(f"ALTER TABLE hosts ADD COLUMN gate INTEGER NOT NULL DEFAULT {GATE_PORT}")
+            for column, kind in _LATER_COLUMNS.items():
+                if column not in columns:
+                    self._write.execute(f"ALTER TABLE hosts ADD COLUMN {column} {kind}")
+        # Requests and PINs name hosts, so they live in the same database.
+        self.requests = RequestStore(self.db, clock)
 
     @contextmanager
     def _read(self):
@@ -135,33 +226,76 @@ class HostStore:
     def _prune(self, now: int) -> None:
         self._write.execute("DELETE FROM hosts WHERE last_seen + ? < ?", (TTL, now))
 
-    def beat(self, owner: str, host: dict) -> dict:
-        """Register or refresh a host. A beat after expiry is a new registration."""
+    def beat(self, owner: str, host: dict, v2: bool = False) -> dict:
+        """Register or refresh a host. A beat after expiry is a new registration.
+        A v2 answer with a `games_hash` says whether the service holds that list (`games`)."""
         now = self._now()
+        columns = (*FIELDS, "gate", *V2_FIELDS)
+        values = [json.dumps(host[c]) if c == "platforms" else host[c] for c in columns]
         with self._write_lock, self._write:
             self._prune(now)
             self._write.execute(
-                "INSERT INTO hosts (owner, name, backend, address, port, gpu, capacity, gate, registered_at, last_seen)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT (owner, name) DO UPDATE SET backend = excluded.backend,"
-                " address = excluded.address, port = excluded.port, gpu = excluded.gpu,"
-                " capacity = excluded.capacity, gate = excluded.gate, last_seen = excluded.last_seen",
-                (owner, *(host[f] for f in (*FIELDS, "gate")), now, now),
+                f"INSERT INTO hosts (owner, {', '.join(columns)}, registered_at, last_seen)"
+                f" VALUES ({', '.join('?' * (len(columns) + 3))})"
+                " ON CONFLICT (owner, name) DO UPDATE SET "
+                + ", ".join(f"{c} = excluded.{c}" for c in (*columns[1:], "last_seen")),
+                (owner, *values, now, now),
             )
             row = self._write.execute(
                 "SELECT * FROM hosts WHERE owner = ? AND name = ?", (owner, host["name"])
             ).fetchone()
-        return _record(row)
+        out = _record(row, v2)
+        if v2 and row["games_hash"]:
+            out["games"] = "current" if row["games_hash"] == row["games_held"] else "stale"
+        return out
 
-    def visible(self, user: str) -> list[dict]:
-        """The user's own hosts, then the shared ones; nobody else's."""
+    def visible(self, user: str, v2: bool = False, game: str | None = None) -> list[dict]:
+        """The user's own hosts, then the shared ones; nobody else's. With `game`,
+        each (v2) record says whether that host has it installed and can run it."""
         now = self._now()
         with self._read() as conn:
             rows = conn.execute(
                 "SELECT * FROM hosts WHERE owner IN (?, ?) AND last_seen + ? >= ? ORDER BY owner = ?, name",
                 (user, SHARED_OWNER, TTL, now, SHARED_OWNER),
             ).fetchall()
-        return [_record(r) for r in rows]
+            installed = set()
+            if game is not None:
+                installed = {
+                    (r["owner"], r["name"])
+                    for r in conn.execute(
+                        "SELECT owner, name FROM host_games WHERE owner IN (?, ?) AND game = ?",
+                        (user, SHARED_OWNER, game),
+                    )
+                }
+        records = [_record(r, v2 or game is not None) for r in rows]
+        if game is not None:
+            for record in records:
+                record["game"] = {
+                    "installed": (record["owner"], record["name"]) in installed,
+                    "runnable": runs(record, game),
+                }
+        return records
+
+    def find(self, user: str, name: str) -> dict | None:
+        """The live host of that name the user may stream from, theirs before a
+        shared one, as a v2 record; None for somebody else's or nobody's."""
+        return next((h for h in self.visible(user, v2=True) if h["name"] == name), None)
+
+    def put_games(self, owner: str, name: str, games: list[str]) -> str | None:
+        """Replace a live host's installed games; their hash, or None for no such host."""
+        now = self._now()
+        digest = games_hash(games)
+        with self._write_lock, self._write:
+            self._prune(now)
+            if not self._write.execute(
+                "UPDATE hosts SET games_held = ? WHERE owner = ? AND name = ?", (digest, owner, name)
+            ).rowcount:
+                return None
+            self._write.execute("DELETE FROM host_games WHERE owner = ? AND name = ?", (owner, name))
+            self._write.executemany(
+                "INSERT INTO host_games (owner, name, game) VALUES (?, ?, ?)", ((owner, name, g) for g in games)
+            )
+        return digest
 
     def delete(self, owner: str, name: str) -> bool:
         now = self._now()
