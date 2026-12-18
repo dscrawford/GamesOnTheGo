@@ -134,7 +134,9 @@ killswitch_start() {
   # Whose saves go up when the menu's Exit stops the game, and the client
   # that sends them -- this one, by the path it runs from.
   local -a saves=()
-  [[ -z "$attr" || -z "${GOTG_ROOT:-}" ]] || saves=(--saves "$attr" --client "$GOTG_ROOT/bin/gotg")
+  # A streamed game's session pushes them itself (stream_game_push).
+  [[ -z "$attr" || -z "${GOTG_ROOT:-}" || "${GOTG_KILLSWITCH_SAVES:-1}" == 0 ]] ||
+    saves=(--saves "$attr" --client "$GOTG_ROOT/bin/gotg")
 
   local -a states=()
   local spec=""
