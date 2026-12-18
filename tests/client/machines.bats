@@ -22,8 +22,8 @@ setup() {
     'echo "$*" >>"'"$TEST_TMP"'/self.log"' \
     '[ -z "${SELF_FAILS:-}" ] || { echo "error: could not build gotg and the picker from /lib" >&2; exit 1; }' \
     'jq ".nodes.gotg.locked.rev = \"'"$NEW"'\"" "$GOTG_LIBRARY/flake.lock" >"$GOTG_LIBRARY/l" && mv "$GOTG_LIBRARY/l" "$GOTG_LIBRARY/flake.lock"'
-  export GOTG_STREAM_SESSION="$TEST_TMP/stream-session"
-  make_stub "$GOTG_STREAM_SESSION" '[ -z "${STREAMING:-}" ] || echo session-1'
+  export GOTG_STREAM_SESSION_BIN="$TEST_TMP/stream-session"
+  make_stub "$GOTG_STREAM_SESSION_BIN" '[ -z "${STREAMING:-}" ] || echo session-1'
 }
 
 teardown() { stop_saves_service; }

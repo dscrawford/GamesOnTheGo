@@ -180,6 +180,8 @@ nobody has watched for `--end-after` seconds (30 by default; `0` ends it at
 once, `never` keeps Sunshine's behaviour). A quick reconnect or a network
 blip inside that window cancels it, and Moonlight resumes the same session.
 
+Moonlight's Quit closes the app at once. `gotg stream undo` then stops whatever the session left running; every way of leaving is in `docs/stream-leaving.md`.
+
 Sunshine 2026.914 tells an app nothing about a disconnect: `prep-cmd`
 undo and `global_prep_cmd` run only when the app ends, and its API has no
 list of sessions. Its log does say it, at info: `CLIENT CONNECTED`, then
