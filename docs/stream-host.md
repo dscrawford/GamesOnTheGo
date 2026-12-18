@@ -83,6 +83,15 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   driver), which Wolf saves in its config. Gyro is lost. `kubectl exec … -c
   wolf -- …/gotg-stream-host pads` lists Wolf's uhid devices, whether each has
   input nodes, and whether `uhid`/`hid_playstation` are loaded.
+- **One GOTG per session.** A game is built from the PVC's library, so the
+  client and the killswitch beside it are the library's locked GOTG, which
+  lagged the image's (a game's killswitch knew nothing of
+  `GOTG_OVERLAY_DISPLAY`). `session` pins the library's `gotg` input to the
+  commit the image was built from (`GOTG_REV`, the flake's `self.rev`).
+- **No walk that cannot be seen.** The killswitch starts the automatic
+  button walk for an unmapped pad only where it could draw it. Elsewhere it
+  says so once, and the pad plays with danstick's own mapping instead of
+  being held back.
 - **The overlay, inside cage.** Wolf's compositor (gst-wayland-display at
   `016b4fc`) offers `xdg_shell` alone: no layer-shell, no Xwayland, and a new
   window takes focus and is never given it back. The overlay had nowhere to

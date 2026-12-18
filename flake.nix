@@ -136,6 +136,9 @@
         in
         import ./nix/packages.nix {
           inherit pkgs;
+          # The commit a clean build is of: a cluster host pins its library's
+          # GOTG to it, so a game runs the client its picker came with.
+          gotgRev = self.rev or "";
           danstickPkgs = danstick.packages.${system};
           py = pythonSets.${system};
         }

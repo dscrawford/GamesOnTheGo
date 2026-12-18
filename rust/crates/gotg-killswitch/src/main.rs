@@ -35,6 +35,7 @@ use gotg_killswitch::killswitch::Input;
 use gotg_killswitch::listeners::Listeners;
 use gotg_killswitch::loading;
 use gotg_killswitch::menu::Focused;
+use gotg_killswitch::overlay;
 use gotg_killswitch::padlink::Link;
 use gotg_killswitch::painter::{self, Painter};
 use gotg_killswitch::pressing::Held;
@@ -628,6 +629,15 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut link = Link::new(std::env::var("GOTG_OVERLAY_DANSTICK_SOCKET").ok().as_deref());
     let mut bar = Bar::new(SLIDE_SECONDS);
     let mut painter = Painter::default();
+    // Asked once: without a window there is no walking a pad's buttons, and a
+    // walk holds the pad back from the game until it ends.
+    let walkable = !options.draw || overlay::drawable().map_or_else(
+        |why| {
+            eprintln!("gotg-killswitch: {why}; no walk will hold a pad back here, an unmapped one plays as danstick maps it");
+            false
+        },
+        |_| true,
+    );
     // The overlay's own controls, per seated player, and each player's two
     // holds timed on them -- the exit's and the menu's.
     let mut native_holds = NativeHolds::default();
@@ -754,7 +764,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         if let Some(player) = listeners
             .rebind
             .due(clock)
-            .filter(|_| options.draw && !options.overlay_only)
+            .filter(|_| options.draw && !options.overlay_only && walkable)
         {
             if !options.quiet {
                 eprintln!("gotg-killswitch: player {player}'s pad has no buttons yet; walking them");
