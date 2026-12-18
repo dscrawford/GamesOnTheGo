@@ -197,6 +197,9 @@ class AdminRoutes:
         if segments == ["hosts"]:
             self._admin_hosts()
             return
+        if segments == ["machines"]:
+            self._admin_machines()
+            return
 
         if self.token_store is None:
             self._problem(503, "this deployment holds no token store")
@@ -217,7 +220,7 @@ class AdminRoutes:
         elif len(segments) == 3 and segments[0] == "grants":
             self._admin_grant(segments[1], segments[2])
         else:
-            self._problem(404, "nothing lives at /admin but info, invites, tokens, grants, hosts and scan")
+            self._problem(404, "nothing lives at /admin but info, invites, tokens, grants, hosts, machines and scan")
 
     def _admin_grants(self) -> None:
         if self.command not in ("GET", "HEAD"):
@@ -246,6 +249,15 @@ class AdminRoutes:
             self._problem(405, "the host list is a GET")
             return
         self._json(200, {"hosts": self.hosts.all()})
+
+    def _admin_machines(self) -> None:
+        if self.machines is None:
+            self._problem(503, "this service holds no machines store")
+            return
+        if self.command not in ("GET", "HEAD"):
+            self._problem(405, "the machine list is a GET")
+            return
+        self._json(200, {"machines": self.machines.all()})
 
     def _admin_mint(self, body: bytes | None) -> None:
         if self.command != "POST":

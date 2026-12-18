@@ -182,7 +182,7 @@ class Check:
     `--check` would read `update` with arguments as the full rebuild.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, argv: tuple[str, ...] = ("update", "--check")) -> None:
         self.process: subprocess.Popen | None
         # `nice` as a prefix rather than a preexec_fn: a preexec_fn forces the
         # fork-and-exec path, copying a pygame process's page tables, and is
@@ -192,7 +192,7 @@ class Check:
         prefix = [nice, "-n", "10"] if nice else []
         try:
             self.process = subprocess.Popen(  # noqa: S603 — argv is ours, shell=False
-                [*prefix, gotg_bin(), "update", "--check"],
+                [*prefix, gotg_bin(), *argv],
                 # Every opening asks GitHub for gotg's head (updates.sh).
                 env={**os.environ, "GOTG_UPDATE_REV_TTL": "0"},
                 stdin=subprocess.DEVNULL,

@@ -166,6 +166,8 @@ play_launch() {
   killswitch_start "$$" "$(killswitch_console "$PLAY_ATTR" "$(manifest_field "$PLAY_GAME" platform)")" "$PLAY_ATTR"
   danstick_keeper_start "$$"
   game_contain "$$" "$(manifest_field "$PLAY_GAME" title)"
+  # After the watchers start, so only the game holds it.
+  machines_hold_playing
   danstick_exec "$(env_bin "$PLAY_ATTR")" "$PLAY_TARGET" "$@"
 }
 

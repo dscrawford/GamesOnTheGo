@@ -253,3 +253,8 @@ def test_the_stream_token_and_hosts_db_come_from_the_environment(tmp_path):
     assert cli.config_from_env({"GOTG_PROXY_TOKEN": "t", "GOTG_STREAM_TOKEN": "s"}).stream_token == "s"
     assert cli.hosts_from_env({}) is None
     assert cli.hosts_from_env({"GOTG_HOSTS_DB": str(tmp_path / "hosts.db")}).db == tmp_path / "hosts.db"
+
+
+def test_the_machines_db_comes_from_the_environment(tmp_path):
+    assert cli.machines_from_env({}) is None
+    assert cli.machines_from_env({"GOTG_MACHINES_DB": str(tmp_path / "m.db")}).db == tmp_path / "m.db"

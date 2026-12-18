@@ -450,7 +450,7 @@ library_root_attrs() {
 # store is rebuilt as it is pinned.
 #
 cmd_update() {
-  local library root attr failed=0
+  local library root attr failed=0 offer=ask
   [[ "${1:-}" == --check ]] || updates_stay_awake
   case "${1:-}" in
     --check)
@@ -464,13 +464,17 @@ cmd_update() {
       return 0
       ;;
     self)
+      shift
+      [[ "${1:-}" != --all-machines ]] || offer=all
       library_update_self
+      machines_offer "$offer"
       # The last line, for the picker: where the new picker is.
       printf 'picker\t%s\n' "$(readlink -f "$GOTG_UI_ROOT")"
       return 0
       ;;
     "") ;;
-    *) die "usage: gotg update [--check [--force] | self | <platform>/<id>]" ;;
+    --all-machines) offer=all ;;
+    *) die "usage: gotg update [--check [--force] | self [--all-machines] | <platform>/<id> | --all-machines]" ;;
   esac
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library configured: set GOTG_LIBRARY, or \`library\` in $GOTG_CONFIG_FILE"
@@ -511,5 +515,6 @@ cmd_update() {
   rm -f "$results"
   ((same == 0)) || log "$same game(s) already up to date; nothing built for them"
   foreign_gl_sync
+  machines_offer "$offer"
   ((failed == 0)) || die "$failed game(s) did not rebuild"
 }
