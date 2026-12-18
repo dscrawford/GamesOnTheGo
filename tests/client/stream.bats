@@ -22,7 +22,7 @@ setup() {
   printf '#!/bin/sh\necho "01:00.0 VGA compatible controller: NVIDIA Corporation AD103 [GeForce RTX 4080]"\n' >"$GOTG_LSPCI"
   chmod +x "$GOTG_SYSTEMCTL" "$GOTG_IP" "$GOTG_LSPCI"
   fake_library
-  export GOTG_SWAYMSG="$TEST_TMP/no-swaymsg" GOTG_UHID="$TEST_TMP/uhid"
+  export GOTG_SWAYMSG="$TEST_TMP/no-swaymsg" GOTG_UHID="$TEST_TMP/uhid" GOTG_PACTL="$TEST_TMP/no-pactl"
   unset XDG_CURRENT_DESKTOP SWAYSOCK
 }
 
@@ -204,7 +204,7 @@ nvidia_without_lspci() {
   run jq -c '[.apps[] | [.name, .cmd, .["prep-cmd"][0].do, .["prep-cmd"][0].undo]]' "$d/apps.json"
   local gotg
   gotg="$(readlink -f "$GOTG_BIN")"
-  [ "$output" = "[[\"GOTG\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine\",\"$gotg stream prep\",\"$gotg stream undo\"]]" ]
+  [ "$output" = "[[\"GOTG\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine\",\"$gotg stream prep\",\"$gotg stream undo\"],[\"GOTG game\",\"$gotg stream game\",\"$gotg stream prep --game\",\"$gotg stream undo\"]]" ]
 }
 
 @test "the web credentials are generated once, kept 0600, and given to Sunshine" {
@@ -1168,4 +1168,326 @@ backend_running() {
   gotg stream host --name desk
   grep -qx "Environment=GOTG_STREAM_REFUSAL=$GOTG_STATE_DIR/stream-refusal.json" \
     "$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service"
+}
+
+# --- one game streamed (docs/streaming-per-game.md) ---------------------------
+
+# pactl over a sink list and a default in files.
+fake_pactl() {
+  export PA_DIR="$TEST_TMP/pa"
+  mkdir -p "$PA_DIR"
+  printf '1\talsa_output.analog-stereo\tPipeWire\n' >"$PA_DIR/sinks"
+  echo alsa_output.analog-stereo >"$PA_DIR/default"
+  : >"$PA_DIR/modules"
+  # A literal bash: the nix build sandbox has no /usr/bin/env.
+  printf '#!%s\n' "$(command -v bash)" >"$GOTG_PACTL"
+  cat >>"$GOTG_PACTL" <<'EOF'
+echo "$*" >>"$PA_DIR/log"
+case "$*" in
+  "list short sinks") cat "$PA_DIR/sinks" ;;
+  "list short modules") cat "$PA_DIR/modules" ;;
+  "load-module module-null-sink "*)
+    printf '9\tgotg-stream\tPipeWire\n' >>"$PA_DIR/sinks"
+    printf '42\tmodule-null-sink\t%s\n' "$3" >>"$PA_DIR/modules"; echo 42 ;;
+  "unload-module "*) : >"$PA_DIR/modules"; sed -i '/gotg-stream/d' "$PA_DIR/sinks" ;;
+  get-default-sink) cat "$PA_DIR/default" ;;
+  "set-default-sink "*) echo "$2" >"$PA_DIR/default" ;;
+esac
+EOF
+  chmod +x "$GOTG_PACTL"
+}
+
+GAME=gba/usa.donkey_kong_country
+
+# A sway host made and run, with gamescope in its root and the game installed:
+# what the owner's desktop is once `host` and the unit's `run` have been.
+game_host() {
+  fake_sway
+  fake_pactl
+  export GOTG_STREAM_DIR="$TEST_TMP/sessions" GOTG_SETSID="$TEST_TMP/setsid"
+  make_stub "$GOTG_SETSID" 'exec "$@"'
+  # gamescope records how it was started, then is the game until $HOLD goes.
+  make_stub "$BACKEND/bin/gamescope" \
+    'printf "%s\n" "$*" "PULSE_SINK=$PULSE_SINK" "GOTG_STREAM_SESSION=$GOTG_STREAM_SESSION" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >"'"$TEST_TMP"'/gamescope.log"' \
+    'while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' 'exit "${GAME_RC:-0}"'
+  make_stub "$BACKEND/bin/gotg-stream-session" \
+    'case "$1" in --list) for f in "$GOTG_STREAM_DIR"/*/session.json; do [ -f "$f" ] && kill -0 "$(jq -r .pid "$f")" 2>/dev/null && jq -c . "$f"; done ;; esac; true'
+  mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country"
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  sway_run stream run
+  [ "$status" -eq 0 ]
+  gotg stream beat
+  [ "$status" -eq 0 ]
+}
+
+hosts_v2() {
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/hosts?game=$GAME" | jq -c '.hosts[0]'
+}
+
+request_record() {
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/requests/$1"
+}
+
+request_is() { [ "$(request_record "$1" | jq -r .state)" = "$2" ]; }
+
+@test "Sunshine captures the headless output, records the game's sink, and takes no keys or mouse" {
+  game_host
+  local conf apps
+  conf="$(sunshine_dir)/sunshine.conf" apps="$(sunshine_dir)/apps.json"
+  grep -qx 'output_name = HEADLESS-3' "$conf"
+  grep -qx 'keyboard = disabled' "$conf"
+  grep -qx 'mouse = disabled' "$conf"
+  # The sink's name: Sunshine takes its monitor itself (E3).
+  grep -qx 'audio_sink = gotg-stream' "$conf"
+  grep -q 'load-module module-null-sink sink_name=gotg-stream' "$PA_DIR/log"
+  [ "$(jq -r .env.PULSE_SINK "$apps")" = gotg-stream ]
+  [ "$(jq -r '[.apps[].name] | join(",")' "$apps")" = "GOTG,GOTG game" ]
+  run jq -r '.apps[1] | "\(.cmd)|\(."auto-detach")|\(."exit-timeout")|\(."prep-cmd"[0].do)|\(."prep-cmd"[0].undo)"' "$apps"
+  [[ "$output" == *" stream game|false|120|"*" stream prep --game|"*" stream undo" ]]
+  # A second run does not load a second sink.
+  sway_run stream run
+  [ "$(grep -c load-module "$PA_DIR/log")" = 1 ]
+}
+
+@test "the beat says protocol 1, the platforms, the installed games and that it is free" {
+  game_host
+  run hosts_v2
+  [ "$(jq -r .protocol <<<"$output")" = 1 ]
+  [ "$(jq -r '.platforms | index("gba") != null' <<<"$output")" = true ]
+  [ "$(jq -r .busy <<<"$output")" = "" ]
+  [ "$(jq -c .game <<<"$output")" = '{"installed":true,"runnable":true}' ]
+}
+
+@test "without its headless output a host streams no games" {
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  run curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/hosts?version=2"
+  [ "$(jq -c '.hosts[0] | [.protocol, .platforms]' <<<"$output")" = '[1,[]]' ]
+}
+
+@test "prep enables the headless output at the client's mode; a game's moves no focus, the picker's does and gives it back" {
+  game_host
+  : >"$SWAY_DIR/log"
+  SUNSHINE_CLIENT_WIDTH=1920 SUNSHINE_CLIENT_HEIGHT=1080 SUNSHINE_CLIENT_FPS=60 gotg stream prep --game
+  [ "$status" -eq 0 ]
+  grep -qx -- '-q output HEADLESS-3 enable mode 1920x1080@60Hz pos 20000 0' "$SWAY_DIR/log"
+  ! grep -q focus "$SWAY_DIR/log"
+  gotg stream undo
+  grep -qx -- '-q output HEADLESS-3 disable' "$SWAY_DIR/log"
+  : >"$SWAY_DIR/log"
+  gotg stream prep
+  gotg stream undo
+  run grep focus "$SWAY_DIR/log"
+  [ "$output" = "$(printf 'focus output HEADLESS-3\nfocus output DP-1')" ]
+}
+
+@test "prep refuses to start when the headless output cannot be enabled: Sunshine would take a desk monitor" {
+  game_host
+  cat >>"$GOTG_SWAYMSG" <<'EOF'
+case "$*" in *enable*) exit 1 ;; esac
+EOF
+  gotg stream prep --game
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"desk cannot stream: sway would not turn on its screen HEADLESS-3"* ]]
+}
+
+@test "Sunshine taking the default sink is undone by the watcher, back to the desk's" {
+  game_host
+  gotg stream prep --game
+  [ "$(cat "$GOTG_STATE_DIR/stream-sink-before")" = alsa_output.analog-stereo ]
+  echo sink-sunshine-stereo >"$PA_DIR/default"
+  start_watcher
+  sunshine_says "Setting default sink to: [sink-sunshine-stereo]"
+  wait_for 5 grep -qx alsa_output.analog-stereo "$PA_DIR/default"
+  stop_watcher
+}
+
+@test "stream request, then GOTG game: the game in gamescope on the headless output, until it exits" {
+  game_host
+  gotg stream request desk "$GAME"
+  [ "$status" -eq 0 ]
+  local id="$output"
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]]
+  [[ "$stderr" == *'moonlight stream 192.168.0.42:47989 "GOTG game"'* ]]
+  : >"$SWAY_DIR/log"
+  SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 sway_run stream game
+  [ "$status" -eq 0 ]
+  run cat "$TEST_TMP/gamescope.log"
+  [[ "${lines[0]}" == "-W 1280 -H 800 -r 60 -f -- "*"/gotg play $GAME" ]]
+  [ "${lines[1]}" = PULSE_SINK=gotg-stream ]
+  [ "${lines[2]}" = "GOTG_STREAM_SESSION=g$id" ]
+  [ "${lines[3]}" = "XDG_RUNTIME_DIR=$GOTG_STREAM_DIR/g$id/runtime" ]
+  # Placed by pid, never by focus.
+  grep -q -- '-q assign \[pid=[0-9]*\] output HEADLESS-3' "$SWAY_DIR/log"
+  grep -q -- '-q for_window \[pid=[0-9]*\] fullscreen enable' "$SWAY_DIR/log"
+  ! grep -q focus "$SWAY_DIR/log"
+  run request_record "$id"
+  [ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" = "ended the game exited" ]
+  [ ! -e "$GOTG_STREAM_DIR/g$id" ]
+}
+
+@test "a variant and a version reach gotg play" {
+  game_host
+  mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country.hd"
+  gotg stream request desk "$GAME" hd --version 1.1
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == *"/gotg play $GAME hd --version 1.1" ]]
+}
+
+@test "while a game streams the host says it is busy; closing the stream ends it by its kill switch" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  export HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  gotg stream beat
+  [ "$(hosts_v2 | jq -r .busy)" = "streaming $GAME" ]
+  # The game's kill switch: on SIGUSR1 it ends the game, as the menu's Exit does.
+  bash -c 'trap "echo usr1 >>'"$TEST_TMP"'/ks.log; rm -f '"$HOLD"'; exit 0" USR1; while :; do sleep 0.1; done' &
+  local ks=$!
+  mkdir -p "$GOTG_PROC/$ks"
+  printf '/nix/store/x-gotg-killswitch/bin/gotg-killswitch\0--pid\0%s\0' 1 >"$GOTG_PROC/$ks/cmdline"
+  printf 'GOTG_STREAM_SESSION=g%s\0' "$id" >"$GOTG_PROC/$ks/environ"
+  kill -TERM "$game_pid"
+  wait_for 15 gone "$game_pid"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  run request_record "$id"
+  [ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" = "ended the stream was closed" ]
+  gotg stream beat
+  [ "$(hosts_v2 | jq -r .busy)" = "" ]
+}
+
+@test "a game not installed here, or a desk that is playing or locked, is refused with the reason" {
+  game_host
+  gotg stream request desk gba/usa.metroid_fusion
+  local id="$output"
+  sway_run stream game
+  [ "$status" -ne 0 ]
+  [ "$(request_record "$id" | jq -r '"\(.state) \(.reason)"')" = "refused not installed on desk" ]
+  [ ! -e "$TEST_TMP/gamescope.log" ]
+  # A game somebody plays at the desk: its kill switch has no stream session.
+  sleep 300 &
+  local desk=$!
+  mkdir -p "$GOTG_PROC/$desk"
+  printf '/nix/store/x-gotg-killswitch/bin/gotg-killswitch\0' >"$GOTG_PROC/$desk/cmdline"
+  printf 'HOME=/h\0' >"$GOTG_PROC/$desk/environ"
+  gotg stream beat
+  [ "$(hosts_v2 | jq -r .busy)" = "playing locally" ]
+  kill "$desk"
+  rm -rf "${GOTG_PROC:?}/$desk"
+  mkdir -p "$GOTG_PROC/77"
+  echo swaylock >"$GOTG_PROC/77/comm"
+  gotg stream beat
+  [ "$(hosts_v2 | jq -r .busy)" = "locked" ]
+  run curl -sS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
+    -d "{\"host\": \"desk\", \"game\": \"$GAME\", \"client\": \"deck\"}"
+  [[ "$output" == *"desk is busy: locked"* ]]
+}
+
+@test "GOTG game with no request waiting says to pick a game on the device, and ends" {
+  game_host
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"pick a game on your device"* ]]
+  [ ! -e "$TEST_TMP/gamescope.log" ]
+}
+
+@test "a PIN through the host's inbox pairs the waiting Moonlight, and is never printed" {
+  fake_sunshine_api
+  game_host
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/hosts/desk/pair" \
+    -d '{"pin": "1234", "client": "steamdeck"}' >/dev/null
+  export PENDING='{"pairings": [{"id": "0123456789abcdef0123456789abcdef", "name": "steamdeck"}]}'
+  gotg stream inbox
+  [ "$status" -eq 0 ]
+  grep -q 'POST https://127.0.0.1:47990/api/pin .*"pin":"1234"' "$TEST_TMP/api.log"
+  [[ "$stderr" == *"steamdeck is paired with this host"* ]]
+  [[ "$output$stderr" != *1234* ]]
+  # Delivered once.
+  : >"$TEST_TMP/api.log"
+  gotg stream inbox
+  [ ! -s "$TEST_TMP/api.log" ]
+}
+
+@test "an install sent to the inbox is refused until this host installs on request" {
+  game_host
+  run curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
+    -d "{\"host\": \"desk\", \"game\": \"gba/usa.metroid_fusion\", \"client\": \"deck\", \"install\": true}"
+  local id
+  id="$(jq -r .id <<<"$output")"
+  gotg stream inbox
+  [ "$status" -eq 0 ]
+  [ "$(request_record "$id" | jq -r '"\(.state) \(.reason)"')" = "refused desk does not install on request yet" ]
+}
+
+@test "stream request --follow prints the request's states until it ends" {
+  game_host
+  GOTG_STREAM_FOLLOW_EVERY=0.2 "$GOTG_BIN" stream request desk "$GAME" --follow >"$TEST_TMP/req.out" 2>"$TEST_TMP/req.err" &
+  local req=$!
+  wait_for 10 test -s "$TEST_TMP/req.out"
+  sway_run stream game
+  wait_for 10 gone "$req"
+  grep -q '^pending$' "$TEST_TMP/req.err"
+  grep -q '^ended: the game exited$' "$TEST_TMP/req.err"
+}
+
+@test "stream request to a host that streams no games says why" {
+  gotg stream host --name desk
+  gotg stream request desk "$GAME"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"desk does not run gba"* ]]
+}
+
+@test "stream stop unplugs the headless output and unloads the sink" {
+  game_host
+  gotg stream stop
+  [ "$status" -eq 0 ]
+  grep -qx -- '-q output HEADLESS-3 unplug' "$SWAY_DIR/log"
+  grep -qx 'unload-module 42' "$PA_DIR/log"
+  [ ! -e "$GOTG_STATE_DIR/stream-headless" ]
+}
+
+# A HarbourMasters port's launcher, as the library builds it: the first-run
+# handover to the port's own dialog, and the stamp its archive must carry.
+harkinian_game() {
+  local lattr=n64.usa.legend_of_zelda_majoras_mask env="$TEST_TMP/env-mm"
+  mkdir -p "$GOTG_STATE_DIR/games/$lattr/share/gotg" "$env/bin"
+  jq -n --arg env "$env" '{attr: "env-n64-usa-legend_of_zelda_majoras_mask", env: $env}' \
+    >"$GOTG_STATE_DIR/games/$lattr/share/gotg/spec.json"
+  printf '%s\n' 'if [ "$(cat "$harkinian_stamp" 2>/dev/null)" != "5.0.0" ]; then' \
+    '  cp -f "$target" "$harkinian_data/gotg-extract.z64"' 'fi' >"$env/bin/gotg-play"
+}
+
+mm_on_desk() {
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" \
+    "$GOTG_SERVICE_URL/stream/hosts?game=n64/usa.legend_of_zelda_majoras_mask" | jq -c '.hosts[0].game'
+}
+
+@test "a game whose assets wait on a first-run dialog is not offered, and a request for it is refused" {
+  harkinian_game
+  game_host
+  [ "$(mm_on_desk)" = '{"installed":false,"runnable":true}' ]
+  # Asked for all the same (a picker with an older list): refused, not started.
+  local id
+  id="$(curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
+    -d '{"host": "desk", "game": "n64/usa.legend_of_zelda_majoras_mask", "client": "deck"}' | jq -r .id)"
+  sway_run stream game
+  [ "$status" -ne 0 ]
+  [ "$(request_record "$id" | jq -r .reason)" = "needs a first run at desk: play it there once to extract its assets" ]
+  [ ! -e "$TEST_TMP/gamescope.log" ]
+  # Extracted at the desk, but by another version of the port: still not.
+  local data="$GOTG_STATE_DIR/env/env-n64-usa-legend_of_zelda_majoras_mask/data/2ship"
+  mkdir -p "$data"
+  touch "$data/mm.o2r"
+  printf 4.0.2 >"$data/.gotg-archive-version"
+  gotg stream beat
+  [ "$(mm_on_desk)" = '{"installed":false,"runnable":true}' ]
+  printf 5.0.0 >"$data/.gotg-archive-version"
+  gotg stream beat
+  [ "$(mm_on_desk)" = '{"installed":true,"runnable":true}' ]
 }

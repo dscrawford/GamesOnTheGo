@@ -1,0 +1,518 @@
+# shellcheck shell=bash
+# One game streamed from a personal host: the "GOTG game" app, the display and
+# sink it plays into, the v2 beat and the host inbox (docs/streaming-per-game.md).
+
+STREAM_PROTOCOL=1
+STREAM_SINK=gotg-stream
+STREAM_GAME_APP="GOTG game"
+# Sunshine's group SIGTERM waits this long before its SIGKILL: the game's
+# kill switch gets its grace and a saves push (stream_end_session's 90 s).
+# shellcheck disable=SC2034 # read by stream_sunshine_files, in cmd-stream.sh
+STREAM_GAME_EXIT_TIMEOUT=120
+
+stream_sink_before_file() { printf '%s' "$GOTG_STATE_DIR/stream-sink-before"; }
+stream_sessions_dir() { printf '%s' "${GOTG_STREAM_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gotg-stream}"; }
+stream_gamescope() { printf '%s' "${GOTG_GAMESCOPE:-$(stream_root)/bin/gamescope}"; }
+
+# The backend root's pactl, then the desktop's.
+stream_pactl() {
+  if [[ -n "${GOTG_PACTL:-}" ]]; then
+    [[ ! -x "$GOTG_PACTL" ]] || printf '%s' "$GOTG_PACTL"
+  elif [[ -x "$(stream_root)/bin/pactl" ]]; then
+    printf '%s' "$(stream_root)/bin/pactl"
+  else
+    command -v pactl 2>/dev/null || true
+  fi
+}
+
+# <method> <path> <out> <json body>: the HTTP status on stdout. The body goes
+# through a file: service_curl's stdin is its token.
+stream_service_send() {
+  local method="$1" path="$2" out="$3" body="$4" file http
+  file="$(mktemp)"
+  printf '%s' "$body" >"$file"
+  http="$(service_curl -sS --max-time 30 -o "$out" -w '%{http_code}' -X "$method" \
+    -H 'Content-Type: application/json' --data-binary @"$file" "$(service_url)$path")" || http=000
+  rm -f "$file"
+  printf '%s' "$http"
+}
+
+# The null sink every app plays into and Sunshine records from, so the
+# desk's sounds stay on the desk and out of the stream (E3).
+stream_sink_ensure() {
+  local pactl
+  pactl="$(stream_pactl)"
+  [[ -n "$pactl" ]] || return 1
+  "$pactl" list short sinks 2>/dev/null | awk -v s="$STREAM_SINK" '$2 == s { found = 1 } END { exit !found }' &&
+    return 0
+  "$pactl" load-module module-null-sink "sink_name=$STREAM_SINK" "sink_properties=device.description=GOTG-stream" \
+    >/dev/null 2>&1 || {
+    warn "could not make the $STREAM_SINK sink; a stream carries the desk's sound"
+    return 1
+  }
+}
+
+stream_sink_have() {
+  local pactl
+  pactl="$(stream_pactl)"
+  [[ -n "$pactl" ]] &&
+    "$pactl" list short sinks 2>/dev/null | awk -v s="$STREAM_SINK" '$2 == s { found = 1 } END { exit !found }'
+}
+
+# Sunshine makes its own sink the default at every stream start, whatever
+# audio_sink says (E3): the desk went silent. Its log line is the cue.
+stream_sink_save() {
+  local pactl now
+  pactl="$(stream_pactl)"
+  [[ -n "$pactl" ]] || return 0
+  now="$("$pactl" get-default-sink 2>/dev/null | first_line || true)"
+  [[ -n "$now" && "$now" != sink-sunshine-* && "$now" != "$STREAM_SINK" ]] || return 0
+  printf '%s\n' "$now" >"$(stream_sink_before_file)"
+}
+
+stream_sink_restore() {
+  local pactl before
+  pactl="$(stream_pactl)"
+  [[ -f "$(stream_sink_before_file)" ]] || return 0
+  before="$(first_line <"$(stream_sink_before_file)")"
+  [[ -n "$pactl" && "$before" =~ ^[A-Za-z0-9_.:@-]{1,200}$ ]] || return 0
+  "$pactl" set-default-sink "$before" >/dev/null 2>&1 &&
+    log "gave the desk its sound back: default sink $before"
+}
+
+# What this host can play: an environment for each platform the client
+# ships, given a display of its own and gamescope; none without them.
+stream_platforms() {
+  if [[ -z "$(stream_headless)" || ! -x "$(stream_gamescope)" ]]; then
+    printf '[]'
+    return
+  fi
+  local f p
+  {
+    for f in "$GOTG_ENV_DIR"/*.nix "$GOTG_ENV_DIR"/games/*/; do
+      [[ -e "$f" ]] || continue
+      p="${f%/}"
+      p="${p##*/}"
+      p="${p%.nix}"
+      [[ "$p" != default && "$p" != foreign-gl && "$p" =~ $GOTG_PLATFORM_RE ]] || continue
+      printf '%s\n' "$p"
+    done
+  } | LC_ALL=C sort -u | head -n 64 | jq -Rn '[inputs]'
+}
+
+# A port that extracts its assets on first run behind a keyboard-and-mouse
+# dialog (qa_require_bootstrap's test), and has not yet, or will again since
+# its version moved: a stream could show the dialog but never answer it.
+stream_needs_first_run() {
+  local lattr="$1" spec attr env bin want state have
+  spec="$(library_games_dir)/$lattr/share/gotg/spec.json"
+  [[ -f "$spec" ]] || return 1
+  attr="$(jq -r '.attr // empty' "$spec")"
+  env="$(jq -r '.env // empty' "$spec")"
+  bin="$env/bin/gotg-play"
+  grep -q 'gotg-extract.z64' "$bin" 2>/dev/null || return 1
+  [[ "$attr" =~ $GOTG_ATTR_RE ]] || return 0
+  state="$(env_state_dir "$attr")"
+  find "$state" -name '*.o2r' -print -quit 2>/dev/null | grep -q . || return 0
+  # The launcher removes an archive stamped by another version of the port.
+  want="$(sed -n 's/.*harkinian_stamp" 2>\/dev\/null)" != "\([^"]*\)".*/\1/p' "$bin" | first_line)"
+  [[ -n "$want" ]] || return 1
+  have="$(find "$state" -name .gotg-archive-version -exec cat {} \; -quit 2>/dev/null)"
+  [[ "$have" != "$want" ]]
+}
+
+# Installed games as catalog keys, platform/region.name, from the roots
+# under games/ (a variant's root is the same game); one that needs its first
+# run at the machine is not offered.
+stream_installed_keys() {
+  local attr platform rest
+  while IFS= read -r attr; do
+    stream_needs_first_run "$attr" && continue
+    platform="${attr%%.*}"
+    rest="${attr#*.}"
+    printf '%s/%s.%s\n' "$platform" "${rest%%.*}" "$(cut -d. -f2 <<<"$rest")"
+  done < <(library_root_attrs) | LC_ALL=C sort -u
+}
+
+stream_games_hash() { stream_installed_keys | sha256sum | cut -d' ' -f1; }
+
+# A kill switch's pid and its session ("" for a game played at the desk);
+# the one beside a picker is no game's.
+stream_killswitches() {
+  local p argv session
+  for p in "${GOTG_PROC:-/proc}"/[0-9]*; do
+    [[ -r "$p/cmdline" ]] || continue
+    argv="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)" || continue
+    [[ "${argv%% *}" == */gotg-killswitch || "${argv%% *}" == gotg-killswitch ]] || continue
+    [[ "$argv" != *" --overlay-only "* ]] || continue
+    session="$(tr '\0' '\n' <"$p/environ" 2>/dev/null | sed -n 's/^GOTG_STREAM_SESSION=//p' | first_line || true)"
+    printf '%s %s\n' "${p##*/}" "$session"
+  done
+}
+
+stream_playing_locally() { stream_killswitches | awk 'NF == 1 { found = 1 } END { exit !found }'; }
+
+# A lock covers every output, the headless one too: the stream would show it.
+stream_locked() {
+  local p comm
+  for p in "${GOTG_PROC:-/proc}"/[0-9]*; do
+    [[ -O "$p" ]] || continue
+    comm="$(cat "$p/comm" 2>/dev/null)" || continue
+    case "$comm" in
+      swaylock | gtklock | waylock | hyprlock) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# The registry's `busy`: what this host is doing, "" when it could stream.
+stream_busy() {
+  local sessions game
+  sessions="$(stream_live_sessions)"
+  if [[ -n "$sessions" ]]; then
+    game="$(jq -r '.game // empty' <<<"$sessions" | first_line)"
+    printf '%s' "streaming ${game:-the picker}" | cut -c1-64
+  elif stream_playing_locally; then
+    printf 'playing locally'
+  elif stream_locked; then
+    printf 'locked'
+  fi
+}
+
+# What a beat posts: stream.json, and for Sunshine the v2 fields.
+stream_beat_body() {
+  local file backend
+  file="$(stream_file)"
+  backend="$(jq -r '.backend // empty' "$file")"
+  if [[ "$backend" != sunshine ]]; then
+    cat "$file"
+    return
+  fi
+  jq --argjson protocol "$STREAM_PROTOCOL" --argjson platforms "$(stream_platforms)" \
+    --arg games_hash "$(stream_games_hash)" --arg busy "$(stream_busy)" \
+    '. + {protocol: $protocol, platforms: $platforms, games_hash: $games_hash, busy: $busy}' "$file"
+}
+
+# PUT the installed list, when a beat's answer said the service's is stale.
+stream_put_games() {
+  local name="$1" http
+  http="$(stream_service_send PUT "/stream/hosts/$name/games" /dev/null \
+    "$(stream_installed_keys | jq -Rnc '{games: [inputs]}')")"
+  [[ "$http" == 200 ]] || warn "the GOTG service did not take this host's games (HTTP $http)"
+}
+
+# <id> <state> [reason]: how a claimed request is going.
+stream_request_state() {
+  local id="$1" state="$2" reason="${3:-}" http
+  http="$(stream_service_send POST "/stream/requests/$id" /dev/null \
+    "$(jq -nc --arg s "$state" --arg r "$reason" '{state: $s} + (if $r == "" then {} else {reason: $r} end)')")"
+  [[ "$http" == 200 ]] || warn "could not tell the service request $id is $state (HTTP $http)"
+}
+
+# The oldest live request for this host, now ours; fails when none waits.
+stream_claim() {
+  local name="$1" out http
+  out="$(mktemp)"
+  http="$(stream_service_send POST /stream/requests/claim "$out" "$(jq -nc --arg h "$name" '{host: $h}')")"
+  if [[ "$http" == 200 ]]; then
+    cat "$out"
+    rm -f "$out"
+    return 0
+  fi
+  [[ "$http" == 404 ]] || warn "could not claim a request (HTTP $http): $(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
+  rm -f "$out"
+  return 1
+}
+
+# Why this host will not play <game> [variant] now, or nothing.
+stream_game_refusal() {
+  local game="$1" variant="$2" name="$3" platform id
+  platform="${game%%/*}"
+  id="${game#*/}"
+  if [[ ! "$platform" =~ $GOTG_PLATFORM_RE || ! "$id" =~ $GOTG_ID_RE ]]; then
+    echo "unknown game"
+  elif [[ -n "$variant" && ! "$variant" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+    echo "unknown variant"
+  elif [[ -z "$(stream_headless)" ]]; then
+    echo "$name has no display for a game (sway's headless output)"
+  elif [[ ! -x "$(stream_gamescope)" ]]; then
+    echo "$name has no gamescope; run: gotg stream host"
+  elif stream_playing_locally; then
+    echo "busy: playing locally"
+  elif stream_locked; then
+    echo "$name is locked"
+  elif [[ ! -e "$(library_games_dir)/$platform.$id${variant:+.$variant}" ]]; then
+    echo "not installed on $name"
+  elif stream_needs_first_run "$platform.$id${variant:+.$variant}"; then
+    echo "needs a first run at $name: play it there once to extract its assets"
+  fi
+}
+
+# The "GOTG game" app: claim the request, play it in gamescope on the
+# headless output, and end it with the stream (or the stream with it).
+stream_game() {
+  [[ $# -eq 0 ]] || die "usage: gotg stream game"
+  stream_need_host
+  stream_need_service
+  stream_find_display
+  local name request id game variant version why
+  name="$(jq -r .name "$(stream_file)")"
+  request="$(stream_claim "$name")" || {
+    log "no request waits for $name: pick a game on your device"
+    return 0
+  }
+  id="$(jq -r .id <<<"$request")"
+  game="$(jq -r .game <<<"$request")"
+  variant="$(jq -r '.variant // empty' <<<"$request")"
+  version="$(jq -r '.version // empty' <<<"$request")"
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "the service gave a request id that is not one: $(printable "$id")"
+  if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
+    stream_request_state "$id" refused "$name does not install on request yet"
+    die "request $id asks for an install, which this host does not do yet"
+  fi
+  why="$(stream_game_refusal "$game" "$variant" "$name")"
+  if [[ -n "$why" ]]; then
+    stream_request_state "$id" refused "$why"
+    die "refused $game: $why"
+  fi
+  stream_game_play "$id" "$game" "$variant" "$version"
+}
+
+stream_game_play() {
+  local id="$1" game="$2" variant="$3" version="$4" sid hl swaymsg dir outer w h r child rc=0
+  sid="g$id"
+  hl="$(stream_headless)"
+  swaymsg="$(stream_swaymsg)"
+  outer="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  dir="$(stream_sessions_dir)/$sid"
+  mkdir -p "$dir/runtime"
+  chmod 700 "$dir" "$dir/runtime"
+  read -r w h r <<<"$(stream_client_mode)"
+  jq -n --arg id "$sid" --arg user "${USER:-$(id -un)}" --argjson pid "$$" --arg runtime "$dir/runtime" \
+    --arg display "$hl" --argjson started "$(date +%s)" --arg game "$game" --arg request "$id" \
+    '{id: $id, user: $user, backend: "sunshine", pid: $pid, runtime: $runtime, display: $display,
+      started_at: $started, game: $game, request: $request}' >"$dir/session.json"
+
+  local args=(play "$game")
+  [[ -z "$variant" ]] || args+=("$variant")
+  [[ -z "$version" ]] || args+=(--version "$version")
+  log "$sid: $game in gamescope on $hl at ${w}x${h}@${r}"
+  (
+    # The session's own runtime dir keeps its danstick apart from one at the
+    # desk; the desk's sockets are named absolutely first.
+    [[ -z "${WAYLAND_DISPLAY:-}" || "$WAYLAND_DISPLAY" == /* ]] || export WAYLAND_DISPLAY="$outer/$WAYLAND_DISPLAY"
+    [[ -n "${PULSE_SERVER:-}" || ! -S "$outer/pulse/native" ]] || export PULSE_SERVER="unix:$outer/pulse/native"
+    [[ -n "${PIPEWIRE_REMOTE:-}" || ! -S "$outer/pipewire-0" ]] || export PIPEWIRE_REMOTE="$outer/pipewire-0"
+    [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" || ! -S "$outer/bus" ]] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$outer/bus"
+    export XDG_RUNTIME_DIR="$dir/runtime" GOTG_STREAM_SESSION="$sid" PULSE_SINK="$STREAM_SINK" GOTG_FULLSCREEN=1
+    # Placed by pid as it maps, so the desk's focus never moves.
+    "$swaymsg" -q "assign [pid=$BASHPID] output $hl" >/dev/null 2>&1 || true
+    "$swaymsg" -q "for_window [pid=$BASHPID] fullscreen enable" >/dev/null 2>&1 || true
+    # Its own session: Sunshine's SIGTERM to the app's group reaches only
+    # this script, which ends the game by its kill switch so saves are pushed.
+    exec "${GOTG_SETSID:-setsid}" "$(stream_gamescope)" -W "$w" -H "$h" -r "$r" -f -- "$(stream_gotg)" "${args[@]}"
+  ) </dev/null &
+  child=$!
+  STREAM_GAME_CHILD=$child STREAM_GAME_ID=$sid STREAM_GAME_CLOSED=0
+  trap stream_game_close TERM INT HUP
+  stream_request_state "$id" playing
+  (stream_post_once >/dev/null 2>&1 &)
+  while kill -0 "$child" 2>/dev/null; do
+    rc=0
+    wait "$child" || rc=$?
+  done
+  trap - TERM INT HUP
+  if ((STREAM_GAME_CLOSED)); then
+    stream_request_state "$id" ended "the stream was closed"
+  elif ((rc == 0)); then
+    stream_request_state "$id" ended "the game exited"
+  else
+    stream_request_state "$id" ended "the game stopped with status $rc"
+  fi
+  rm -rf "$dir"
+  (stream_post_once >/dev/null 2>&1 &)
+  log "$sid: ended"
+}
+
+# Moonlight's Quit or a vanished client: the menu's Exit, so the game
+# pushes its saves, then gamescope if it is still there.
+stream_game_close() {
+  ((STREAM_GAME_CLOSED)) && return 0
+  STREAM_GAME_CLOSED=1
+  local ks
+  ks="$(stream_session_killswitch "$STREAM_GAME_ID" | first_line)"
+  if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
+    log "$STREAM_GAME_ID: the stream closed; stopping the game and pushing its saves"
+    stream_wait_gone "$ks" 900 || warn "$STREAM_GAME_ID: the kill switch is still at it after 90 s"
+  fi
+  stream_wait_gone "$STREAM_GAME_CHILD" 100 && return 0
+  kill -TERM "$STREAM_GAME_CHILD" 2>/dev/null || true
+  stream_wait_gone "$STREAM_GAME_CHILD" 100 || kill -KILL "$STREAM_GAME_CHILD" 2>/dev/null || true
+}
+
+# One look at the inbox, waiting up to <seconds>: PINs are paired, installs
+# refused until this host does them. Fails when the service did not answer.
+stream_inbox_once() {
+  local wait="${1:-0}" name out http item pin client id
+  name="$(jq -r .name "$(stream_file)")"
+  out="$(mktemp)"
+  http="$(service_curl -sS --max-time "$((wait + 15))" -o "$out" -w '%{http_code}' \
+    "$(service_url)/stream/hosts/$name/inbox?wait=$wait")" || http=000
+  if [[ "$http" != 200 ]]; then
+    rm -f "$out"
+    return 1
+  fi
+  while IFS= read -r item; do
+    pin="$(jq -r .pin <<<"$item")"
+    client="$(printable "$(jq -r '.client // ""' <<<"$item")")"
+    [[ "$pin" =~ ^[0-9]{4}$ ]] || continue
+    stream_inbox_pair "$pin" "$client"
+  done < <(jq -c '.pair[]?' "$out")
+  while IFS= read -r id; do
+    [[ "$id" =~ ^[0-9a-f]{16}$ ]] || continue
+    stream_request_state "$id" refused "$name does not install on request yet"
+  done < <(jq -r '.install[]?.id' "$out")
+  rm -f "$out"
+}
+
+# The client posts its PIN, then asks Sunshine: the PIN can be here first.
+stream_inbox_pair() {
+  local pin="$1" client="$2" try tries="${GOTG_STREAM_PAIR_TRIES:-15}"
+  for ((try = 0; try < tries; try++)); do
+    if (stream_pair "$pin") 2>/dev/null || { [[ -n "$client" ]] && (stream_pair "$pin" --client "$client") 2>/dev/null; }; then
+      success "${client:-a client} is paired with this host, by a PIN sent through the service"
+      return 0
+    fi
+    sleep "${GOTG_STREAM_PAIR_EVERY:-2}"
+  done
+  warn "a PIN from ${client:-a client} came through the service, but no Moonlight was waiting for it"
+}
+
+stream_inbox() {
+  local wait=0
+  case "${1:-}" in
+    --wait)
+      [[ "${2:-}" =~ ^[0-9]+$ && "$2" -le 25 ]] || die "usage: gotg stream inbox [--wait <0-25>]"
+      wait="$2"
+      ;;
+    "") ;;
+    *) die "usage: gotg stream inbox [--wait <0-25>]" ;;
+  esac
+  stream_need_host
+  stream_need_service
+  stream_inbox_once "$wait" || die "could not read this host's inbox from $(service_url)"
+}
+
+# Between two beats: the inbox, long-polled, for a Sunshine host.
+stream_beat_wait() {
+  local seconds="$1" until now left
+  until=$(($(date +%s) + seconds))
+  if [[ "$(jq -r '.backend // empty' "$(stream_file)")" != sunshine ]]; then
+    sleep "$seconds"
+    return
+  fi
+  while now="$(date +%s)" && ((now < until)); do
+    left=$((until - now))
+    ((left <= 25)) || left=25
+    stream_inbox_once "$left" 2>/dev/null || sleep "$((left < 10 ? left : 10))"
+  done
+}
+
+# A request for a game on a host, as a picker will make it: then Moonlight's
+# "GOTG game" on that host plays it.
+stream_request() {
+  local host="" game="" variant="" version="" install=false follow=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --version)
+        [[ $# -ge 2 ]] || die "--version needs a value"
+        version="$2"
+        shift 2
+        ;;
+      --install)
+        install=true
+        shift
+        ;;
+      --follow)
+        follow=1
+        shift
+        ;;
+      -*) die "unknown option: $1 (see gotg stream help)" ;;
+      *)
+        if [[ -z "$host" ]]; then
+          host="$1"
+        elif [[ -z "$game" ]]; then
+          game="$1"
+        elif [[ -z "$variant" ]]; then
+          variant="$1"
+        else
+          die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--follow]"
+        fi
+        shift
+        ;;
+    esac
+  done
+  [[ -n "$host" && "$game" == */* ]] ||
+    die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--follow]"
+  stream_need_service
+  local out http id where
+  out="$(mktemp)"
+  http="$(stream_service_send POST /stream/requests "$out" "$(jq -nc --arg h "$host" --arg g "$game" \
+    --arg v "$variant" --arg ver "$version" --arg c "$(stream_default_name)" --argjson i "$install" \
+    '{host: $h, game: $g, client: $c} + (if $v == "" then {} else {variant: $v} end)
+      + (if $ver == "" then {} else {version: $ver} end) + (if $i then {install: true} else {} end)')")"
+  if [[ "$http" == 000 ]]; then
+    rm -f "$out"
+    die "could not reach the GOTG service at $(service_url)"
+  fi
+  if [[ "$http" != 200 ]]; then
+    local error
+    error="$(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
+    rm -f "$out"
+    die "the GOTG service refused the request (HTTP $http): $error"
+  fi
+  id="$(jq -r .id "$out")"
+  rm -f "$out"
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "the service gave a request id that is not one: $(printable "$id")"
+  printf '%s\n' "$id"
+  out="$(mktemp)"
+  where=""
+  if stream_fetch_hosts "$out" 2>/dev/null; then
+    where="$(jq -r --arg n "$host" '.hosts[] | select(.name == $n) | "\(.address):\(.port)"' "$out" | first_line)"
+  fi
+  rm -f "$out"
+  log "requested $game on $host; within 60 s, start \"$STREAM_GAME_APP\" from Moonlight:"
+  log "  moonlight stream ${where:-<$host>} \"$STREAM_GAME_APP\""
+  ((follow)) || return 0
+  stream_request_follow "$id"
+}
+
+# Print a request's state as it changes, until it ends: 0 ended, 1 refused.
+stream_request_follow() {
+  local id="$1" record state reason seen=""
+  while :; do
+    record="$(service_curl -sS --max-time 20 "$(service_url)/stream/requests/$id" 2>/dev/null || true)"
+    state="$(jq -r '.state // empty' <<<"$record" 2>/dev/null || true)"
+    reason="$(printable "$(jq -r '.reason // empty' <<<"$record" 2>/dev/null || true)")"
+    if [[ -n "$state" && "$state $reason" != "$seen" ]]; then
+      seen="$state $reason"
+      log "$state${reason:+: $reason}"
+    fi
+    case "$state" in
+      ended) return 0 ;;
+      refused) return 1 ;;
+    esac
+    sleep "${GOTG_STREAM_FOLLOW_EVERY:-2}"
+  done
+}
+
+# `stop`: the sink unloaded.
+stream_sink_unload() {
+  local pactl module
+  rm -f "$(stream_sink_before_file)"
+  pactl="$(stream_pactl)"
+  [[ -n "$pactl" ]] || return 0
+  module="$("$pactl" list short modules 2>/dev/null |
+    awk -v s="sink_name=$STREAM_SINK" '$2 == "module-null-sink" && index($0, s) { print $1; exit }')"
+  [[ -z "$module" ]] || "$pactl" unload-module "$module" >/dev/null 2>&1 || true
+}

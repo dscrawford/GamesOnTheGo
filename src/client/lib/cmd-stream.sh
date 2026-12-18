@@ -28,7 +28,13 @@ usage: gotg stream <command>
   stop                        undo `host`: units, GOTG's Sunshine, the registry entry
   beat [--loop]               post this host once (or every 60 s); what the unit runs
   run                         start GOTG's Sunshine on this session's display; what the unit runs
-  prep | undo                 what Sunshine runs as GOTG's app starts and ends
+  request <host> <platform>/<id> [variant] [--version <v>] [--follow]
+                              ask <host> for one game; then start "GOTG game"
+                              on it from Moonlight within 60 s
+  game                        what Sunshine runs as "GOTG game": the requested
+                              game in gamescope on this host's own display
+  inbox [--wait <s>]          pair the PINs and answer the installs sent here once
+  prep [--game] | undo        what Sunshine runs as an app starts and ends
 EOF
 }
 
@@ -46,6 +52,9 @@ cmd_stream() {
     undo) stream_undo "$@" ;;
     beat) stream_use_owner && stream_beat "$@" ;;
     run) stream_run "$@" ;;
+    game) stream_game "$@" ;;
+    request) stream_request "$@" ;;
+    inbox) stream_inbox "$@" ;;
     help | -h | --help | "") stream_usage ;;
     *)
       printf 'error: unknown stream command: %s\n\n' "$sub" >&2
@@ -486,16 +495,28 @@ stream_sunshine_files() {
     # The web UI is GOTG's to use (`pair`, `status`), from this machine only.
     printf 'sunshine_name = %s\nport = %s\ncapture = %s\norigin_web_ui_allowed = pc\n' "$name" "$port" "$capture"
     [[ -z "$output" ]] || printf 'output_name = %s\n' "$output"
+    # Sunshine's keyboard and mouse are the desk's: a typed key reached
+    # whatever had focus there. Pads only.
+    printf 'keyboard = disabled\nmouse = disabled\n'
+    # A sink's name, not its monitor's: Sunshine records the sink's monitor.
+    ! stream_sink_have || printf 'audio_sink = %s\n' "$STREAM_SINK"
     printf 'file_apps = %s\nfile_state = %s\ncredentials_file = %s\n' \
       "$dir/apps.json" "$dir/state.json" "$dir/credentials.json"
     printf 'pkey = %s\ncert = %s\nlog_path = %s\n' \
       "$dir/credentials/key.pem" "$dir/credentials/cert.pem" "$(stream_log_file)"
   } >"$dir/sunshine.conf"
   gotg="$(stream_gotg)"
+  local sink=""
+  ! stream_sink_have || sink="$STREAM_SINK"
   jq -n --arg cmd "$(stream_session) --backend sunshine" \
     --arg prep "$gotg stream prep" --arg undo "$gotg stream undo" \
-    '{env: {}, apps: [{name: "GOTG", cmd: $cmd, "auto-detach": "true", "wait-all": "true",
-      "prep-cmd": [{do: $prep, undo: $undo, elevated: "false"}]}]}' >"$dir/apps.json"
+    --arg game "$STREAM_GAME_APP" --arg game_cmd "$gotg stream game" --arg game_prep "$gotg stream prep --game" \
+    --arg exit_timeout "$STREAM_GAME_EXIT_TIMEOUT" --arg sink "$sink" \
+    '{env: (if $sink == "" then {} else {PULSE_SINK: $sink} end), apps: [
+      {name: "GOTG", cmd: $cmd, "auto-detach": "true", "wait-all": "true",
+        "prep-cmd": [{do: $prep, undo: $undo, elevated: "false"}]},
+      {name: $game, cmd: $game_cmd, "auto-detach": "false", "wait-all": "true", "exit-timeout": $exit_timeout,
+        "prep-cmd": [{do: $game_prep, undo: $undo, elevated: "false"}]}]}' >"$dir/apps.json"
 }
 
 # What the backend unit runs: the session's display found, then Sunshine.
@@ -508,6 +529,7 @@ stream_run() {
   stream_headless_make
   # A new backend on a new screen: the last refusal is not about it.
   rm -f "$(stream_refusal_file)"
+  stream_sink_ensure || true
   stream_sunshine_files "$capture"
   cp "$(stream_sunshine_dir)/sunshine.conf" "$(stream_running_conf)"
   stream_settings_hash >"$(stream_running_settings)"
@@ -644,20 +666,20 @@ stream_beat() {
     fi
     ((rc == 0 || loop)) || exit 1
     ((loop)) || return 0
-    sleep "${GOTG_STREAM_HEARTBEAT:-60}"
+    stream_beat_wait "${GOTG_STREAM_HEARTBEAT:-60}"
   done
 }
 
 # 0 listed, 1 not this time, 2 refused (403): not allowed to host at all.
 stream_post_once() {
-  local out http error shared
+  local out http error shared games
   out="$(mktemp)"
-  http="$(service_curl -sS --max-time 20 -o "$out" -w '%{http_code}' -X POST \
-    -H 'Content-Type: application/json' --data-binary @"$(stream_file)" \
-    "$(service_url)/stream/hosts")" || http=000
+  http="$(stream_service_send POST /stream/hosts "$out" "$(stream_beat_body)")"
   error="$(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
   shared="$(jq -r 'select(.shared == true) | .name' "$out" 2>/dev/null)" || shared=""
+  games="$(jq -r '.games // empty' "$out" 2>/dev/null)" || games=""
   rm -f "$out"
+  [[ "$http" != 200 || "$games" != stale ]] || stream_put_games "$(jq -r .name "$(stream_file)")"
   stream_beat_record "$http" "$error"
   case "$http" in
     200)
@@ -835,6 +857,7 @@ stream_stop() {
   rm -rf "$(stream_units_dir)"/gotg-stream-{backend,heartbeat}.service{,.d}
   stream_systemctl daemon-reload || true
   stream_headless_unplug
+  stream_sink_unload
   # GOTG's Sunshine only; a person's own ~/.config/sunshine is not ours.
   rm -rf "$(stream_conf_dir)"
   rm -f "$(stream_running_conf)" "$(stream_running_settings)" "$(stream_refusal_file)"
@@ -876,6 +899,9 @@ stream_watch() {
         *"CLIENT CONNECTED"*)
           clients=$((clients + 1)) since="" deadline=""
           stream_clients_record "$clients" "" ""
+          ;;
+        *"Setting default sink to: [sink-sunshine-"*)
+          stream_sink_restore
           ;;
         *"CLIENT DISCONNECTED"* | *": Ping Timeout"*)
           ((clients == 0)) || clients=$((clients - 1))
@@ -1012,15 +1038,22 @@ stream_end_leftovers() {
   kill -KILL "${left[@]}" 2>/dev/null || true
 }
 
-# Sunshine runs these around GOTG's app: the screen it captures made ready,
-# or the session refused. The picker opens on the focused output, so that is
-# made the captured one; `undo` gives the focus back.
+# Sunshine runs these around its apps: the screen it captures made ready, or
+# the session refused. "GOTG" moves the focus there until `undo` (the picker
+# opens on the focused output); a game is placed by pid.
 stream_prep() {
-  local output capture swaymsg before
+  local game=0 output capture swaymsg before
+  case "${1:-}" in
+    --game) game=1 ;;
+    "") ;;
+    *) die "usage: gotg stream prep [--game]" ;;
+  esac
   stream_screen_ready
-  output="$(stream_screen)"
+  stream_sink_save
   capture="$(sed -n 's/^capture = //p' "$(stream_live_conf)" 2>/dev/null || true)"
   swaymsg="$(stream_swaymsg)"
+  ((game == 0)) || return 0
+  output="$(stream_screen)"
   [[ "$capture" == wlr && -n "$output" && -n "$swaymsg" ]] || return 0
   before="$(stream_focused_output)"
   if [[ -n "$before" && "$before" != "$output" ]]; then

@@ -160,6 +160,20 @@ fn steam_display() -> String {
     found.unwrap_or_else(|| ":0".to_owned())
 }
 
+/// A stream session's gamescope is nested in the host's compositor, where
+/// Steam's display is the desk's Xwayland (E2c): there the game's is right.
+fn gamescope_display() -> String {
+    let own = std::env::var("DISPLAY").ok().filter(|name| !name.is_empty());
+    gamescope_display_of(crate::painter::streamed(), own, steam_display)
+}
+
+fn gamescope_display_of(streamed: bool, own: Option<String>, steam: impl FnOnce() -> String) -> String {
+    match own {
+        Some(display) if streamed => display,
+        _ => steam(),
+    }
+}
+
 /// Where gamescope's overlay window goes and how big it is: from the top
 /// left, at the size gamescope paints it -- see `output` for why that is
 /// not the X screen's.
@@ -211,7 +225,7 @@ pub fn drawable() -> Result<Kind, NoOverlay> {
                 return Err(fail("no DISPLAY"));
             };
             let display = if kind == Kind::Gamescope {
-                steam_display()
+                gamescope_display()
             } else {
                 display
             };
@@ -548,8 +562,8 @@ impl Overlay {
             unsafe { std::env::set_var("DISPLAY", display) };
         }
         if kind == Kind::Gamescope {
-            let display = steam_display();
-            eprintln!("gotg-killswitch: gamescope overlay on Steam's display {display}");
+            let display = gamescope_display();
+            eprintln!("gotg-killswitch: gamescope overlay on display {display}");
             // SAFETY: the painter is one thread, and nothing has read the
             // environment for X11 yet: SDL is not initialised.
             unsafe { std::env::set_var("DISPLAY", display) };
@@ -1032,6 +1046,20 @@ impl Drop for Overlay {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_streamed_gamescope_takes_its_own_display() {
+        let steam = || ":0".to_owned();
+        assert_eq!(
+            super::gamescope_display_of(true, Some(":1".to_owned()), steam),
+            ":1"
+        );
+        assert_eq!(
+            super::gamescope_display_of(false, Some(":1".to_owned()), steam),
+            ":0"
+        );
+        assert_eq!(super::gamescope_display_of(true, None, steam), ":0");
+    }
+
     use super::*;
 
     #[test]
