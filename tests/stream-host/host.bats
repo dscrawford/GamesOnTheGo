@@ -851,8 +851,7 @@ n64/usa.zelda" ]
   [ "$(jq -r .ICD.library_path "$d/89_nvidia_wayland.json")" = "$T/ro/lib/libnvidia-egl-wayland.so.1" ]
   # Nothing of the tree's left out, and nothing named twice.
   [ "$(ls "$d" | paste -sd' ')" = "20_nvidia_xcb.json 20_nvidia_xlib.json 84_nvidia_gbm.json 89_nvidia_wayland.json" ]
-  grep -qx "QT_XCB_GL_INTEGRATION=xcb_egl" "$T/gpu/env"
-  grep -qx "SDL_VIDEO_X11_FORCE_EGL=1" "$T/gpu/env"
+  grep -qx "GOTG_AZAHAR_RENDERER=vulkan" "$T/gpu/env"
   [[ "$stderr" == *"EGL platform library libnvidia-egl-foo.so.1 is nowhere here"* ]]
 }
 
@@ -886,10 +885,12 @@ n64/usa.zelda" ]
   [[ "$stderr" == *"GLX: no X display in this session"* ]]
 }
 
-@test "an X11 with no GL says so for GLX, for mesa's GLX on the same server, and for EGL" {
+@test "an X11 with no GPU says so for GLX, mesa's GLX, EGL and Vulkan, and so does gamescope's Wayland" {
   STUB_REQUEST="$ZELDA" service
-  GAMESCOPE_DISPLAY=:97 SESSION_RUNS_PICKER=1 PLAY_SLEEP=2 host game
+  GAMESCOPE_DISPLAY=:97 SESSION_RUNS_PICKER=1 PLAY_SLEEP=4 host game
   [[ "$stderr" == *"GLX on :97: none (Error: unable to open display :97)"* ]]
   [[ "$stderr" == *"GLX on :97 for mesa in software: none ("* ]]
   [[ "$stderr" == *"EGL on :97: none ("* ]]
+  [[ "$stderr" == *"Vulkan on :97: none ("* ]]
+  [[ "$stderr" == *"Vulkan on gamescope-0: none ("* ]]
 }

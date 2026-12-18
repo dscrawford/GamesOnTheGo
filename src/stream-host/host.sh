@@ -417,24 +417,39 @@ gpu_witness() {
 # Field 6 of stat, counted after the ")" that ends a comm with spaces in it.
 session_id() { local s; s="$(cat "$1")" && s="${s##*) }" && read -r _ _ _ s _ <<<"$s" && printf '%s' "$s"; }
 
-# The verdict an X11 game gets: GLX on gamescope's Xwayland, or none (no glamor).
+# What a game can draw with here: GLX on gamescope's Xwayland (and, when that
+# is none, whether mesa's own GLX finds visuals on the same server), EGL on it,
+# and Vulkan on it and on gamescope's Wayland socket.
 glx_check() {
-  local glx
+  local glx wl="${GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0}"
   sleep "${GOTG_STREAM_GLX_AFTER:-3}"
   if [[ -z "${DISPLAY:-}" ]]; then
     log "GLX: no X display in this session"
-    return
+  else
+    glx="$(gl_probe "OpenGL renderer string: " glxinfo -B)"
+    log "GLX on $DISPLAY: $glx"
+    if [[ "$glx" == none* && -d "$SESSION_MESA/lib" ]]; then
+      log "GLX on $DISPLAY for mesa in software: $(LD_LIBRARY_PATH="$SESSION_MESA/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        LIBGL_DRIVERS_PATH="$SESSION_MESA/lib/dri" __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
+        gl_probe "OpenGL renderer string: " glxinfo -B)"
+    fi
+    log "EGL on $DISPLAY: $(gl_probe "OpenGL core profile renderer: " eglinfo -B -p x11)"
+    log "Vulkan on $DISPLAY: $(vk_probe -u WAYLAND_DISPLAY)"
   fi
-  glx="$(gl_probe "OpenGL renderer string: " glxinfo -B)"
-  log "GLX on $DISPLAY: $glx"
-  # Whose the none is: mesa's own GLX in software is shown the server's
-  # fbconfigs as they are, NVIDIA's client or not.
-  if [[ "$glx" == none* && -d "$SESSION_MESA/lib" ]]; then
-    log "GLX on $DISPLAY for mesa in software: $(LD_LIBRARY_PATH="$SESSION_MESA/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-      LIBGL_DRIVERS_PATH="$SESSION_MESA/lib/dri" __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
-      gl_probe "OpenGL renderer string: " glxinfo -B)"
+  log "Vulkan on $wl: $(vk_probe -u DISPLAY WAYLAND_DISPLAY="$wl")"
+}
+
+# Which devices can present to the surface the env (env's arguments) gives
+# vulkaninfo, and on what, or none (its first complaint).
+vk_probe() {
+  local out found
+  out="$(timeout 20 env "$@" vulkaninfo 2>&1)" || true
+  found="$(sed -nE 's/^GPU id : [0-9]+ \((.*)\) \[(.*)\]:$/\1 presents to \2/p' <<<"$out" | paste -sd';')" || found=""
+  if [[ -n "$found" ]]; then
+    echo "${found//;/; }"
+  else
+    echo "none ($(grep -m1 -iE 'error|cannot|failed' <<<"$out" || echo "vulkaninfo found no surface"))"
   fi
-  log "EGL on $DISPLAY: $(gl_probe "OpenGL core profile renderer: " eglinfo -B -p x11)"
 }
 
 # The line after <key> in what a GL info tool prints, or none (its first complaint).

@@ -21,6 +21,7 @@
   jq,
   mesa,
   mesa-demos,
+  vulkan-tools,
   nix,
   python3,
   util-linux,
@@ -43,6 +44,7 @@ writeShellApplication {
     gnused
     jq
     mesa-demos
+    vulkan-tools
     nix
     util-linux
     stream-session

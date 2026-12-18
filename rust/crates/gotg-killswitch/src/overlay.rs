@@ -41,6 +41,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
     self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1,
 };
 use x11rb::connection::Connection as _;
+use x11rb::protocol::glx::ConnectionExt as _;
 use x11rb::protocol::shape::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     AtomEnum, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, PropMode, StackMode, VisualClass,
@@ -427,6 +428,35 @@ fn argb_visual() -> Option<u32> {
         .map(|visual| visual.visual_id)
 }
 
+/// Whether the X server has a GLX fbconfig on `visual`, asked over the wire.
+/// SDL's GL renderer makes its context on the visual it was given, with no
+/// config to match: on node3 gamescope's Xwayland had none at all, and NVIDIA's
+/// glXCreateContext segfaulted on it.
+fn glx_offers(visual: u32) -> bool {
+    let Ok((connection, screen)) = RustConnection::connect(None) else {
+        return false;
+    };
+    let Ok(cookie) = connection.glx_get_fb_configs(screen as u32) else {
+        return false;
+    };
+    cookie
+        .reply()
+        .is_ok_and(|reply| has_glx_visual(&reply.property_list, reply.num_properties, visual))
+}
+
+/// GLX_VISUAL_ID among an fbconfig list's (attribute, value) pairs.
+fn has_glx_visual(properties: &[u32], per_config: u32, visual: u32) -> bool {
+    const GLX_VISUAL_ID: u32 = 0x800B;
+    let pairs = (per_config as usize).max(1) * 2;
+    properties.chunks(pairs).any(|config| {
+        config
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|&[key, value]| key == GLX_VISUAL_ID && value == visual)
+    })
+}
+
 /// A connection of our own to the X server SDL's window is on: properties,
 /// shapes and stacking are anybody's to set on a window they can name.
 struct X11 {
@@ -582,10 +612,16 @@ impl Overlay {
                 // SDL picks an ARGB visual for GL alone: on the software
                 // renderer (Xwayland under a pixman cage, the cluster's) the
                 // clear part of the panel came out opaque black.
-                if let Some(id) =
-                    argb_visual().and_then(|visual| std::ffi::CString::new(visual.to_string()).ok())
+                if let Some(visual) = argb_visual()
+                    && let Ok(id) = std::ffi::CString::new(visual.to_string())
                 {
                     SDL_SetHint(SDL_HINT_VIDEO_X11_WINDOW_VISUALID, id.as_ptr());
+                    if !glx_offers(visual) {
+                        eprintln!(
+                            "gotg-killswitch: no GLX config on visual {visual:#x}; drawing in software"
+                        );
+                        SDL_SetHint(SDL_HINT_RENDER_DRIVER, c"software".as_ptr());
+                    }
                 }
             }
             if !SDL_InitSubSystem(SDL_INIT_VIDEO) {
@@ -1061,6 +1097,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_visual_is_drawable_with_gl_only_where_an_fbconfig_names_it() {
+        // Two configs of two (attribute, value) pairs: GLX_VISUAL_ID is 0x800B.
+        let list = [0x8011, 1, 0x800B, 0x21, 0x8011, 2, 0x800B, 0x5a];
+        assert!(has_glx_visual(&list, 2, 0x5a));
+        assert!(
+            !has_glx_visual(&list, 2, 0x2),
+            "a value under another attribute is not a visual"
+        );
+        assert!(!has_glx_visual(&list, 2, 0x99));
+        assert!(
+            !has_glx_visual(&[], 0, 0x21),
+            "node3's Xwayland: no configs at all"
+        );
+    }
 
     #[test]
     fn steams_display_is_read_off_its_environment() {

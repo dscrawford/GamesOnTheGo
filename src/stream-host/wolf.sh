@@ -102,6 +102,9 @@ gpu() {
     gpu_env VK_ICD_FILENAMES "$icd"
   fi
   log "Vulkan ICD: $icd"
+  # On node3 gamescope's Xwayland gave NVIDIA's GLX no visuals and its EGL on
+  # X11 did not initialise, while gamescope itself draws with Vulkan.
+  gpu_env GOTG_AZAHAR_RENDERER vulkan
   gpu_gbm "$driver" "$own"
   gpu_drm
 }
@@ -133,13 +136,6 @@ gpu_gbm() {
     so="$(egl_platform_lib "$lib" "libnvidia-egl-$name.so.1")" || continue
     icd_json "$so" >"$dir/$(case $name in wayland) echo 10 ;; gbm) echo 15 ;; *) echo 20 ;; esac)_nvidia_$name.json"
   done
-  # Xwayland's GLX mirrors glamor's EGL configs, and on node3 NVIDIA's GLX
-  # client found none there. EGL on X11 needs no GLX: Qt and SDL take it.
-  if has_file "$dir" "*nvidia_xcb*.json"; then
-    gpu_env QT_XCB_GL_INTEGRATION xcb_egl
-    gpu_env SDL_VIDEO_X11_FORCE_EGL 1
-    gpu_env SDL_VIDEO_FORCE_EGL 1
-  fi
   gpu_env __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS "$dir"
   log "EGL platforms: $(find "$dir" -name '*.json' -printf '%f\n' | sort | paste -sd' ')"
 }
