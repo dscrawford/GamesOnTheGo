@@ -175,11 +175,23 @@ machines_list() {
     jq -r "(.now) as \$now | (.here) as \$here | (.asleep_after) as \$asleep | .machines[]
       | [(.name + (if .self then \" (this one)\" else \"\" end)),
          (if .rev == \"\" then \"-\" else .rev[0:7] end), ($MACHINES_STATUS_JQ)] | @tsv" "$out" |
-      while IFS=$'\t' read -r name rev status; do
-        printf '%-24s %-8s %s\n' "$(printable "$name")" "$rev" "$(printable "$status")"
-      done
+      _machines_columns
   fi
   rm -f "$out"
+}
+
+# name, rev and words on tab-separated lines, as aligned columns.
+_machines_columns() {
+  local -a names=() revs=() words=()
+  local name rev status width=0 i
+  while IFS=$'\t' read -r name rev status; do
+    name="$(printable "$name")"
+    names+=("$name") revs+=("$rev") words+=("$(printable "$status")")
+    ((${#name} <= width)) || width=${#name}
+  done
+  for i in "${!names[@]}"; do
+    printf '%-*s  %-7s  %s\n' "$width" "${names[i]}" "${revs[i]}" "${words[i]}"
+  done
 }
 
 machines_ask() {
