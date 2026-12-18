@@ -439,16 +439,19 @@ glx_check() {
   log "Vulkan on $wl: $(vk_probe -u DISPLAY WAYLAND_DISPLAY="$wl")"
 }
 
-# Which devices can present to the surface the env (env's arguments) gives
-# vulkaninfo, and on what, or none (its first complaint).
+# Which devices present to the surface vulkaninfo gets (env's arguments), or
+# the devices it saw, or none: with its last error, the first is loader noise.
 vk_probe() {
-  local out found
+  local out found error
   out="$(timeout 20 env "$@" vulkaninfo 2>&1)" || true
   found="$(sed -nE 's/^GPU id : [0-9]+ \((.*)\) \[(.*)\]:$/\1 presents to \2/p' <<<"$out" | paste -sd';')" || found=""
+  error="$(grep -iE 'error|cannot|failed' <<<"$out" | tail -1)" || error=""
   if [[ -n "$found" ]]; then
     echo "${found//;/; }"
+  elif found="$(sed -nE 's/^[[:space:]]*deviceName[[:space:]]*= (.*)$/\1/p' <<<"$out" | sort -u | paste -sd,)" && [[ -n "$found" ]]; then
+    echo "$found, presenting to nothing (${error:-no surface})"
   else
-    echo "none ($(grep -m1 -iE 'error|cannot|failed' <<<"$out" || echo "vulkaninfo found no surface"))"
+    echo "none (${error:-vulkaninfo said nothing})"
   fi
 }
 

@@ -699,13 +699,31 @@ nvidia_tree() {
   ! grep -q "^LD_LIBRARY_PATH=" "$T/gpu/env"
 }
 
-@test "gpu says which Vulkan ICD a mounted tree has, and then adds none" {
+@test "gpu says which Vulkan ICD a mounted tree has, and names NVIDIA's files alone, as mesa's dangle on node3" {
   nvidia_tree "$T/ro"
-  echo '{}' >"$T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"
+  local icd="$T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"
+  echo '{}' >"$icd"
   GOTG_OPENGL_DRIVER="$T/ro" host gpu
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"Vulkan ICD: $T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"* ]]
-  ! grep -q "^VK_" "$T/gpu/env"
+  [[ "$stderr" == *"Vulkan ICD: $icd"* ]]
+  [ ! -e "$T/gpu/nvidia_icd.json" ]
+  grep -qx "VK_DRIVER_FILES=$icd" "$T/gpu/env"
+  grep -qx "VK_LOADER_LAYERS_DISABLE=\*MESA\*" "$T/gpu/env"
+  grep -qx "__EGL_VENDOR_LIBRARY_FILENAMES=$T/ro/share/glvnd/egl_vendor.d/10_nvidia.json" "$T/gpu/env"
+  grep -qx "__GLX_VENDOR_LIBRARY_NAME=nvidia" "$T/gpu/env"
+}
+
+@test "the driver's libraries get what the node links them to from the image, and gpu says what is still missing" {
+  # node3: libGLX_nvidia's RUNPATH names the node's libX11 and libXext, which
+  # CDI does not mount, so no Vulkan, EGL or GLX in anything not linking them.
+  nvidia_tree "$T/ro"
+  cp "$ORPHAN_LIB" "$T/ro/lib/libnvidia-glcore.so.580"
+  GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  [ "$status" -eq 0 ]
+  grep -qx "LD_LIBRARY_PATH=$T/gpu/deps" "$T/gpu/env"
+  [[ "$(readlink "$T/gpu/deps/libXext.so.6")" == */lib/libXext.so.6 ]]
+  [ -e "$T/gpu/deps/libX11.so.6" ]
+  [[ "$stderr" == *"driver libraries: supplied from the image: "*libX11.so.6*"; unresolved: libnvidia-nowhere.so.1"* ]]
 }
 
 @test "with no tree mounted, gpu builds one of its own from the driver CDI mounted, and names it by env" {
@@ -725,7 +743,7 @@ nvidia_tree() {
   [ "$(jq -r .ICD.library_path "$T/gpu/egl_external_platform.d/10_nvidia_wayland.json")" = \
     "$d/lib/libnvidia-egl-wayland.so.1" ]
   grep -qx "LD_LIBRARY_PATH=$d/lib" "$T/gpu/env"
-  grep -qx "__EGL_VENDOR_LIBRARY_DIRS=$d/share/glvnd/egl_vendor.d" "$T/gpu/env"
+  grep -qx "__EGL_VENDOR_LIBRARY_FILENAMES=$d/share/glvnd/egl_vendor.d/10_nvidia.json" "$T/gpu/env"
   grep -qx "GBM_BACKENDS_PATH=$d/lib/gbm" "$T/gpu/env"
   grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$T/gpu/egl_external_platform.d" "$T/gpu/env"
 }
@@ -845,7 +863,7 @@ n64/usa.zelda" ]
   [ "$status" -eq 0 ]
   local d="$T/gpu/egl_external_platform.d"
   grep -qx "GBM_BACKENDS_PATH=$T/ro/lib/gbm" "$T/gpu/env"
-  grep -qx "__EGL_VENDOR_LIBRARY_DIRS=$T/ro/share/glvnd/egl_vendor.d" "$T/gpu/env"
+  grep -qx "__EGL_VENDOR_LIBRARY_FILENAMES=$T/ro/share/glvnd/egl_vendor.d/10_nvidia.json" "$T/gpu/env"
   grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$d" "$T/gpu/env"
   [ "$(jq -r .ICD.library_path "$d/84_nvidia_gbm.json")" = "$T/ro/lib/libnvidia-egl-gbm.so.1" ]
   [ "$(jq -r .ICD.library_path "$d/89_nvidia_wayland.json")" = "$T/ro/lib/libnvidia-egl-wayland.so.1" ]

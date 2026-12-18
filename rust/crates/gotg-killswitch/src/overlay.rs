@@ -429,9 +429,8 @@ fn argb_visual() -> Option<u32> {
 }
 
 /// Whether the X server has a GLX fbconfig on `visual`, asked over the wire.
-/// SDL's GL renderer makes its context on the visual it was given, with no
-/// config to match: on node3 gamescope's Xwayland had none at all, and NVIDIA's
-/// glXCreateContext segfaulted on it.
+/// SDL's GL renderer makes its context on the visual it was given without
+/// asking whether any config has it.
 fn glx_offers(visual: u32) -> bool {
     let Ok((connection, screen)) = RustConnection::connect(None) else {
         return false;

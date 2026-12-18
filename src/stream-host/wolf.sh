@@ -75,7 +75,8 @@ nodes() { exec "$NODES_PYTHON" -I "$NODES_SCRIPT" "$@"; }
 # own tree there, read-only, and it is used as it is; what it lacks, or a whole
 # tree where there is none, goes in a dir of ours that game_run reads by env.
 gpu() {
-  local driver="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}" own="${GOTG_GPU_DIR:-/run/gotg/gpu}" lib root icd
+  local driver="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}" own="${GOTG_GPU_DIR:-/run/gotg/gpu}" lib root icd deps
+  local ld=()
   rm -rf "$own"
   mkdir -p "$own"
   : >"$own/env"
@@ -90,30 +91,65 @@ gpu() {
     driver="$own/opengl-driver"
     lib="$driver/lib"
     gpu_tree "$root" "$driver"
-    gpu_env LD_LIBRARY_PATH "$lib"
+    ld+=("$lib")
     log "$driver: the NVIDIA userspace at $root"
   fi
   icd="$(find "$driver/share/vulkan/icd.d" -name 'nvidia_icd*.json' 2>/dev/null | sort | head -1)" || icd=""
   if [[ -z "$icd" ]]; then
     icd="$own/nvidia_icd.json"
     icd_json "$lib/libGLX_nvidia.so.0" vulkan >"$icd"
-    # Alone: the loader would otherwise also load mesa's ICDs from the tree.
-    gpu_env VK_DRIVER_FILES "$icd"
-    gpu_env VK_ICD_FILENAMES "$icd"
   fi
+  # NVIDIA's alone: node3's tree links mesa's ICDs and layers into a store
+  # path the pod does not have.
+  gpu_env VK_DRIVER_FILES "$icd"
+  gpu_env VK_ICD_FILENAMES "$icd"
+  gpu_env VK_LOADER_LAYERS_DISABLE '*MESA*'
   log "Vulkan ICD: $icd"
-  # On node3 gamescope's Xwayland gave NVIDIA's GLX no visuals and its EGL on
-  # X11 did not initialise, while gamescope itself draws with Vulkan.
   gpu_env GOTG_AZAHAR_RENDERER vulkan
   gpu_gbm "$driver" "$own"
+  deps="$(gpu_deps "$lib" "$own")" || deps=""
+  if [[ -n "$deps" ]]; then ld+=("$deps"); fi
+  if ((${#ld[@]})); then gpu_env LD_LIBRARY_PATH "$(IFS=:; echo "${ld[*]}")"; fi
   gpu_drm
+}
+
+# The node's driver finds libX11, libdrm, ... by RUNPATH in the node's store,
+# which CDI does not mount: on node3 libGLX_nvidia loaded in nothing that had
+# not loaded them itself. What resolves nowhere here is linked from the image's
+# (NVIDIA_DEPS, nixpkgs' nvidia-x11 libPath) into a dir for LD_LIBRARY_PATH.
+gpu_deps() {
+  local lib="$1" dir="$2/deps" so missing added supplied=()
+  for _ in 1 2 3; do
+    missing="$(gpu_unresolved "$lib" "$dir")"
+    added=0
+    while read -r so; do
+      if [[ -n "$so" && -e "$NVIDIA_DEPS/lib/$so" && ! -e "$dir/$so" ]]; then
+        mkdir -p "$dir"
+        ln -s "$NVIDIA_DEPS/lib/$so" "$dir/$so"
+        supplied+=("$so")
+        added=1
+      fi
+    done <<<"$missing"
+    if ((!added)); then break; fi
+  done
+  missing="$(gpu_unresolved "$lib" "$dir" | paste -sd' ')"
+  log "driver libraries: supplied from the image: ${supplied[*]:-nothing}; unresolved: ${missing:-nothing}"
+  if [[ -d "$dir" ]]; then echo "$dir"; fi
+}
+
+# The sonames the tree's libraries need that nothing here resolves.
+gpu_unresolved() {
+  local so
+  for so in "$1"/lib*.so*; do
+    if [[ -f "$so" ]]; then LD_LIBRARY_PATH="$2" ldd "$so" 2>/dev/null || true; fi
+  done | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found$/\1/p' | sort -u
 }
 
 # Xwayland's glamor, and so GLX for an X11 game (Azahar), is EGL on GBM. NVIDIA's
 # EGL finds its platforms only in /etc or /usr/share, where NixOS links the tree's
 # dir and the pod has none: copied here with absolute paths, plus what it lacks.
 gpu_gbm() {
-  local driver="$1" own="$2" lib="$1/lib" dir="$2/egl_external_platform.d" json so name
+  local driver="$1" own="$2" lib="$1/lib" dir="$2/egl_external_platform.d" json so name vendor
   if [[ -e "$lib/gbm/nvidia-drm_gbm.so" ]]; then
     gpu_env GBM_BACKENDS_PATH "$lib/gbm"
   else
@@ -122,7 +158,14 @@ gpu_gbm() {
     gpu_env GBM_BACKENDS_PATH "$own/gbm"
     log "GBM backend: $own/gbm"
   fi
-  gpu_env __EGL_VENDOR_LIBRARY_DIRS "$driver/share/glvnd/egl_vendor.d"
+  # NVIDIA's vendor files alone, as with Vulkan: mesa's dangle on node3.
+  vendor="$(find "$driver/share/glvnd/egl_vendor.d" -name '*nvidia*.json' 2>/dev/null | sort | paste -sd:)" || vendor=""
+  if [[ -n "$vendor" ]]; then
+    gpu_env __EGL_VENDOR_LIBRARY_FILENAMES "$vendor"
+  else
+    gpu_env __EGL_VENDOR_LIBRARY_DIRS "$driver/share/glvnd/egl_vendor.d"
+  fi
+  gpu_env __GLX_VENDOR_LIBRARY_NAME nvidia
   mkdir -p "$dir"
   for json in "$driver"/share/egl/egl_external_platform.d/*.json; do
     [[ -e "$json" ]] || continue
