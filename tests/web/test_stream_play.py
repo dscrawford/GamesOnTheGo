@@ -18,6 +18,7 @@ import gotg_stream_bridge as bridge  # noqa: E402
 from harness import free_port, send, serve, serve_stub  # noqa: E402
 
 from gotg.hosts import HostStore  # noqa: E402
+from gotg.service import routes_stream_play as routes  # noqa: E402
 from gotg.service import stream_play_page as play  # noqa: E402
 from gotg.service.app import Config  # noqa: E402
 from gotg.tokens import TokenStore  # noqa: E402
@@ -87,14 +88,18 @@ def world(tmp_path, people, monkeypatch):
     tokens, minted = people
     hosts = HostStore(db=tmp_path / "hosts.db")
     with serve(Config(token="client-token"), hosts=hosts, token_store=tokens) as svc, serve_stub(FakeBridge) as fake:
-        assert send(f"{svc.url}/stream/hosts", "POST", minted["alice-pc"], json.dumps(DESK).encode())[0] == 200
         gate = make_gate(svc.url, minted["alice-pc"], "desk", fake.port)
-        monkeypatch.setattr(play, "GATE_PORT", gate.server_port)
+        register(svc, minted["alice-pc"], gate=gate.server_port)
         try:
             yield svc, minted, gate
         finally:
             gate.shutdown()
             gate.server_close()
+
+
+def register(svc, token, **fields):
+    body = json.dumps({**DESK, **fields}).encode()
+    assert send(f"{svc.url}/stream/hosts", "POST", token, body)[0] == 200
 
 
 def make_gate(service: str, token: str, name: str, bridge_port: int) -> ThreadingHTTPServer:
@@ -180,20 +185,64 @@ def test_the_relay_passes_on_signalling_and_nothing_else(world, method, path, ki
     assert FakeBridge.seen == []
 
 
-def test_a_gate_nobody_answers_on_is_said_plainly(world, monkeypatch):
+def test_a_gate_nobody_answers_on_is_said_plainly_in_a_status_cloudflare_passes(world):
     svc, minted, _ = world
-    monkeypatch.setattr(play, "GATE_PORT", free_port())
-    status, _, body = offer(svc, minted["alice-pc"])
-    assert status == 502 and b"open in its firewall" in body
+    port = free_port()
+    register(svc, minted["alice-pc"], gate=port)
+    status, headers, body = offer(svc, minted["alice-pc"])
+    # Cloudflare replaces an origin 502 or 504 with its own HTML page.
+    assert status == 503 and headers["Content-Type"].startswith("application/json")
+    assert f"127.0.0.1:{port}" in json.loads(body)["error"] and b"open in its firewall" in body
     status, _, body = svc.call("GET", "/stream/play/desk/reach", token=minted["alice-pc"])
     said = json.loads(body)
-    assert status == 200 and said["reachable"] is False and "TCP" in said["error"]
+    assert status == 200 and said["reachable"] is False and f"TCP {port}" in said["error"]
 
 
-def test_reach_says_yes_when_the_gate_answers(world):
+def test_a_refusal_from_the_gate_arrives_as_a_problem(world, monkeypatch):
+    svc, minted, _ = world
+    monkeypatch.setattr(bridge.Bridge, "paired_host", lambda self: None)
+    status, headers, body = offer(svc, minted["alice-pc"])
+    assert status == 409 and headers["Content-Type"].startswith("application/json")
+    assert "gotg-stream-bridge pair" in json.loads(body)["error"]
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "said"),
+    [
+        (502, b"<html><body>Bad gateway</body></html>", "the bridge on desk answered 502"),
+        (500, b"x" * 400, "the bridge on desk answered 500"),
+        (403, b"that ticket is for 'den'\n", "that ticket is for 'den'"),
+    ],
+)
+def test_a_gates_answer_is_one_short_line_or_its_status(status, payload, said):
+    assert routes._reason("desk", status, payload) == said
+
+
+def test_a_gate_that_is_not_a_bridge_is_not_offered(world):
+    svc, minted, _ = world
+    with serve_stub(FakeBridge) as other:
+        register(svc, minted["alice-pc"], gate=other.port)
+        said = json.loads(svc.call("GET", "/stream/play/desk/reach", token=minted["alice-pc"])[2])
+    assert said["reachable"] is False and "something else answers" in said["error"]
+
+
+def test_reach_says_yes_and_names_the_bridges_udp_ports(world):
     svc, minted, gate = world
     status, _, body = svc.call("GET", "/stream/play/desk/reach", token=minted["alice-pc"])
-    assert json.loads(body) == {"reachable": True, "address": "127.0.0.1", "port": gate.server_port, "error": ""}
+    assert json.loads(body) == {
+        "reachable": True,
+        "address": "127.0.0.1",
+        "port": gate.server_port,
+        "udp": "48110-48119",
+        "error": "",
+    }
+
+
+def test_a_host_registered_without_a_gate_has_the_default_one(world):
+    svc, minted, _ = world
+    register(svc, minted["alice-pc"])
+    listed = json.loads(svc.call("GET", "/stream/hosts", token=minted["alice-pc"])[2])
+    assert [h["gate"] for h in listed["hosts"] if h["name"] == "desk"] == [48100]
 
 
 # --- the gate ------------------------------------------------------------------
@@ -281,3 +330,178 @@ def test_pad_packets_match_moonlight_common():
     assert out["state"] == "".join(state)
     arrival = ["0602", "1000", "0000000c", "04000055", "02", "01", "0100", "fff70000"]
     assert out["arrival"] == "".join(arrival)
+
+
+# --- pairing with Wolf, no PIN typed ---------------------------------------------
+
+
+class FakeWolf(BaseHTTPRequestHandler):
+    """Wolf's API socket: a stranger's Moonlight and the bridge's own, both waiting."""
+
+    pending: list = []
+    entered: list = []
+    done = threading.Event()
+
+    def log_message(self, *args):
+        pass
+
+    def address_string(self):
+        return "wolf.sock"
+
+    def _json(self, value):
+        body = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):  # noqa: N802
+        self._json({"requests": self.pending})
+
+    def do_POST(self):  # noqa: N802
+        self.entered.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.done.set()
+        self._json({"success": True})
+
+
+class PairingBridge(BaseHTTPRequestHandler):
+    """moonlight-web-stream with no host yet: it adds one, then shows a PIN and waits."""
+
+    added: list = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):  # noqa: N802
+        body = b'{"hosts":[]}\n'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):  # noqa: N802
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(200)
+        self.end_headers()
+        if self.path == "/api/host":
+            self.added.append(asked)
+            self.wfile.write(b'{"host":{"host_id":3}}')
+            return
+        # Two lines, the second once the PIN is in: the bridge reads them as they come.
+        FakeWolf.pending.append({"client_ip": "127.0.0.1", "pair_secret": "ours"})
+        self.wfile.write(b'{"Pin":"4821"}\n')
+        self.wfile.flush()
+        FakeWolf.done.wait(5)
+        self.wfile.write(b'{"Paired":{"host_id":3}}\n' if FakeWolf.done.is_set() else b'"PinWrong"\n')
+
+
+@pytest.fixture
+def wolf(tmp_path):
+    import socketserver
+
+    FakeWolf.pending = [{"client_ip": "192.168.0.50", "pair_secret": "strangers"}]
+    FakeWolf.entered = []
+    FakeWolf.done = threading.Event()
+    PairingBridge.added = []
+    path = str(tmp_path / "wolf.sock")
+    server = type("UnixHTTP", (socketserver.ThreadingMixIn, socketserver.UnixStreamServer), {"daemon_threads": True})(
+        path, FakeWolf
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield path
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_bridge_pairs_with_wolf_by_itself_and_with_nobody_else(wolf):
+    with serve_stub(PairingBridge) as fake:
+        args = bridge.argparse.Namespace(bridge_port=fake.port, host_port=47989, wolf=wolf)
+        assert bridge.pair(args) is True
+    assert PairingBridge.added == [{"address": "127.0.0.1", "http_port": 47989}]
+    # The stranger's Moonlight stays waiting for a person with its PIN.
+    assert FakeWolf.entered == [{"pair_secret": "ours", "pin": "4821"}]
+
+
+def test_a_cluster_host_reads_its_service_and_token_from_the_pod(tmp_path, monkeypatch):
+    (tmp_path / "token").write_text("host-token\n")
+    monkeypatch.setenv("GOTG_SERVICE_URL", "https://gotg.example/")
+    monkeypatch.setenv("GOTG_STREAM_HOST_TOKEN_FILE", str(tmp_path / "token"))
+    monkeypatch.setenv("GOTG_STREAM_HOST_NAME", "cluster")
+    assert bridge.read_api(tmp_path / "no-api.json") == ("https://gotg.example", "host-token")
+    assert bridge.host_name(None) == "cluster"
+
+
+def test_a_host_with_an_address_offers_browsers_that_one_alone():
+    config = bridge.bridge_config((48299, 48308), 48290, "192.168.0.6")
+    assert config["web_server"]["bind_address"] == "127.0.0.1:48290"
+    assert config["webrtc"]["port_range"] == {"min": 48299, "max": 48308}
+    assert config["webrtc"]["nat_1to1"] == {"ips": ["192.168.0.6"], "ice_candidate_type": "host"}
+    assert "nat_1to1" not in bridge.bridge_config(bridge.UDP_PORTS)["webrtc"]
+
+
+def test_a_bridge_that_is_down_is_said_by_the_gate():
+    status, body, _ = bridge.Bridge(free_port()).call("GET", "/hosts")
+    assert status == 503 and b"moonlight-web-stream is not answering" in body
+
+
+@pytest.mark.parametrize(("text", "ports"), [("48299-48308", (48299, 48308)), ("1-1", (1, 1))])
+def test_udp_ranges_are_read_from_the_command_line(text, ports):
+    assert bridge.port_range(text) == ports
+
+
+@pytest.mark.parametrize("text", ["48308-48299", "0-5", "x-y", "48299"])
+def test_a_udp_range_that_is_not_one_is_refused(text):
+    with pytest.raises(bridge.argparse.ArgumentTypeError):
+        bridge.port_range(text)
+
+
+# --- what the page says ----------------------------------------------------------
+
+CLOUDFLARE = "<!DOCTYPE html><html><head><title>dcraw.net | 502: Bad gateway</title></head><body>...</body></html>"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
+@pytest.mark.parametrize(
+    ("status", "kind", "text", "said"),
+    [
+        (
+            503,
+            "application/json",
+            '{"error": "the bridge on cluster did not answer"}',
+            "The bridge on cluster did not answer",
+        ),
+        (502, "text/html; charset=UTF-8", CLOUDFLARE, "The GOTG service answered 502: try again in a minute."),
+        (409, "text/plain", "cluster is not paired with its bridge yet\n", "Cluster is not paired with its bridge yet"),
+        (500, "text/plain", "<b>boom</b>", "The GOTG service answered 500: try again in a minute."),
+        (404, "application/json", "not json", "The GOTG service answered 404."),
+        (401, "application/json", '{"error": "x"}', "Sign in on the GOTG site first, then come back to this page."),
+    ],
+)
+def test_the_page_says_a_problem_never_a_page_of_markup(status, kind, text, said):
+    assert page_js("problem.js", f"p.problemText({status}, {json.dumps(kind)}, {json.dumps(text)})") == said
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
+def test_play_is_offered_only_for_a_host_whose_bridge_answers():
+    down = {"reachable": False, "error": "the bridge on cluster (192.168.0.6:48289) did not answer"}
+    assert page_js("problem.js", f"p.offering('cluster', {json.dumps(down)})") == {
+        "play": False,
+        "text": "cluster is not offering browser play: the bridge on cluster (192.168.0.6:48289) did not answer",
+        "udp": "",
+    }
+    up = {"reachable": True, "udp": "48299-48308", "error": ""}
+    assert page_js("problem.js", f"p.offering('cluster', {json.dumps(up)})")["udp"] == "48299-48308"
+
+
+def page_js(module: str, expression: str):
+    path = json.dumps(str(ROOT / "src/gotg/service/static/stream" / module))
+    script = f"import * as p from {path}; console.log(JSON.stringify({expression}));"
+    run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
+def test_the_page_script_parses():
+    subprocess.run(["node", "--check", str(ROOT / "src/gotg/service/static/stream/app.js")], check=True)

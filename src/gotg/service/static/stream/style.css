@@ -9,6 +9,7 @@ html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 15px/
 #status { flex: 1; opacity: .85; }
 #pads { opacity: .7; }
 button { font: inherit; color: #eee; background: #2d5bd7; border: 0; border-radius: 4px; padding: .35em 1em; cursor: pointer; }
+button:disabled { background: #444; color: #999; cursor: default; }
 button#stop { background: #8a2b2b; }
 button#full { background: #333; }
 #stage:fullscreen #bar { opacity: 0; transition: opacity .3s; }

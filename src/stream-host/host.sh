@@ -13,6 +13,7 @@ In the pod:
   inputs           follow Wolf's pads into this pod's /dev/input
   nodes            (wolf, started by it) nodes for this container's uinput devices
   beat             register on /stream/hosts every minute while Wolf answers
+  bridge           the browser's gate and bridge on this slot's ports, paired with Wolf
   ready            exit 0 once Wolf answers on this slot
 
 By hand (kubectl exec):
@@ -32,6 +33,7 @@ Environment:
   GOTG_STREAM_HOME             a session's HOME (default: /home/retro, which must be a mount)
   GOTG_STREAM_HOST_NAME, GOTG_STREAM_GPU, GOTG_STREAM_CAPACITY
                                the registry entry (defaults: cluster, "", 2)
+  GOTG_BRIDGE_STATE            the bridge's pairing, kept across restarts (default /var/lib/gotg-bridge)
 EOF
 }
 
@@ -238,6 +240,23 @@ revoke_after() {
   revoke "$name"
 }
 
+# The browser client's end (src/bridge): pairs with this pod's Wolf over its
+# socket, so nobody types a PIN, and offers browsers the node's address alone.
+bridge() {
+  local state="${GOTG_BRIDGE_STATE:-/var/lib/gotg-bridge}"
+  stream_user >/dev/null
+  [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for browsers"
+  [[ -n "${GOTG_SERVICE_URL:-}" ]] || die "no GOTG_SERVICE_URL"
+  export_slot_ports
+  mkdir -p "$state"
+  export GOTG_BRIDGE_STATE="$state" GOTG_STREAM_HOST_NAME="${GOTG_STREAM_HOST_NAME:-cluster}"
+  export GOTG_STREAM_HOST_TOKEN_FILE="${GOTG_STREAM_HOST_TOKEN_FILE:-/run/secrets/gotg-stream/token}"
+  log "the browser's gate on TCP $GOTG_BRIDGE_GATE_PORT, WebRTC on UDP $GOTG_BRIDGE_UDP_PORTS"
+  exec "${GOTG_STREAM_BRIDGE:-$BRIDGE_BIN}" serve \
+    --port "$GOTG_BRIDGE_GATE_PORT" --bridge-port "$GOTG_BRIDGE_PORT" --udp "$GOTG_BRIDGE_UDP_PORTS" \
+    --address "$GOTG_STREAM_ADDRESS" --host-port "$WOLF_HTTP_PORT" --wolf "$(wolf_socket)"
+}
+
 ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/serverinfo"; }
 
 # Registered as the user, not the shared `stream` principal: this pod is one
@@ -245,9 +264,11 @@ ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/s
 beat() {
   local name="${GOTG_STREAM_HOST_NAME:-cluster}" body
   [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for Moonlight"
+  export_slot_ports
   body="$(jq -nc --arg name "$name" --arg backend "$RUNNER" --arg address "$GOTG_STREAM_ADDRESS" \
-    --argjson port "$(stream_port)" --arg gpu "${GOTG_STREAM_GPU:-}" \
-    --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" '{$name, $backend, $address, $port, $gpu, $capacity}')"
+    --argjson port "$WOLF_HTTP_PORT" --arg gpu "${GOTG_STREAM_GPU:-}" \
+    --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" --argjson gate "$GOTG_BRIDGE_GATE_PORT" \
+    '{$name, $backend, $address, $port, $gpu, $capacity, $gate}')"
   trap 'api DELETE "/stream/hosts/$name" >/dev/null 2>&1 || true; exit 0' TERM INT
   # Logged on a change only: once registered, and again after any gap.
   local registered=""
@@ -278,6 +299,7 @@ case "${1:-}" in
   nodes) shift; nodes "$@" ;;
   pads) pads ;;
   beat) beat ;;
+  bridge) bridge ;;
   ready) ready ;;
   pair) pair "${2:-}" ;;
   clients) clients ;;

@@ -259,10 +259,16 @@ browser ──HTTPS──▶ GOTG service ──HTTP, LAN──▶ gate :48100 �
 - **Latency.** The bridge re-packetises on the host (well under a millisecond),
   asks for zero playout delay and sends 20 % FEC. What a browser adds over native
   Moonlight is its decoder and jitter buffer, so expect a frame or two more.
-- **Network.** TCP 48100 on the host, from the service (the cluster nodes);
-  UDP 48110-48119 on the host, from the browser. No STUN or TURN: LAN only for
-  now. `gotg-stream-bridge check` asks the service whether it reaches the gate,
-  and says plainly when the host's firewall is in the way.
+- **Network.** TCP 48100 on a personal host, from the service (the cluster
+  nodes); UDP 48110-48119 on the host, from the browser. A host registers its
+  gate's port (`gate`), so the cluster host's slots each have their own
+  (docs/stream-host.md). No STUN or TURN: LAN and tailnet only. A browser
+  elsewhere would need a TURN server the bridge and the page both name.
+  `gotg-stream-bridge check` asks the service whether it reaches the gate.
+- **Failures read as sentences.** The page asks `GET <host>/reach` before it
+  offers Play. The relay answers a gate it cannot reach with 503, because
+  Cloudflare replaces an origin 502 or 504 with its own page, and the page
+  shows a problem's message, never a body of markup.
 
 Run on a personal host from a checkout, once `gotg stream host` has registered it:
 
@@ -272,8 +278,10 @@ nix run .#gotg-stream-bridge -- pair      # once: enter the PIN in Sunshine
 nix run .#gotg-stream-bridge -- check     # does the service reach this gate?
 ```
 
-Not yet: cluster hosts (the gate would run beside Wolf with per-user identity,
-the Cluster host card's), hosts off the LAN (TURN), keyboard and mouse, rumble.
+A cluster host runs it as its pod's `bridge` container, paired with Wolf
+without a PIN (docs/stream-host.md).
+
+Not yet: hosts off the LAN (TURN), keyboard and mouse, rumble.
 
 ## Follow-up cards
 

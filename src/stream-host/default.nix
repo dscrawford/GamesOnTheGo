@@ -9,6 +9,7 @@
   findutils,
   gotg,
   gotgRev ? "",
+  gotg-stream-bridge,
   gnugrep,
   gnused,
   jq,
@@ -46,6 +47,7 @@ writeShellApplication {
     XPROP=${lib.getExe xprop}
     WLR_RANDR=${lib.getExe wlr-randr}
     NODES_SCRIPT=${./nodes.py}
+    BRIDGE_BIN=${lib.getExe gotg-stream-bridge}
     LIBRARY_TEMPLATE=${../../templates/library}
     GOTG_REV=${gotgRev}
   ''

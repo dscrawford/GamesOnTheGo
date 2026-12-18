@@ -32,9 +32,6 @@ ASSETS = "stream/play/-/"
 # ever fits the one body it was made for anyway.
 TICKET_TTL = 30
 
-# The gate's port when the registry says nothing else. docs/streaming-plan.md.
-GATE_PORT = 48100
-
 # WebRTC is not governed by connect-src, so the page needs nothing off its origin:
 # signalling is same-origin and the media arrives over the peer connection.
 POLICY = (
@@ -121,6 +118,12 @@ def verify(key: bytes, ticket: str, method: str, path: str, digest: str, now: fl
     if (payload.get("m"), payload.get("p"), payload.get("b")) != (method, path, digest):
         return None
     return {"user": payload.get("u"), "host": payload.get("h")}
+
+
+def udp_range(healthz: str) -> str:
+    """The WebRTC ports a gate's healthz names (`... udp 48110-48119`), or ""."""
+    found = re.search(r"\budp ([0-9]{1,5}-[0-9]{1,5})\b", healthz)
+    return found.group(1) if found else ""
 
 
 def gate_url(address: str, port: int, path: str) -> str:

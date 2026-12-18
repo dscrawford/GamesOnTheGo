@@ -87,9 +87,36 @@ def test_the_wire_record_has_exactly_the_agreed_fields(service, people):
     post(service, DESK, people[1]["alice-pc"])
     (record,) = listing(service, people[1]["alice-pc"])["hosts"]
     assert set(record) == {
-        "name", "backend", "address", "port", "gpu", "capacity",
+        "name", "backend", "address", "port", "gpu", "capacity", "gate",
         "owner", "shared", "registered_at", "last_seen", "expires_at",
     }  # fmt: skip
+
+
+def test_a_gate_is_optional_and_checked_like_a_port(service, people):
+    token = people[1]["alice-pc"]
+    assert post(service, {**DESK, "gate": 70000}, token)[0] == 400
+    assert post(service, {**DESK, "gate": 48289}, token)[0] == 200
+    assert [h["gate"] for h in listing(service, token)["hosts"]] == [48289]
+    assert post(service, DESK, token)[0] == 200
+    assert [h["gate"] for h in listing(service, token)["hosts"]] == [48100]
+
+
+def test_a_registry_from_before_gates_gains_the_column(tmp_path):
+    import sqlite3
+
+    from gotg.hosts import HostStore
+
+    db = tmp_path / "hosts.db"
+    old = sqlite3.connect(db)
+    old.execute(
+        "CREATE TABLE hosts (owner TEXT NOT NULL, name TEXT NOT NULL, backend TEXT NOT NULL, address TEXT NOT NULL,"
+        " port INTEGER NOT NULL, gpu TEXT NOT NULL, capacity INTEGER NOT NULL, registered_at INTEGER NOT NULL,"
+        " last_seen INTEGER NOT NULL, PRIMARY KEY (owner, name))"
+    )
+    old.execute("INSERT INTO hosts VALUES ('alice', 'desk', 'sunshine', '10.0.0.2', 47989, '', 1, 0, 2000000000)")
+    old.commit()
+    old.close()
+    assert [h["gate"] for h in HostStore(db=db).visible("alice")] == [48100]
 
 
 def test_cluster_hosts_are_everybodys_and_come_after_your_own(service, people):

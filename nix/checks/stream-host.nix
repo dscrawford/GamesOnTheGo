@@ -17,8 +17,10 @@ let
   nvrtc = pkgs.runCommand "fake-nvrtc" { } "mkdir -p $out/lib && touch $out/lib/libnvrtc.so";
   # A mesa's shape, without a gigabyte of it.
   mesa = pkgs.runCommand "fake-mesa" { } "mkdir -p $out/lib/dri";
+  # The real bridge builds moonlight-web-stream; `bridge` is tested by what it is run with.
+  gotg-stream-bridge = pkgs.writeShellScriptBin "gotg-stream-bridge" "exit 0";
   host = pkgs.callPackage ../../src/stream-host {
-    inherit gotg mesa;
+    inherit gotg mesa gotg-stream-bridge;
     stream-session = session;
     wolf = pkgs.callPackage ../wolf.nix { } // {
       inherit nvrtc;

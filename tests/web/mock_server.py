@@ -81,6 +81,7 @@ def host(owner, name, backend, address, gpu="", capacity=1, port=47989, seen=10)
         "port": port,
         "gpu": gpu,
         "capacity": capacity,
+        "gate": 48100,
         "owner": owner,
         "shared": owner == "stream",
         "registered_at": now - 3600,

@@ -1,10 +1,12 @@
 """gotg-stream-bridge: the browser client's end on a stream host.
 
     gotg-stream-bridge serve    moonlight-web-stream on loopback, and the gate in front of it
-    gotg-stream-bridge pair     pair the bridge with this host's Sunshine (a PIN, entered here)
+    gotg-stream-bridge pair     pair the bridge with this host's Sunshine (a PIN, entered there),
+                                or with Wolf, which takes the PIN over its socket (--wolf)
     gotg-stream-bridge check    whether the GOTG service reaches this gate, said plainly
 
-The gate is the only thing listening on the network (TCP 48100). It passes on the
+The gate is the only thing listening on the network (TCP 48100 unless --port says
+otherwise; the registry tells the service which). It passes on the
 WebRTC signalling the service relays for this host's owner, and nothing else: no
 pairing, no hosts, no users. A request counts only if the service, asked with this
 host's own token, says its ticket is good. docs/streaming-plan.md, "Browser client".
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -22,6 +25,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,6 +35,7 @@ from pathlib import Path
 GATE_PORT = 48100
 BRIDGE_PORT = 48101
 UDP_PORTS = (48110, 48119)
+MOONLIGHT_HTTP_PORT = 47989
 MAX_BODY = 64 * 1024
 # The bridge's one user: a personal host has one owner, and the gate has already
 # decided it is them.
@@ -55,7 +60,13 @@ def state_dir() -> Path:
 
 
 def read_api(path: Path) -> tuple[str, str]:
-    """`(service url, this host's token)` from the client's api.json."""
+    """`(service url, this host's token)`: a cluster host's env and token file, else the client's api.json."""
+    token_file = os.environ.get("GOTG_STREAM_HOST_TOKEN_FILE")
+    if os.environ.get("GOTG_SERVICE_URL") and token_file:
+        try:
+            return os.environ["GOTG_SERVICE_URL"].rstrip("/"), Path(token_file).read_text().strip()
+        except OSError as error:
+            sys.exit(f"gotg-stream-bridge: no host token at {token_file} ({error.strerror})")
     try:
         api = json.loads(path.read_text())
         return api["url"].rstrip("/"), api["token"]
@@ -72,6 +83,8 @@ def default_name(hostname: str) -> str:
 def host_name(explicit: str | None) -> str:
     if explicit:
         return explicit
+    if os.environ.get("GOTG_STREAM_HOST_NAME"):
+        return os.environ["GOTG_STREAM_HOST_NAME"]
     try:
         return json.loads((config_dir() / "stream.json").read_text())["name"]
     except (OSError, ValueError, KeyError, TypeError):
@@ -93,6 +106,18 @@ def with_session_attrs(sdp: str, attrs: dict[str, str]) -> str:
 def first_ndjson(body: bytes) -> object:
     """The bridge streams some answers as JSON lines; the first is the whole of what we read."""
     return json.loads(body.split(b"\n", 1)[0] or b"null")
+
+
+def port_range(text: str) -> tuple[int, int]:
+    """`48110-48119` as a pair, for argparse."""
+    low, _, high = text.partition("-")
+    try:
+        ports = int(low), int(high)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a port range: {text}") from None
+    if not 1 <= ports[0] <= ports[1] <= 65535:
+        raise argparse.ArgumentTypeError(f"not a port range: {text}")
+    return ports
 
 
 def pick_app(apps: list[dict]) -> int | None:
@@ -119,6 +144,9 @@ class Bridge:
                 return response.status, response.read(), response.headers
         except urllib.error.HTTPError as error:
             return error.code, error.read(), error.headers
+        except (urllib.error.URLError, OSError) as error:
+            reason = getattr(error, "reason", error)
+            return 503, f"moonlight-web-stream is not answering on this host ({reason})".encode(), None
 
     def paired_host(self) -> int | None:
         status, body, _ = self.call("GET", "/hosts")
@@ -134,6 +162,7 @@ class Bridge:
 
 class Gate(BaseHTTPRequestHandler):
     server_version = "gotg-stream-bridge"
+    udp: tuple[int, int] = UDP_PORTS
     name: str
     service: str
     token: str
@@ -152,7 +181,8 @@ class Gate(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802
         if self.path == "/healthz":
-            self._plain(200, f"gotg-stream-bridge {self.name}")
+            # The service reads the UDP range off this, so the page can say what to open.
+            self._plain(200, f"gotg-stream-bridge {self.name} udp {self.udp[0]}-{self.udp[1]}")
         else:
             self._plain(404, "the gate answers the service's stream requests only")
 
@@ -185,7 +215,7 @@ class Gate(BaseHTTPRequestHandler):
             host_id = self.bridge.paired_host()
             app_id = self.bridge.app_for(host_id) if host_id is not None else None
             if app_id is None:
-                self._plain(409, "this bridge is not paired with the host yet: run `gotg-stream-bridge pair` there")
+                self._plain(409, f"{self.name} is not paired with its bridge yet: run `gotg-stream-bridge pair` there")
                 return
             attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
             body = with_session_attrs(body.decode("utf-8", "replace"), attrs).encode()
@@ -224,20 +254,27 @@ class Gate(BaseHTTPRequestHandler):
         return ""
 
 
-def bridge_config(udp: tuple[int, int]) -> dict:
-    """moonlight-web-stream's config: loopback only, header auth, no STUN off the LAN."""
+def bridge_config(udp: tuple[int, int], port: int = BRIDGE_PORT, address: str = "") -> dict:
+    """moonlight-web-stream's config: loopback only, header auth, no STUN off the LAN.
+
+    With an address, that is the only ICE candidate offered: a hostNetwork pod
+    sees every interface on its node, and the browser would try them all.
+    """
+    webrtc = {
+        "ice_servers": [],
+        "port_range": {"min": udp[0], "max": udp[1]},
+        "include_loopback_candidates": False,
+    }
+    if address:
+        webrtc["nat_1to1"] = {"ips": [address], "ice_candidate_type": "host"}
     return {
         "web_server": {
-            "bind_address": f"127.0.0.1:{BRIDGE_PORT}",
+            "bind_address": f"127.0.0.1:{port}",
             "first_login_create_admin": False,
             "first_login_assign_global_hosts": False,
             "forwarded_header": {"username_header": "X-Forwarded-User", "auto_create_missing_user": True},
         },
-        "webrtc": {
-            "ice_servers": [],
-            "port_range": {"min": udp[0], "max": udp[1]},
-            "include_loopback_candidates": False,
-        },
+        "webrtc": webrtc,
     }
 
 
@@ -247,12 +284,17 @@ def serve(args) -> None:
     state = state_dir()
     (state / "server").mkdir(parents=True, exist_ok=True)
     (state / "static").mkdir(exist_ok=True)
-    (state / "server" / "config.json").write_text(json.dumps(bridge_config(UDP_PORTS), indent=2))
+    config = bridge_config(args.udp, args.bridge_port, args.address or "")
+    (state / "server" / "config.json").write_text(json.dumps(config, indent=2))
     web_server = os.environ.get("GOTG_WEB_SERVER") or shutil.which("web-server") or "web-server"
     child = subprocess.Popen([web_server], cwd=state)
-    Gate.name, Gate.service, Gate.token, Gate.bridge = name, url, token, Bridge()
+    Gate.name, Gate.service, Gate.token, Gate.udp = name, url, token, args.udp
+    Gate.bridge = Bridge(args.bridge_port)
     server = ThreadingHTTPServer(("", args.port), Gate)
     print(f"gotg-stream-bridge: {name} is ready for the browser on TCP {args.port}", file=sys.stderr)
+    threading.Thread(target=lambda: _outlive(child), daemon=True).start()
+    if args.wolf:
+        threading.Thread(target=lambda: _pair_until_done(args), daemon=True).start()
     threading.Thread(target=lambda: check(args, quiet_ok=True), daemon=True).start()
     try:
         server.serve_forever()
@@ -260,23 +302,87 @@ def serve(args) -> None:
         child.terminate()
 
 
-def pair(args) -> None:
-    bridge = Bridge()
+def _outlive(child: subprocess.Popen) -> None:
+    # A gate with no bridge behind it answers every offer with an error; exiting
+    # lets the unit or the pod start both again.
+    code = child.wait()
+    print(f"gotg-stream-bridge: moonlight-web-stream exited ({code}); stopping", file=sys.stderr)
+    os._exit(1)
+
+
+def _pair_until_done(args, wait: float = 5.0) -> None:
+    """Pair with Wolf as the pod starts: it may come up after the bridge, so keep asking."""
+    while True:
+        try:
+            if pair(args):
+                return
+        except SystemExit as said:
+            print(said.code, file=sys.stderr)
+        except (OSError, ValueError) as error:
+            print(f"gotg-stream-bridge: pairing with Wolf failed ({error}); trying again", file=sys.stderr)
+        time.sleep(wait)
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float = 10):
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def wolf_api(path: str, method: str, route: str, body: dict | None = None) -> dict:
+    """One call to Wolf's API over its socket, which only this pod can open."""
+    conn = UnixHTTPConnection(path)
+    try:
+        data = json.dumps(body).encode() if body is not None else None
+        conn.request(method, route, body=data, headers={"Content-Type": "application/json"} if data else {})
+        response = conn.getresponse()
+        payload = response.read()
+    finally:
+        conn.close()
+    if response.status != 200:
+        raise OSError(f"Wolf answered {response.status} to {method} {route}")
+    return json.loads(payload or b"{}")
+
+
+# Wolf sees the bridge's own Moonlight come from loopback; nothing else is
+# paired without a person typing the PIN.
+LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+
+
+def enter_pin_in_wolf(socket_path: str, pin: str, tries: int = 50, wait: float = 0.2) -> None:
+    """Hand Wolf the PIN for the one pairing the bridge itself started."""
+    for _ in range(tries):
+        pending = wolf_api(socket_path, "GET", "/api/v1/pair/pending").get("requests", [])
+        ours = [r for r in pending if r.get("client_ip") in LOOPBACK]
+        if ours:
+            wolf_api(socket_path, "POST", "/api/v1/pair/client", {"pair_secret": ours[0]["pair_secret"], "pin": pin})
+            return
+        time.sleep(wait)
+    raise OSError("Wolf never showed the bridge's pairing request")
+
+
+def pair(args) -> bool:
+    bridge = Bridge(args.bridge_port)
     status, body, _ = bridge.call("GET", "/hosts")
     if status != 200:
         sys.exit("gotg-stream-bridge: the bridge is not running here; start `gotg-stream-bridge serve` first")
     hosts = (first_ndjson(body) or {}).get("hosts", [])
+    backend = "Wolf" if args.wolf else "Sunshine"
     if any(h.get("paired") == "Paired" for h in hosts):
-        print("gotg-stream-bridge: already paired with this host's Sunshine")
-        return
+        print(f"gotg-stream-bridge: already paired with this host's {backend}", file=sys.stderr)
+        return True
     if hosts:
         host_id = hosts[0]["host_id"]
     else:
-        status, body, _ = bridge.call(
-            "POST", "/host", json.dumps({"address": "127.0.0.1"}).encode(), {"Content-Type": "application/json"}
-        )
+        asked = {"address": "127.0.0.1", "http_port": args.host_port}
+        status, body, _ = bridge.call("POST", "/host", json.dumps(asked).encode(), {"Content-Type": "application/json"})
         if status != 200:
-            sys.exit(f"gotg-stream-bridge: the bridge could not reach Sunshine on this machine ({status})")
+            sys.exit(f"gotg-stream-bridge: the bridge could not reach {backend} on this machine ({status})")
         host_id = json.loads(body)["host"]["host_id"]
     # The answer is two JSON lines: the PIN now, the outcome once it is entered.
     request = urllib.request.Request(
@@ -288,11 +394,15 @@ def pair(args) -> None:
         first = json.loads(response.readline() or b"null")
         if not isinstance(first, dict) or "Pin" not in first:
             sys.exit(f"gotg-stream-bridge: the bridge could not start pairing ({first})")
-        print(f"Enter PIN {first['Pin']} in Sunshine (https://localhost:47990, PIN tab) on this machine.")
+        if args.wolf:
+            enter_pin_in_wolf(args.wolf, str(first["Pin"]))
+        else:
+            print(f"Enter PIN {first['Pin']} in Sunshine (https://localhost:47990, PIN tab) on this machine.")
         outcome = json.loads(response.readline() or b"null")
     if not (isinstance(outcome, dict) and "Paired" in outcome):
         sys.exit("gotg-stream-bridge: pairing failed; run it again")
-    print("gotg-stream-bridge: paired. Your browser can play this host now.")
+    print(f"gotg-stream-bridge: paired with {backend}. Your browser can play this host now.", file=sys.stderr)
+    return True
 
 
 def check(args, quiet_ok: bool = False) -> int:
@@ -323,8 +433,14 @@ def main(argv: list[str] | None = None) -> int:
     for command in ("serve", "pair", "check"):
         each = sub.add_parser(command)
         each.add_argument("--name", help="the name this host is registered as (default: what gotg stream host used)")
+        if command in ("serve", "pair"):
+            each.add_argument("--bridge-port", type=int, default=BRIDGE_PORT, help="moonlight-web-stream, on loopback")
+            each.add_argument("--host-port", type=int, default=MOONLIGHT_HTTP_PORT, help="the host's Moonlight port")
+            each.add_argument("--wolf", metavar="SOCKET", help="pair with Wolf through its API socket, no PIN typed")
         if command == "serve":
-            each.add_argument("--port", type=int, default=GATE_PORT)
+            each.add_argument("--port", type=int, default=GATE_PORT, help="the gate, the one port on the network")
+            each.add_argument("--udp", type=port_range, default=UDP_PORTS, help="WebRTC's ports, as LOW-HIGH")
+            each.add_argument("--address", help="the one address offered to browsers (default: every interface's)")
     args = parser.parse_args(argv)
     if args.command == "serve":
         serve(args)
