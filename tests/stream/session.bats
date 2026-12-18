@@ -18,7 +18,7 @@ env >"\${ENV_OUT}.\${GOTG_STREAM_SESSION}"
 [ -z "\${PICKER_SLEEP:-}" ] || exec sleep "\$PICKER_SLEEP"
 EOF
   chmod +x "$GOTG_PICKER"
-  unset DISPLAY GOTG_STREAM_TOKEN GOTG_SERVICE_URL SUNSHINE_APP_ID
+  unset DISPLAY GOTG_STREAM_TOKEN GOTG_SERVICE_URL SUNSHINE_APP_ID SDL_JOYSTICK_DISABLE_UDEV
   export WAYLAND_DISPLAY=wayland-9 GOTG_STREAM_WAIT=2
 }
 
@@ -55,6 +55,19 @@ picker_env() { grep "^$2=" "$ENV_OUT.$1" | cut -d= -f2-; }
   [ "$(picker_env a WAYLAND_DISPLAY)" = "$XDG_RUNTIME_DIR/wayland-9" ]
   [ "$(picker_env a GOTG_UI_FULLSCREEN)" = 1 ]
   [ "$(stat -c %a "$GOTG_STREAM_DIR/a/runtime")" = 700 ]
+}
+
+@test "where no udevd runs, SDL is told to watch /dev/input itself" {
+  display_up
+  GOTG_UDEV_CONTROL="$T/no-udev" session --id a
+  [ "$(picker_env a SDL_JOYSTICK_DISABLE_UDEV)" = 1 ]
+}
+
+@test "where udevd runs, SDL's discovery is left alone" {
+  display_up
+  touch "$T/udev-control"
+  GOTG_UDEV_CONTROL="$T/udev-control" session --id a
+  [ -z "$(picker_env a SDL_JOYSTICK_DISABLE_UDEV)" ]
 }
 
 @test "two sessions never share a danstick socket" {
