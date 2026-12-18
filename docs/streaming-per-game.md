@@ -1,0 +1,442 @@
+# Streaming one game ("Stream from <machine>")
+
+The owner's pattern, Steam Remote Play's: on the device in your hands you
+pick a game in **your own** picker, choose **Stream from desktop**, and get a
+stream of that game and nothing else. The host's monitors, windows and
+picker are never in the picture. When the game ends the stream ends; when the
+stream is closed the game ends.
+
+This replaces "a desktop with a picker on it" (`docs/streaming-plan.md`) as
+the way GOTG streams. It is a design: nothing below is built. Where a backend
+may not do what is needed, the doc says so and names the experiment that
+settles it (the E-list at the end). Status: 2026-12-18.
+
+## The flow, end to end
+
+```
+Deck (client)                         GOTG service                      desktop (host)
+─────────────                         ────────────                      ──────────────
+picker: Zelda ▸ Stream from desktop
+gotg stream play desktop n64/zelda
+  saves push n64 ───────────────────▶ saves store
+  POST /stream/requests ────────────▶ request r1 (user, host, game,
+                                       variant, version), 60 s
+  moonlight stream desktop "GOTG game" ─── GameStream ─────────────────▶ Sunshine starts app "GOTG game"
+                                                                        gotg stream game
+                                      ◀── POST /stream/requests/claim ─   (host token, host name)
+                                      r1 → claimed
+                                                                          headless output, sized to the client
+                                                                          gamescope -f -- gotg play n64/zelda
+                                                                            (danstick, overlay, saves pull)
+  ◀════════════════ video of HEADLESS-1 only, audio of the game only ════
+  pad (Steam Input) ═══════════════════════════════════════════════════▶ Sunshine's virtual pad → the game's danstick
+game quits ───────────────────────────────────────────────────────────── gamescope exits, saves pushed,
+  Moonlight's stream ends, it exits                                      output disabled, app ends
+  saves pull n64
+picker comes back
+```
+
+Closing Moonlight instead: Moonlight quits the app (`--quit-after`); a client
+that vanishes is caught by the host's existing watcher after `--end-after`
+(30 s). Either way the game is ended by its kill switch (the overlay's Exit),
+so saves are pushed as after any game.
+
+## Decisions
+
+`§n` below is decision n; "card n" is the follow-up list at the end.
+
+### 1. Where the game runs on the host: a display of its own, with gamescope in it
+
+Every session is **gamescope with the game inside it**, on a display that
+exists only for the session. gamescope is the one window the host has to
+place, size and capture; whatever the emulator opens (Dolphin's second
+window, a Qt dialog, Azahar's xcb window) stays inside it and cannot land on
+a person's monitor. It gives X11 games an Xwayland, renders on the GPU, and
+is the shape the killswitch already draws over on a Deck in Game Mode.
+GOTG's split-screen mods already run a gamescope per copy nested in sway, so
+the package and the nesting are known here.
+
+| Host | The session's display | How the encoder captures only it |
+|---|---|---|
+| **Personal, sway** (the owner's desktop) | a sway headless output, `HEADLESS-1`, made by `gotg stream run` when the unit starts and kept disabled between sessions; enabled and set to the client's mode (`SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS`) when a session starts. Positioned away from every real output so the pointer cannot reach it. gamescope opens fullscreen on it (`swaymsg '[pid=…] move to output HEADLESS-1, fullscreen enable'`, `no_focus` so the person at the desk keeps focus). | Sunshine `capture = wlr`, `output_name = HEADLESS-1`. The real monitors are never named. **E1.** |
+| **Personal, KDE Plasma** | KWin can make a virtual output for a screencast (what krdp uses), but whether Sunshine's `portal` capture can ask for one is not known. | **E4.** Until it passes, a KDE host does not offer per-game streaming (it advertises no platforms, see §3). |
+| **Personal, gamescope session** (Deck in Game Mode as a host) | gamescope-session has one output, the Deck's own screen. There is no second display to put a game on. | Not a host. A Deck is the device in your hands. |
+| **Cluster, Wolf pod** | Wolf's own compositor, one per session, already headless and per client. The Wolf app is gamescope, nested in it (`docs/stream-gpu.md`, "The three shapes"). | Wolf encodes its compositor's dmabufs; that compositor holds only this session. |
+
+Not chosen:
+
+- **The game straight on a headless output, no gamescope.** Fewer layers, but
+  every window an emulator opens has to be found and moved, X11-only games
+  need Xwayland placed by hand, and the cluster cannot do it at all (Wolf's
+  compositor offers `xdg_shell` alone and steals focus, #55).
+- **cage** (today's cluster nesting). It works only in software on node3, and
+  its Xwayland had no GL (`docs/stream-gpu.md`). Retired once the pod's picker
+  runs in gamescope (card 10).
+- **Wolf on the personal host too.** Wolf brings a per-session compositor and
+  per-session audio, which is exactly what is wanted, but GOTG has it only as
+  upstream's OCI image (`nix/wolf.nix`), and a desktop has no Docker. Worth
+  revisiting if Wolf is ever built natively by Nix; not now.
+
+**Sound.** The game plays into a sink of its own, not the desktop's default:
+`gotg stream game` loads a null sink (`gotg-stream`), starts the game with
+`PULSE_SINK=gotg-stream`, and Sunshine's `audio_sink` names that sink's
+monitor. The desktop's speakers are left alone and the desktop's own sounds
+stay out of the stream. Whether Sunshine on Linux still makes its own sink
+the default with `audio_sink` set is **E3**; if it does, `gotg stream game`
+puts the default back after the stream starts.
+
+**Keyboard and mouse off.** Sunshine's virtual keyboard and mouse are devices
+of the desktop: typed keys reach whatever has focus on the person's screen.
+GOTG's Sunshine is GOTG's alone (`docs/stream-personal-host.md`), so its conf
+sets `keyboard = disabled` and `mouse = disabled`; only pads pass. A game
+that needs a keyboard is a later card.
+
+**A locked desktop.** sway's session lock covers every output, a headless one
+too, so the stream would show the lock. The host reports `locked` in its
+heartbeat (sway: `swaymsg -t get_outputs`/the lock client's pid), and the
+picker shows "desktop is locked" instead of a stream of swaylock. Hosting
+from a locked desktop would need Sunshine to capture gamescope's own PipeWire
+node, which it cannot today.
+
+### 2. How a client asks for a game: one app, plus a request through the service
+
+A host offers one GameStream app, **"GOTG game"**. Which game is a
+**request** the client posts to the GOTG service before it starts Moonlight,
+and the host claims when Moonlight starts the app.
+
+```
+POST /stream/requests            {host, game: "<platform>/<id>", variant?, version?, client}
+                                 → {id, app: "GOTG game", expires_at}         (client's token)
+POST /stream/requests/claim      {host}  → the oldest live request for this host, now claimed, or 404
+                                 (the host's own token; its user must be the request's)
+GET  /stream/requests/<id>       → {state: pending|claimed|playing|ended|refused, reason?}
+POST /stream/requests/<id>       {state, reason?}                              (the host, as it goes)
+```
+
+- A request lives 60 s unclaimed. It belongs to the user of the token that
+  posted it, names a host that user owns (the registry's own rule: someone
+  else's host is the same 404 as none), and needs the `stream` grant like
+  every `/stream` route.
+- The host claims at the moment Moonlight launches the app, so nothing has
+  to reach the host first: no listening port, no push. That is the reason for
+  the service as go-between: both sides already hold a token for the same
+  user, and the grant is checked in one place.
+- `state` is how the picker can say what went wrong ("desktop is busy",
+  "desktop has no N64 GPU support") instead of Moonlight's black screen.
+- Moonlight starts an app by name and carries no arguments, and the backends
+  tell an app nothing about which client started it, so the claim matches
+  "this host's oldest live request". With one session per personal host (§6),
+  that is exact. Two requests to one cluster pod inside a few seconds could
+  cross; per-game sessions start at capacity 1 per user there too.
+
+No request to claim (someone started "GOTG game" from Moonlight's own list):
+the app shows one line, "Pick a game on your device", for 10 s and exits.
+
+Not chosen:
+
+- **One app per installed game** (Sunshine `apps.json`, Wolf's config, kept
+  in step with installs). Moonlight's list would be hundreds of tiles, every
+  install would rewrite and reload the backend's config, a game not installed
+  could not be offered, and an app name cannot carry a variant or version.
+- **The backend's API.** Sunshine's can add and close apps but not start one
+  for a client; Wolf's is on the pod's unix socket. Neither carries GOTG's
+  user or grant.
+
+**A game the host has not installed.** Offered (once card 9 lands) as **Stream from desktop
+(installs first)**, not hidden: the host can build anything in the catalog.
+Choosing it does not stream a download bar. It asks the host to install
+(`POST /stream/requests` with `"install": true`, claimed by the host's
+heartbeat loop, §3), the picker's chip shows the host's progress from the
+request's `state`, and the row becomes plain **Stream from desktop** when it
+is done. Until card 9, the row is greyed: "not installed on desktop".
+
+### 3. What a host advertises: platforms, installed games, protocol
+
+The registry's wire format goes to **v2**. A v1 reader keeps working: v2 only
+adds fields, and `GET` answers `"version": 2`.
+
+| Field (POST and record) | |
+|---|---|
+| `platforms` | the platforms this host runs, from what it can build and its GPU (`["n64", "gamecube", "switch", …]`). `[]` means "streams no games" (a KDE host before E4, a host without gamescope). |
+| `games_hash` | a hash of the installed `platform/id` keys. |
+| `protocol` | the per-game request protocol it speaks, `1`. A client offers only hosts whose `protocol` it speaks. |
+| `busy` | `""`, or what it is doing: `"streaming n64/zelda"`, `"playing locally"`, `"locked"`. |
+
+`PUT /stream/hosts/<name>/games {games: [...]}` sends the installed list, only
+when `games_hash` changed (an answer to a beat says `"games": "stale"`), so a
+60 s beat stays small. `GET /stream/hosts?game=<platform>/<id>` adds, per host,
+`game: {installed: bool, runnable: bool}`, so the picker asks one question per
+opened menu and never holds anyone's game list.
+
+**GOTG revisions are not a field here.** Host and client do **not** have to
+run the same revision: a request names a catalog key, the host builds the
+game with its own library, and the saves store already copes with two
+machines on two emulator builds. What must match is `protocol`. Which
+revision each machine runs, and asking one to update, belong to the sibling
+card "Update: one machine's update offers it to my other machines", whose
+per-user record of machines and revisions this design reads rather than
+duplicates: when the host is behind the client, the menu says **Stream from
+desktop (older GOTG)** and the game's menu offers that card's "Update desktop
+too?". A host too old to know the game's catalog key answers the request with
+`refused: unknown game`, and the picker offers the same update.
+
+The heartbeat loop also polls a host inbox (`GET /stream/hosts/<name>/inbox`,
+long-poll 25 s) for the two things that must reach a host outside a stream:
+a pairing PIN (§4) and an install (§2).
+
+### 4. The client side: GOTG ships Moonlight, the picker drives it
+
+- **Moonlight comes from the library**, as Sunshine does: a `stream-client`
+  flake output (nixpkgs' `moonlight-qt`) built to
+  `~/.local/state/gotg/stream-client` by `gotg stream client` (or on the first
+  "Stream from"), moved by `gotg update`. It runs with `XDG_CONFIG_HOME` under
+  `$GOTG_CONFIG_DIR/stream/moonlight`, so its pairing keys are GOTG's and a
+  person's own Moonlight (the Flatpak on a Deck) is never touched. On a Deck
+  it runs through the same foreign-GL path as the emulators
+  (`lib/foreign-gl.sh`), and must decode HEVC with VAAPI: **E5**. If E5 fails,
+  the fallback is driving the installed Flatpak
+  (`flatpak run com.moonlight_stream.Moonlight stream …`), with its own
+  pairing state.
+- **`gotg stream play <host> <platform>/<id> [variant] [--version v]`**:
+  check the host is live and runnable for the game, `gotg saves push` the
+  game's environment (refuse on a failed push: the host would play an older
+  save), post the request, then run
+  `moonlight stream <address:port> "GOTG game" --display-mode fullscreen
+  --resolution <this screen> --fps <this screen> --quit-after`, and wait. After
+  it, `gotg saves pull` the environment and print the request's last `state`.
+  Exit status tells the picker which line to show.
+- **Pairing from the picker, the service as go-between.** On "Stream from" to
+  a host this Moonlight has not paired, the client makes a 4-digit PIN, posts
+  it to the host's inbox (`POST /stream/hosts/<name>/pair {pin, client}`,
+  60 s, same user and grant), and runs `moonlight pair <address> --pin <pin>`.
+  The host's heartbeat loop reads the PIN and completes the pairing itself:
+  `gotg stream pair <pin>` on Sunshine (built), Wolf's
+  `/api/v1/pair/client` on the pod (built as `gotg-stream-host pair`). That
+  is also the plan's "pairing through GOTG" for the cluster; PINs never pass
+  through a log line. Whether nixpkgs' `moonlight-qt` takes `pair --pin`
+  non-interactively is checked in **E5**.
+- **The picker.** The game menu (`menu.py`) gains one row per runnable host
+  under **Play Game**: **Stream from desktop**, hidden for this machine itself
+  and for hosts that are `busy` or speak another `protocol` (shown greyed with
+  the reason instead, so a missing row is never a mystery). Choosing it does
+  **not** `exec`: unlike a local game nothing on this machine has to become
+  the game, and the picker has to come back. It suspends, runs `gotg stream
+  play` as a child, and resumes on its exit with the result on the chip.
+- **The Deck's controller while streaming.** Before Moonlight starts, the
+  picker lets go of every pad: it stops its danstick (so no clones exist for
+  Moonlight to see twice) and releases its hush grabs. Moonlight then reads
+  the pad as any app on the Deck does (through Steam Input in Game Mode) and
+  sends it to the host, where it is Sunshine's virtual pad and the *host's*
+  danstick seats it. On resume the picker starts danstick `--fresh` again.
+  The "Stream to…" row in the filters panel goes (card 6).
+
+### 5. Controllers and the overlay on the host
+
+One game, its own danstick and overlay: `gotg play` inside gamescope does
+exactly what a local launch does, nothing stream-specific.
+
+- The overlay draws through the killswitch's **gamescope** path
+  (`GAMESCOPE_EXTERNAL_OVERLAY`), as on a Deck in Game Mode. Whether that path
+  works for a gamescope *nested* in sway or in Wolf's compositor is **E2**; if
+  not, on sway it draws with layer-shell on `HEADLESS-1`, above gamescope.
+- #63's rule stays: a killswitch that cannot draw starts no rebind walk.
+- Cluster: `/dev/input` keeps its one writer (`gotg-stream-host nodes`) and
+  Xbox pads only. Personal host: Sunshine's pads are system-wide uinput
+  devices, so the session's danstick could also seat a pad lying by the
+  desktop, but only if someone holds a button on it, which is the living
+  room's rule. Not closed further now.
+
+### 6. Lifetime
+
+- **One session per personal host.** A second request while one streams, or
+  while GOTG plays a game locally on that desktop, is `refused: busy` and the
+  host's `busy` says what. The cluster pod keeps one per-game session per user
+  to start with (§2's matching).
+- **Game exits** → gamescope exits → `gotg stream game` exits; the app has
+  `auto-detach: false`, so Sunshine ends the stream, and Moonlight exits.
+  Saves were pushed by `gotg play` as always; the request goes to `ended`; on
+  the cluster the session token is revoked by the existing watcher.
+- **Stream closed** → Moonlight's `--quit-after` quits the app; Sunshine
+  SIGTERMs `gotg stream game`, which ends the game with its kill switch
+  (`SIGUSR1`, the overlay's Exit) and waits for its saves push.
+  A client that vanishes is caught by the `--end-after` watcher (built, #62),
+  which does the same. Wolf SIGKILLs the session's group, so on the cluster
+  the `setsid` watcher outside the group runs `gotg saves push` after the pid
+  is gone, besides revoking the token: the emulator's files are already on
+  the PVC.
+- **Afterwards**: the headless output is disabled, the null sink unloaded, the
+  sway focus untouched (it never moved).
+
+### 7. Saves
+
+The host plays, so the host's push is the truth for that session.
+
+| When | Client | Host |
+|---|---|---|
+| before | `gotg saves push <env>` (refuse the stream if it fails) | `gotg play` pulls at start, as always |
+| during | nothing; the game is not running here | the saves watcher pushes as always |
+| after | `gotg saves pull <env>` | `gotg play`'s push on exit, or the watcher's after a kill |
+
+A client that pulls before the host's last push landed gets the previous
+generation; the next `saves sync` (picker cadence) brings the newer one.
+Conflicts are the service's, as for any two machines.
+
+### 8. The desktop-with-a-picker stream
+
+**Decided (owner, 2026-12-18): kept, as the second mode.** Per-game is the
+default from a GOTG picker. "GOTG" (the picker on the host) is what a device
+without GOTG gets: a TV, a phone, any Moonlight-only device and the browser
+client on the website, which the owner wants streaming to work from as well.
+Every host therefore offers two apps, "GOTG game" and "GOTG", and neither
+change below may take "GOTG" away, even for a while.
+
+It moves onto the per-game session's display machinery. On a personal host
+the picker runs in gamescope on `HEADLESS-1` and execs the game there as it
+does at home, so it is never on the desktop's monitors either, and
+`--output`/focus juggling retires (card 7). On the cluster the pod keeps
+today's "GOTG" (picker in cage) while card 8 adds "GOTG game" beside it; card
+10 then moves the picker into gamescope, on the GPU, and only then does cage
+retire.
+
+### 9. Cluster
+
+The per-game Wolf app ("GOTG game") is `gotg-stream-host game`: claim the
+request, mint the session token (built), `gamescope -- gotg play <game>`. It
+has no picker, no cage, no
+`GOTG_OVERLAY_DISPLAY`, no `wlr-randr`, no software mesa. The GPU for the game
+is `docs/stream-gpu.md`'s list, run on node3: `/run/opengl-driver` from the
+CDI-mounted userspace, `vulkaninfo`/`eglinfo` on the 1080 Ti, gamescope nested
+in Wolf's compositor, Azahar under it, the overlay over it. The per-user pod
+stays as it is: input isolation, port slots, the shared store and library,
+the home on the PVC, and so does "GOTG", the picker app, beside it (§8).
+
+## What happens to today's code
+
+| Kept | Changed | Retired |
+|---|---|---|
+| registry, stream grant, session tokens, `/stream/sessions` | registry v1 → v2 (§3), new `/stream/requests` and host inbox | the picker's "Stream to…" panel row (`filters.py`, `streaming.py`'s row) |
+| `gotg stream host/pair/status/end/stop`, the units, NVENC detection, `/dev/uhid` | Sunshine's conf: `HEADLESS-1`, `audio_sink`, keyboard/mouse off; `apps.json`: "GOTG game" + "GOTG" (§8) | sway focus `prep`/`undo` and `--output` (card 7) |
+| the `--end-after` watcher and `gotg stream end` (#62) | `gotg stream run` makes the headless output | in the pod, once "GOTG" runs in gamescope (card 10): cage, `wlr-randr`, `xprop -spy`, `GOTG_OVERLAY_DISPLAY`, software mesa (#57-#60) |
+| `gotg-stream-host nodes`, Xbox override, #63's no-walk rule and `GOTG_REV` pin, nvrtc for NVENC | the Wolf app (§9) | `gotg_ui/glx.py`'s software-renderer fallback, if nothing else needs it |
+| the browser bridge and gate | the browser page asks for a game (card 11) | |
+
+## Experiments (owner's desktop, Deck and node3)
+
+Each answers one "not sure"; a follow-up card waits on the ones it names.
+
+- **E1. Sunshine captures a sway headless output with NVENC.** On the desktop:
+  `swaymsg create_output`, `swaymsg output HEADLESS-1 mode 1280x800@60Hz pos
+  20000 0`; set GOTG's `output_name = HEADLESS-1`; `gotg stream run`; run
+  `vkcube` on it; connect from the Deck. Pass: `vkcube` in Moonlight, DP-3
+  untouched, `nvidia-smi` shows one NVENC session. Then change the mode
+  between two connects: does Sunshine follow it, and does it start with the
+  output disabled until the app's `prep-cmd` enables it?
+- **E2. Nested gamescope and the overlay.** In that output: `gamescope -f -W
+  1280 -H 800 -- glxgears`, then a GOTG game under `gotg play`; the
+  killswitch logs `overlay up (gamescope, …)`, a join bar shows, L+R+Select
+  opens the menu. If not, the same with layer-shell on `HEADLESS-1`.
+- **E3. Sound only from the game.** Null sink `gotg-stream`, Sunshine
+  `audio_sink = gotg-stream.monitor`; play music on the desktop during a
+  stream. Pass: the Deck hears the game only, the desktop's speakers keep
+  playing, the default sink never changes.
+- **E4. KDE virtual output.** On the Deck's desktop mode (Plasma): can
+  Sunshine's portal capture be given a KWin virtual output rather than a
+  monitor? If not, KDE stays a non-host.
+- **E5. nixpkgs' moonlight-qt on the Deck.** Built through the library, in
+  Game Mode: `moonlight pair <host> --pin 1234` without a prompt, `moonlight
+  stream … --quit-after` fullscreen, HEVC decoded by VAAPI at 60 fps (its
+  stats overlay says the decoder), the pad through Steam Input.
+- **E6. node3's GPU for a game:** `docs/stream-gpu.md`, "What it needs", 1-5.
+
+## Follow-up cards, in the order they can land
+
+Each is shippable alone: it changes nothing a person sees until the next one
+uses it, or it ships behind the step before.
+
+0. **(Exists) Update: one machine's update offers it to my other machines.**
+   Its per-user record of which GOTG revision each machine runs, and the ask
+   to update, are what card 5 shows ("older GOTG") and offers. This design
+   adds no revision field of its own.
+1. **Stream: experiments E1-E5** (owner-run; the card writes the commands,
+   collects the verdicts into this doc). E6 stays with card 8.
+2. **Service: per-game requests and the host inbox.** `/stream/requests`
+   (+ claim, state), `/stream/hosts/<name>/inbox` and `/pair`, registry v2
+   (`platforms`, `games_hash`, `PUT …/games`, `protocol`, `busy`,
+   `?game=`). Owns `src/gotg/hosts.py`, `routes_stream*.py`, new
+   `stream_requests.py`. Tests: `tests/service`, `python-tests`, `ruff`. Ships
+   unused.
+3. **Personal host: the per-game session.** Needs 1 (E1-E3) and 2.
+   `gotg stream game` (claim, headless output, null sink, gamescope, `gotg
+   play`, end on exit/SIGTERM), "GOTG game" in `apps.json`, Sunshine conf
+   changes, v2 heartbeat with `platforms`/games/`busy`/`locked`, the inbox
+   loop doing pairing. Plus `gotg stream request <host> <game>` so it is
+   testable from a terminal and Moonlight's own list before any picker work.
+   Owns `cmd-stream.sh` (after the personal-host card merges). Tests:
+   `stream.bats`, `client-tests`, `shellcheck`; owner: stream Zelda from the
+   Deck's own Moonlight, `gotg qa <id>` in the session.
+4. **Client: Moonlight from the library and `gotg stream play`.** Needs 1
+   (E5) and 2. `stream-client` output, `gotg stream client`, `play` (saves
+   push/pull around it), pairing through the inbox, exit statuses. Tests:
+   bats with a stub moonlight; owner: on the Deck.
+5. **Picker: "Stream from <host>".** Needs 3 and 4. `menu.py` rows (with
+   greyed reasons; "older GOTG" from card 0's record), `streaming.py` reads v2
+   with `?game=`, suspend/resume around the child, danstick and hush let go
+   and come back. Tests: `tests/ui`, ruff, and `nix run .#controllers-cluster
+   -- -k stream` (it touches `danstick.py`/`hush.py`); owner: the whole flow
+   from the Deck, then `gotg qa` on the game in the host's session.
+6. **Picker: retire "Stream to…".** After 5. `filters.py`, the panel row,
+   its tests.
+7. **Personal host: the picker app on the headless output** (§8): "GOTG"
+   runs in gamescope on `HEADLESS-1`; `--output` and the focus
+   `prep`/`undo` retire. Needs 3. Owner: Moonlight from a TV or the browser
+   client picks and plays a game, and the desktop's monitors show nothing.
+8. **Cluster: the per-game Wolf app.** Needs 2 and E6 (run on node3 in this
+   card). `gotg-stream-host game` as a second Wolf app beside today's "GOTG",
+   gamescope with `/run/opengl-driver`, the watcher's saves push after Wolf's
+   SIGKILL. The picker app and its cage stay untouched. Owns `src/stream-host`
+   and `nix/` stream parts (after the stream-host card). Tests:
+   `checks.stream-host`; owner: stream an N64 and a 3DS game, `gotg qa`, and
+   "GOTG" still opens the picker.
+9. **Install, then stream.** After 3 and 5: the inbox's install request, its
+   progress on the picker's chip, "(installs first)" rows.
+10. **Cluster: the picker app on gamescope** (§8). Needs 8. "GOTG" becomes
+    gamescope + picker on the GPU; cage, `wlr-randr`, `xprop -spy`,
+    `GOTG_OVERLAY_DISPLAY` and the software mesa retire. Owner: the browser
+    client and Moonlight's "GOTG" on node3 pick and play a game.
+11. **Web: per-game from the website, as well.** The game page's "Stream
+    from", posting a request and starting "GOTG game" through the bridge. An
+    addition: the browser client keeps "GOTG" (the host picker) as it has it
+    today.
+12. **KDE as a host** (only if E4 passes).
+
+## What becomes of the cards in flight
+
+- **"Stream host: the first real session dies in two seconds…"** (src/stream-host,
+  #63 open): land #63 as it is; its no-walk rule and `GOTG_REV` pin are kept.
+  Its open items move: the game rendered in software, Azahar's abort and the
+  overlay menu not opening are not fixed in cage; they are card 8's, through
+  gamescope and E6. Firewall, port slots, pairing and the rollout steps stay
+  that card's until it closes. The picker-in-cage app stays as it is for
+  Moonlight-only devices and the browser until card 10; no new cage work.
+- **"Stream: a personal host that stays up without the picker running"**
+  (cmd-stream.sh, in Review): merge as it is; all of it is kept. Its open
+  items: the sound sink taken while connected is card 3 (E3); which monitor,
+  the picker on the owner's screen and focus juggling are card 3's headless
+  output and card 7; the lock screen is card 3's `locked`; a disconnected
+  client leaving a game running is done (#62).
+- **"Stream: browser play answers 502…"** (in progress): carry on unchanged.
+  The browser client streams "GOTG", the host picker, which §8 keeps on every
+  host; nothing in this design removes what it relies on. Per-game from the
+  website is an addition later (card 11).
+
+## Build, test and QA (for every card above)
+
+From `CLAUDE.md` and the board's `gotg-init`: a branch and a PR each; new
+files `git add`ed before any Nix build; builds one at a time with
+`--max-jobs 2 --cores 4`; `pytest tests/service tests/indexer tests/ui`,
+`checks.{python-tests,client-tests,ruff,shellcheck,rust}` and the stream
+checks each card touches green before Review. A sandbox has no GPU, uinput or
+token, so the controllers e2e runs as `controllers-cluster -k stream`, and
+everything with Sunshine, Moonlight, a GPU or a Deck is the owner's: the card
+lists the commands and the game ids, the owner runs them and `gotg qa`, and
+the verdict goes on the PR.

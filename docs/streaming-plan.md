@@ -1,5 +1,11 @@
 # Streaming a desktop (plan)
 
+> **Superseded in direction (2026-12-18):** GOTG now streams one game, picked
+> in the picker on the device you hold ("Stream from <machine>"). The design is
+> `docs/streaming-per-game.md`; it says which parts of this plan are kept,
+> changed or retired. The registry, grant and browser sections below still
+> describe what is built.
+
 Goal: a person opens Moonlight on a TV, phone or Deck, picks a GOTG host, and
 gets **their own** desktop with the picker on it. Games start from there the
 way they do in the living room. Status: plan plus a spike. Nothing below ships
