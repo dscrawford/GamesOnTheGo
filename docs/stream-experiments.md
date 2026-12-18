@@ -17,6 +17,15 @@ Versions read for what is claimed here: GOTG's nixpkgs pin `c59305ba`
 1.12 with wlroots 0.19. The desktop's sway is its own NixOS system's; a
 different minor version could behave differently on the sway points below.
 
+**Results so far.** E1-E3 were run on the owner's desktop on 2026-12-18 (sway
+on NixOS, RTX 3080 Ti, driver 620.85, GOTG's Sunshine 2026.914). The client
+was the Deck's Moonlight Flatpak, started over ssh in Game Mode, so its window
+was hidden: what the stream showed was read with `grim -o HEADLESS-1` on the
+desktop, and no pad or ear on the Deck was involved. E1 and E3 pass. E2 passes
+except its interactive half (a pad joining, the menu), which is pending a run
+with the owner. E4 and E5 have not been run. The verdicts are in each
+section's table, and what they change is in "What each verdict changes".
+
 ## What the sources already say
 
 Reading the code answered some questions before anything ran. These are
@@ -28,6 +37,10 @@ predictions, and the runs are there to confirm or overturn them.
    never goes back (`backend/headless/output.c`), so a sway session's first
    `create_output` gets `HEADLESS-2`. Every `unplug` + `create_output` after
    that gets a new number. Card 3 has to read the name back, not assume it.
+   **Overturned on the desktop (E1):** its sway's first `create_output` gave
+   `HEADLESS-1`, which Sunshine lists as "Headless output 2" (the counter
+   behind the description did count the fallback; the name did not). Reading
+   the name back still stands, since later outputs get new numbers.
 2. **Sunshine picks the wlr output again at every session, and quietly takes
    another one if the name is missing.** The capture thread lists outputs
    when a session starts (`video.cpp` `captureThread`: "rather than at boot").
@@ -37,17 +50,21 @@ predictions, and the runs are there to confirm or overturn them.
    session starts, **the stream shows a real monitor**. The output has to be
    enabled before the capture starts, and the log line
    `[wlgrab] Selected monitor [...]` shows which one was taken.
+   **Confirmed (E1):** at startup, with the output disabled, it probed DP-3;
+   at the session, after `prep-cmd` enabled it, it took "Headless output 2".
 3. **Sunshine sets the default sink whatever `audio_sink` says.** At the
    first session (`audio.cpp` `capture`) it switches the default sink to its own
    `sink-sunshine-stereo` when Moonlight's "Play audio on host" is off (the
    default), or to `audio_sink` when it is on. It switches back when the
    stream stops. It *records* from `audio_sink`'s monitor either way
-   (`linux/audio.cpp` `microphone`).
+   (`linux/audio.cpp` `microphone`). **Confirmed (E3):**
+   `Setting default sink to: [sink-sunshine-stereo]`, and back when it ended.
 4. **`audio_sink` is a sink's name: `gotg-stream`, not `gotg-stream.monitor`.**
    Sunshine looks the sink up by that name and takes its monitor
    (`get_monitor_name`). With `.monitor` the lookup finds nothing and the
    recording comes from no named source. §1 of the design says `.monitor`.
-   E3 uses the name.
+   E3 uses the name. **Confirmed (E3):** `Found default monitor by name:
+   gotg-stream.monitor`.
 5. **The killswitch's gamescope path would draw on the desk, not in the
    stream.** Inside gamescope it opens its window on *Steam's* display: the
    `DISPLAY` of a process named `steam`, else `:0` (`overlay.rs`
@@ -57,7 +74,9 @@ predictions, and the runs are there to confirm or overturn them.
    output, and sway then uses the focused one (`layer_shell.c`), which is
    also the owner's. Neither reaches `HEADLESS-n` today. E2 checks the
    gamescope path by pointing it at the nested display with a stand-in
-   `steam` process.
+   `steam` process. **Confirmed (E2c):** with no `steam` process the bar
+   opened on `:0` at DP-3's 2560x1440; with a stand-in carrying the nested
+   `DISPLAY` it opened at 1280x800 and showed in the stream.
 6. **Sunshine's portal capture asks only for monitors, but it also has a
    `kwin` capture.** `portalgrab.cpp` asks for `SOURCE_TYPE_MONITOR` and
    cannot ask KWin to create anything. `capture = kwin` (`kwingrab.cpp`,
@@ -96,7 +115,7 @@ NP=github:NixOS/nixpkgs/c59305bab2065cfecc4944690d9eedbb56f3a9fa
 GOTG_CONF=${XDG_CONFIG_HOME:-$HOME/.config}/gotg
 GOTG_STATE=${XDG_STATE_HOME:-$HOME/.local/state}/gotg
 GOTG=$GOTG_STATE/app/bin/gotg
-PATH=$EXP/jq/bin:$EXP/pulseaudio/bin:$PATH
+PATH=$EXP/jq-bin/bin:$EXP/pulseaudio/bin:$PATH
 HL=$(cat "$EXP/headless" 2>/dev/null || true)
 # What the person at the desk sees: outputs and workspaces, to diff before/after.
 snap() {
@@ -117,6 +136,7 @@ EOF
 . "$EXP/lib.sh"
 
 # Tools from the nixpkgs GOTG builds with, kept as roots under $EXP.
+# jq has two outputs, so its roots are jq-bin and jq-man, not jq.
 for p in jq pulseaudio vulkan-tools mesa-demos gamescope mangohud sound-theme-freedesktop; do
   nix build --max-jobs 2 --cores 4 "$NP#$p" -o "$EXP/$p" || echo "FAILED: $p"
 done
@@ -152,8 +172,9 @@ swaymsg "workspace gotg-exp output $HL"      # its workspace gets a name, not yo
 snap created; diff "$EXP/outputs.before" "$EXP/outputs.created"; diff "$EXP/workspaces.before" "$EXP/workspaces.created"
 ```
 
-Expected: one new name, `HEADLESS-2` if nothing has made one in this sway
-session (prediction 1). `outputs.created` should differ from `outputs.before`
+Expected: one new name. The desktop's sway gave `HEADLESS-1` (prediction 1
+said `HEADLESS-2`); a later `create_output` in the same session gets a new
+number. `outputs.created` should differ from `outputs.before`
 by exactly one line: that name with `"active":false`. The workspace diff
 should be empty. DP-1/2/3's lines should not change at all. If they do,
 something moved on the desk: write it in the table and run "Undo, desktop"
@@ -292,15 +313,15 @@ it for E2/E3, or run "Undo, desktop".
 
 | Item | Result | Notes / log lines |
 |---|---|---|
-| name `create_output` gave | | |
-| NVENC at startup with the output disabled | | |
-| captured HEADLESS, not a monitor | | |
-| desk untouched (outputs, workspaces, focus) | | |
-| one NVENC session (`nvidia-smi`) | | |
-| follows a new mode between connects | | |
-| mid-stream mode change (optional) | | |
-| disabled again after | | |
-| **E1** | | |
+| name `create_output` gave | `HEADLESS-1` | not `HEADLESS-2` (prediction 1 overturned); Sunshine calls it "Headless output 2". Born disabled at 20000,0: the outputs diff was that one line, the workspaces diff empty |
+| NVENC at startup with the output disabled | pass | probed DP-3: `Selected monitor [LG … (DP-3)]`; `Found H.264 encoder: h264_nvenc [nvenc]`, HEVC likewise |
+| captured HEADLESS, not a monitor | pass | `prep: client=steamdeck mode=1280x800@60Hz`, `[wlgrab] Selected monitor [Headless output 2]`, `Resolution: 1280x800`, offset 20000x0; `grim -o HEADLESS-1` shows the cube alone |
+| desk untouched (outputs, workspaces, focus) | pass | outputs diff only `HEADLESS-1` (active, 1280x800, x=20000); workspace `gotg-exp` on it; focus stayed on the owner's workspace |
+| one NVENC session (`nvidia-smi`) | pass | 1 encoder session at 60 fps while streaming (sunshine and vkcube on the GPU), 0 after |
+| follows a new mode between connects | pass | second connect at 1920x1080: `Resolution: 1920x1080`, the output's mode followed |
+| mid-stream mode change (optional) | pass | `output … mode 1024x768@60Hz`: `[wlgrab] Resolution: 1024x768` after a reinit; still 1 session at 60 fps, the client stayed connected |
+| disabled again after | pass | `active:false` after Quit, 0 sessions |
+| **E1** | **PASS** | Noise: vkcube loaded the owner's lsfg-vk Vulkan layer from the desktop's environment; a game session should start from a clean environment (card 3) |
 
 ---
 
@@ -324,8 +345,8 @@ Three apps, one Sunshine. The prep and undo are E1's.
 **Before E2c, quit Steam on the desktop.** Prediction 5: the killswitch
 opens its window on the display of a process named `steam`. With the real
 Steam running that is sway's Xwayland, and the bar would appear **as a window
-on your monitor**. E2c starts a stand-in `steam` process (a shell script of
-that name that only sleeps) carrying the nested gamescope's `DISPLAY`. That
+on your monitor**. E2c starts a stand-in `steam` process (a copy of the bash
+binary named `steam` that only sleeps) carrying the nested gamescope's `DISPLAY`. That
 shows whether the gamescope path works once it is given the right display,
 which is the fix this would call for. The run as-is, with the real
 Steam, is left out on purpose: the source already says where its window goes.
@@ -355,14 +376,17 @@ cat >"$EXP/e2c-inner.sh" <<'EOF'
 # Inside gamescope: its DISPLAY and wayland socket are this game's.
 . ~/gotg-exp/lib.sh
 echo "inner: DISPLAY=$DISPLAY GAMESCOPE_WAYLAND_DISPLAY=$GAMESCOPE_WAYLAND_DISPLAY"
-DISPLAY=$DISPLAY "$EXP/steam" &
+DISPLAY=$DISPLAY "$EXP/steam" -c 'while :; do sleep 3600; done' &
 decoy=$!
 GOTG_FULLSCREEN=1 "$GOTG" play usa.legend_of_zelda_majoras_mask
 rc=$?
 kill "$decoy"
 exit "$rc"
 EOF
-printf '#!/usr/bin/env bash\n# comm "steam": what gotg-killswitch looks for (overlay.rs steam_display)\nwhile :; do sleep 3600; done\n' >"$EXP/steam"
+# The stand-in must have comm "steam" (what overlay.rs steam_display looks
+# for). A script named steam has comm "bash", and coreutils' sleep is a
+# multi-call binary that exits when renamed; a copy of bash itself works.
+cp "$(readlink -f "$(command -v bash)")" "$EXP/steam"
 chmod +x "$EXP"/e2-app.sh "$EXP"/e2c-inner.sh "$EXP/steam"
 jq -n --arg app "$EXP/e2-app.sh" --arg prep "$EXP/e1-prep.sh" --arg undo "$EXP/e1-undo.sh" \
   '[["a","E2a gamescope"],["b","E2b mangoapp"],["c","E2c GOTG game"]] |
@@ -411,20 +435,21 @@ puts it on the focused one, which is the owner's (prediction 5). It needs the
 killswitch to bind the `wl_output` named `HEADLESS-n` in `get_layer_surface`
 before there is anything to test. Record it as "fallback not testable yet".
 
-Undo: Ctrl-C in S. Make sure the decoy is gone with `pkill -f "$EXP/steam"`.
+Undo: Ctrl-C in S. Make sure the decoy is gone with `pkill -x steam` (Steam
+itself is closed for E2c).
 Start Steam again if you want it.
 
 ### E2 verdict
 
 | Item | Result | Notes / log lines |
 |---|---|---|
-| E2a nested gamescope on HEADLESS, on the GPU | | |
-| E2b external-overlay slot in nested gamescope (mangoapp) | | |
-| E2c killswitch display (`inner` vs `overlay on`) | | |
-| E2c join bar in the stream | | |
-| E2c L+R+Select menu, B closes, Exit ends | | |
-| desk untouched in all three | | |
-| **E2** | | |
+| E2a nested gamescope on HEADLESS, on the GPU | pass | gears on `HEADLESS-1`, 60 FPS in gamescope's log, gamescope and glxgears in `nvidia-smi` |
+| E2b external-overlay slot in nested gamescope (mangoapp) | pass | MangoHud's panel over the gears in the grim capture. Harmless errors: `vkGetPhysicalDeviceFormatProperties2 returned zero modifiers for DRM format 0x38344241/0x38344258` |
+| E2c killswitch display (`inner` vs `overlay on`) | pass, with a working stand-in | The doc's first stand-ins failed: a script named `steam` has comm `bash`, a renamed coreutils `sleep` exits. With no `steam` process: `gamescope overlay on Steam's display :0`, `gamescope paints at 2560x1440`, `width=2560`: the owner's Xwayland at DP-3's size (prediction 5). With a copy of bash named `steam`: `inner: DISPLAY=:1`, `gamescope overlay on Steam's display :1`, `gamescope paints at 1280x800`, `overlay up (gamescope, opengl) width=1280 bar=68` |
+| E2c join bar in the stream | pass (seen in grim) | "No controllers connected / Hold a button on a controller to join", centred at the top over the game in `grim -o HEADLESS-1`. Not yet seen on the Deck |
+| E2c L+R+Select menu, B closes, Exit ends | **pending** | needs hands on the Deck: a pad joining, the menu, Exit. To run with the owner |
+| desk untouched in all three | pass | desk diff 0 in every run |
+| **E2** | **PASS, interactive half pending** | Side finding: Majora's Mask through `gotg play` in the session stopped at "No O2R files found. Generate one now?", though it has been played on this desktop before; something in the session's environment or state made it look uninstalled (card 3) |
 
 ---
 
@@ -519,13 +544,13 @@ Then run "Undo, desktop" to give GOTG's Sunshine back.
 
 | Item | Result | Notes / log lines |
 |---|---|---|
-| Deck hears the game sink only | | |
-| desk speakers during the stream, before the fix | | |
-| default sink moved by Sunshine (to what) | | |
-| fix: default put back, desk plays, stream unchanged | | |
-| default after the stream ends | | |
-| optional: host audio on | | |
-| **E3** | | |
+| Deck hears the game sink only | pass (from the source-outputs, nobody listened) | `config: audio_sink = gotg-stream`, `Found default monitor by name: gotg-stream.monitor`; sunshine's only source-output is `gotg-stream.monitor`, before and after the fix |
+| desk speakers during the stream, before the fix | silent (as predicted) | the desk's four Firefox streams moved onto `sink-sunshine-stereo`, which goes nowhere and is not in the stream |
+| default sink moved by Sunshine (to what) | yes: `sink-sunshine-stereo` | `Setting default sink to: [sink-sunshine-stereo]` (prediction 3) |
+| fix: default put back, desk plays, stream unchanged | pass | `pactl set-default-sink <before>` mid-stream: Firefox back on the analog sink, sunshine still recording `gotg-stream.monitor`, encoder session unaffected |
+| default after the stream ends | pass | `Setting default sink to: [alsa_output…analog-stereo]`, as before |
+| optional: host audio on | not run | |
+| **E3** | **PASS with the fix** | |
 
 ---
 
@@ -777,7 +802,28 @@ credentials in `~/.config/gotg/stream.json`) → Troubleshooting → Clients.
 
 ## What each verdict changes
 
-Written into `docs/streaming-per-game.md` once the runs come back:
+Written into `docs/streaming-per-game.md` once the runs come back. E1-E3 are
+there ("Experiments"); E4 and E5 wait for their runs.
+
+What the E1-E3 runs settled:
+
+- **E1 passed** → card 3 as designed: the output configured disabled and far
+  off before `create_output`, its name read back (`HEADLESS-1` on this sway),
+  enabled at the client's mode by `prep-cmd`, disabled by its undo. Card 3
+  also starts the game from a clean environment (the desktop's Vulkan layers,
+  such as lsfg-vk, leaked into the test app). Card 7 can rely on the same
+  output.
+- **E2 passed but for its interactive half** → card 3 runs games in nested
+  gamescope; the external-overlay slot composites nested, so no layer-shell
+  fallback is needed. The killswitch fix is real: outside a Steam session it
+  must take the nested gamescope's own `DISPLAY` (in its environment) instead
+  of a `steam` process's. Card 3 also looks at why Majora's Mask asked to
+  generate its O2R files in the session. A pad joining and the menu are
+  checked with the owner before card 3 ships an overlay.
+- **E3 passed with the fix** → card 3 sets `audio_sink = gotg-stream` and puts
+  the default sink back after the stream starts.
+
+As planned before the runs:
 
 - **E1 pass** → card 3 as designed, with the output's name read back (not
   `HEADLESS-1`), configured disabled before it is created, and enabled by
