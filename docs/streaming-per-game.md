@@ -58,7 +58,7 @@ the package and the nesting are known here.
 
 | Host | The session's display | How the encoder captures only it |
 |---|---|---|
-| **Personal, sway** (the owner's desktop) | a sway headless output, `HEADLESS-1`, made by `gotg stream run` when the unit starts and kept disabled between sessions; enabled and set to the client's mode (`SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS`) when a session starts. Positioned away from every real output so the pointer cannot reach it. gamescope opens fullscreen on it (`swaymsg '[pid=…] move to output HEADLESS-1, fullscreen enable'`, `no_focus` so the person at the desk keeps focus). | Sunshine `capture = wlr`, `output_name = HEADLESS-1`. The real monitors are never named. **E1.** |
+| **Personal, sway** (the owner's desktop) | a sway headless output, made by `gotg stream run` when the unit starts, configured disabled and far off *before* `create_output` so it is born that way, its name read back (`HEADLESS-1` on the desktop's sway, but later outputs get new numbers), and kept disabled between sessions; enabled and set to the client's mode (`SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS`) when a session starts. Positioned away from every real output so the pointer cannot reach it. gamescope opens fullscreen on it (`swaymsg '[pid=…] move to output HEADLESS-1, fullscreen enable'`, `no_focus` so the person at the desk keeps focus). | Sunshine `capture = wlr`, `output_name` = that name. The real monitors are never named. **E1 passed:** Sunshine takes the output at each session, follows the client's mode between connects and mid-stream, and uses one NVENC session. If the output is missing or still disabled when the session starts, Sunshine quietly takes monitor 0, so `prep-cmd` enables it first. |
 | **Personal, KDE Plasma** | KWin can make a virtual output for a screencast (what krdp uses), but whether Sunshine's `portal` capture can ask for one is not known. | **E4.** Until it passes, a KDE host does not offer per-game streaming (it advertises no platforms, see §3). |
 | **Personal, gamescope session** (Deck in Game Mode as a host) | gamescope-session has one output, the Deck's own screen. There is no second display to put a game on. | Not a host. A Deck is the device in your hands. |
 | **Cluster, Wolf pod** | Wolf's own compositor, one per session, already headless and per client. The Wolf app is gamescope, nested in it (`docs/stream-gpu.md`, "The three shapes"). | Wolf encodes its compositor's dmabufs; that compositor holds only this session. |
@@ -79,11 +79,13 @@ Not chosen:
 
 **Sound.** The game plays into a sink of its own, not the desktop's default:
 `gotg stream game` loads a null sink (`gotg-stream`), starts the game with
-`PULSE_SINK=gotg-stream`, and Sunshine's `audio_sink` names that sink's
-monitor. The desktop's speakers are left alone and the desktop's own sounds
-stay out of the stream. Whether Sunshine on Linux still makes its own sink
-the default with `audio_sink` set is **E3**; if it does, `gotg stream game`
-puts the default back after the stream starts.
+`PULSE_SINK=gotg-stream`, and Sunshine's `audio_sink = gotg-stream` names
+that sink (not its `.monitor`: Sunshine finds the monitor itself). The
+desktop's own sounds stay out of the stream. **E3 passed with the fix:**
+Sunshine records only `gotg-stream.monitor`, but at the stream's start it
+makes its own `sink-sunshine-stereo` the default anyway, which silences the
+desk. So `gotg stream game` puts the default back after the stream starts;
+Sunshine restores it again when the stream ends.
 
 **Keyboard and mouse off.** Sunshine's virtual keyboard and mouse are devices
 of the desktop: typed keys reach whatever has focus on the person's screen.
@@ -271,8 +273,13 @@ exactly what a local launch does, nothing stream-specific.
 
 - The overlay draws through the killswitch's **gamescope** path
   (`GAMESCOPE_EXTERNAL_OVERLAY`), as on a Deck in Game Mode. Whether that path
-  works for a gamescope *nested* in sway or in Wolf's compositor is **E2**; if
-  not, on sway it draws with layer-shell on `HEADLESS-1`, above gamescope.
+  works for a gamescope *nested* in sway or in Wolf's compositor is **E2**.
+  On sway it does (E2): the external-overlay slot composites nested, and the
+  join bar showed in the stream. But outside a Steam session the killswitch
+  looks for a `steam` process's `DISPLAY`, finds none and opens on `:0`, the
+  desk's Xwayland. It must take the nested gamescope's own `DISPLAY`, which
+  is in its environment (a killswitch change, card 3). A pad joining, the
+  menu and Exit are checked in card 5's owner test. Wolf's nesting is card 8's.
 - #63's rule stays: a killswitch that cannot draw starts no rebind walk.
 - Cluster: `/dev/input` keeps its one writer (`gotg-stream-host nodes`) and
   Xbox pads only. Personal host: Sunshine's pads are system-wide uinput
@@ -358,7 +365,15 @@ the home on the PVC, and so does "GOTG", the picker app, beside it (§8).
 
 Each answers one "not sure"; a follow-up card waits on the ones it names.
 
-- **E1. Sunshine captures a sway headless output with NVENC.** On the desktop:
+The runs are in `docs/stream-experiments.md`: scripts, pass/fail and each
+verdict table. E1-E3 ran on the desktop on 2026-12-18; E4 and E5 are not run
+yet.
+
+- **E1. Sunshine captures a sway headless output with NVENC.** **PASS.**
+  The output was `HEADLESS-1` (not `HEADLESS-2` as read from sway's source),
+  born disabled, enabled by `prep-cmd`; Sunshine captured it alone, followed
+  1920x1080 on the next connect and 1024x768 mid-stream, with one NVENC
+  session, and the desk did not move. Planned run: On the desktop:
   `swaymsg create_output`, `swaymsg output HEADLESS-1 mode 1280x800@60Hz pos
   20000 0`; set GOTG's `output_name = HEADLESS-1`; `gotg stream run`; run
   `vkcube` on it; connect from the Deck. Pass: `vkcube` in Moonlight, DP-3
@@ -369,8 +384,17 @@ Each answers one "not sure"; a follow-up card waits on the ones it names.
   1280 -H 800 -- glxgears`, then a GOTG game under `gotg play`; the
   killswitch logs `overlay up (gamescope, …)`, a join bar shows, L+R+Select
   opens the menu. If not, the same with layer-shell on `HEADLESS-1`.
-- **E3. Sound only from the game.** Null sink `gotg-stream`, Sunshine
-  `audio_sink = gotg-stream.monitor`; play music on the desktop during a
+  **PASS; interactive half deferred to card 5.** Nested gamescope on the GPU, MangoHud's
+  overlay composited nested, and the killswitch's join bar in the stream once
+  a stand-in `steam` carried the nested `DISPLAY`; without it the bar opened
+  on the desk's `:0`. A pad joining, the menu and Exit are checked in card 5's
+  owner test, through the picker, not as a hand-made Moonlight app.
+- **E3. Sound only from the game.** **PASS with the fix.** The stream
+  records only `gotg-stream.monitor`; Sunshine moved the default sink to
+  `sink-sunshine-stereo` (the desk went silent) until it was put back by
+  hand mid-stream, with the stream unaffected. Planned run: null sink
+  `gotg-stream`, Sunshine `audio_sink = gotg-stream` (`.monitor` finds
+  nothing); play music on the desktop during a
   stream. Pass: the Deck hears the game only, the desktop's speakers keep
   playing, the default sink never changes.
 - **E4. KDE virtual output.** On the Deck's desktop mode (Plasma): can
@@ -392,7 +416,9 @@ uses it, or it ships behind the step before.
    to update, are what card 5 shows ("older GOTG") and offers. This design
    adds no revision field of its own.
 1. **Stream: experiments E1-E5** (owner-run; the card writes the commands,
-   collects the verdicts into this doc). E6 stays with card 8.
+   collects the verdicts into this doc). E6 stays with card 8. E1-E3 done
+   (E2's pad, menu and Exit deferred to card 5). E5 is on the critical path
+   (card 4 waits on it); E4 only matters to card 12.
 2. **Service: per-game requests and the host inbox.** `/stream/requests`
    (+ claim, state), `/stream/hosts/<name>/inbox` and `/pair`, registry v2
    (`platforms`, `games_hash`, `PUT …/games`, `protocol`, `busy`,
@@ -405,6 +431,13 @@ uses it, or it ships behind the step before.
    changes, v2 heartbeat with `platforms`/games/`busy`/`locked`, the inbox
    loop doing pairing. Plus `gotg stream request <host> <game>` so it is
    testable from a terminal and Moonlight's own list before any picker work.
+   From E1-E3: read the output's name back after `create_output`; set
+   `audio_sink = gotg-stream` and put the default sink back after the stream
+   starts; start the game from a clean environment (the desktop's Vulkan
+   layers, lsfg-vk, reached the test app); have the killswitch take the
+   nested gamescope's `DISPLAY` outside a Steam session; find why Majora's
+   Mask asked to generate its O2R files in the session although it is
+   installed.
    Owns `cmd-stream.sh` (after the personal-host card merges). Tests:
    `stream.bats`, `client-tests`, `shellcheck`; owner: stream Zelda from the
    Deck's own Moonlight, `gotg qa <id>` in the session.
@@ -417,12 +450,16 @@ uses it, or it ships behind the step before.
    with `?game=`, suspend/resume around the child, danstick and hush let go
    and come back. Tests: `tests/ui`, ruff, and `nix run .#controllers-cluster
    -- -k stream` (it touches `danstick.py`/`hush.py`); owner: the whole flow
-   from the Deck, then `gotg qa` on the game in the host's session.
+   from the Deck, then `gotg qa` on the game in the host's session. The
+   owner test also closes E2c's interactive half: in the streamed game a pad
+   held to join brings the join bar down, L1 + R1 + Select opens the menu
+   with the game's pad drawn, B closes it, and the menu's Exit ends the game
+   and the stream.
 6. **Picker: retire "Stream to…".** After 5. `filters.py`, the panel row,
    its tests.
 7. **Personal host: the picker app on the headless output** (§8): "GOTG"
-   runs in gamescope on `HEADLESS-1`; `--output` and the focus
-   `prep`/`undo` retire. Needs 3. Owner: Moonlight from a TV or the browser
+   runs in gamescope on the headless output; `--output` and the focus
+   `prep`/`undo` retire. Needs 3. E1's pass covers its capture. Owner: Moonlight from a TV or the browser
    client picks and plays a game, and the desktop's monitors show nothing.
 8. **Cluster: the per-game Wolf app.** Needs 2 and E6 (run on node3 in this
    card). `gotg-stream-host game` as a second Wolf app beside today's "GOTG",
