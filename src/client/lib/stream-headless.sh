@@ -5,6 +5,14 @@
 stream_headless_file() { printf '%s' "$GOTG_STATE_DIR/stream-headless"; }
 # The sunshine.conf the running backend started with: what it captures.
 stream_running_conf() { printf '%s' "$GOTG_STATE_DIR/stream-running-conf"; }
+# The running backend's conf, else the one it will start with.
+stream_live_conf() {
+  if [[ -f "$(stream_running_conf)" ]]; then
+    stream_running_conf
+  else
+    printf '%s/sunshine.conf' "$(stream_sunshine_dir)"
+  fi
+}
 # What `host` set when the running backend started, to tell a change by.
 stream_running_settings() { printf '%s' "$GOTG_STATE_DIR/stream-running-settings"; }
 stream_settings_hash() { cat "$(stream_file)" "$(stream_local_file)" 2>/dev/null | sha256sum | cut -d' ' -f1; }
@@ -97,8 +105,7 @@ stream_refuse() {
 stream_screen_ready() {
   local swaymsg conf name host hl w h r state
   swaymsg="$(stream_swaymsg)"
-  conf="$(stream_running_conf)"
-  [[ -f "$conf" ]] || conf="$(stream_sunshine_dir)/sunshine.conf"
+  conf="$(stream_live_conf)"
   [[ "$(sed -n 's/^capture = //p' "$conf" 2>/dev/null)" == wlr && -n "$swaymsg" ]] || return 0
   name="$(sed -n 's/^output_name = //p' "$conf" | first_line)"
   host="$(jq -r .name "$(stream_file)" 2>/dev/null || echo "this host")"

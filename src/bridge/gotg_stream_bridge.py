@@ -53,6 +53,9 @@ SDP_TYPES = {"POST": "application/sdp", "DELETE": ""}
 # A POST waits for Sunshine to start the app; the bridge answers once it has.
 BRIDGE_TIMEOUT = 25
 ASK_TIMEOUT = 5
+# A refusal the host's prep wrote this long before the launch failed is this
+# launch's (`gotg stream prep`, stream-refusal.json).
+REFUSAL_FRESH = 2
 # Cloudflare, in front of the service, turns Python's own user agent away (error 1010).
 USER_AGENT = "gotg-stream-bridge"
 
@@ -66,6 +69,24 @@ def config_dir() -> Path:
 def state_dir() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
     return Path(os.environ.get("GOTG_BRIDGE_STATE", Path(base) / "gotg" / "bridge"))
+
+
+def refusal_file() -> Path:
+    return Path(os.environ.get("GOTG_STREAM_REFUSAL") or state_dir().parent / "stream-refusal.json")
+
+
+def host_refusal(since: float) -> str:
+    """Why the host refused the session asked for at `since`, or ""."""
+    try:
+        said = json.loads(refusal_file().read_text())
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(said, dict) or not isinstance(said.get("reason"), str):
+        return ""
+    at = said.get("at")
+    if not isinstance(at, (int, float)) or at < since - REFUSAL_FRESH:
+        return ""
+    return " ".join(said["reason"].split())[:200]
 
 
 def read_api(path: Path) -> tuple[str, str]:
@@ -249,6 +270,7 @@ class Gate(BaseHTTPRequestHandler):
             attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
             sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))
             body = with_session_attrs(sdp, attrs).encode()
+        started = time.time()
         status, payload, answer = self.bridge.call(
             self.command,
             "/host/stream" + path,
@@ -256,6 +278,11 @@ class Gate(BaseHTTPRequestHandler):
             headers,
             timeout=BRIDGE_TIMEOUT,
         )
+        # Sunshine fails a launch its prep refused, and the bridge says only 500.
+        refused = host_refusal(started) if self.command == "POST" and status >= 400 else ""
+        if refused:
+            self._plain(409, refused)
+            return
         self.send_response(status)
         location = answer.get("Location", "") if answer else ""
         if status == 201 and location:

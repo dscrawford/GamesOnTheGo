@@ -525,6 +525,40 @@ def test_a_host_with_an_address_offers_browsers_that_one_alone():
     assert "nat_1to1" not in bridge.bridge_config(bridge.UDP_PORTS)["webrtc"]
 
 
+class RefusingBridge(FakeBridge):
+    """Sunshine failed the launch: moonlight-web-stream says 500 and nothing more."""
+
+    def do_POST(self):  # noqa: N802
+        self._record()
+        self._answer(500, b"", "text/plain")
+
+
+@pytest.mark.parametrize(("ago", "said"), [(0, "desk cannot stream: its screen DP-3 is off"), (600, None)])
+def test_a_launch_the_host_refused_is_answered_with_its_sentence(tmp_path, people, monkeypatch, ago, said):
+    refusal = tmp_path / "stream-refusal.json"
+    at = int(bridge.time.time()) - ago
+    refusal.write_text(json.dumps({"at": at, "reason": "desk cannot stream: its screen DP-3 is off"}))
+    monkeypatch.setenv("GOTG_STREAM_REFUSAL", str(refusal))
+    tokens, minted = people
+    hosts = HostStore(db=tmp_path / "hosts.db")
+    config = Config(token="client-token")
+    with serve(config, hosts=hosts, token_store=tokens) as svc, serve_stub(RefusingBridge) as fake:
+        gate = make_gate(svc.url, minted["alice-pc"], "desk", fake.port)
+        register(svc, minted["alice-pc"], gate=gate.server_port)
+        try:
+            status, _, body = offer(svc, minted["alice-deck"])
+        finally:
+            gate.shutdown()
+            gate.server_close()
+    assert status != 201
+    reason = json.loads(body).get("error", "")
+    if said:
+        assert reason == said
+    else:
+        # One from an earlier launch is not this one's.
+        assert "cannot stream" not in reason
+
+
 def test_a_bridge_that_is_down_is_said_by_the_gate():
     status, body, _ = bridge.Bridge(free_port()).call("GET", "/hosts")
     assert status == 503 and b"moonlight-web-stream is not answering" in body
