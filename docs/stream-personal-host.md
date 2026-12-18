@@ -14,7 +14,7 @@ GOTG #39's last comment.
 gotg stream host [--output <name>] [--name <n>] [--port <p>] [--keep-awake]
                  [--end-after <seconds>|never]
 gotg stream pair <pin> [--client <name>]   # after Moonlight shows a PIN
-gotg stream status                          # one screen: backend, encoder, screen, clients, app, registry
+gotg stream status                          # one screen: backend, encoder, screen, clients, app, bridge, registry
 gotg stream end                             # end the running session here: game stopped, saves pushed
 gotg stream stop                            # undoes all of it
 ```
@@ -127,6 +127,30 @@ asks the local Sunshine `GET /api/pin` for pending requests, and with one
 (or the `--client` named) posts `{pairing_id, pin, name}` with GOTG's
 credentials, over HTTPS pinned to GOTG's own cert. No pending request, or
 two without `--client`, is said plainly.
+
+**Browsers.** With Sunshine, `host` also builds the library's
+`gotg-stream-bridge` to `~/.local/state/gotg/stream-bridge` (moved by
+`gotg update` like the backend's root) and writes
+`gotg-stream-bridge.service`, bound to the backend and wanted by it. The
+gate is TCP 48100; WebRTC uses UDP 48110-48119. A bridge unit made by hand
+at the same path is overwritten, and its pairing (`~/.local/state/gotg/bridge`)
+is kept.
+
+`host` then pairs the bridge with GOTG's Sunshine when `gotg-stream-bridge
+paired` says it is not: it runs `gotg-stream-bridge pair --json`, which
+prints the PIN as a flushed JSON line (`python -I` ignores
+`PYTHONUNBUFFERED`, and a buffered PIN never arrives), and posts it to the
+one pairing in `GET /api/pin` that was not waiting before, as `GOTG browser`.
+A Moonlight client waiting beside it is left alone. A second `host` finds
+the bridge paired and does nothing. A `pair` killed while it waits leaves
+Sunshine holding that session (409), and every later PIN is "incorrect"
+until Sunshine restarts. So a failed pairing restarts the backend, the bridge
+and the heartbeat and tries once more, but only when no client is connected
+and no session runs. Otherwise `host` says to run it again once the stream
+ends. `status` has `bridge`, `browser` (paired or not) and `reach` (the
+service's `GET /stream/play/<name>/reach`). When the service cannot reach the
+gate, `reach` names the ports a firewall must let in. A Wolf host gets no
+bridge from `host`.
 
 **Leftovers.** The GOTG app's `undo` is `gotg stream undo`: it runs
 `gotg-stream-session --sweep`, which removes session directories whose pid is

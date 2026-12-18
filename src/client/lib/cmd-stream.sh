@@ -12,12 +12,14 @@ usage: gotg stream <command>
        [--keep-awake] [--end-after <seconds>|never]
                               make this machine one: build the backend from the
                               library, give it GOTG's app, and run it and the
-                              heartbeat with the desktop session from now on;
+                              heartbeat with the desktop session from now on,
+                              and Sunshine's browser bridge, paired by itself;
                               a session nobody watches ends after --end-after
                               (default 30 s; 0 at once, never to keep it)
   pair <pin> [--client <name>]
                               pair the Moonlight client showing that PIN
-  status                      backend, encoder, screen, paired clients, the app, registry
+  status                      backend, encoder, screen, paired clients, the app, the browser
+                              bridge and whether the service reaches it, registry
   end                         end the running session: its game stopped and saves pushed
   stop                        undo `host`: units, GOTG's Sunshine, the registry entry
   beat [--loop]               post this host once (or every 60 s); what the unit runs
@@ -251,6 +253,11 @@ stream_host() {
   stream_systemctl enable --now gotg-stream-backend.service gotg-stream-heartbeat.service
   stream_switch_backend "$running"
   stream_session_target_hint
+  if [[ "$backend" == sunshine ]]; then
+    stream_bridge_setup
+  else
+    log "browsers play a Wolf host through its own bridge (docs/stream-host.md); none is set up here"
+  fi
   success "$name is streaming with $backend at $address:$port"
   if [[ "$backend" == sunshine ]]; then
     log "pair a client: choose $name in Moonlight, then run: gotg stream pair <the PIN it shows>"
@@ -387,6 +394,7 @@ stream_update_root() {
   [[ "$attr" == stream-backend || "$attr" == stream-backend-nvidia ]] || return 0
   "$(nix_bin)" build "$library#$attr" -o "$(stream_root)" --max-jobs 2 --cores 4 >&2 || return 1
   log "$attr: up to date (the running host picks it up at the next login)"
+  stream_bridge_update_root "$library"
 }
 
 # Sunshine's capture for the desktop this runs in: wlr only on wlroots, and
@@ -722,6 +730,7 @@ stream_status() {
     if [[ -w "${GOTG_UHID:-/dev/uhid}" ]]; then uhid=writable; else uhid="not writable: pads arrive as Xbox pads (docs/stream-personal-host.md)"; fi
     printf '%-10s %s\n' uhid "$uhid"
     printf '%-10s %s\n' app "$(stream_session_line)"
+    stream_bridge_status "$name"
   fi
   registry="$(stream_registry_line "$name")"
   printf '%-10s %s\n' registry "$registry"
@@ -755,6 +764,7 @@ stream_registry_line() {
 
 stream_stop() {
   [[ $# -eq 0 ]] || die "usage: gotg stream stop"
+  stream_bridge_stop
   stream_systemctl disable --now "${STREAM_UNITS[@]}" || true
   # Drop-ins too: the hand-made host needed one to reach the graphical session.
   rm -rf "$(stream_units_dir)"/gotg-stream-{backend,heartbeat}.service{,.d}
