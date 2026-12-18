@@ -91,8 +91,6 @@ gpu() {
     lib="$driver/lib"
     gpu_tree "$root" "$driver"
     gpu_env LD_LIBRARY_PATH "$lib"
-    gpu_env __EGL_VENDOR_LIBRARY_DIRS "$driver/share/glvnd/egl_vendor.d"
-    gpu_env GBM_BACKENDS_PATH "$lib/gbm"
     log "$driver: the NVIDIA userspace at $root"
   fi
   icd="$(find "$driver/share/vulkan/icd.d" -name 'nvidia_icd*.json' 2>/dev/null | sort | head -1)" || icd=""
@@ -104,17 +102,46 @@ gpu() {
     gpu_env VK_ICD_FILENAMES "$icd"
   fi
   log "Vulkan ICD: $icd"
-  # A Wayland client of gamescope's (an SDL game) needs EGL's Wayland platform.
-  if ! has_file "$driver/share/egl/egl_external_platform.d" "*nvidia_wayland*.json"; then
-    mkdir -p "$own/egl_external_platform.d"
-    if [[ -e "$lib/libnvidia-egl-wayland.so.1" ]]; then
-      icd_json "$lib/libnvidia-egl-wayland.so.1"
-    else
-      icd_json "$EGL_PLATFORMS/lib/libnvidia-egl-wayland.so.1"
-    fi >"$own/egl_external_platform.d/10_nvidia_wayland.json"
-    gpu_env __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS "$own/egl_external_platform.d"
-    log "EGL Wayland platform: $own/egl_external_platform.d"
+  gpu_gbm "$driver" "$own"
+  gpu_drm
+}
+
+# Xwayland's glamor, and so GLX for an X11 game (Azahar), is EGL on GBM: NVIDIA's
+# GBM backend, and EGL's GBM platform beside its Wayland one. Whatever the tree
+# lacks is added here; the env names the tree's dirs too, as it replaces them.
+gpu_gbm() {
+  local driver="$1" own="$2" lib="$1/lib" platforms="$1/share/egl/egl_external_platform.d" added="" name file so
+  if [[ -e "$lib/gbm/nvidia-drm_gbm.so" ]]; then
+    gpu_env GBM_BACKENDS_PATH "$lib/gbm"
+  else
+    mkdir -p "$own/gbm"
+    ln -sfn "$lib/libnvidia-allocator.so.1" "$own/gbm/nvidia-drm_gbm.so"
+    gpu_env GBM_BACKENDS_PATH "$own/gbm"
+    log "GBM backend: $own/gbm"
   fi
+  gpu_env __EGL_VENDOR_LIBRARY_DIRS "$driver/share/glvnd/egl_vendor.d"
+  for name in wayland gbm; do
+    has_file "$platforms" "*nvidia_$name*.json" && continue
+    so="libnvidia-egl-$name.so.1"
+    if [[ -e "$lib/$so" ]]; then so="$lib/$so"; else so="$EGL_PLATFORMS/lib/$so"; fi
+    file="$own/egl_external_platform.d/$([[ $name == wayland ]] && echo 10 || echo 15)_nvidia_$name.json"
+    mkdir -p "${file%/*}"
+    icd_json "$so" >"$file"
+    added+=" $name"
+  done
+  if [[ -n "$added" ]]; then
+    gpu_env __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS "$own/egl_external_platform.d:$platforms"
+    log "EGL platforms added:$added ($own/egl_external_platform.d)"
+  fi
+}
+
+# GBM opens a DRM render node, which NVIDIA serves only with nvidia_drm's modeset on.
+gpu_drm() {
+  local nodes modeset
+  nodes="$(find "${GOTG_STREAM_DEV:-/dev}/dri" -name 'renderD*' 2>/dev/null | sort | paste -sd' ')" || nodes=""
+  modeset="$(cat "${GOTG_STREAM_SYS:-/sys}/module/nvidia_drm/parameters/modeset" 2>/dev/null)" || modeset="unset (nvidia_drm not loaded)"
+  log "DRM: render nodes ${nodes:-none}; nvidia_drm modeset=$modeset"
+  [[ -n "$nodes" && "$modeset" == Y ]] || log "GBM needs a render node and nvidia_drm modeset=Y: Xwayland will have no glamor, so no GLX"
 }
 
 gpu_usable() {

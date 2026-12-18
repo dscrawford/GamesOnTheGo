@@ -19,6 +19,7 @@
   gnused,
   jq,
   mesa,
+  mesa-demos,
   nix,
   python3,
   util-linux,
@@ -40,6 +41,7 @@ writeShellApplication {
     gnugrep
     gnused
     jq
+    mesa-demos
     nix
     util-linux
     stream-session

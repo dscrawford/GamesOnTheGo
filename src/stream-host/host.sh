@@ -359,6 +359,7 @@ game_play() {
   fi
   game_started "$root" "$notice" &
   gpu_witness &
+  glx_check &
   gotg play "${args[@]}" || status=$?
   printf '%s\n' "$status" >"$GOTG_STREAM_GAME_STATUS"
   local helpers
@@ -384,7 +385,7 @@ game_started() {
 # Proof of where each of the session's programs draws, once each: the GL or
 # Vulkan driver it has mapped, NVIDIA's or mesa's software one.
 gpu_witness() {
-  local proc="${GOTG_STREAM_PROC:-/proc}" sid seen=" " pid stat comm maps i
+  local proc="${GOTG_STREAM_PROC:-/proc}" sid seen=" " pid stat comm maps verdict i
   sid="$(session_id "$proc/${GOTG_STREAM_WITNESS_SELF:-$$}/stat")" || return 0
   for ((i = 0; i < ${GOTG_STREAM_WITNESS_ROUNDS:-24}; i++)); do
     sleep "${GOTG_STREAM_WITNESS_EVERY:-5}"
@@ -392,21 +393,42 @@ gpu_witness() {
       pid="${stat%/stat}"
       [[ "$(session_id "$stat" 2>/dev/null)" == "$sid" ]] || continue
       comm="$(cat "$pid/comm" 2>/dev/null)" || continue
-      [[ "$seen" != *" $comm "* ]] || continue
       maps="$(grep -oE 'lib(nvidia-glcore|nvidia-eglcore|GLX_nvidia|EGL_nvidia|gallium|vulkan_lvp)[^/ ]*|swrast_dri' \
         "$pid/maps" 2>/dev/null | sort -u | paste -sd' ')" || maps=""
       [[ -n "$maps" ]] || continue
-      seen+="$comm "
+      # Mapped is not drawing: a context opens the GPU's device.
       case "$maps" in
-        *nvidia*) log "GPU: $comm (pid ${pid##*/}) draws on NVIDIA ($maps)" ;;
-        *) log "GPU: $comm (pid ${pid##*/}) draws in software ($maps)" ;;
+        *nvidia*)
+          if [[ -n "$(find "$pid/fd" -lname '/dev/nvidia[0-9]*' 2>/dev/null | head -1)" ]]; then
+            verdict="has NVIDIA's GL and the GPU open"
+          else
+            verdict="has NVIDIA's GL loaded but no GPU open, so no context"
+          fi
+          ;;
+        *) verdict="draws in software" ;;
       esac
+      [[ "$seen" != *" $comm:$verdict "* ]] || continue
+      seen+="$comm:$verdict "
+      log "GPU: $comm (pid ${pid##*/}) $verdict ($maps)"
     done
   done
 }
 
 # Field 6 of stat, counted after the ")" that ends a comm with spaces in it.
 session_id() { local s; s="$(cat "$1")" && s="${s##*) }" && read -r _ _ _ s _ <<<"$s" && printf '%s' "$s"; }
+
+# The verdict an X11 game gets: GLX on gamescope's Xwayland, or none (no glamor).
+glx_check() {
+  local out
+  sleep "${GOTG_STREAM_GLX_AFTER:-3}"
+  if [[ -z "${DISPLAY:-}" ]]; then
+    log "GLX: no X display in this session"
+  elif out="$(timeout 20 glxinfo -B 2>&1)"; then
+    log "GLX on $DISPLAY: $(sed -n 's/^OpenGL renderer string: //p' <<<"$out" | head -1)"
+  else
+    log "GLX on $DISPLAY: none ($(grep -m1 -iE 'missing|error|unable|failed' <<<"$out" || echo "glxinfo failed"))"
+  fi
+}
 
 # Wolf SIGKILLs the group when the stream closes, so gotg play never pushed:
 # the saves are on the PVC, pushed here before the token is revoked.
