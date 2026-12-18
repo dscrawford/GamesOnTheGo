@@ -18,7 +18,7 @@ pure: "display-free — covered in tests/ui without a screen" {
   art: "art.py\nArtStore: images + .miss sidecars\nid fence, atomic writes"
   fetch: "fetch.py\nLoader: 2 threads, page-only\nportrait first, then wide"
   prepare: "prepare.py\nis_ready (wants the word 'ready')\nPreparer: streamed install, group kill"
-  launch: "launch.py\ncommand_for(game, verb) · execvp"
+  launch: "launch.py\ncommand_for(game, verb) · play_and_wait"
 
   browser -> catalog: "filters"
   browser -> grid: "owns cursor"
@@ -32,7 +32,7 @@ display.app -> pure.browser: "every input"
 display.app -> pure.menu: "A on a tile"
 display.app -> pure.fetch: "art for visible page"
 display.app -> pure.prepare: "menu verb picked:\nready? else loader"
-display.main -> pure.launch: "exec gotg <verb>\n(process replaced)"
+display.main -> pure.launch: "spawn gotg <verb>, wait\nback → grid, exit → quit\n(--play still execs)"
 
 pure.prepare -> client: "gotg complete ready\ngotg install" { style.stroke-dash: 4 }
 pure.launch -> client: { style.stroke-dash: 4 }

@@ -390,7 +390,7 @@ def test_a_controller_can_still_join_after_the_picker_has_left_for_a_game(daemon
         picker.run(1.0)
         first.hold(BTN_SOUTH, PAIR)
         assert picker.until(lambda p: p.seated(1))
-        picker.close()          # the picker execs into the game
+        picker.close()          # the picker's grid gives way to the game
         daemon.close()          # and nothing else is on the socket
         time.sleep(0.5)
 

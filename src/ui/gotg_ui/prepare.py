@@ -43,14 +43,14 @@ def is_ready(game: Game, variant: str | None = None) -> bool:
     protocol always ship together and the exit code can be trusted plainly.
 
     Any failure to ask is a no: erring toward "prepare" costs one idempotent
-    install run with a visible screen; erring toward "ready" execs into a
+    install run with a visible screen; erring toward "ready" launches a
     build with no screen, which is the failure this module exists to end.
     """
     argv = ["complete", "ready", f"{game.platform}/{game.id}", *([variant] if variant else [])]
     out = ask(argv, timeout=READY_TIMEOUT)
     # The word as well as the code: an older client's `complete` answers any
     # unknown subcommand with exit 0 and no output, which would read as ready
-    # and exec into a build with no screen.
+    # and launch a build with no screen.
     return out is not None and out.strip() == "ready"
 
 

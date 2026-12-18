@@ -41,7 +41,8 @@ What runs inside one streamed session, on either kind of host:
    already has its own token.
 4. The overlay (`gotg-killswitch`) beside it, unchanged.
 
-Because the picker `execvp`s into the game, nothing about launching changes.
+The picker starts each game as its child and waits for it, so nothing about
+launching changes, and a game left with Back to GOTG returns to the same picker.
 
 ## Controllers: the one real risk
 
@@ -203,7 +204,7 @@ gotg-stream-session --list                                  live sessions, one J
 | Out | |
 |---|---|
 | `<dir>/<id>/runtime` | the picker's `XDG_RUNTIME_DIR` (0700), so **its own danstick socket and daemon**. The backend's Wayland, Pulse, PipeWire and D-Bus sockets are pinned by absolute path first. |
-| `<dir>/<id>/session.json` | `{id, user, backend, pid, runtime, display, started_at}`. `pid` is the picker's, and so the game's (`execvp`). A session is live while that pid is. A dead one is swept by the next start. |
+| `<dir>/<id>/session.json` | `{id, user, backend, pid, runtime, display, started_at}`. `pid` is the picker's; the game runs as its child, so the session outlives each game. A session is live while that pid is. A dead one is swept by the next start. |
 | picker env | `GOTG_STREAM_SESSION=<id>`, `GOTG_UI_FULLSCREEN=1` |
 
 The id defaults to `s<pid>` and must match `[A-Za-z0-9_-]{1,64}`. A live id

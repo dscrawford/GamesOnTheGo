@@ -45,7 +45,7 @@ danstick_ensure() {
   marker="$(mktemp)"
   # Unseated, and for as long as this shell -- and the emulator it execs
   # into -- lives. danstick treats the pair as a session name: a daemon already
-  # following this pid, which is the picker's after its execvp, is left
+  # following this pid (the picker's, when the picker started us) is left
   # alone; one belonging to no session, or another, is replaced.
   # No session opened by the daemon itself, and no seat but by a hold: a pad
   # danstick remembers a mapping for was seated the moment it was seen, which
