@@ -155,12 +155,21 @@ def catalog(service: str, token: str, path: Path | None) -> list[dict]:
     return json.loads(body).get("games", [])
 
 
-def resolve(game: dict, service: str, token: str, names_cache: Path, playlists: Path) -> tuple[bytes | None, bool]:
-    """One game's picture, and whether "none" was an answer.
+def why(sources) -> str:
+    """What each source said when it had nothing: the reason a game deferred."""
+    said = {"steamgriddb": sources[0].note().get("skipped"), "libretro": sources[1].note().get("skipped")}
+    return "; ".join(f"{name}: {skipped}" for name, skipped in said.items() if skipped) or "no reason given"
 
-    (bytes, True)  — got one
-    (None,  True)  — nobody has art for this game; write the miss down
-    (None,  False) — we could not find out; leave it for the next run
+
+def resolve(
+    game: dict, service: str, token: str, names_cache: Path, playlists: Path
+) -> tuple[bytes | None, bool, str]:
+    """One game's picture, whether "none" was an answer, and what the
+    sources said when there was none.
+
+    (bytes, True,  "")  — got one
+    (None,  True,  why) — nobody has art for this game; write the miss down
+    (None,  False, why) — we could not find out; leave it for the next run
     """
     sources = [
         # Through the service, which holds the real key and caches the answer
@@ -188,10 +197,10 @@ def resolve(game: dict, service: str, token: str, names_cache: Path, playlists: 
             found = facade.fetch(kind)
         except Exception as error:  # noqa: BLE001 — one odd game must not end the run
             print(f"  ! {game['platform']}/{game['id']}: {error}", file=sys.stderr)
-            return None, False
+            return None, False, str(error)
         if found:
-            return found[0], True
-    return None, clean_no(sources)
+            return found[0], True, ""
+    return None, clean_no(sources), why(sources)
 
 
 def store(service: str, token: str, game: dict, body: bytes | None) -> tuple[bool, str]:
@@ -246,12 +255,17 @@ def warm(args) -> dict:
         # not arrive at the upstream in lockstep.
         next_at = time.monotonic() + interval * random.uniform(0.9, 1.3)  # noqa: S311 — pacing, not secrets
 
-        body, answered = resolve(game, service, args.token, names_cache, Path(args.playlists))
+        body, answered, reason = resolve(game, service, args.token, names_cache, Path(args.playlists))
         if not answered:
             tally["deferred"] += 1
             consecutive += 1
+            if args.verbose:
+                print(f"  {done}/{len(todo)} {game['platform']}/{game['id']}: deferred ({reason})", file=sys.stderr)
             if consecutive >= GIVE_UP_AFTER:
-                print(f"giving up after {consecutive} in a row that could not be answered", file=sys.stderr)
+                print(
+                    f"giving up after {consecutive} in a row that could not be answered; the last: {reason}",
+                    file=sys.stderr,
+                )
                 break
             continue
         stored, note = store(service, args.token, game, body)
@@ -291,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         "--retry-misses", action="store_true", help="look again at recorded misses, keeping the pictures"
     )
     parser.add_argument("--dry-run", action="store_true", help="say how much there is to do, ask nobody")
-    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--verbose", action="store_true", help="every game's answer, and why one was deferred")
     args = parser.parse_args(argv)
     if args.rate < 0:
         parser.error("--rate cannot be negative")

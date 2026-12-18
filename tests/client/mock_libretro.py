@@ -17,12 +17,23 @@ Endpoints:
     GET /<system>/<kind>/                 -> an Apache index of that folder
     GET /<system>/<kind>/<name>.png       -> a PNG
 
+and GitHub's copy, which the client falls back to (GOTG_LIBRETRO_GITHUB_API
+and _RAW both pointed here):
+
+    GET /repos/libretro-thumbnails/<repo>/git/trees/master:<kind>  -> the tree
+    GET /libretro-thumbnails/<repo>/master/<kind>/<name>.png       -> a PNG, or
+        for a symlink the name it points at, as raw.githubusercontent.com does
+
 Usage: mock_libretro.py <port> [--empty] [--no-logos] [--no-boxes]
+                               [--down] [--no-github] [--github-truncated]
+
+--down is the server as it was on 2026-12-17: a 404 for every listing and box.
 """
 
 from __future__ import annotations
 
 import html
+import json
 import struct
 import sys
 import urllib.parse
@@ -43,7 +54,13 @@ NAMES = [
     "Perfect Dark (USA) (Beta)",
     # libretro writes "&" as "_".
     "Mario _ Luigi - Test Case (USA)",
+    "F-Zero X (USA)",
+    "F-Zero X (Europe)",
 ]
+
+# Kept by git as symlinks; the server follows them, raw does not.
+LINKS = {"F-Zero X (USA)": "F-Zero X (Europe).png"}
+REPO = SYSTEM.replace(" ", "_")
 
 # Disc-era art is portrait, cartridge-era art is landscape. Keyed by the game so
 # a test can have both shapes from one server.
@@ -66,6 +83,9 @@ class Handler(BaseHTTPRequestHandler):
     empty = False
     no_logos = False
     no_boxes = False
+    down = False
+    no_github = False
+    github_truncated = False
 
     def log_message(self, format, *args):  # noqa: A002 — quiet under bats
         pass
@@ -85,6 +105,12 @@ class Handler(BaseHTTPRequestHandler):
 
         path = urllib.parse.unquote(self.path.split("?")[0]).lstrip("/")
         parts = path.split("/")
+        if parts[0] in ("repos", "libretro-thumbnails"):
+            self._github(parts)
+            return
+        if self.down:
+            self._send(404, b"<h1>Not Found</h1>", "text/html")
+            return
         if len(parts) < 2 or parts[0] != SYSTEM:
             self._send(404, b"not here", "text/plain")
             return
@@ -113,8 +139,39 @@ class Handler(BaseHTTPRequestHandler):
         if stem not in NAMES:
             self._send(404, b"no such image", "text/plain")
             return
+        self._picture(stem)
+
+    def _picture(self, stem: str) -> None:
+        stem = LINKS.get(stem, stem + ".png")[:-4]
         width, height = SHAPES.get(stem, DEFAULT_SHAPE)
         self._send(200, png(width, height), "image/png")
+
+    def _github(self, parts: list[str]) -> None:
+        if self.no_github:
+            self._send(403, b'{"message": "API rate limit exceeded"}', "application/json")
+            return
+        if parts[:5] == ["repos", "libretro-thumbnails", REPO, "git", "trees"] and len(parts) == 6:
+            branch, _, folder = parts[5].partition(":")
+            if branch != "master" or folder != "Named_Boxarts":
+                self._send(404, b'{"message": "Not Found"}', "application/json")
+                return
+            tree = [
+                {"path": n + ".png", "mode": "120000" if n in LINKS else "100644", "type": "blob"} for n in NAMES
+            ]
+            body = {"sha": "0" * 40, "tree": tree, "truncated": self.github_truncated}
+            self._send(200, json.dumps(body).encode(), "application/json")
+            return
+        if parts[:3] == ["libretro-thumbnails", REPO, "master"] and len(parts) == 5:
+            folder, name = parts[3], parts[4]
+            stem = name[:-4]
+            if stem not in NAMES or (folder == "Named_Logos" and self.no_logos):
+                self._send(404, b"404: Not Found", "text/plain")
+            elif stem in LINKS:
+                self._send(200, LINKS[stem].encode(), "text/plain; charset=utf-8")
+            else:
+                self._picture(stem)
+            return
+        self._send(404, b'{"message": "Not Found"}', "application/json")
 
 
 def main() -> int:
@@ -122,6 +179,9 @@ def main() -> int:
     Handler.empty = "--empty" in sys.argv
     Handler.no_logos = "--no-logos" in sys.argv
     Handler.no_boxes = "--no-boxes" in sys.argv
+    Handler.down = "--down" in sys.argv
+    Handler.no_github = "--no-github" in sys.argv
+    Handler.github_truncated = "--github-truncated" in sys.argv
     HTTPServer(("127.0.0.1", port), Handler).serve_forever()
     return 0
 

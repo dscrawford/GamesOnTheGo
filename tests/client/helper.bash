@@ -46,6 +46,9 @@ setup_env() {
   # closed port by default: refused instantly, and no test can quietly depend
   # on the internet. The ones that mean to override it.
   export GOTG_LIBRETRO_URL="http://127.0.0.1:1"
+  # And its fallback, GitHub, for the same reason.
+  export GOTG_LIBRETRO_GITHUB_API="http://127.0.0.1:1"
+  export GOTG_LIBRETRO_GITHUB_RAW="http://127.0.0.1:1"
 
   # A host with GL of its own, as NixOS is, whatever machine runs the tests:
   # the build sandbox has no /run/opengl-driver, and every launch and sync

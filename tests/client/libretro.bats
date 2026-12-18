@@ -29,6 +29,7 @@ start_libretro() {
   python3 "$BATS_TEST_DIRNAME/mock_libretro.py" "$LR_PORT" "$@" &
   LR_PID=$!
   export LR_URL="http://127.0.0.1:$LR_PORT"
+  export GOTG_LIBRETRO_GITHUB_API="$LR_URL" GOTG_LIBRETRO_GITHUB_RAW="$LR_URL"
   wait_for 5 curl -s -o /dev/null "$LR_URL/" && return 0
   echo "mock libretro did not start" >&2
   return 1
@@ -154,6 +155,7 @@ picked() { jq -r '.libretro.matched' <<<"$output"; }
 
 @test "an unreachable server is not a failed add" {
   stop_libretro
+  export GOTG_LIBRETRO_GITHUB_API="http://127.0.0.1:1" GOTG_LIBRETRO_GITHUB_RAW="http://127.0.0.1:1"
   run art
   [ "$status" -eq 0 ]
   [[ "$(jq -r '.libretro.skipped' <<<"$output")" != "null" ]]
@@ -165,6 +167,66 @@ picked() { jq -r '.libretro.matched' <<<"$output"; }
   [ "$(cat "$GRID/1234567890.jpg")" = "mine" ]
   run art --force
   [ "$(cat "$GRID/1234567890.jpg")" != "mine" ]
+}
+
+# --- GitHub, when the server does not answer --------------------------------
+# thumbnails.libretro.com is filled from the libretro-thumbnails repositories;
+# on 2026-12-17 it answered 404 to every listing and every box.
+
+@test "a server that answers 404 to everything gets the box from GitHub" {
+  restart_libretro --down
+  run art
+  [ "$status" -eq 0 ]
+  [[ "$(picked)" == "Legend of Zelda, The - Majora's Mask (USA)" ]]
+  [ -f "$GRID/1234567890.jpg" ]
+}
+
+@test "GitHub's names match the same way, & written as _ included" {
+  restart_libretro --down
+  run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "Mario & Luigi - Test Case" \
+    --id "usa.mario_and_luigi_test_case" --platform n64 --libretro-url "$LR_URL"
+  [ "$status" -eq 0 ]
+  [[ "$(picked)" == "Mario _ Luigi - Test Case (USA)" ]]
+}
+
+@test "a box git keeps as a symlink is followed to the picture" {
+  # raw.githubusercontent.com serves a symlink as the name it points at.
+  restart_libretro --down
+  run python3 "$ART" --grid-dir "$GRID" --appid 7 --name "F-Zero X" \
+    --id "usa.f_zero_x" --platform n64 --libretro-url "$LR_URL"
+  [ "$status" -eq 0 ]
+  [[ "$(picked)" == "F-Zero X (USA)" ]]
+  [ "$(head -c 4 "$GRID/7.jpg" | od -An -tx1 | tr -d ' ')" = "89504e47" ]
+}
+
+@test "a listing the server gave still takes a box GitHub has when the server's fails" {
+  restart_libretro --no-boxes
+  run art
+  [ "$status" -eq 0 ]
+  [ -f "$GRID/1234567890.jpg" ]
+  [ "$(jq -r '.libretro.skipped' <<<"$output")" = "null" ]
+}
+
+@test "a game neither lists is still no match, from GitHub's list" {
+  restart_libretro --down
+  run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "Some Game Nobody Has" \
+    --id "usa.some_game_nobody_has" --platform n64 --libretro-url "$LR_URL"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.libretro.skipped' <<<"$output")" = "no match" ]
+}
+
+@test "a truncated GitHub tree is not taken for the whole list" {
+  restart_libretro --down --github-truncated
+  run art
+  [ "$status" -eq 0 ]
+  [[ "$(jq -r '.libretro.skipped' <<<"$output")" == *"unreachable"*"truncated"* ]]
+}
+
+@test "neither answering says both failed" {
+  restart_libretro --down --no-github
+  run art
+  [ "$status" -eq 0 ]
+  [[ "$(jq -r '.libretro.skipped' <<<"$output")" == "libretro unreachable: HTTP Error 404"*"GitHub: HTTP Error 403"* ]]
 }
 
 # --- alongside SteamGridDB --------------------------------------------------

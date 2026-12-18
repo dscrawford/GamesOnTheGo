@@ -49,6 +49,7 @@ start_libretro() {
   python3 "$BATS_TEST_DIRNAME/mock_libretro.py" "$LIBRETRO_PORT" "$@" &
   LIBRETRO_PID=$!
   export LIBRETRO_URL="http://127.0.0.1:$LIBRETRO_PORT"
+  export GOTG_LIBRETRO_GITHUB_API="$LIBRETRO_URL" GOTG_LIBRETRO_GITHUB_RAW="$LIBRETRO_URL"
   wait_for 5 curl -s -o /dev/null "$LIBRETRO_URL/" && return 0
   echo "mock libretro did not start" >&2
   return 1
@@ -110,7 +111,7 @@ warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
   # The failure that would poison the cache for the whole fleet.
   stop_sgdb
   export GOTG_STEAMGRIDDB_URL="http://127.0.0.1:$(pick_port)"
-  restart_libretro --empty
+  restart_libretro --empty --no-github
   add_game n64 usa.unlucky_game.z64 "rom" "Unlucky Game"
   warm
   [ "$status" -eq 0 ]
@@ -125,7 +126,7 @@ warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
 @test "an empty libretro listing is never recorded as a miss" {
   # Seen 2026-12: libretro served pages with no names; every game read as "no match".
   restart_sgdb --no-match
-  restart_libretro --empty
+  restart_libretro --empty --no-github
   add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
   warm
   [ "$status" -eq 0 ]
@@ -135,12 +136,52 @@ warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
 
 @test "a matched box that would not download is never recorded as a miss" {
   restart_sgdb --no-match
-  restart_libretro --no-boxes
+  restart_libretro --no-boxes --no-github
   add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
   warm
   [ "$status" -eq 0 ]
   [ "$(jq -r '.deferred' <<<"$output")" = "1" ]
   [ "$(jq -r '.misses' <<<"$output")" = "0" ]
+}
+
+@test "a server that 404s everything warms from GitHub instead" {
+  # 2026-12-17: thumbnails.libretro.com answered 404 to every listing and box.
+  restart_sgdb --no-match
+  restart_libretro --down
+  add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
+  add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
+  warm
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.art' <<<"$output")" = "1" ]
+  [ "$(jq -r '.misses' <<<"$output")" = "1" ]
+  [ "$(jq -r '.deferred' <<<"$output")" = "0" ]
+}
+
+@test "the server and GitHub both failing is a deferral, never a miss" {
+  restart_sgdb --no-match
+  restart_libretro --down --no-github
+  add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
+  warm
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.deferred' <<<"$output")" = "1" ]
+  [ "$(jq -r '.misses' <<<"$output")" = "0" ]
+}
+
+@test "--verbose says why a game was deferred" {
+  restart_sgdb --no-match
+  restart_libretro --down --no-github
+  add_game n64 usa.super_mario_64.z64 "rom" "Super Mario 64"
+  warm --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"n64/usa.super_mario_64: deferred (steamgriddb: no match; libretro: libretro unreachable: HTTP Error 404"*"GitHub: HTTP Error 403"* ]]
+}
+
+@test "giving up says what the last one could not get past" {
+  restart_sgdb --no-match
+  restart_libretro --down --no-github
+  for i in $(seq 10); do add_game n64 "usa.game_$i.z64" "rom" "Game $i"; done
+  warm
+  [[ "$output" == *"giving up after 10 in a row that could not be answered; the last: steamgriddb: no match; libretro: libretro unreachable"* ]]
 }
 
 @test "--retry-misses asks again about misses and keeps the pictures" {
