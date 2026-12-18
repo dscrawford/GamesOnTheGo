@@ -505,6 +505,8 @@ stream_run() {
   local capture
   capture="$(stream_capture)"
   stream_headless_make
+  # A new backend on a new screen: the last refusal is not about it.
+  rm -f "$(stream_refusal_file)"
   stream_sunshine_files "$capture"
   cp "$(stream_sunshine_dir)/sunshine.conf" "$(stream_running_conf)"
   stream_settings_hash >"$(stream_running_settings)"
@@ -774,8 +776,12 @@ stream_status() {
     encoder="${encoder:-not known yet (Sunshine logs it when it starts)}"
     [[ -z "$note" || "$encoder" == *nvenc* ]] || encoder="$encoder; $note"
     printf '%-10s %s\n' encoder "$encoder"
-    capture="$(sed -n 's/^capture = //p' "$(stream_sunshine_dir)/sunshine.conf" 2>/dev/null || true)"
-    output="$(stream_screen)"
+    # What the running Sunshine captures, which a later `host` does not move.
+    local conf
+    conf="$(stream_live_conf)"
+    capture="$(sed -n 's/^capture = //p' "$conf" 2>/dev/null || true)"
+    output="$(sed -n 's/^output_name = //p' "$conf" 2>/dev/null | first_line || true)"
+    [[ -n "$output" ]] || output="$(stream_screen)"
     printf '%-10s %s, capture %s\n' screen "${output:-the first}" "${capture:-?}"
     [[ ! -f "$(stream_refusal_file)" ]] ||
       printf '%-10s %s\n' refused "$(jq -r '.reason' "$(stream_refusal_file)" | printable_lines)"
@@ -980,7 +986,7 @@ stream_prep() {
   local output capture swaymsg before
   stream_screen_ready
   output="$(stream_screen)"
-  capture="$(sed -n 's/^capture = //p' "$(stream_sunshine_dir)/sunshine.conf" 2>/dev/null || true)"
+  capture="$(sed -n 's/^capture = //p' "$(stream_live_conf)" 2>/dev/null || true)"
   swaymsg="$(stream_swaymsg)"
   [[ "$capture" == wlr && -n "$output" && -n "$swaymsg" ]] || return 0
   before="$(stream_focused_output)"

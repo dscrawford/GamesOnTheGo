@@ -961,6 +961,7 @@ case "$*" in
   "-q output "*" unplug")
     set -- $2
     jq --arg n "$2" 'map(select(.name != $n))' "$st" >"$st.new" && mv "$st.new" "$st" ;;
+  "focus output "*) jq -e --arg n "$3" 'any(.[]; .name == $n)' "$st" >/dev/null || exit 2 ;;
 esac
 EOF
   chmod +x "$GOTG_SWAYMSG"
@@ -1074,4 +1075,29 @@ backend_running() {
   [ "$status" -eq 0 ]
   grep -qx -- '-q output HEADLESS-3 unplug' "$SWAY_DIR/log"
   [ "$(jq -r '.[].name' "$SWAY_DIR/outputs.json")" = DP-1 ]
+}
+
+@test "status names the screen the running Sunshine captures, and a backend start clears an old refusal" {
+  fake_sway
+  gotg stream host --name desk
+  sway_run stream run
+  "$GOTG_SWAYMSG" -q "output HEADLESS-3 unplug"
+  gotg stream prep
+  [ "$status" -ne 0 ]
+  # Until the backend restarts, Sunshine still captures HEADLESS-3, not the
+  # older screen stream-host.json names.
+  gotg stream host --name desk --output HEADLESS-2
+  run --separate-stderr "$GOTG_BIN" stream status
+  [[ "$output" == *"screen     HEADLESS-3, capture wlr"* ]]
+  [[ "$output" == *"refused    desk cannot stream: its screen HEADLESS-3 is off"* ]]
+  sway_run stream run
+  run --separate-stderr "$GOTG_BIN" stream status
+  [[ "$output" == *"screen     HEADLESS-4, capture wlr"* ]]
+  [[ "$output" != *"refused    "* ]]
+}
+
+@test "the bridge's unit tells it where the host writes a refusal" {
+  gotg stream host --name desk
+  grep -qx "Environment=GOTG_STREAM_REFUSAL=$GOTG_STATE_DIR/stream-refusal.json" \
+    "$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service"
 }
