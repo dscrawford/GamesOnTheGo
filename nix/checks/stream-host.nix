@@ -12,7 +12,8 @@ let
   gotg = pkgs.writeShellScriptBin "gotg" ''
     echo "$* HOME=$HOME NIX_CONFIG=$NIX_CONFIG" >>"$GOTG_CALLS"
     case "$1" in
-      play) [ -z "''${PLAY_SLEEP:-}" ] || sleep "$PLAY_SLEEP"; exit "''${PLAY_EXIT:-0}" ;;
+      play) mkdir -p "$HOME/.local/state/gotg/games/$(echo "$2" | tr / .)''${3:+.$3}/bin"
+        [ -z "''${PLAY_SLEEP:-}" ] || sleep "$PLAY_SLEEP"; exit "''${PLAY_EXIT:-0}" ;;
       saves) echo "saves $* config=$(tr -d " \n" <"$GOTG_CONFIG_DIR/api.json")" >>"$GOTG_CALLS"; exit 0 ;;
     esac
     [ -z "''${GOTG_REFRESH_FAILS:-}" ] || exit 1

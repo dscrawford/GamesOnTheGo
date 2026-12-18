@@ -60,6 +60,9 @@ wolf_run() {
   "$self" nodes &
   # Before Wolf: its sessions inherit the GPU from this container.
   "$self" gpu || log "could not link the NVIDIA userspace; games get no GPU"
+  # beat reads these from the shared runtime dir; a restarted pod streams nothing.
+  rm -f "$(shared_file busy)"
+  games_list || log "could not list this pod's games"
   exec "${WOLF_ENTRYPOINT:-/entrypoint.sh}"
 }
 

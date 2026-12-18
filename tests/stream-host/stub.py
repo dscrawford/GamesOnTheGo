@@ -7,7 +7,8 @@
 Every request is a JSON line in <log>. STUB_PENDING is the pending pairs as
 JSON, STUB_SESSIONS the live session names; STUB_REFUSE=1 answers every service request 403; STUB_EVENTS is a file
 streamed as /api/v1/events; STUB_CLIENTS the paired clients. STUB_REQUEST is what a
-claim answers (a 404 unset); STUB_INBOX a file the inbox answers once.
+claim answers (a 404 unset); STUB_INBOX a file the inbox answers once; STUB_GAMES
+makes the first beat's answer say the games are stale.
 """
 
 import json
@@ -18,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOG, KIND, WHERE = sys.argv[1], sys.argv[2], sys.argv[3]
 SESSIONS: list[str] = json.loads(os.environ.get("STUB_SESSIONS", "[]"))
+BEATS: list[int] = []
 DEFAULT_CLIENTS = '[{"client_id": "42", "app_state_folder": "1", "settings": {"controllers_override": []}}]'
 
 
@@ -48,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
         self._record(body)
         getattr(self, f"_{KIND}")()
 
-    do_GET = do_POST = do_DELETE = _handle
+    do_GET = do_POST = do_PUT = do_DELETE = _handle
 
     def _service(self) -> None:
         if os.environ.get("STUB_REFUSE"):
@@ -65,6 +67,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(200, json.loads(request))
             else:
                 self._answer(404, {"error": "no request for this host"})
+        elif self.path == "/stream/hosts" and self.command == "POST" and os.environ.get("STUB_GAMES"):
+            # The registry's copy of the games is stale once, then current.
+            BEATS.append(1)
+            self._answer(200, {"games": "stale" if len(BEATS) == 1 else "current"})
         elif self.path.startswith("/stream/hosts/") and "/inbox" in self.path:
             inbox = os.environ.get("STUB_INBOX", "")
             if inbox and os.path.exists(inbox):

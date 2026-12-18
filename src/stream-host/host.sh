@@ -287,11 +287,12 @@ game() {
   log "request $id: $key${variant:+ ($variant)}${version:+ version $version}"
 
   session_start game-after "$id" "$key" "$variant"
-  printf 'streaming %s\n' "$key" >"$(busy_file)"
+  printf 'streaming %s\n' "$key" >"$(shared_file busy)"
   ON_DIE=""
-  request_state "$id" playing "" >/dev/null || log "request $id: could not say it is playing"
+  request_state "$id" claimed "starting" >/dev/null || log "request $id: could not say it is starting"
 
   local run="$SESSION_DIR/$SESSION_NAME.run"
+  export GOTG_STREAM_REQUEST="$id"
   export GOTG_STREAM_GAME="$key" GOTG_STREAM_GAME_VARIANT="$variant" GOTG_STREAM_GAME_VERSION="$version"
   export GOTG_STREAM_GAME_STATUS="$SESSION_DIR/$SESSION_NAME.status"
   # gotg-stream-session runs its picker with no arguments.
@@ -308,11 +309,23 @@ request_state() {
   api POST "/stream/requests/$1" "$(jq -nc --arg state "$2" --arg reason "$3" '{$state, $reason}')"
 }
 
-# What beat reports as busy while a game streams; this pod streams one at a time.
-busy_file() {
-  local dir="${XDG_RUNTIME_DIR:-/run/user/wolf}/gotg-stream-host"
+# What beat reads from the wolf container: busy while a game streams (one at a
+# time here), and the games this pod has built.
+shared_file() {
+  local dir="${GOTG_STREAM_SHARED:-/run/user/wolf}/gotg-stream-host"
   mkdir -p "$dir"
-  printf '%s' "$dir/busy"
+  printf '%s' "$dir/$1"
+}
+
+# A game's root under games/ is platform.region.name[.variant] (library-play.sh);
+# the registry wants platform/region.name.
+games_list() {
+  local games="${GOTG_STREAM_HOME:-/home/retro}/.local/state/gotg/games" root name
+  for root in "$games"/*; do
+    name="${root##*/}"
+    [[ -e "$root/bin" && "$name" =~ ^([a-z0-9][a-z0-9_-]*)\.([a-z]{3,5}\.[a-z0-9][a-z0-9_]*)(\.[a-z0-9_-]+)?$ ]] || continue
+    printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  done | LC_ALL=C sort -u >"$(shared_file games)"
 }
 
 # gamescope is the one window on Wolf's display, at the stream's size: an
@@ -333,13 +346,67 @@ game_run() {
 # Inside gamescope. The status tells the watcher gotg play ended (and pushed
 # its saves) rather than being killed with Wolf's group.
 game_play() {
-  local status=0 args=("$GOTG_STREAM_GAME")
+  local status=0 key="$GOTG_STREAM_GAME" args=("$GOTG_STREAM_GAME") root notice=""
   [[ -z "${GOTG_STREAM_GAME_VARIANT:-}" ]] || args+=("$GOTG_STREAM_GAME_VARIANT")
   [[ -z "${GOTG_STREAM_GAME_VERSION:-}" ]] || args+=(--version "$GOTG_STREAM_GAME_VERSION")
+  root="$HOME/.local/state/gotg/games/${key/\//.}${GOTG_STREAM_GAME_VARIANT:+.$GOTG_STREAM_GAME_VARIANT}"
+  # A first play here builds the game's environment for a minute or so: the
+  # stream says so instead of staying black, and so does the request.
+  if [[ ! -e "$root/bin" ]]; then
+    request_state "$GOTG_STREAM_REQUEST" claimed "building $key, a first play on this host" >/dev/null || true
+    GOTG_STREAM_NOTICE_SECONDS=3600 "$NOTICE_PYTHON" -I "$NOTICE_SCRIPT" "Building $(game_title "$key")..." &
+    notice=$!
+  fi
+  game_started "$root" "$notice" &
+  gpu_witness &
   gotg play "${args[@]}" || status=$?
   printf '%s\n' "$status" >"$GOTG_STREAM_GAME_STATUS"
+  local helpers
+  mapfile -t helpers < <(jobs -p)
+  ((${#helpers[@]} == 0)) || kill "${helpers[@]}" 2>/dev/null || true
   exit "$status"
 }
+
+game_title() {
+  jq -r --arg p "${1%%/*}" --arg id "${1#*/}" 'first(.games[]? | select(.platform == $p and .id == $id) | .title) // empty' \
+    "$HOME/.local/state/gotg/manifest.json" 2>/dev/null | grep . || printf '%s' "$1"
+}
+
+# The game's root is made when its build ends, just before the emulator starts.
+game_started() {
+  local root="$1" notice="$2"
+  until [[ -e "$root/bin" ]]; do sleep 1; done
+  [[ -z "$notice" ]] || kill "$notice" 2>/dev/null || true
+  games_list || log "could not list this pod's games"
+  request_state "$GOTG_STREAM_REQUEST" playing "" >/dev/null || log "request $GOTG_STREAM_REQUEST: could not say it is playing"
+}
+
+# Proof of where each of the session's programs draws, once each: the GL or
+# Vulkan driver it has mapped, NVIDIA's or mesa's software one.
+gpu_witness() {
+  local proc="${GOTG_STREAM_PROC:-/proc}" sid seen=" " pid stat comm maps i
+  sid="$(session_id "$proc/${GOTG_STREAM_WITNESS_SELF:-$$}/stat")" || return 0
+  for ((i = 0; i < ${GOTG_STREAM_WITNESS_ROUNDS:-24}; i++)); do
+    sleep "${GOTG_STREAM_WITNESS_EVERY:-5}"
+    for stat in "$proc"/[0-9]*/stat; do
+      pid="${stat%/stat}"
+      [[ "$(session_id "$stat" 2>/dev/null)" == "$sid" ]] || continue
+      comm="$(cat "$pid/comm" 2>/dev/null)" || continue
+      [[ "$seen" != *" $comm "* ]] || continue
+      maps="$(grep -oE 'lib(nvidia-glcore|nvidia-eglcore|GLX_nvidia|EGL_nvidia|gallium|vulkan_lvp)[^/ ]*|swrast_dri' \
+        "$pid/maps" 2>/dev/null | sort -u | paste -sd' ')" || maps=""
+      [[ -n "$maps" ]] || continue
+      seen+="$comm "
+      case "$maps" in
+        *nvidia*) log "GPU: $comm (pid ${pid##*/}) draws on NVIDIA ($maps)" ;;
+        *) log "GPU: $comm (pid ${pid##*/}) draws in software ($maps)" ;;
+      esac
+    done
+  done
+}
+
+# Field 6 of stat, counted after the ")" that ends a comm with spaces in it.
+session_id() { local s; s="$(cat "$1")" && s="${s##*) }" && read -r _ _ _ s _ <<<"$s" && printf '%s' "$s"; }
 
 # Wolf SIGKILLs the group when the stream closes, so gotg play never pushed:
 # the saves are on the PVC, pushed here before the token is revoked.
@@ -352,6 +419,7 @@ game_after() {
   # No run file: the app gave up before the game (and said why).
   if [[ ! -e "$dir/$name.run" ]]; then
     rm -rf "$dir/$name".*
+    rm -f "$(shared_file busy)"
     revoke "$name"
     return 0
   fi
@@ -359,6 +427,8 @@ game_after() {
   case "$status" in
     "")
       reason="the stream closed"
+      printf 'closing %s: saving\n' "$key" >"$(shared_file busy)"
+      request_state "$id" playing "closing: the stream closed, saving" >/dev/null || true
       if GOTG_CONFIG_DIR="$dir/$name.config" gotg saves push "$key" ${variant:+"$variant"} >&2; then
         log "request $id: pushed $key's saves after the stream closed"
       else
@@ -370,7 +440,8 @@ game_after() {
     *) reason="the game exited with status $status" ;;
   esac
   request_state "$id" ended "$reason" >/dev/null || log "request $id: could not say it ended"
-  rm -f "$(busy_file)"
+  rm -f "$(shared_file busy)"
+  games_list || log "could not list this pod's games"
   rm -rf "$dir/$name".*
   revoke "$name"
 }
@@ -398,7 +469,7 @@ ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/s
 # person's, and the registry shows a user's hosts to that user alone.
 # A v2 beat (§3): `protocol` and `platforms` let a client ask for one game here.
 beat() {
-  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body busy inbox_pid=""
+  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body busy games hash answer inbox_pid=""
   [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for Moonlight"
   export_slot_ports
   # The platforms streamed on node3's GPU so far; the manifest widens it.
@@ -408,12 +479,16 @@ beat() {
   # Logged on a change only: once registered, and again after any gap.
   local registered="" waiting=""
   while :; do
-    busy="$(head -c 200 "$(busy_file)" 2>/dev/null | head -1)" || busy=""
+    busy="$(head -c 200 "$(shared_file busy)" 2>/dev/null | head -1)" || busy=""
+    # The games this pod has built, as the wolf container last listed them.
+    games="$(jq -nRc '[inputs | select(. != "")]' <"$(shared_file games)" 2>/dev/null)" || games=""
+    hash=""
+    [[ -z "$games" ]] || hash="$(jq -r '.[]' <<<"$games" | LC_ALL=C sort -u | sha256sum | cut -d" " -f1)"
     body="$(jq -nc --arg name "$name" --arg backend "$RUNNER" --arg address "$GOTG_STREAM_ADDRESS" \
       --argjson port "$WOLF_HTTP_PORT" --arg gpu "${GOTG_STREAM_GPU:-}" \
       --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" --argjson gate "$GOTG_BRIDGE_GATE_PORT" \
-      --argjson platforms "$platforms" --arg busy "$busy" \
-      '{$name, $backend, $address, $port, $gpu, $capacity, $gate, protocol: 1, $platforms, $busy}')"
+      --argjson platforms "$platforms" --arg busy "$busy" --arg games_hash "$hash" \
+      '{$name, $backend, $address, $port, $gpu, $capacity, $gate, protocol: 1, $platforms, $busy, $games_hash}')"
     # Polled until Wolf answers, so a rolled pod is listed within seconds.
     if ! ready; then
       [[ -n "$waiting" ]] || log "Wolf is not answering on $(stream_port); not registering"
@@ -423,12 +498,19 @@ beat() {
       continue
     fi
     waiting=""
-    if ! api POST /stream/hosts "$body" >/dev/null; then
+    if ! answer="$(api POST /stream/hosts "$body")"; then
       log "the registry missed a heartbeat"
       registered=""
-    elif [[ -z "$registered" ]]; then
-      log "registered $name ($GOTG_STREAM_ADDRESS:$(stream_port)) for $(stream_user)"
-      registered=1
+    else
+      if [[ -z "$registered" ]]; then
+        log "registered $name ($GOTG_STREAM_ADDRESS:$(stream_port)) for $(stream_user)"
+        registered=1
+      fi
+      # The list goes only when the registry's copy is not this one.
+      if [[ "$(jq -r '.games // empty' <<<"$answer")" == stale ]] &&
+        api PUT "/stream/hosts/$name/games" "$(jq -c '{games: .}' <<<"$games")" >/dev/null; then
+        log "sent the registry this pod's $(jq length <<<"$games") games"
+      fi
     fi
     # The inbox is the host's, so it is read once there is one.
     if [[ -n "$registered" && -z "$inbox_pid" ]]; then
@@ -479,6 +561,8 @@ case "${1:-}" in
   game-play) game_play ;;
   game-after) shift; game_after "$@" ;;
   gpu) gpu ;;
+  gpu-witness) gpu_witness ;;
+  games-list) games_list ;;
   inputs) inputs ;;
   nodes) shift; nodes "$@" ;;
   pads) pads ;;
