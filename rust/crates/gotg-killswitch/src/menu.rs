@@ -35,8 +35,12 @@
 //!   out, one level at a time.
 //! - **Save states**, for an emulator that has them: A lists the slots, A
 //!   held saves into the one chosen, Y held loads it; the menu closes after.
+//! - **Back to GOTG**, for a game the picker started and is waiting on: A held
+//!   for half a second stops the game, pushes its saves, and the picker comes
+//!   back with everybody in their seats.
 //! - **Exit**, below that, which takes A held for half a second: the game is
-//!   stopped, and its saves pushed on the way out.
+//!   stopped, and its saves pushed on the way out -- and with Back offered,
+//!   GOTG goes too.
 //!
 //! Down and up step between them. B held for half a second closes the
 //! menu, and the bar slides away over a second.
@@ -81,6 +85,8 @@ const RIGHT: [&str; 2] = ["dpright", "leftstick_right"];
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Close,
+    /// Back to the picker that started the game.
+    Back,
     Exit,
     Rebind(i32),
     /// One control of `player`'s pad walked again; `add` keeps what it had
@@ -148,6 +154,7 @@ enum Stop {
     Tester,
     Saves,
     States,
+    Back,
     Exit,
 }
 
@@ -193,6 +200,8 @@ pub struct Menu {
     /// The game keeps its saves to itself, so a save can be loaded.
     offer_saves: bool,
     offer_states: bool,
+    /// A picker is waiting on the game: Back to GOTG is a row.
+    offer_back: bool,
     /// A bit per listed slot that holds a state: what Y can load.
     loadable_slots: u64,
     browse: Option<Browse>,
@@ -225,6 +234,8 @@ pub struct View {
     pub saves_row: bool,
     /// And a save-states row, after it.
     pub states_row: bool,
+    /// And Back to GOTG, just above Exit.
+    pub back_row: bool,
     /// The saves list or the slots, while one is open.
     pub saves: Option<Browse>,
     /// The control under the cursor on the game's controller; None is the
@@ -258,6 +269,7 @@ impl Menu {
             done: false,
             offer_saves: false,
             offer_states: false,
+            offer_back: false,
             loadable_slots: 0,
             browse: None,
             targets: Vec::new(),
@@ -276,6 +288,12 @@ impl Menu {
 
     pub fn with_states(mut self) -> Self {
         self.offer_states = true;
+        self
+    }
+
+    /// With Back to GOTG: a picker started the game and is waiting on it.
+    pub fn with_back(mut self) -> Self {
+        self.offer_back = true;
         self
     }
 
@@ -342,6 +360,7 @@ impl Menu {
             Stop::Line | Stop::Tester => self.tester_row(),
             Stop::Saves => self.saves_row(),
             Stop::States => self.states_row(),
+            Stop::Back => self.back_row(),
             Stop::Exit => self.exit_row(),
         }
     }
@@ -362,6 +381,9 @@ impl Menu {
         }
         if self.offer_states {
             stops.push(Stop::States);
+        }
+        if self.offer_back {
+            stops.push(Stop::Back);
         }
         stops.push(Stop::Exit);
         stops
@@ -387,8 +409,17 @@ impl Menu {
         }
     }
 
-    fn exit_row(&self) -> usize {
+    fn back_row(&self) -> usize {
         self.rows.len() + 1 + usize::from(self.offer_saves) + usize::from(self.offer_states)
+    }
+
+    fn exit_row(&self) -> usize {
+        self.back_row() + usize::from(self.offer_back)
+    }
+
+    /// Back or Exit is under the cursor: both are taken by A held.
+    fn on_way_out(&self) -> bool {
+        matches!(self.stop, Stop::Back | Stop::Exit)
     }
 
     fn seated(&self, at: usize) -> bool {
@@ -525,7 +556,7 @@ impl Menu {
                 });
             }
         }
-        // A: a tap rebinds, a hold picks up (on a seat) or exits (on Exit).
+        // A: a tap rebinds, a hold picks up (on a seat) or leaves (on Back or Exit).
         match (a_down, self.a_since) {
             (true, None) => {
                 self.a_since = Some(now);
@@ -533,10 +564,14 @@ impl Menu {
             }
             (true, Some(since)) if !self.a_used => {
                 let held = now - since;
-                if self.focus() == self.exit_row() && held >= EXIT_SECONDS {
+                if self.on_way_out() && held >= EXIT_SECONDS {
                     self.a_used = true;
                     self.done = true;
-                    return Some(Action::Exit);
+                    return Some(if self.stop == Stop::Back {
+                        Action::Back
+                    } else {
+                        Action::Exit
+                    });
                 }
                 if self.seated(self.focus()) && self.carried.is_none() && held >= GRAB_SECONDS {
                     self.a_used = true;
@@ -718,7 +753,7 @@ impl Menu {
         }
         let a_fill = match self.a_since {
             Some(since) if !self.a_used => {
-                let span = if self.focus() == self.exit_row() {
+                let span = if self.on_way_out() {
                     EXIT_SECONDS
                 } else if self.seated(self.focus()) {
                     GRAB_SECONDS
@@ -753,6 +788,7 @@ impl Menu {
             testing: self.testing,
             saves_row: self.offer_saves,
             states_row: self.offer_states,
+            back_row: self.offer_back,
             saves: self.browse,
             hover: self.hover.control(),
             notice: self.notice_until.is_some_and(|until| now < until),
@@ -1538,6 +1574,54 @@ mod tests {
         assert_eq!(menu.tick(&held(&[]), 0.85), None, "a tap on Exit is nothing");
         let fired = hold(&mut menu, &["a"], 1.0, 2.1);
         assert_eq!(fired, [Action::Exit], "held half a second, it exits once");
+    }
+
+    fn with_back(owner: i32) -> Menu {
+        let mut menu =
+            Menu::open(owner, room(2, 4), &held(&["a", "leftshoulder", "rightshoulder"])).with_back();
+        assert_eq!(menu.tick(&held(&[]), 0.0), None);
+        menu
+    }
+
+    #[test]
+    fn back_to_gotg_is_a_row_above_exit_only_when_a_picker_waits() {
+        let mut menu = with_back(1);
+        tap(&mut menu, "dpdown", 0.1);
+        tap(&mut menu, "dpdown", 0.2);
+        let view = menu.view(0.3);
+        assert!(view.back_row);
+        assert_eq!(view.focus, 3, "two seats, the tester, then Back");
+        tap(&mut menu, "dpdown", 0.4);
+        assert_eq!(menu.view(0.5).focus, 4, "and Exit under it");
+        tap(&mut menu, "dpdown", 0.6);
+        assert_eq!(menu.view(0.7).focus, 4, "and no further");
+
+        let plain = opened(1);
+        assert!(!plain.view(0.3).back_row);
+    }
+
+    #[test]
+    fn back_takes_a_held_for_half_a_second_like_exit() {
+        let mut menu = with_back(1);
+        tap(&mut menu, "dpdown", 0.1);
+        tap(&mut menu, "dpdown", 0.15);
+        hold(&mut menu, &["a"], 0.7, 0.8);
+        assert_eq!(menu.tick(&held(&[]), 0.85), None, "a tap on Back is nothing");
+        assert!(menu.view(0.9).a_fill == 0.0);
+        menu.tick(&held(&["a"]), 1.0);
+        assert!(menu.view(1.25).a_fill > 0.4, "the hold fills as it does on Exit");
+        let fired = hold(&mut menu, &["a"], 1.05, 2.1);
+        assert_eq!(fired, [Action::Back], "held half a second, back once");
+    }
+
+    #[test]
+    fn exit_under_back_still_exits() {
+        let mut menu = with_back(1);
+        for at in [0.1, 0.15, 0.2] {
+            tap(&mut menu, "dpdown", at);
+        }
+        let fired = hold(&mut menu, &["a"], 0.3, 1.0);
+        assert_eq!(fired, [Action::Exit]);
     }
 
     #[test]

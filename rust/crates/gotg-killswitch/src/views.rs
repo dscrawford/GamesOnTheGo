@@ -96,7 +96,7 @@ pub fn menu_frame(
         sticks: std::array::from_fn(|at| held[at].sticks),
         testing: view.testing,
         hover: view.hover.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1),
-        flags: u32::from(reset) | u32::from(view.notice) << 1,
+        flags: u32::from(reset) | u32::from(view.notice) << 1 | u32::from(view.back_row) << 2,
         saves: frame::Saves {
             row: view.saves_row,
             states_row: view.states_row,
@@ -151,6 +151,7 @@ mod tests {
             testing: false,
             saves_row: true,
             states_row: false,
+            back_row: false,
             saves: None,
             hover: None,
             notice: false,
