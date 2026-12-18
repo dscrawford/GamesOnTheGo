@@ -16,6 +16,41 @@ STREAM_GAME_PUSH_SECONDS=60
 # shellcheck disable=SC2034 # read by stream_watch, in cmd-stream.sh
 STREAM_GAME_END_AFTER="${GOTG_STREAM_GAME_END_AFTER:-10}"
 
+stream_game_log() { printf '%s' "$GOTG_STATE_DIR/stream-game.log"; }
+
+# A credential's user name at the service, or "unknown".
+stream_whoami() {
+  local said
+  said="$(service_curl -sS --max-time 10 "$(service_url)/auth/whoami" 2>/dev/null)" || said=""
+  said="$(jq -r '.user // .name // empty' <<<"$said" 2>/dev/null || true)"
+  printable "${said:-unknown}"
+}
+
+# The console's picture as "w h", for platforms whose shape is known; a game
+# is letterboxed to it rather than stretched to the client's window.
+stream_game_aspect() {
+  case "$1" in
+    gba) echo "3 2" ;;
+    gb | gbc) echo "10 9" ;;
+    nds) echo "2 3" ;;
+    3ds) echo "5 6" ;;
+    nes | snes | n64 | genesis | psx | ps2 | gamecube | wii) echo "4 3" ;;
+    wiiu | switch | ps4 | xboxseries) echo "16 9" ;;
+  esac
+}
+
+# <W> <H> <platform>: the game's own size inside the client's, as gamescope's
+# -w/-h; nothing when the platform's shape is unknown (it fills the window).
+stream_game_inner() {
+  local W="$1" H="$2" a aw ah w h
+  a="$(stream_game_aspect "$3")"
+  [[ -n "$a" ]] || return 0
+  read -r aw ah <<<"$a"
+  w=$W h=$((W * ah / aw))
+  ((h <= H)) || { h=$H w=$((H * aw / ah)); }
+  printf '%s %s' "$((w / 2 * 2))" "$((h / 2 * 2))"
+}
+
 stream_sink_before_file() { printf '%s' "$GOTG_STATE_DIR/stream-sink-before"; }
 stream_sessions_dir() { printf '%s' "${GOTG_STREAM_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gotg-stream}"; }
 stream_gamescope() { printf '%s' "${GOTG_GAMESCOPE:-$(stream_root)/bin/gamescope}"; }
@@ -316,7 +351,12 @@ stream_game() {
   # as this desk's own login, its saves too.
   (stream_as_owner && service_have) || die "no GOTG service is configured for this host's owner; run: gotg stream host"
   stream_find_display
-  local name request id game variant version why
+  local name request id game variant version why log
+  log="$(stream_game_log)"
+  # One session at a time: the log is this session's, also for `status`.
+  mkdir -p "$GOTG_STATE_DIR"
+  : >"$log"
+  exec 2> >(tee -a "$log" >&2)
   name="$(jq -r .name "$(stream_file)")"
   request="$(stream_game_request "$name")" || die "no request waits for $name: pick a game on your device"
   id="$(jq -r .id <<<"$request")"
@@ -354,7 +394,11 @@ stream_game_play() {
   local args=(play "$game")
   [[ -z "$variant" ]] || args+=("$variant")
   [[ -z "$version" ]] || args+=(--version "$version")
-  log "$sid: $game in gamescope on $hl at ${w}x${h}@${r}"
+  local inner scale=()
+  inner="$(stream_game_inner "$w" "$h" "${game%%/*}")"
+  [[ -z "$inner" ]] || scale=(-w "${inner% *}" -h "${inner#* }" -S fit)
+  log "$sid: $game in gamescope on $hl at ${w}x${h}@${r}${inner:+, the game at ${inner/ /x}}"
+  log "$sid: claimed for $( (stream_as_owner && stream_whoami)); the game and its saves sync as $(stream_whoami) (${GOTG_API_FILE:-$GOTG_CONFIG_DIR/api.json})"
   (
     # The session's own runtime dir keeps its danstick apart from one at the
     # desk; the desk's sockets are named absolutely first.
@@ -371,8 +415,9 @@ stream_game_play() {
     "$swaymsg" -q "for_window [pid=$BASHPID] fullscreen enable" >/dev/null 2>&1 || true
     # Its own session: Sunshine's SIGTERM to the app's group reaches only
     # this script, which ends the game by its kill switch so saves are pushed.
-    exec "${GOTG_SETSID:-setsid}" "$(stream_gamescope)" -W "$w" -H "$h" -r "$r" -f -- "$(stream_gotg)" "${args[@]}"
-  ) </dev/null &
+    exec "${GOTG_SETSID:-setsid}" "$(stream_gamescope)" -W "$w" -H "$h" ${scale[@]+"${scale[@]}"} -r "$r" -f -- \
+      "$(stream_gotg)" "${args[@]}"
+  ) </dev/null >>"$(stream_game_log)" 2>&1 &
   child=$!
   STREAM_GAME_CHILD=$child STREAM_GAME_ID=$sid STREAM_GAME_CLOSED=0
   trap stream_game_close TERM INT HUP
@@ -423,10 +468,11 @@ stream_game_push() {
   out="$(mktemp)"
   timeout "$STREAM_GAME_PUSH_SECONDS" "$(stream_gotg)" saves push "$game" ${variant:+"$variant"} \
     </dev/null >"$out" 2>&1 || rc=$?
+  sed 's/^/  push: /' "$out" >>"$(stream_game_log)" 2>/dev/null || true
   said="$(printable "$(grep -v '^[[:space:]]*$' "$out" | tail -n 1 | sed 's/\x1b\[[0-9;]*m//g')" | cut -c1-120)"
   rm -f "$out"
   case "$rc" in
-    0) said="saves pushed" ;;
+    0) said="saves pushed as $(stream_whoami)" ;;
     124) said="the saves push took over ${STREAM_GAME_PUSH_SECONDS}s and was stopped" ;;
     *) said="saves not pushed: ${said:-status $rc}" ;;
   esac

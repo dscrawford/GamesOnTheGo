@@ -1317,7 +1317,7 @@ EOF
   SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 sway_run stream game
   [ "$status" -eq 0 ]
   run cat "$TEST_TMP/gamescope.log"
-  [[ "${lines[0]}" == "-W 1280 -H 800 -r 60 -f -- "*"/gotg play $GAME" ]]
+  [[ "${lines[0]}" == "-W 1280 -H 800 -w 1200 -h 800 -S fit -r 60 -f -- "*"/gotg play $GAME" ]]
   [ "${lines[1]}" = PULSE_SINK=gotg-stream ]
   [ "${lines[2]}" = "GOTG_STREAM_SESSION=g$id" ]
   [ "${lines[3]}" = "XDG_RUNTIME_DIR=$GOTG_STREAM_DIR/g$id/runtime" ]
@@ -1645,4 +1645,33 @@ mm_on_desk() {
   wait_for 15 gone "$game_pid"
   stop_watcher
   [[ "$(request_record "$id" | jq -r .reason)" == "the stream was closed; saves "* ]]
+}
+
+# --- what a streamed game's session says --------------------------------------------
+
+@test "a game is letterboxed to its console's shape inside the client's window" {
+  load_client_libs
+  [ "$(stream_game_inner 1280 904 gba)" = "1280 852" ]
+  [ "$(stream_game_inner 1280 800 gba)" = "1200 800" ]
+  [ "$(stream_game_inner 1920 1080 snes)" = "1440 1080" ]
+  [ "$(stream_game_inner 1920 1080 switch)" = "1920 1080" ]
+  [ -z "$(stream_game_inner 1920 1080 somethingnew)" ]
+}
+
+@test "the session log says whom the game was claimed for, as whom its saves sync, and what the push did" {
+  owner_api
+  game_host
+  gotg stream host --name desk --as "$OWNER_API"
+  gotg stream beat
+  run --separate-stderr env GOTG_API_FILE="$OWNER_API" "$GOTG_BIN" stream request desk "$GAME"
+  local id="$output"
+  sway_run stream prep --game
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  local log="$GOTG_STATE_DIR/stream-game.log"
+  grep -qx "g$id: claimed for web; the game and its saves sync as dan ($GOTG_CONFIG_DIR/api.json)" "$log"
+  grep -q "^g$id: saves " "$log"
+  grep -q "^  push: " "$log"
+  run --separate-stderr "$GOTG_BIN" stream status
+  [[ "$output" == *"saves      g$id: saves "*"($log)"* ]]
 }

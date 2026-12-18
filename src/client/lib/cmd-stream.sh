@@ -850,6 +850,9 @@ stream_status() {
     if [[ -w "${GOTG_UHID:-/dev/uhid}" ]]; then uhid=writable; else uhid="not writable: pads arrive as Xbox pads (docs/stream-personal-host.md)"; fi
     printf '%-10s %s\n' uhid "$uhid"
     printf '%-10s %s\n' app "$(stream_session_line)"
+    local said
+    said="$(grep -E '^g[0-9a-f]{16}: (saves|the saves)' "$(stream_game_log)" 2>/dev/null | tail -n 1 || true)"
+    [[ -z "$said" ]] || printf '%-10s %s (%s)\n' saves "$(printable "$said")" "$(stream_game_log)"
     stream_bridge_status "$name"
   fi
   registry="$(stream_registry_line "$name")"
