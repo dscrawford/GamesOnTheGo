@@ -13,6 +13,7 @@
 
 {
   importer = packages.gotg-importer;
+  art-warm = packages.gotg-art-warm;
 
   # Building the wrapper runs no tests (unlike the old buildPythonApplication
   # checkPhase); python-tests is the gate.

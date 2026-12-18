@@ -142,6 +142,7 @@ envs
   gotg-importer = pkgs.callPackage ./gotg-importer.nix {
     venv = py.set.mkVirtualEnv "gotg-indexer-env" py.workspace.deps.optionals;
   };
+  gotg-art-warm = pkgs.callPackage ./gotg-art-warm.nix { };
   gotg-proxy = pkgs.callPackage ./gotg-proxy.nix {
     venv = py.set.mkVirtualEnv "gotg-service-env" py.workspace.deps.default;
   };
@@ -216,6 +217,24 @@ envs
     config = {
       Entrypoint = [ (pkgs.lib.getExe gotg-importer) ];
       Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
+    };
+  };
+
+  # The daily art warm's CronJob (KubeServer config/GOTG/art-warm.yaml). The
+  # names cache is a mounted emptyDir: the image has no writable directory.
+  #
+  #   nix build .#art-warm-image
+  art-warm-image = pkgs.dockerTools.buildLayeredImage {
+    name = "gotg-art-warm";
+    tag = gotg-art-warm.passthru.version;
+    contents = [
+      gotg-art-warm
+      pkgs.cacert
+    ];
+    config = {
+      Entrypoint = [ (pkgs.lib.getExe gotg-art-warm) ];
+      Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
+      User = "65534:65534";
     };
   };
 
