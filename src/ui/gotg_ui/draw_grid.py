@@ -111,14 +111,15 @@ LEAVE_HINT = "Hold B to leave GOTG"
 def draw_leaving(screen, font_at, progress: float) -> None:
     """The hint a tap of B leaves on the grid, and the hold filling as B stays down."""
     width, height = screen.get_size()
-    label = font_at(26).render(LEAVE_HINT, True, TEXT)
-    radius = label.get_height() // 2
-    pad = 14
+    label = font_at(30).render(LEAVE_HINT, True, TEXT)
+    radius = label.get_height() // 2 + 3
+    pad = 16
     w = label.get_width() + 3 * pad + 2 * radius
-    h = label.get_height() + 2 * pad
-    box = pygame.Rect((width - w) // 2, height - h - 40, w, h)
+    h = max(label.get_height(), 2 * radius) + 2 * pad
+    box = pygame.Rect((width - w) // 2, height - h - 12, w, h)
     pygame.draw.rect(screen, TILE, box, border_radius=12)
-    screen.blit(label, (box.x + pad, box.y + pad))
+    pygame.draw.rect(screen, TILE_SELECTED, box, width=2, border_radius=12)
+    screen.blit(label, (box.x + pad, box.centery - label.get_height() // 2))
     draw_ring(screen, (box.right - pad - radius, box.centery), radius, progress, False)
 
 
