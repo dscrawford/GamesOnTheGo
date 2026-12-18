@@ -68,44 +68,89 @@ wolf_run() {
 # pod's device can be published here (nodes.py).
 nodes() { exec "$NODES_PYTHON" -I "$NODES_SCRIPT" "$@"; }
 
-# Nix programs find a GPU only in /run/opengl-driver (docs/stream-gpu.md); CDI
-# mounts the node's driver file by file or whole, and a tree of links serves both.
+# Nix programs find a GPU in /run/opengl-driver. On node3 CDI mounts the node's
+# own tree there, read-only, and it is used as it is; what it lacks, or a whole
+# tree where there is none, goes in a dir of ours that game_run reads by env.
 gpu() {
-  local driver="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}" root lib name
-  root="$(nvidia_root)" || {
-    log "no NVIDIA userspace is mounted; games get no GPU"
-    return 0
-  }
-  rm -rf "$driver"
-  mkdir -p "$driver/lib/gbm" "$driver/share/glvnd/egl_vendor.d" "$driver/share/vulkan/icd.d" \
-    "$driver/share/egl/egl_external_platform.d"
+  local driver="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}" own="${GOTG_GPU_DIR:-/run/gotg/gpu}" lib root icd
+  rm -rf "$own"
+  mkdir -p "$own"
+  : >"$own/env"
+  if gpu_usable "$driver"; then
+    lib="$driver/lib"
+    log "$driver: the node's NVIDIA userspace, used as mounted"
+  else
+    root="$(nvidia_root)" || {
+      log "no NVIDIA userspace at $driver or mounted elsewhere; games get no GPU"
+      return 0
+    }
+    driver="$own/opengl-driver"
+    lib="$driver/lib"
+    gpu_tree "$root" "$driver"
+    gpu_env LD_LIBRARY_PATH "$lib"
+    gpu_env __EGL_VENDOR_LIBRARY_DIRS "$driver/share/glvnd/egl_vendor.d"
+    gpu_env GBM_BACKENDS_PATH "$lib/gbm"
+    log "$driver: the NVIDIA userspace at $root"
+  fi
+  icd="$(find "$driver/share/vulkan/icd.d" -name 'nvidia_icd*.json' 2>/dev/null | sort | head -1)" || icd=""
+  if [[ -z "$icd" ]]; then
+    icd="$own/nvidia_icd.json"
+    icd_json "$lib/libGLX_nvidia.so.0" vulkan >"$icd"
+    # Alone: the loader would otherwise also load mesa's ICDs from the tree.
+    gpu_env VK_DRIVER_FILES "$icd"
+    gpu_env VK_ICD_FILENAMES "$icd"
+  fi
+  log "Vulkan ICD: $icd"
+  # A Wayland client of gamescope's (an SDL game) needs EGL's Wayland platform.
+  if ! has_file "$driver/share/egl/egl_external_platform.d" "*nvidia_wayland*.json"; then
+    mkdir -p "$own/egl_external_platform.d"
+    if [[ -e "$lib/libnvidia-egl-wayland.so.1" ]]; then
+      icd_json "$lib/libnvidia-egl-wayland.so.1"
+    else
+      icd_json "$EGL_PLATFORMS/lib/libnvidia-egl-wayland.so.1"
+    fi >"$own/egl_external_platform.d/10_nvidia_wayland.json"
+    gpu_env __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS "$own/egl_external_platform.d"
+    log "EGL Wayland platform: $own/egl_external_platform.d"
+  fi
+}
+
+gpu_usable() {
+  [[ -e "$1/lib/libEGL_nvidia.so.0" && -e "$1/lib/libGLX_nvidia.so.0" ]] &&
+    has_file "$1/share/glvnd/egl_vendor.d" "*nvidia*.json"
+}
+
+# The image's bash has no compgen.
+has_file() { [[ -n "$(find "$1" -maxdepth 1 -name "$2" 2>/dev/null | head -1)" ]]; }
+
+gpu_env() { printf '%s=%s\n' "$1" "$2" >>"${GOTG_GPU_DIR:-/run/gotg/gpu}/env"; }
+
+# A tree of links to the driver CDI mounted (whole or file by file).
+gpu_tree() {
+  local root="$1" driver="$2" lib name
+  mkdir -p "$driver/lib/gbm" "$driver/share/glvnd/egl_vendor.d"
   for lib in "$root"/lib/lib*.so*; do
-    [[ -e "$lib" ]] && ln -sfn "$lib" "$driver/lib/${lib##*/}"
+    if [[ -e "$lib" ]]; then ln -sfn "$lib" "$driver/lib/${lib##*/}"; fi
   done
   # The platform glue is open source and not always in the driver's package.
   for name in libnvidia-egl-wayland.so.1 libnvidia-egl-gbm.so.1; do
     [[ -e "$driver/lib/$name" ]] || ln -sfn "$EGL_PLATFORMS/lib/$name" "$driver/lib/$name"
   done
   ln -sfn "$driver/lib/libnvidia-allocator.so.1" "$driver/lib/gbm/nvidia-drm_gbm.so"
-  # Absolute paths, so no loader has to search for them.
-  icd "$driver/lib/libEGL_nvidia.so.0" >"$driver/share/glvnd/egl_vendor.d/10_nvidia.json"
-  icd "$driver/lib/libGLX_nvidia.so.0" vulkan >"$driver/share/vulkan/icd.d/nvidia_icd.x86_64.json"
-  icd "$driver/lib/libnvidia-egl-wayland.so.1" >"$driver/share/egl/egl_external_platform.d/10_nvidia_wayland.json"
-  icd "$driver/lib/libnvidia-egl-gbm.so.1" >"$driver/share/egl/egl_external_platform.d/15_nvidia_gbm.json"
-  log "$driver: the NVIDIA userspace at $root"
+  icd_json "$driver/lib/libEGL_nvidia.so.0" >"$driver/share/glvnd/egl_vendor.d/10_nvidia.json"
 }
 
 # The driver package's root: the store path CDI mounted libGLX_nvidia from.
 nvidia_root() {
   local mounts="${GOTG_STREAM_MOUNTINFO:-/proc/self/mountinfo}" root
   root="$(awk '{print $5}' "$mounts" | grep -Eo '^(/[^/ ]+)*/[a-z0-9]{32}-nvidia-x11-[^/ ]+' |
-    while IFS= read -r root; do [[ -e "$root/lib/libGLX_nvidia.so.0" ]] && echo "$root"; done | sort -u)"
+    while IFS= read -r root; do if [[ -e "$root/lib/libGLX_nvidia.so.0" ]]; then echo "$root"; fi; done | sort -u)" || root=""
   [[ -n "$root" ]] || return 1
   (($(grep -c . <<<"$root") == 1)) || log "more than one NVIDIA userspace mounted; taking $(head -1 <<<"$root")"
   head -1 <<<"$root"
 }
 
-icd() {
+# Absolute paths, so no loader has to search for them.
+icd_json() {
   if [[ "${2:-}" == vulkan ]]; then
     jq -n --arg lib "$1" '{file_format_version: "1.0.1", ICD: {library_path: $lib, api_version: "1.4"}}'
   else
@@ -191,14 +236,51 @@ xbox_pads() {
 }
 
 input_events() {
-  local dir="$1" line event=""
+  local dir="$1" line event="" data sid
+  local -A ending=()
   while IFS= read -r line; do
     line="${line%$'\r'}"
     case "$line" in
       "event: "*) event="${line#event: }" ;;
-      "data: "*) input_event "$dir" "$event" "${line#data: }" ;;
+      "data: "*)
+        data="${line#data: }"
+        sid="$(session_of "$data")"
+        case "$event" in
+          *PauseStreamEvent)
+            [[ -z "$sid" ]] || {
+              end_after "$sid" &
+              ending[$sid]=$!
+            }
+            ;;
+          *ResumeStreamEvent | *StopStreamEvent)
+            if [[ -n "$sid" && -n "${ending[$sid]:-}" ]]; then
+              kill "${ending[$sid]}" 2>/dev/null || true
+              unset "ending[$sid]"
+              [[ "$event" == *Stop* ]] || log "session $sid: its client came back"
+            fi
+            ;;
+          *) input_event "$dir" "$event" "$data" ;;
+        esac
+        ;;
     esac
   done
+}
+
+# Wolf's ids are 64-bit; jq would round them.
+session_of() { sed -n 's/.*"session_id": *"\{0,1\}\([0-9]\{1,20\}\).*/\1/p' <<<"$1"; }
+
+# Wolf pauses a session whose client left and keeps it, its game and its
+# danstick's clones, for good: like the personal host's --end-after (#62),
+# nobody back within the grace ends it.
+end_after() {
+  local sid="$1" after="${GOTG_STREAM_END_AFTER:-30}"
+  log "session $sid: its client left; ending it in ${after}s unless it comes back"
+  sleep "$after"
+  if wolf_api POST /api/v1/sessions/stop "{\"session_id\":\"$sid\"}" >/dev/null; then
+    log "session $sid: ended, nobody came back"
+  else
+    log "session $sid: Wolf would not end it"
+  fi
 }
 
 input_event() {

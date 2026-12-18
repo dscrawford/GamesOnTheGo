@@ -13,6 +13,7 @@ In the pod:
   game             Wolf's app "GOTG game": claim this host's request, play it in gamescope
   gpu              (wolf, started by it) /run/opengl-driver from the mounted NVIDIA userspace
   inputs           follow Wolf's pads into this pod's /dev/input
+                   and end a session its client left (GOTG_STREAM_END_AFTER, 30 s)
   nodes            (wolf, started by it) nodes for this container's uinput devices
   beat             register on /stream/hosts every minute while Wolf answers, and
                    read the host inbox (pairing PINs) through Wolf's socket
@@ -318,9 +319,13 @@ busy_file() {
 # emulator's second window and an X11 game's (Azahar) land inside it, on the GPU.
 game_run() {
   local w="${GAMESCOPE_WIDTH:-1280}" h="${GAMESCOPE_HEIGHT:-720}" r="${GAMESCOPE_REFRESH:-60}"
+  local env="${GOTG_GPU_DIR:-/run/gotg/gpu}/env" key value
   unset DISPLAY
-  if [[ -d "${GOTG_OPENGL_DRIVER:-/run/opengl-driver}/lib/gbm" ]]; then
-    export GBM_BACKENDS_PATH="${GOTG_OPENGL_DRIVER:-/run/opengl-driver}/lib/gbm"
+  # What gpu found missing from /run/opengl-driver, and where it put it instead.
+  if [[ -r "$env" ]]; then
+    while IFS='=' read -r key value; do
+      if [[ "$key" =~ ^[A-Z_]+$ ]]; then export "$key=$value"; fi
+    done <"$env"
   fi
   exec "${GOTG_STREAM_GAMESCOPE:-gamescope}" --backend wayland -W "$w" -H "$h" -w "$w" -h "$h" -r "$r" -f -- "$@"
 }
@@ -401,7 +406,7 @@ beat() {
   platforms="$(tr -s ' ' '\n' <<<"${GOTG_STREAM_PLATFORMS:-n64 3ds}" | jq -nRc '[inputs | select(. != "")]')"
   trap 'api DELETE "/stream/hosts/$name" >/dev/null 2>&1 || true; [[ -z "$inbox_pid" ]] || kill "$inbox_pid" 2>/dev/null; exit 0' TERM INT
   # Logged on a change only: once registered, and again after any gap.
-  local registered=""
+  local registered="" waiting=""
   while :; do
     busy="$(head -c 200 "$(busy_file)" 2>/dev/null | head -1)" || busy=""
     body="$(jq -nc --arg name "$name" --arg backend "$RUNNER" --arg address "$GOTG_STREAM_ADDRESS" \
@@ -409,10 +414,16 @@ beat() {
       --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" --argjson gate "$GOTG_BRIDGE_GATE_PORT" \
       --argjson platforms "$platforms" --arg busy "$busy" \
       '{$name, $backend, $address, $port, $gpu, $capacity, $gate, protocol: 1, $platforms, $busy}')"
+    # Polled until Wolf answers, so a rolled pod is listed within seconds.
     if ! ready; then
-      log "Wolf is not answering on $(stream_port); not registering"
-      registered=""
-    elif ! api POST /stream/hosts "$body" >/dev/null; then
+      [[ -n "$waiting" ]] || log "Wolf is not answering on $(stream_port); not registering"
+      registered="" waiting=1
+      sleep "${GOTG_STREAM_READY_POLL:-2}" &
+      wait $!
+      continue
+    fi
+    waiting=""
+    if ! api POST /stream/hosts "$body" >/dev/null; then
       log "the registry missed a heartbeat"
       registered=""
     elif [[ -z "$registered" ]]; then

@@ -95,14 +95,17 @@ H=/nix/var/gotg/hosts/dscrawford/bin
 NIXC=$'experimental-features = nix-command flakes\nbuild-users-group =\nsandbox = false'
 ```
 
-1. **The tree.** `wolf_run` builds it before Wolf starts (`gotg-stream-host gpu`).
+1. **The tree.** On node3, CDI bind-mounts the node's own `/run/opengl-driver`
+   read-only (first run, 2026-12-18). `gpu` uses it as it is. It writes only
+   what the tree lacks under `/run/gotg/gpu`, and `env` there names those files
+   for the game's gamescope.
    ```bash
-   kubectl -n default logs deploy/gotg-stream-dscrawford -c wolf | grep -E 'opengl-driver|NVIDIA'
-   $W awk '{print $5}' /proc/self/mountinfo | grep nvidia-x11 | head     # whole package, or files?
-   $W ls -l /run/opengl-driver/lib /run/opengl-driver/lib/gbm /run/opengl-driver/share/*/*
+   kubectl -n default logs deploy/gotg-stream-dscrawford -c wolf | grep -E 'opengl-driver|Vulkan ICD|EGL Wayland|NVIDIA'
+   $W sh -c 'ls /run/opengl-driver/share/vulkan/icd.d; cat /run/gotg/gpu/env'
    ```
-   Pass: `/run/opengl-driver: the NVIDIA userspace at /nix/store/…-nvidia-x11-580.196.07`,
-   and every link resolves (`$W find -L /run/opengl-driver -xtype l` prints nothing).
+   Pass: `/run/opengl-driver: the node's NVIDIA userspace, used as mounted`, no
+   `rm:` lines, and `Vulkan ICD:` names either the tree's `nvidia_icd*.json` or
+   `/run/gotg/gpu/nvidia_icd.json` (then `env` has `VK_DRIVER_FILES`).
 2. **The 1080 Ti, not llvmpipe.**
    ```bash
    $W env NIX_CONFIG="$NIXC" $H/nix shell nixpkgs#vulkan-tools nixpkgs#mesa-demos -c \
@@ -121,14 +124,14 @@ NIXC=$'experimental-features = nix-command flakes\nbuild-users-group =\nsandbox 
    $W sh -c 'printf "\n[[profiles.apps]]\ntitle = \"E6\"\nstart_virtual_compositor = true\nstart_audio_server = true\n\n[profiles.apps.runner]\ntype = \"process\"\nrun_cmd = \"/etc/wolf/e6.sh\"\n" >>/etc/wolf/cfg/config.toml'
    kubectl -n default rollout restart deploy/gotg-stream-dscrawford
    ```
-   From the Deck's Moonlight, start "E6" on "GOTG dscrawford". Pass: vkcube and
+   Start "E6" from a Moonlight (the Deck, or the desktop below). Pass: vkcube and
    glxgears in the stream at the client's size, `GL_RENDERER` naming the 1080 Ti in
    `kubectl logs … -c wolf`, one NVENC session in `nvidia-smi` on node3.
 4. **Azahar under xcb in that gamescope.** Post a request, then start "GOTG game"
    within 60 s:
    ```bash
    curl -fsS -H "Authorization: Bearer <dscrawford's token>" -H 'Content-Type: application/json' \
-     -d '{"host":"cluster","game":"3ds/usa.super_mario_3d_land","client":"deck"}' \
+     -d '{"host":"cluster","game":"3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_and_my_western_horse_3d","client":"deck"}' \
      https://gotg.dcraw.net/stream/requests
    ```
    Pass: the game plays; no `qt.qpa.xcb: could not connect to display` and no
@@ -138,5 +141,38 @@ NIXC=$'experimental-features = nix-command flakes\nbuild-users-group =\nsandbox 
    `overlay up (gamescope, …)`, holding a pad's button shows the join bar, and
    L+R+Select opens the menu.
 
+6. **A client that leaves.** Kill the Moonlight streaming "GOTG" or "GOTG game"
+   (`pkill -f moonlight`), without quitting the app. Pass: the inputs log has
+   `its client left; ending it in 30s`, then `ended, nobody came back`;
+   `$W pgrep -fa "gotg-ui|danstick|gotg-killswitch"` prints nothing; and a game's
+   request reads `ended` "the stream closed" after its saves were pushed.
+
 Then remove the test app (the `[[profiles.apps]]` "E6" block in
 `/etc/wolf/cfg/config.toml` and `/etc/wolf/e6.sh`).
+
+### Without a Deck: Moonlight on the owner's desktop
+
+The desktop's Moonlight works as the client; a window is enough, and it can
+also run headless.
+
+```bash
+ADDR=$(kubectl -n default exec deploy/gotg-stream-dscrawford -c beat -- printenv GOTG_STREAM_ADDRESS)
+ML="nix run nixpkgs#moonlight-qt --"
+# Once: pair. Moonlight waits for the PIN; the pod completes it.
+QT_QPA_PLATFORM=offscreen $ML pair "$ADDR" --pin 4826 &
+sleep 5; kubectl -n default exec deploy/gotg-stream-dscrawford -c wolf -- \
+  /nix/var/gotg/hosts/dscrawford/bin/gotg-stream-host pair 4826; wait
+# Each run: the request, then "GOTG game" within 60 s.
+curl -fsS -H "Authorization: Bearer $(jq -r .token ~/.config/gotg/api.json)" \
+  -H 'Content-Type: application/json' \
+  -d '{"host":"cluster","game":"3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_and_my_western_horse_3d","client":"desktop"}' \
+  https://gotg.dcraw.net/stream/requests
+$ML stream "$ADDR" "GOTG game" --resolution 1280x720 --fps 60 --quit-after
+```
+
+Headless (nothing on the desktop's monitors): run the last line in a headless
+cage, `WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 nix run nixpkgs#cage --
+nix run nixpkgs#moonlight-qt -- stream …`. The video then reaches nobody. The
+pass checks read the wolf log, `nvidia-smi` and the request's state, and a
+screenshot of the session comes from `grim` against cage's output
+(`WAYLAND_DISPLAY` of that cage).
