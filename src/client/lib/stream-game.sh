@@ -478,9 +478,7 @@ stream_game_close() {
     log "$STREAM_GAME_ID: pid $watched is not under this session's gamescope; asking all under it instead"
     watched=""
   fi
-  # The emulator itself is asked too, so it quits into a live display:
-  # gamescope and its Xwayland stay up. The game's own tree when the kill
-  # switch names it, else all under gamescope.
+  # The emulator is asked itself, so it quits while gamescope's display is up.
   leaves="$(stream_game_leaves "${watched:-$STREAM_GAME_CHILD}")"
   if [[ -n "$leaves" ]]; then
     local pids=()
