@@ -254,6 +254,44 @@ def test_the_gate_wants_a_ticket(world):
     assert FakeBridge.seen == []
 
 
+class FrontDoor(BaseHTTPRequestHandler):
+    """The service behind Cloudflare: Python's own user agent is turned away (error 1010)."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):  # noqa: N802
+        named = not self.headers.get("User-Agent", "").startswith("Python-urllib")
+        body = b'{"host": "desk"}' if named else b"error code: 1010\n"
+        self.send_response(200 if named else 403)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def test_the_gate_asks_the_service_under_its_own_name():
+    with serve_stub(FrontDoor) as door, serve_stub(FakeBridge) as fake:
+        gate = make_gate(door.url, "host-token", "desk", fake.port)
+        try:
+            assert at_gate(gate, "POST", "/webrtc", OFFER.encode(), "any")[0] == 201
+        finally:
+            gate.shutdown()
+            gate.server_close()
+
+
+def test_a_refusal_that_is_not_the_services_is_not_called_one(monkeypatch):
+    monkeypatch.setattr(bridge, "USER_AGENT", "Python-urllib/3")
+    with serve_stub(FrontDoor) as door, serve_stub(FakeBridge) as fake:
+        gate = make_gate(door.url, "host-token", "desk", fake.port)
+        try:
+            status, _, said = at_gate(gate, "POST", "/webrtc", OFFER.encode(), "any")
+        finally:
+            gate.shutdown()
+            gate.server_close()
+    assert status == 403
+    assert b"could not be asked" in said and b"403" in said
+
+
 def test_a_ticket_fits_only_the_body_it_was_made_for(world):
     _, _, gate = world
     ticket = play.issue(play.ticket_key("client-token"), "alice", "desk", "POST", "webrtc", b"other", 2e9 - 60)
