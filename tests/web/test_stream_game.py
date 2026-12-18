@@ -94,6 +94,14 @@ def test_a_machine_whose_first_play_builds_the_game_is_offered_and_says_so(mocke
 
 
 @node
+def test_a_host_that_never_says_builds_on_play_lacks_the_game_as_before():
+    host = {"name": "desk", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1, "busy": ""}
+    host["game"] = {"installed": False, "runnable": True}
+    [row] = chooser([host], {"desk": {"reachable": True, "game": True}}, [])
+    assert (row["state"], row["can"], row["reason"]) == ("install", False, "not installed on desk yet")
+
+
+@node
 def test_a_busy_machine_that_would_build_it_is_still_busy():
     host = {"name": "cluster", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1}
     host |= {
