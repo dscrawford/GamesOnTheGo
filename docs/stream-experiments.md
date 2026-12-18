@@ -24,7 +24,7 @@ was hidden: what the stream showed was read with `grim -o HEADLESS-1` on the
 desktop, and no pad or ear on the Deck was involved. E1 and E3 pass. E2 passes
 except its interactive half (a pad joining, the menu, Exit), which is
 deferred to card 5: it is checked in card 5's owner test, through the
-picker's "Stream from <host>", not as a hand-made Moonlight app. E4 and E5
+picker's Stream and its machine chooser, not as a hand-made Moonlight app. E4 and E5
 have not been run. **E5 is the one experiment left on the critical path**:
 card 4 waits on it. E4 only matters to card 12. The verdicts are in each
 section's table, and what they change is in "What each verdict changes".
@@ -450,7 +450,7 @@ Start Steam again if you want it.
 | E2b external-overlay slot in nested gamescope (mangoapp) | pass | MangoHud's panel over the gears in the grim capture. Harmless errors: `vkGetPhysicalDeviceFormatProperties2 returned zero modifiers for DRM format 0x38344241/0x38344258` |
 | E2c killswitch display (`inner` vs `overlay on`) | pass, with a working stand-in | The doc's first stand-ins failed: a script named `steam` has comm `bash`, a renamed coreutils `sleep` exits. With no `steam` process: `gamescope overlay on Steam's display :0`, `gamescope paints at 2560x1440`, `width=2560`: the owner's Xwayland at DP-3's size (prediction 5). With a copy of bash named `steam`: `inner: DISPLAY=:1`, `gamescope overlay on Steam's display :1`, `gamescope paints at 1280x800`, `overlay up (gamescope, opengl) width=1280 bar=68` |
 | E2c join bar in the stream | pass (seen in grim) | "No controllers connected / Hold a button on a controller to join", centred at the top over the game in `grim -o HEADLESS-1`. Not yet seen on the Deck |
-| E2c L+R+Select menu, B closes, Exit ends | **deferred to card 5** | a pad joining, the menu and Exit are checked in card 5's owner test, through the picker's "Stream from <host>", not as a hand-made Moonlight app |
+| E2c L+R+Select menu, B closes, Exit ends | **deferred to card 5** | a pad joining, the menu and Exit are checked in card 5's owner test, through the picker's Stream and its machine chooser, not as a hand-made Moonlight app |
 | desk untouched in all three | pass | desk diff 0 in every run |
 | **E2** | **PASS; interactive half deferred to card 5** | Side finding: Majora's Mask through `gotg play` in the session stopped at "No O2R files found. Generate one now?", though it has been played on this desktop before; something in the session's environment or state made it look uninstalled (card 3) |
 

@@ -1,8 +1,11 @@
-# Streaming one game ("Stream from <machine>")
+# Streaming one game ("Stream", then a machine)
 
-The owner's pattern, Steam Remote Play's: on the device in your hands you
-pick a game in **your own** picker, choose **Stream from desktop**, and get a
-stream of that game and nothing else. The host's monitors, windows and
+The owner's pattern, Steam Remote Play's, in his words: "I go to a game,
+click Stream, then choose that machine, and it streams from that PC." On the
+device in your hands you pick a game in **your own** picker (or on the
+website, card 11: the same steps), choose **Stream**, choose a machine from
+the list of yours that can run it, and get a stream of that game from that
+machine and nothing else. The host's monitors, windows and
 picker are never in the picture. When the game ends the stream ends; when the
 stream is closed the game ends.
 
@@ -16,7 +19,12 @@ settles it (the E-list at the end). Status: 2026-12-18.
 ```
 Deck (client)                         GOTG service                      desktop (host)
 ─────────────                         ────────────                      ──────────────
-picker: Zelda ▸ Stream from desktop
+picker: Zelda ▸ Stream
+  GET /stream/hosts?game=n64/zelda ─▶ registry: your hosts for n64,
+                                       each with its state
+chooser: ▸ desktop  ready
+           laptop   busy: streaming n64/mario   (greyed)
+picker: desktop chosen
 gotg stream play desktop n64/zelda
   saves push n64 ───────────────────▶ saves store
   POST /stream/requests ────────────▶ request r1 (user, host, game,
@@ -164,13 +172,13 @@ Not chosen:
   for a client; Wolf's is on the pod's unix socket. Neither carries GOTG's
   user or grant.
 
-**A game the host has not installed.** Offered (once card 9 lands) as **Stream from desktop
-(installs first)**, not hidden: the host can build anything in the catalog.
+**A game the host has not installed.** Listed in the chooser (once card 9 lands) as **desktop: installs
+first**, not hidden: the host can build anything in the catalog.
 Choosing it does not stream a download bar. It asks the host to install
 (`POST /stream/requests` with `"install": true`, claimed by the host's
 heartbeat loop, §3), the picker's chip shows the host's progress from the
-request's `state`, and the row becomes plain **Stream from desktop** when it
-is done. Until card 9, the row is greyed: "not installed on desktop".
+request's `state`, and the entry becomes plain **desktop: ready** when it is
+done. Until card 9, the entry is greyed: "not installed on desktop".
 
 ### 3. What a host advertises: platforms, installed games, protocol
 
@@ -200,8 +208,8 @@ machines on two emulator builds. What must match is `protocol`. Which
 revision each machine runs, and asking one to update, belong to the sibling
 card "Update: one machine's update offers it to my other machines", whose
 per-user record of machines and revisions this design reads rather than
-duplicates: when the host is behind the client, the menu says **Stream from
-desktop (older GOTG)** and the game's menu offers that card's "Update desktop
+duplicates: when the host is behind the client, the chooser shows **desktop: older
+GOTG** and offers that card's "Update desktop
 too?". A host too old to know the game's catalog key answers the request with
 `refused: unknown game`, and the picker offers the same update.
 
@@ -225,7 +233,7 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
 - **Moonlight comes from the library**, as Sunshine does: a `stream-client`
   flake output (nixpkgs' `moonlight-qt`) built to
   `~/.local/state/gotg/stream-client` by `gotg stream client` (or on the first
-  "Stream from"), moved by `gotg update`. It runs with `XDG_CONFIG_HOME` under
+  stream), moved by `gotg update`. It runs with `XDG_CONFIG_HOME` under
   `$GOTG_CONFIG_DIR/stream/moonlight`, so its pairing keys are GOTG's and a
   person's own Moonlight (the Flatpak on a Deck) is never touched. On a Deck
   it runs through the same foreign-GL path as the emulators
@@ -241,8 +249,8 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   --resolution <this screen> --fps <this screen> --quit-after`, and wait. After
   it, `gotg saves pull` the environment and print the request's last `state`.
   Exit status tells the picker which line to show.
-- **Pairing from the picker, the service as go-between.** On "Stream from" to
-  a host this Moonlight has not paired, the client makes a 4-digit PIN, posts
+- **Pairing from the picker, the service as go-between.** On choosing a
+  host this Moonlight has not paired, the client makes a 4-digit PIN, posts
   it to the host's inbox (`POST /stream/hosts/<name>/pair {pin, client}`,
   60 s, same user and grant), and runs `moonlight pair <address> --pin <pin>`.
   The host's heartbeat loop reads the PIN and completes the pairing itself:
@@ -251,10 +259,31 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   is also the plan's "pairing through GOTG" for the cluster; PINs never pass
   through a log line. Whether nixpkgs' `moonlight-qt` takes `pair --pin`
   non-interactively is checked in **E5**.
-- **The picker.** The game menu (`menu.py`) gains one row per runnable host
-  under **Play Game**: **Stream from desktop**, hidden for this machine itself
-  and for hosts that are `busy` or speak another `protocol` (shown greyed with
-  the reason instead, so a missing row is never a mystery). Choosing it does
+- **The picker: one Stream, then the machine.** The game menu (`menu.py`)
+  gains one row under **Play Game**, **Stream**, not one row per host. It
+  opens a chooser: one call to `GET /stream/hosts?game=<platform>/<id>` (§3),
+  and a list of the user's machines that can run the game (their
+  `platforms` include its platform), this machine left out. Each shows its
+  state:
+
+  | State | From | Choosable |
+  |---|---|---|
+  | **ready** | live, `protocol` spoken, `busy` empty, `game.installed` | yes |
+  | **older GOTG** | card 0's record says it is behind this machine, same `protocol` | yes; the chooser also offers card 0's "Update desktop too?" |
+  | **installs first** | `game.installed` false (card 9) | yes, from card 9; until then greyed "not installed on desktop" |
+  | **busy** | `busy` is `streaming …` or `playing locally` | greyed: "busy: streaming n64/mario" |
+  | **locked** | `busy` is `locked` | greyed: "locked" |
+  | another `protocol` | older or newer than this client speaks | greyed: "older GOTG: update desktop" (with the offer) or "newer GOTG: update this machine" |
+
+  A machine that cannot be chosen stays in the list, greyed with its reason,
+  so a missing machine is never a mystery. With exactly one machine able,
+  **Stream still opens the chooser** with that one machine: the owner
+  chooses the machine, the step is not skipped. (Not awkward in practice:
+  it is one press of A on an entry that is already selected, and it is where
+  the machine's name and state are seen before a stream starts.) With no
+  machine of the user's running the platform, **Stream** is greyed with
+  "none of your machines runs n64". B in the chooser goes back to the game
+  menu. Choosing a machine starts the stream of that game from it, and does
   **not** `exec`: unlike a local game nothing on this machine has to become
   the game, and the picker has to come back. It suspends, runs `gotg stream
   play` as a child, and resumes on its exit with the result on the chip.
@@ -445,12 +474,16 @@ uses it, or it ships behind the step before.
    (E5) and 2. `stream-client` output, `gotg stream client`, `play` (saves
    push/pull around it), pairing through the inbox, exit statuses. Tests:
    bats with a stub moonlight; owner: on the Deck.
-5. **Picker: "Stream from <host>".** Needs 3 and 4. `menu.py` rows (with
-   greyed reasons; "older GOTG" from card 0's record), `streaming.py` reads v2
+5. **Picker: "Stream", then a machine.** Needs 3 and 4. `menu.py`'s one
+   **Stream** row and its machine chooser (§4): every one of the user's
+   machines that runs the game's platform, each with its state (ready, busy,
+   locked, older GOTG, installs first), greyed with the reason when it cannot
+   be chosen; the chooser shown even with one machine; `streaming.py` reads v2
    with `?game=`, suspend/resume around the child, danstick and hush let go
    and come back. Tests: `tests/ui`, ruff, and `nix run .#controllers-cluster
    -- -k stream` (it touches `danstick.py`/`hush.py`); owner: the whole flow
-   from the Deck, then `gotg qa` on the game in the host's session. The
+   from the Deck (Zelda ▸ Stream ▸ desktop, with the desktop the only
+   machine listed, then again with the desktop busy to see it greyed), then `gotg qa` on the game in the host's session. The
    owner test also closes E2c's interactive half: in the streamed game a pad
    held to join brings the join bar down, L1 + R1 + Select opens the menu
    with the game's pad drawn, B closes it, and the menu's Exit ends the game
@@ -469,13 +502,17 @@ uses it, or it ships behind the step before.
    `checks.stream-host`; owner: stream an N64 and a 3DS game, `gotg qa`, and
    "GOTG" still opens the picker.
 9. **Install, then stream.** After 3 and 5: the inbox's install request, its
-   progress on the picker's chip, "(installs first)" rows.
+   progress on the picker's chip, "installs first" entries in the chooser.
 10. **Cluster: the picker app on gamescope** (§8). Needs 8. "GOTG" becomes
     gamescope + picker on the GPU; cage, `wlr-randr`, `xprop -spy`,
     `GOTG_OVERLAY_DISPLAY` and the software mesa retire. Owner: the browser
     client and Moonlight's "GOTG" on node3 pick and play a game.
-11. **Web: per-game from the website, as well.** The game page's "Stream
-    from", posting a request and starting "GOTG game" through the bridge. An
+11. **Web: per-game from the website, as well.** The same steps as the
+    picker: the game page has one **Stream** button; it opens the same list
+    of the user's machines that can run the game, with the same states and
+    greyed reasons (from the same `GET /stream/hosts?game=`), shown even with
+    one machine; choosing one posts the request and starts "GOTG game" from
+    that machine through the bridge. An
     addition: the browser client keeps "GOTG" (the host picker) as it has it
     today.
 12. **KDE as a host** (only if E4 passes).
