@@ -856,3 +856,19 @@ EOF
   [ "$status" -eq 0 ]
   grep -q "danstick-rs exec -- echo played" "$DANSTICK_LOG"
 }
+
+# --- SDL's pad discovery where no udevd runs ---------------------------------
+
+@test "where no udevd runs, SDL watches /dev/input itself, so a pad seated mid-game reaches it" {
+  # In the stream pod SDL's udev discovery heard of no clone made after the
+  # game started: a seated pad that drove nothing.
+  GOTG_UDEV_CONTROL="$TEST_TMP/no-udev" danstick_clear_steam_env
+  [ "$SDL_JOYSTICK_DISABLE_UDEV" = 1 ]
+}
+
+@test "where udevd runs, Steam's udev opt-out is still undone" {
+  export SDL_JOYSTICK_DISABLE_UDEV=1
+  touch "$TEST_TMP/udev-control"
+  GOTG_UDEV_CONTROL="$TEST_TMP/udev-control" danstick_clear_steam_env
+  [ "$SDL_JOYSTICK_DISABLE_UDEV" = 0 ]
+}
