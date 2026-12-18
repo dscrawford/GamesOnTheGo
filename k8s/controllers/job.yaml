@@ -98,6 +98,8 @@ spec:
         - name: input
           hostPath:
             path: /dev/input
-            type: Directory
+            # A node nobody has plugged anything into has no /dev/input until
+            # the first uinput device; `Directory` left its pod ContainerCreating.
+            type: DirectoryOrCreate
         - name: tmp
           emptyDir: {}
