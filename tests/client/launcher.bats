@@ -686,3 +686,22 @@ SHIM
   [ "$status" -ne 0 ]
   [ ! -e "$GOTG_GAMES_DIR/n64/usa.zelda.z64" ]
 }
+
+@test "the launcher leaves SDL's udev discovery on only where a udevd runs" {
+  add_game n64 "usa.zelda.z64" "rom" "Zelda"
+  gotg refresh
+  gotg install usa.zelda
+  local launcher="$GOTG_GAMES_DIR/n64/play-usa.zelda.sh" xdg="$TEST_TMP/udev-xdg"
+  mkdir -p "$xdg/gotg/app/bin"
+  printf '#!%s\necho "udev=$SDL_JOYSTICK_DISABLE_UDEV"\n' "$(command -v bash)" >"$xdg/gotg/app/bin/gotg"
+  chmod +x "$xdg/gotg/app/bin/gotg"
+
+  run env XDG_STATE_HOME="$xdg" GOTG_UDEV_CONTROL="$TEST_TMP/no-udev" bash "$launcher"
+  [ "$status" -eq 0 ]
+  grep -qx "udev=1" "$xdg/gotg/logs/usa.zelda.log"
+
+  touch "$TEST_TMP/udev-control"
+  run env XDG_STATE_HOME="$xdg" GOTG_UDEV_CONTROL="$TEST_TMP/udev-control" bash "$launcher"
+  [ "$status" -eq 0 ]
+  grep -qx "udev=0" "$xdg/gotg/logs/usa.zelda.log"
+}

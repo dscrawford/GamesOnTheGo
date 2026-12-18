@@ -15,6 +15,8 @@ export PATH="/run/current-system/sw/bin:$HOME/.nix-profile/bin:/nix/var/nix/prof
 # emulators do not). Undo them so SDL sees the Steam Input virtual gamepad.
 export SDL_JOYSTICK_HIDAPI=0
 export SDL_JOYSTICK_DISABLE_UDEV=0
+# Without udevd (a pod) SDL would never hear of a pad plugged after start.
+[[ -e "${GOTG_UDEV_CONTROL:-/run/udev/control}" ]] || SDL_JOYSTICK_DISABLE_UDEV=1
 unset SDL_GAMECONTROLLER_IGNORE_DEVICES
 
 # Steam LD_PRELOADs gameoverlayrenderer.so into everything this script spawns.

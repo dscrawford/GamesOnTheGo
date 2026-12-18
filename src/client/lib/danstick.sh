@@ -173,6 +173,9 @@ danstick_keeper_start() {
 danstick_clear_steam_env() {
   unset SDL_GAMECONTROLLER_IGNORE_DEVICES SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT
   export SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_DISABLE_UDEV=0
+  # With no udevd (a pod) SDL's udev discovery never hears of a pad made after
+  # start, which is every clone of a pad seated mid-game.
+  [[ -e "${GOTG_UDEV_CONTROL:-/run/udev/control}" ]] || SDL_JOYSTICK_DISABLE_UDEV=1
   if [[ "${LD_PRELOAD:-}" == *gameoverlayrenderer* ]]; then
     local kept=() entry
     for entry in ${LD_PRELOAD//:/ }; do
