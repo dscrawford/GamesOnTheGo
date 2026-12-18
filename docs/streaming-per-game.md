@@ -70,8 +70,8 @@ Not chosen:
   need Xwayland placed by hand, and the cluster cannot do it at all (Wolf's
   compositor offers `xdg_shell` alone and steals focus, #55).
 - **cage** (today's cluster nesting). It works only in software on node3, and
-  its Xwayland had no GL (`docs/stream-gpu.md`). Retired with the picker in
-  the pod.
+  its Xwayland had no GL (`docs/stream-gpu.md`). Retired once the pod's picker
+  runs in gamescope (card 10).
 - **Wolf on the personal host too.** Wolf brings a per-session compositor and
   per-session audio, which is exactly what is wanted, but GOTG has it only as
   upstream's OCI image (`nix/wolf.nix`), and a desktop has no Docker. Worth
@@ -283,36 +283,40 @@ Conflicts are the service's, as for any two machines.
 
 ### 8. The desktop-with-a-picker stream
 
-**Recommendation: keep it, as a second app, on the same display machinery.**
-A TV, a phone and the browser client have Moonlight but no GOTG picker, and
-for them "GOTG" (the picker on the host) is the only way to choose a game.
-It moves onto the per-game session's display: on a personal host, the picker
-runs in gamescope on `HEADLESS-1` and execs the game there as it does at home,
-so it is never on the desktop's monitors either, and `--output`/focus juggling
-retires. On the cluster it comes back only after the gamescope session works
-(cards 8 and 10), as gamescope + picker; until then the pod offers "GOTG game" only.
-**The owner decides**; dropping it means retiring `gotg-stream-session`,
-the picker-in-pod and the browser client's host page with it (the browser
-can do per-game itself, card 11).
+**Decided (owner, 2026-12-18): kept, as the second mode.** Per-game is the
+default from a GOTG picker. "GOTG" (the picker on the host) is what a device
+without GOTG gets: a TV, a phone, any Moonlight-only device and the browser
+client on the website, which the owner wants streaming to work from as well.
+Every host therefore offers two apps, "GOTG game" and "GOTG", and neither
+change below may take "GOTG" away, even for a while.
+
+It moves onto the per-game session's display machinery. On a personal host
+the picker runs in gamescope on `HEADLESS-1` and execs the game there as it
+does at home, so it is never on the desktop's monitors either, and
+`--output`/focus juggling retires (card 7). On the cluster the pod keeps
+today's "GOTG" (picker in cage) while card 8 adds "GOTG game" beside it; card
+10 then moves the picker into gamescope, on the GPU, and only then does cage
+retire.
 
 ### 9. Cluster
 
-The Wolf app is `gotg-stream-host game`: claim the request, mint the session
-token (built), `gamescope -- gotg play <game>`. No picker, no cage, no
+The per-game Wolf app ("GOTG game") is `gotg-stream-host game`: claim the
+request, mint the session token (built), `gamescope -- gotg play <game>`. It
+has no picker, no cage, no
 `GOTG_OVERLAY_DISPLAY`, no `wlr-randr`, no software mesa. The GPU for the game
 is `docs/stream-gpu.md`'s list, run on node3: `/run/opengl-driver` from the
 CDI-mounted userspace, `vulkaninfo`/`eglinfo` on the 1080 Ti, gamescope nested
 in Wolf's compositor, Azahar under it, the overlay over it. The per-user pod
 stays as it is: input isolation, port slots, the shared store and library,
-the home on the PVC.
+the home on the PVC, and so does "GOTG", the picker app, beside it (§8).
 
 ## What happens to today's code
 
 | Kept | Changed | Retired |
 |---|---|---|
 | registry, stream grant, session tokens, `/stream/sessions` | registry v1 → v2 (§3), new `/stream/requests` and host inbox | the picker's "Stream to…" panel row (`filters.py`, `streaming.py`'s row) |
-| `gotg stream host/pair/status/end/stop`, the units, NVENC detection, `/dev/uhid` | Sunshine's conf: `HEADLESS-1`, `audio_sink`, keyboard/mouse off; `apps.json`: "GOTG game" (+ "GOTG" if §8 is kept) | sway focus `prep`/`undo` and `--output` (if §8 moves the picker onto the headless output) |
-| the `--end-after` watcher and `gotg stream end` (#62) | `gotg stream run` makes the headless output | the picker in the pod: cage, `wlr-randr`, `xprop -spy`, `GOTG_OVERLAY_DISPLAY`, software mesa (#57-#60) |
+| `gotg stream host/pair/status/end/stop`, the units, NVENC detection, `/dev/uhid` | Sunshine's conf: `HEADLESS-1`, `audio_sink`, keyboard/mouse off; `apps.json`: "GOTG game" + "GOTG" (§8) | sway focus `prep`/`undo` and `--output` (card 7) |
+| the `--end-after` watcher and `gotg stream end` (#62) | `gotg stream run` makes the headless output | in the pod, once "GOTG" runs in gamescope (card 10): cage, `wlr-randr`, `xprop -spy`, `GOTG_OVERLAY_DISPLAY`, software mesa (#57-#60) |
 | `gotg-stream-host nodes`, Xbox override, #63's no-walk rule and `GOTG_REV` pin, nvrtc for NVENC | the Wolf app (§9) | `gotg_ui/glx.py`'s software-renderer fallback, if nothing else needs it |
 | the browser bridge and gate | the browser page asks for a game (card 11) | |
 
@@ -382,38 +386,48 @@ uses it, or it ships behind the step before.
    from the Deck, then `gotg qa` on the game in the host's session.
 6. **Picker: retire "Stream to…".** After 5. `filters.py`, the panel row,
    its tests.
-7. **Personal host: the picker app on the headless output** (only if the
-   owner keeps §8's mode): "GOTG" runs in gamescope on `HEADLESS-1`; `--output`
-   and the focus `prep`/`undo` retire.
+7. **Personal host: the picker app on the headless output** (§8): "GOTG"
+   runs in gamescope on `HEADLESS-1`; `--output` and the focus
+   `prep`/`undo` retire. Needs 3. Owner: Moonlight from a TV or the browser
+   client picks and plays a game, and the desktop's monitors show nothing.
 8. **Cluster: the per-game Wolf app.** Needs 2 and E6 (run on node3 in this
-   card). `gotg-stream-host game`, gamescope with `/run/opengl-driver`, the
-   watcher's saves push after Wolf's SIGKILL, cage and the picker removed from
-   the pod. Owns `src/stream-host` and `nix/` stream parts (after the stream-host
-   card). Tests: `checks.stream-host`; owner: stream an N64 and a 3DS game,
-   `gotg qa`.
+   card). `gotg-stream-host game` as a second Wolf app beside today's "GOTG",
+   gamescope with `/run/opengl-driver`, the watcher's saves push after Wolf's
+   SIGKILL. The picker app and its cage stay untouched. Owns `src/stream-host`
+   and `nix/` stream parts (after the stream-host card). Tests:
+   `checks.stream-host`; owner: stream an N64 and a 3DS game, `gotg qa`, and
+   "GOTG" still opens the picker.
 9. **Install, then stream.** After 3 and 5: the inbox's install request, its
    progress on the picker's chip, "(installs first)" rows.
-10. **Cluster: the picker app back** (only if §8's mode is kept): gamescope +
-    picker as a second Wolf app.
-11. **Web: per-game from the website.** The game page's "Stream from", and
-    the browser client posting a request and starting "GOTG game" through
-    the bridge.
+10. **Cluster: the picker app on gamescope** (§8). Needs 8. "GOTG" becomes
+    gamescope + picker on the GPU; cage, `wlr-randr`, `xprop -spy`,
+    `GOTG_OVERLAY_DISPLAY` and the software mesa retire. Owner: the browser
+    client and Moonlight's "GOTG" on node3 pick and play a game.
+11. **Web: per-game from the website, as well.** The game page's "Stream
+    from", posting a request and starting "GOTG game" through the bridge. An
+    addition: the browser client keeps "GOTG" (the host picker) as it has it
+    today.
 12. **KDE as a host** (only if E4 passes).
 
-## What becomes of the two cards in flight
+## What becomes of the cards in flight
 
 - **"Stream host: the first real session dies in two seconds…"** (src/stream-host,
   #63 open): land #63 as it is; its no-walk rule and `GOTG_REV` pin are kept.
   Its open items move: the game rendered in software, Azahar's abort and the
   overlay menu not opening are not fixed in cage; they are card 8's, through
   gamescope and E6. Firewall, port slots, pairing and the rollout steps stay
-  that card's until it closes. No further cage work.
+  that card's until it closes. The picker-in-cage app stays as it is for
+  Moonlight-only devices and the browser until card 10; no new cage work.
 - **"Stream: a personal host that stays up without the picker running"**
   (cmd-stream.sh, in Review): merge as it is; all of it is kept. Its open
   items: the sound sink taken while connected is card 3 (E3); which monitor,
   the picker on the owner's screen and focus juggling are card 3's headless
   output and card 7; the lock screen is card 3's `locked`; a disconnected
   client leaving a game running is done (#62).
+- **"Stream: browser play answers 502…"** (in progress): carry on unchanged.
+  The browser client streams "GOTG", the host picker, which §8 keeps on every
+  host; nothing in this design removes what it relies on. Per-game from the
+  website is an addition later (card 11).
 
 ## Build, test and QA (for every card above)
 
