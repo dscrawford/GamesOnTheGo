@@ -46,6 +46,8 @@ SDP_TYPES = {"POST": "application/sdp", "DELETE": ""}
 # A POST waits for Sunshine to start the app; the bridge answers once it has.
 BRIDGE_TIMEOUT = 25
 ASK_TIMEOUT = 5
+# Cloudflare, in front of the service, turns Python's own user agent away (error 1010).
+USER_AGENT = "gotg-stream-bridge"
 
 
 def config_dir() -> Path:
@@ -237,16 +239,17 @@ class Gate(BaseHTTPRequestHandler):
 
     def ticket_refusal(self, path: str, body: bytes) -> str:
         """Why the service says no to this request's ticket, or "" when it says yes."""
-        request = urllib.request.Request(f"{self.service}/stream/play/-/ticket")
-        request.add_header("Authorization", f"Bearer {self.token}")
+        request = service_request(f"{self.service}/stream/play/-/ticket", self.token)
         request.add_header("X-GOTG-Ticket", self.headers.get("X-GOTG-Ticket", ""))
         request.add_header("X-GOTG-Request", f"{self.command} {path} {hashlib.sha256(body).hexdigest()}")
         try:
             with urllib.request.urlopen(request, timeout=ASK_TIMEOUT) as response:  # noqa: S310
                 said = json.loads(response.read())
         except urllib.error.HTTPError as error:
-            error.close()
-            return "the service did not vouch for this request"
+            # Only the service's own refusal is JSON; anything else never reached it.
+            if is_problem(error.read(MAX_BODY)):
+                return "the service did not vouch for this request"
+            return f"the service could not be asked about this request (http {error.code} on the way to it)"
         except (urllib.error.URLError, OSError, ValueError) as error:
             return f"the service could not be asked about this request ({error})"
         if said.get("host") != self.name:
@@ -405,11 +408,24 @@ def pair(args) -> bool:
     return True
 
 
+def service_request(url: str, token: str) -> urllib.request.Request:
+    request = urllib.request.Request(url)
+    request.add_header("Authorization", f"Bearer {token}")
+    request.add_header("User-Agent", USER_AGENT)
+    return request
+
+
+def is_problem(body: bytes) -> bool:
+    try:
+        return "error" in json.loads(body)
+    except (ValueError, TypeError):
+        return False
+
+
 def check(args, quiet_ok: bool = False) -> int:
     url, token = read_api(Path(os.environ.get("GOTG_API_FILE") or config_dir() / "api.json"))
     name = host_name(args.name)
-    request = urllib.request.Request(f"{url}/stream/play/{urllib.parse.quote(name)}/reach")
-    request.add_header("Authorization", f"Bearer {token}")
+    request = service_request(f"{url}/stream/play/{urllib.parse.quote(name)}/reach", token)
     try:
         with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310
             said = json.loads(response.read())
