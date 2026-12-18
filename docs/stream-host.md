@@ -42,8 +42,10 @@ node3 (GTX 1080 Ti), hostNetwork
    ├─ wolf         upstream Wolf (nix/wolf.nix), process runner; app "GOTG" =
    │               gotg-stream-host session → gotg-stream-session → gotg-ui
    ├─ inputs       Wolf's plug events → this pod's /dev/input
-   └─ beat         POST /stream/hosts every 60 s while Wolf answers
-PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/<user>/
+   ├─ beat         POST /stream/hosts every 60 s while Wolf answers
+   └─ bridge       gotg-stream-host bridge: the browser's gate, paired with Wolf
+PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/<user>/,
+                  bridge/<user>/ (the bridge's pairing)
 ```
 
 - **Runner: Wolf's process runner**, chosen in `nix/wolf.nix` (image digest,
@@ -142,7 +144,15 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   `1794ab4` (`state/data-structures.hpp`, `rest/endpoints.hpp`,
   `rtsp/commands.hpp`). It has not been run yet: step 5 below is the first
   time. `gotg-stream-host ports <slot>` lists a slot. 300-319 above each
-  slot's base are kept for the browser bridge.
+  slot's base are the browser bridge's: the gate on TCP +300 (registered as
+  the host's `gate`), moonlight-web-stream on loopback +301, WebRTC on UDP
+  +310 to +319.
+- **Browser play.** The `bridge` container runs `gotg-stream-bridge serve` on
+  those ports and offers browsers the node's address alone (a hostNetwork pod
+  sees every interface). It pairs with Wolf itself: it starts pairing, then
+  hands Wolf the PIN over the API socket, for a request from loopback only. A
+  Moonlight elsewhere still pairs with a person's PIN. Its pairing is kept in
+  the PVC's `bridge/<user>`, so a restart does not pair again.
 - **Session tokens.** `gotg-stream-host session` asks `POST /stream/sessions`
   with the user's host token, which mints `<user>-stream-<id>` for that user
   only (at most 8 live per user, 24 h). The picker gets it through
@@ -175,6 +185,8 @@ Each step stops on failure. Do not fall back to one shared pod.
    and put its digest in `stream.yaml` (three places).
 3. **node3's firewall** (NixOS host config): slot 0 is TCP 47984, 47989 and
    48010, and UDP 47999, 48100 and 48200. Add 1000 for each slot in use.
+   Browser play adds TCP 48289 (the gate, from the service's pods) and UDP
+   48299-48308 (WebRTC, from browsers on the LAN or tailnet).
    Check node3's free disk first: Wolf's image is several GB, and node3 has
    evicted pods for ephemeral storage before.
 4. **Host token** for the user: `gotg admin invite <user>-wolf --user <user>`,
