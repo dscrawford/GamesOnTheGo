@@ -78,6 +78,8 @@ let
     };
   };
 
+  threedsEnv = import ../../src/client/env/3ds.nix { inherit pkgs helpers; };
+
   # Fixtures the Ryujinx mod helpers copy from.
   modDir = pkgs.runCommand "probe-mod" { } ''
     mkdir -p $out/exefs
@@ -127,6 +129,7 @@ let
     );
     switch = script "switch" switchEnv.preLaunch;
     paperboat = script "paperboat" (gotgExtra + paperboatEnv.preLaunch);
+    threeds = script "3ds" threedsEnv.preLaunch;
   };
 in
 pkgs.runCommand "check-prelaunch-probe"
@@ -354,6 +357,22 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.paperboat}
     [ ! -L "$d/state/boat/paperboat-hd.o2r" ] && [ "$(cat "$d/state/boat/paperboat-hd.o2r")" = stopgap ] ||
       fail "paperboat: the stopgap's file was touched"
+
+    echo "== 3ds.nix"
+    # The renderer is the host's to name (the cluster: Vulkan, as its Xwayland
+    # has no GLX); unnamed, Azahar's own choice is left alone.
+    renderer() { grep -x 'graphics_api=[0-9]' "$1/config/azahar-emu/qt-config.ini" || true; }
+    d=$(fresh 3ds-vulkan)
+    mkdir -p "$d/state"
+    launch "$d" ${scripts.threeds} target=game.3ds GOTG_AZAHAR_RENDERER=vulkan
+    [ "$(renderer "$d")" = graphics_api=2 ] || fail "3ds: GOTG_AZAHAR_RENDERER=vulkan did not pick Vulkan"
+    has "$d/config/azahar-emu/qt-config.ini" 'graphics_api\default=false'
+    launch "$d" ${scripts.threeds} target=game.3ds
+    [ "$(renderer "$d")" = graphics_api=2 ] || fail "3ds: an unnamed renderer changed the file"
+    d=$(fresh 3ds-default)
+    mkdir -p "$d/state"
+    launch "$d" ${scripts.threeds} target=game.3ds
+    [ -z "$(renderer "$d")" ] || fail "3ds: a renderer was picked that nobody named"
 
     [ -z "$failed" ] || exit 1
     touch $out

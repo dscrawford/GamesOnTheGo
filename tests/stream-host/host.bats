@@ -29,7 +29,7 @@ setup() {
   export GAMESCOPE_OUT="$T/gamescope" GOTG_STREAM_WATCH=0.1
   # Never the real /run: the GPU step works in the test's own dirs.
   export GOTG_GPU_DIR="$T/gpu" GOTG_OPENGL_DRIVER="$T/no-driver"
-  export GOTG_STREAM_SHARED="$T/shared" GOTG_STREAM_WITNESS_ROUNDS=0 SDL_VIDEODRIVER=dummy
+  export GOTG_STREAM_SHARED="$T/shared" GOTG_STREAM_WITNESS_ROUNDS=0 SDL_VIDEODRIVER=dummy GOTG_STREAM_GLX_AFTER=0
   cat >"$T/cage" <<EOF
 #!$BASH
 echo "WLR_RENDERER=\$WLR_RENDERER ARGS=\$*" >"\$CAGE_OUT"
@@ -674,6 +674,7 @@ PY
 nvidia_tree() {
   mkdir -p "$1/lib/gbm" "$1/share/glvnd/egl_vendor.d" "$1/share/vulkan/icd.d" "$1/share/egl/egl_external_platform.d"
   touch "$1/lib/libEGL_nvidia.so.0" "$1/lib/libGLX_nvidia.so.0" "$1/lib/libnvidia-egl-wayland.so.1"
+  touch "$1/lib/gbm/nvidia-drm_gbm.so"
   echo '{}' >"$1/share/glvnd/egl_vendor.d/10_nvidia.json"
   echo '{}' >"$1/share/glvnd/egl_vendor.d/50_mesa.json"
   echo '{}' >"$1/share/vulkan/icd.d/lvp_icd.x86_64.json"
@@ -694,17 +695,67 @@ nvidia_tree() {
   [[ "$stderr" == *"$T/ro: the node's NVIDIA userspace, used as mounted"* ]]
   [[ "$stderr" == *"Vulkan ICD: $T/gpu/nvidia_icd.json"* ]]
   [ "$(jq -r .ICD.library_path "$T/gpu/nvidia_icd.json")" = "$T/ro/lib/libGLX_nvidia.so.0" ]
-  [ "$(cat "$T/gpu/env")" = "VK_DRIVER_FILES=$T/gpu/nvidia_icd.json
-VK_ICD_FILENAMES=$T/gpu/nvidia_icd.json" ]
+  grep -qx "VK_DRIVER_FILES=$T/gpu/nvidia_icd.json" "$T/gpu/env"
+  ! grep -q "^LD_LIBRARY_PATH=" "$T/gpu/env"
 }
 
-@test "gpu says which Vulkan ICD a mounted tree has, and then adds nothing" {
+@test "gpu says which Vulkan ICD a mounted tree has, and names NVIDIA's files alone, as mesa's dangle on node3" {
   nvidia_tree "$T/ro"
-  echo '{}' >"$T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"
+  local icd="$T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"
+  echo '{}' >"$icd"
   GOTG_OPENGL_DRIVER="$T/ro" host gpu
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"Vulkan ICD: $T/ro/share/vulkan/icd.d/nvidia_icd.x86_64.json"* ]]
-  [ ! -s "$T/gpu/env" ]
+  [[ "$stderr" == *"Vulkan ICD: $icd"* ]]
+  [ ! -e "$T/gpu/nvidia_icd.json" ]
+  grep -qx "VK_DRIVER_FILES=$icd" "$T/gpu/env"
+  grep -qx "VK_LOADER_LAYERS_DISABLE=\*MESA\*" "$T/gpu/env"
+  grep -qx "__EGL_VENDOR_LIBRARY_FILENAMES=$T/ro/share/glvnd/egl_vendor.d/10_nvidia.json" "$T/gpu/env"
+  grep -qx "__GLX_VENDOR_LIBRARY_NAME=nvidia" "$T/gpu/env"
+}
+
+@test "a driver library that needs what the pod lacks is copied to find the image's, and nothing is shadowed" {
+  # node3: libGLX_nvidia's RUNPATH names the node's libX11 and libXext, which
+  # CDI does not mount, so no Vulkan, EGL or GLX in anything not linking them.
+  nvidia_tree "$T/ro"
+  cp "$ORPHAN_LIB" "$T/ro/lib/libGLX_nvidia.so.580"
+  ln -sf libGLX_nvidia.so.580 "$T/ro/lib/libGLX_nvidia.so.0"
+  local before
+  before="$(find "$T/ro" | sort)"
+  chmod -R a-w "$T/ro"
+  GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  chmod -R u+w "$T/ro"
+  [ "$status" -eq 0 ]
+  [ "$(find "$T/ro" | sort)" = "$before" ]
+  local d="$T/gpu/driver"
+  # One copy, named as the tree names it; the image's libraries only on its RUNPATH.
+  [ "$(ls "$d" | paste -sd' ')" = "libGLX_nvidia.so.0 libGLX_nvidia.so.580" ]
+  [ -L "$d/libGLX_nvidia.so.580" ] || [ -L "$d/libGLX_nvidia.so.0" ]
+  grep -qx "LD_LIBRARY_PATH=$d" "$T/gpu/env"
+  ldd "$d/libGLX_nvidia.so.0" | grep -q "libXext.so.6 => /nix/store/.*-nvidia-x11-deps/lib/libXext.so.6"
+  [ "$(jq -r .ICD.library_path "$(sed -n 's/^VK_DRIVER_FILES=//p' "$T/gpu/env")")" = "$d/libGLX_nvidia.so.0" ]
+  [[ "$stderr" == *"driver libraries copied to take the image's: libGLX_nvidia.so.0; unresolved: libnvidia-nowhere.so.1 (libGLX_nvidia.so.0)"* ]]
+}
+
+@test "Wolf gets the pod's PATH and none of what gpu writes for the game" {
+  # node3, 0366609: with this script's tools first on PATH Wolf's EGL fell to
+  # mesa and it could stream nothing, the picker app included.
+  nvidia_tree "$T/ro"
+  cp "$ORPHAN_LIB" "$T/ro/lib/libGLX_nvidia.so.0"
+  printf '#!%s\nenv\n' "$BASH" >"$T/entrypoint"
+  chmod +x "$T/entrypoint"
+  echo '{}' >"$T/sysnames"
+  WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$T/input" GOTG_STREAM_NODES_ONCE=1 \
+    GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" GOTG_OPENGL_DRIVER="$T/ro" host wolf
+  [ "$status" -eq 0 ]
+  grep -q "^LD_LIBRARY_PATH=" "$T/gpu/env"
+  grep -qxF "PATH=$PATH" <<<"$output"
+  local key
+  while IFS='=' read -r key _; do
+    if grep -q "^$key=" <<<"$output"; then
+      echo "Wolf has $key" >&2
+      return 1
+    fi
+  done <"$T/gpu/env"
 }
 
 @test "with no tree mounted, gpu builds one of its own from the driver CDI mounted, and names it by env" {
@@ -724,7 +775,7 @@ VK_ICD_FILENAMES=$T/gpu/nvidia_icd.json" ]
   [ "$(jq -r .ICD.library_path "$T/gpu/egl_external_platform.d/10_nvidia_wayland.json")" = \
     "$d/lib/libnvidia-egl-wayland.so.1" ]
   grep -qx "LD_LIBRARY_PATH=$d/lib" "$T/gpu/env"
-  grep -qx "__EGL_VENDOR_LIBRARY_DIRS=$d/share/glvnd/egl_vendor.d" "$T/gpu/env"
+  grep -qx "__EGL_VENDOR_LIBRARY_FILENAMES=$d/share/glvnd/egl_vendor.d/10_nvidia.json" "$T/gpu/env"
   grep -qx "GBM_BACKENDS_PATH=$d/lib/gbm" "$T/gpu/env"
   grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$T/gpu/egl_external_platform.d" "$T/gpu/env"
 }
@@ -823,8 +874,73 @@ n64/usa.zelda" ]
   echo azahar >"$p/101/comm"
   echo gamescope-wl >"$p/102/comm"
   echo '7f00 r-xp /run/opengl-driver/lib/libnvidia-glcore.so.580.196.07' >"$p/101/maps"
+  mkdir -p "$p/101/fd" && ln -s /dev/nvidia0 "$p/101/fd/7"
   echo '7f00 r-xp /nix/store/x-mesa/lib/libgallium-25.so' >"$p/102/maps"
   GOTG_STREAM_PROC="$p" GOTG_STREAM_WITNESS_SELF=100 GOTG_STREAM_WITNESS_ROUNDS=1 GOTG_STREAM_WITNESS_EVERY=0 host gpu-witness
-  [[ "$stderr" == *"GPU: azahar (pid 101) draws on NVIDIA (libnvidia-glcore.so.580.196.07)"* ]]
+  [[ "$stderr" == *"GPU: azahar (pid 101) has NVIDIA's GL and the GPU open (libnvidia-glcore.so.580.196.07)"* ]]
   [[ "$stderr" == *"GPU: gamescope-wl (pid 102) draws in software (libgallium-25.so)"* ]]
+}
+
+@test "NVIDIA's EGL is shown the tree's platforms, by absolute path, so Xwayland's glamor can use GBM" {
+  # On node3 gamescope's Xwayland logged "glamor: failed to setup GBM backend" and
+  # never mapped libnvidia-egl-gbm: NVIDIA's EGL looks for platforms in /etc and
+  # /usr/share, which NixOS links to the tree and the pod does not.
+  nvidia_tree "$T/ro"
+  rm "$T/ro/share/egl/egl_external_platform.d/10_nvidia_wayland.json"
+  touch "$T/ro/lib/libnvidia-egl-gbm.so.1"
+  echo '{"ICD":{"library_path":"libnvidia-egl-gbm.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/84_nvidia_gbm.json"
+  echo '{"ICD":{"library_path":"libnvidia-egl-wayland.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/89_nvidia_wayland.json"
+  echo '{"ICD":{"library_path":"libnvidia-egl-foo.so.1"}}' >"$T/ro/share/egl/egl_external_platform.d/79_nvidia_foo.json"
+  GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  [ "$status" -eq 0 ]
+  local d="$T/gpu/egl_external_platform.d"
+  grep -qx "GBM_BACKENDS_PATH=$T/ro/lib/gbm" "$T/gpu/env"
+  grep -qx "__EGL_VENDOR_LIBRARY_FILENAMES=$T/ro/share/glvnd/egl_vendor.d/10_nvidia.json" "$T/gpu/env"
+  grep -qx "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$d" "$T/gpu/env"
+  [ "$(jq -r .ICD.library_path "$d/84_nvidia_gbm.json")" = "$T/ro/lib/libnvidia-egl-gbm.so.1" ]
+  [ "$(jq -r .ICD.library_path "$d/89_nvidia_wayland.json")" = "$T/ro/lib/libnvidia-egl-wayland.so.1" ]
+  # Nothing of the tree's left out, and nothing named twice.
+  [ "$(ls "$d" | paste -sd' ')" = "20_nvidia_xcb.json 20_nvidia_xlib.json 84_nvidia_gbm.json 89_nvidia_wayland.json" ]
+  grep -qx "GOTG_AZAHAR_RENDERER=vulkan" "$T/gpu/env"
+  [[ "$stderr" == *"EGL platform library libnvidia-egl-foo.so.1 is nowhere here"* ]]
+}
+
+@test "gpu says when GBM cannot work: no render node, or nvidia_drm without modeset" {
+  nvidia_tree "$T/ro"
+  mkdir -p "$T/dev/dri" "$T/sys/module/nvidia_drm/parameters"
+  touch "$T/dev/dri/renderD128"
+  echo N >"$T/sys/module/nvidia_drm/parameters/modeset"
+  GOTG_STREAM_DEV="$T/dev" GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  [[ "$stderr" == *"DRM: render nodes $T/dev/dri/renderD128; nvidia_drm modeset=N"* ]]
+  [[ "$stderr" == *"Xwayland will have no glamor, so no GLX"* ]]
+  echo Y >"$T/sys/module/nvidia_drm/parameters/modeset"
+  GOTG_STREAM_DEV="$T/dev" GOTG_OPENGL_DRIVER="$T/ro" host gpu
+  [[ "$stderr" != *"no glamor"* ]]
+}
+
+@test "the witness tells NVIDIA's GL merely loaded from a context on the GPU" {
+  local p="$T/fakeproc"
+  mkdir -p "$p/100" "$p/103/fd"
+  echo '100 (bash) S 1 100 77 0' >"$p/100/stat"
+  echo '103 (.azahar-wrapped) S 100 100 77 0' >"$p/103/stat"
+  echo .azahar-wrapped >"$p/103/comm"
+  echo '7f00 r-xp /run/opengl-driver/lib/libEGL_nvidia.so.0' >"$p/103/maps"
+  GOTG_STREAM_PROC="$p" GOTG_STREAM_WITNESS_SELF=100 GOTG_STREAM_WITNESS_ROUNDS=1 GOTG_STREAM_WITNESS_EVERY=0 host gpu-witness
+  [[ "$stderr" == *"GPU: .azahar-wrapped (pid 103) has NVIDIA's GL loaded but no GPU open, so no context (libEGL_nvidia.so.0)"* ]]
+}
+
+@test "a game's session says what GLX its X11 has, or that it has none" {
+  STUB_REQUEST="$ZELDA" service
+  SESSION_RUNS_PICKER=1 PLAY_SLEEP=1 host game
+  [[ "$stderr" == *"GLX: no X display in this session"* ]]
+}
+
+@test "an X11 with no GPU says so for GLX, mesa's GLX, EGL and Vulkan, and so does gamescope's Wayland" {
+  STUB_REQUEST="$ZELDA" service
+  GAMESCOPE_DISPLAY=:97 SESSION_RUNS_PICKER=1 PLAY_SLEEP=4 host game
+  [[ "$stderr" == *"GLX on :97: none (Error: unable to open display :97)"* ]]
+  [[ "$stderr" == *"GLX on :97 for mesa in software: none ("* ]]
+  [[ "$stderr" == *"EGL on :97: none ("* ]]
+  [[ "$stderr" == *"Vulkan on :97: none ("* ]]
+  [[ "$stderr" == *"Vulkan on gamescope-0: none ("* ]]
 }

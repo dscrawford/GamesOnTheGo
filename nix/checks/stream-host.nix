@@ -29,6 +29,7 @@ let
   # Notes how it was run and with what, then runs its client as gamescope would.
   gamescope = pkgs.writeShellScriptBin "gamescope" ''
     { echo "ARGS=$*"; env; } >"$GAMESCOPE_OUT"
+    if [ -n "''${GAMESCOPE_DISPLAY:-}" ]; then export DISPLAY="$GAMESCOPE_DISPLAY"; fi
     while [ "$1" != -- ]; do shift; done
     shift
     exec "$@"
@@ -51,9 +52,17 @@ pkgs.runCommand "check-stream-host"
       gnugrep
       python3
       util-linux
+      glibc.bin
     ];
     GOTG_STREAM_HOST_BIN = pkgs.lib.getExe host;
     NVRTC_LIB = "${nvrtc}/lib/libnvrtc.so";
+    # A driver library as node3's pod sees one: its RUNPATH names a store the
+    # pod has not, and it needs one library nothing anywhere has.
+    ORPHAN_LIB = pkgs.runCommand "orphan-lib" { nativeBuildInputs = [ pkgs.patchelf ]; } ''
+      cp ${pkgs.libxv}/lib/libXv.so.1 $out
+      chmod u+w $out
+      patchelf --set-rpath /nonexistent --add-needed libnvidia-nowhere.so.1 $out
+    '';
   }
   ''
     cp -r ${../../tests/stream-host} tests

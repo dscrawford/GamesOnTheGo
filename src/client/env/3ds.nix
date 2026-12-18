@@ -99,6 +99,13 @@ in
     # The overlay's save-state row presses these (saveStates above).
     gotg_azahar_set UI 'Shortcuts\Main%20Window\Quick%20Save\KeySeq' Shift+F1
     gotg_azahar_set UI 'Shortcuts\Main%20Window\Quick%20Load\KeySeq' F1
+    # A host that knows its GL (the cluster's: no GLX on gamescope's Xwayland)
+    # names the renderer; Azahar's own choice stands everywhere else.
+    case "''${GOTG_AZAHAR_RENDERER:-}" in
+      software) gotg_azahar_set Renderer graphics_api 0 ;;
+      opengl) gotg_azahar_set Renderer graphics_api 1 ;;
+      vulkan) gotg_azahar_set Renderer graphics_api 2 ;;
+    esac
 
     # Each CIA once, keyed by name and size so a re-release installs again.
     gotg_azahar_installed="$state/installed-cias"
