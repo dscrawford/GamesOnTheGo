@@ -1,0 +1,6 @@
+$ gotg stream host --name deck --encoder default   # AMD GPU (0x1002)
+  sunshine.conf: encoder = vaapi
+
+$ GOTG game, focus on a Konsole on eDP-1   # placement script in a fake KWin
+  game on: Virtual-gotg
+  active after KWin maps it, then after gamescope asks: Konsole,Konsole
