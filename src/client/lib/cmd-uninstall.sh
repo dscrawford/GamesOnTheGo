@@ -63,6 +63,28 @@ _uninstall_launchers() {
   [[ -n "$removed" ]]
 }
 
+# Removes the roots the library built for game $1 under games/ -- the plain
+# game and every variant, with their .by stamps and .spec links -- so nothing
+# (a stream host's installed list) still counts it; 0 when any were removed.
+_uninstall_roots() {
+  local game="$1" dir lattr path name rest removed=""
+  dir="$(library_games_dir)"
+  lattr="$(library_attr "$game")"
+  for path in "$dir/$lattr" "$dir/$lattr".*; do
+    [[ -e "$path" || -L "$path" ]] || continue
+    name="${path##*/}"
+    rest="${name#"$lattr"}"
+    rest="${rest%.by}"
+    rest="${rest%.spec}"
+    # Only the game's own names: "<attr>[.<variant>][.by|.spec]".
+    [[ -z "$rest" || "$rest" =~ ^\.[a-z0-9][a-z0-9_-]*$ ]] || continue
+    rm -rf -- "$path"
+    [[ "$name" == *.by || "$name" == *.spec ]] || log "removed build: $path"
+    removed=1
+  done
+  [[ -n "$removed" ]]
+}
+
 cmd_uninstall() {
   local want="${1:-}"
   [[ -n "$want" ]] || die "usage: gotg uninstall <id>"
@@ -104,6 +126,7 @@ cmd_uninstall() {
   fi
 
   if _uninstall_launchers "$root" "$id"; then removed=1; fi
+  if _uninstall_roots "$game"; then removed=1; fi
 
   if [[ -z "$removed" ]]; then
     log "not installed: $title ($(game_local_path "$game"))"
