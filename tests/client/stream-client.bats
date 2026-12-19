@@ -194,6 +194,18 @@ last_line() { tail -n 1 <<<"$output"; }
   [ "$(last_line)" = "$GAME is not installed on desk" ]
 }
 
+@test "installed is per build: a mod's build is not the plain game, nor the plain game a mod's" {
+  dan -X PUT -H 'Content-Type: application/json' -d "{\"games\": [\"$GAME.hd\"]}" \
+    "$GOTG_SERVICE_URL/stream/hosts/desk/games" >/dev/null
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 5 ]
+  [ "$(last_line)" = "$GAME is not installed on desk" ]
+  beat desk
+  gotg stream play desk "$GAME" hd
+  [ "$status" -eq 5 ]
+  [ "$(last_line)" = "$GAME (hd) is not installed on desk" ]
+}
+
 @test "saves that did not go up are exit 7, and no request is made" {
   export PUSH_RC=1
   gotg stream play desk "$GAME"

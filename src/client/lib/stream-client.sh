@@ -141,15 +141,17 @@ stream_screen() {
   printf '%s' "${mode:-1280x720}"
 }
 
-# <file>: GET /stream/hosts?game=<game> into it; the HTTP status on stdout.
+# <file> <game> [variant]: GET /stream/hosts?game=<game>[&variant=] into it,
+# each host saying whether it has that one build; the HTTP status on stdout.
 stream_fetch_hosts_for() {
   service_curl -sS --max-time 30 -o "$1" -w '%{http_code}' \
-    "$(service_url)/stream/hosts?game=$(jq -rn --arg g "$2" '$g | @uri')" 2>/dev/null || printf '000'
+    "$(service_url)/stream/hosts?$(jq -rn --arg g "$2" --arg v "${3:-}" \
+      '"game=\($g | @uri)" + (if $v == "" then "" else "&variant=\($v | @uri)" end)')" 2>/dev/null || printf '000'
 }
 
-# Why <host record> will not stream <game> now, as "<status> <sentence>", or nothing.
+# Why <host record> will not stream <game> [variant] now, as "<status> <sentence>", or nothing.
 stream_host_refusal() {
-  jq -r --arg game "$2" --argjson ours "$STREAM_CLIENT_PROTOCOL" \
+  jq -r --arg game "$2${3:+ ($3)}" --argjson ours "$STREAM_CLIENT_PROTOCOL" \
     --argjson cannot "$STREAM_PLAY_CANNOT" --argjson busy "$STREAM_PLAY_BUSY" '
     ($game | split("/")[0]) as $platform |
     if .protocol < $ours then "\($cannot) \(.name) runs an older GOTG: update \(.name)"
@@ -290,7 +292,7 @@ stream_play() {
 
   local out http record why target address
   out="$(mktemp)"
-  http="$(stream_fetch_hosts_for "$out" "$game")"
+  http="$(stream_fetch_hosts_for "$out" "$game" "$variant")"
   record="$(jq -c --arg n "$host" '.hosts[]? | select(.name == $n)' "$out" 2>/dev/null | first_line)"
   rm -f "$out"
   case "$http" in
@@ -300,7 +302,7 @@ stream_play() {
     *) stream_play_end "$STREAM_PLAY_UNREACHABLE" "the GOTG service answered HTTP $http for the hosts" ;;
   esac
   [[ -n "$record" ]] || stream_play_end "$STREAM_PLAY_NO_HOST" "$(printable "$host") is not on: no machine of yours by that name is streaming"
-  why="$(stream_host_refusal "$record" "$game")"
+  why="$(stream_host_refusal "$record" "$game" "$variant")"
   [[ -z "$why" ]] || stream_play_end "${why%% *}" "${why#* }"
   address="$(jq -r .address <<<"$record")"
   target="$(stream_host_target "$address" "$(jq -r .port <<<"$record")")"

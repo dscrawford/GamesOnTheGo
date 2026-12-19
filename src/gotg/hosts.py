@@ -51,6 +51,8 @@ MAX_PROTOCOL = 999
 MAX_BUSY = 64
 MAX_GAMES = 20000
 GAME_RE = re.compile(rf"^{PLATFORM_RE.pattern[1:-1]}/{ENTRY_ID_RE.pattern[1:-1]}$")
+# A mod or port of a game: its own build, `gotg play <id> <variant>`.
+VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 _SCHEMA = """
@@ -102,14 +104,39 @@ def parse_game(value: object) -> str:
     return value
 
 
+def parse_variant(value: object) -> str:
+    """A variant's name, "" for the plain game."""
+    if value is None or value == "":
+        return ""
+    if not isinstance(value, str) or not VARIANT_RE.match(value):
+        raise ValueError("a variant is lowercase letters, digits, - and _, as vodka")
+    return value
+
+
+def parse_build(value: object) -> str:
+    """One entry of a host's games list: <platform>/<id>, or <platform>/<id>.<variant>
+    for a variant's build -- its root's name under games/, with a slash."""
+    if isinstance(value, str) and value.count(".") == 2:
+        game, _, variant = value.rpartition(".")
+        if GAME_RE.match(game) and VARIANT_RE.match(variant):
+            return value
+    try:
+        return parse_game(value)
+    except ValueError:
+        raise ValueError(
+            "a build is <platform>/<catalog id>[.<variant>], as n64/usa.the_legend_of_zelda"
+            " or xboxseries/world.grand_theft_auto_vi.vodka"
+        ) from None
+
+
 def parse_games(asked: object) -> list[str]:
     """A PUT's `{"games": [...]}`, checked; a ValueError's message is the 400."""
     games = asked.get("games") if isinstance(asked, dict) else None
     if not isinstance(games, list):
-        raise ValueError('the body is {"games": ["<platform>/<id>", ...]}')
+        raise ValueError('the body is {"games": ["<platform>/<id>[.<variant>]", ...]}')
     if len(games) > MAX_GAMES:
         raise ValueError(f"at most {MAX_GAMES} games")
-    return sorted({parse_game(g) for g in games})
+    return sorted({parse_build(g) for g in games})
 
 
 def _address(value: object) -> str:
@@ -257,30 +284,35 @@ class HostStore:
             out["games"] = "current" if row["games_hash"] == row["games_held"] else "stale"
         return out
 
-    def visible(self, user: str, v2: bool = False, game: str | None = None) -> list[dict]:
+    def visible(self, user: str, v2: bool = False, game: str | None = None, variant: str = "") -> list[dict]:
         """The user's own hosts, then the shared ones; nobody else's. With `game`,
-        each (v2) record says whether that host has it installed and can run it."""
+        each (v2) record says whether that host has the build `variant` names
+        ("" the plain game) installed, which of the game's builds it has, and
+        whether it can run it."""
         now = self._now()
         with self._read() as conn:
             rows = conn.execute(
                 "SELECT * FROM hosts WHERE owner IN (?, ?) AND last_seen + ? >= ? ORDER BY owner = ?, name",
                 (user, SHARED_OWNER, TTL, now, SHARED_OWNER),
             ).fetchall()
-            installed = set()
+            builds: dict[tuple[str, str], set[str]] = {}
             if game is not None:
-                installed = {
-                    (r["owner"], r["name"])
-                    for r in conn.execute(
-                        "SELECT owner, name FROM host_games WHERE owner IN (?, ?) AND game = ?",
-                        (user, SHARED_OWNER, game),
-                    )
-                }
+                # An id holds one dot, so "<game>." starts only that game's variants.
+                for r in conn.execute(
+                    "SELECT owner, name, game FROM host_games WHERE owner IN (?, ?)"
+                    " AND (game = ? OR substr(game, 1, ?) = ?)",
+                    (user, SHARED_OWNER, game, len(game) + 1, game + "."),
+                ):
+                    builds.setdefault((r["owner"], r["name"]), set()).add(r["game"][len(game) + 1 :])
         records = [_record(r, v2 or game is not None) for r in rows]
         if game is not None:
             for record in records:
+                have = builds.get((record["owner"], record["name"]), set())
                 record["game"] = {
-                    "installed": (record["owner"], record["name"]) in installed,
+                    "installed": variant in have,
                     "runnable": runs(record, game),
+                    "variant": variant,
+                    "installed_variants": sorted(have),
                 }
         return records
 

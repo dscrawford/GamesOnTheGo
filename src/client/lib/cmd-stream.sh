@@ -6,9 +6,10 @@ stream_usage() {
   cat <<'EOF'
 usage: gotg stream <command>
 
-  hosts [--json] [--game <platform>/<id>]
+  hosts [--json] [--game <platform>/<id> [--variant <v>]]
                               the hosts this account can stream from; with
-                              --game, whether each can run it now (JSON v2);
+                              --game, whether each can run it now (JSON v2),
+                              its installed meaning that variant's build;
                               this machine's own host is marked "self"
   host [--backend sunshine|wolf] [--name <n>] [--address <a>] [--port <p>]
        [--gpu <g>] [--capacity <c>] [--encoder nvidia|default]
@@ -121,7 +122,7 @@ stream_need_host() {
 stream_local() { jq -r --arg k "$1" '.[$k] // empty' "$(stream_local_file)"; }
 
 stream_hosts() {
-  local json=0 game="" usage="usage: gotg stream hosts [--json] [--game <platform>/<id>]"
+  local json=0 game="" variant="" usage="usage: gotg stream hosts [--json] [--game <platform>/<id> [--variant <v>]]"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --json) json=1 ;;
@@ -130,16 +131,22 @@ stream_hosts() {
         game="$2"
         shift
         ;;
+      --variant)
+        [[ $# -ge 2 && "$2" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "$usage"
+        variant="$2"
+        shift
+        ;;
       *) die "$usage" ;;
     esac
     shift
   done
+  [[ -z "$variant" || -n "$game" ]] || die "$usage"
   [[ -z "$game" ]] || json=1
   stream_need_service
   local out http self=""
   out="$(mktemp)"
   if [[ -n "$game" ]]; then
-    http="$(stream_fetch_hosts_for "$out" "$game")"
+    http="$(stream_fetch_hosts_for "$out" "$game" "$variant")"
     [[ "$http" == 200 ]] || {
       if [[ "$http" == 000 ]]; then
         warn "could not reach the GOTG service at $(service_url)"

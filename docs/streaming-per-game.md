@@ -225,16 +225,30 @@ with no v2 fields is a v1 host: `protocol` 0, no `platforms`.
 | Field (POST and record) | |
 |---|---|
 | `platforms` | the platforms this host runs, from what it can build and its GPU (`["n64", "gamecube", "switch", …]`). `[]` means "streams no games" (a KDE host whose KWin refuses the virtual output, a host without gamescope). |
-| `games_hash` | a hash of the installed `platform/id` keys. |
+| `games_hash` | a hash of the installed builds' keys (below). |
 | `protocol` | the per-game request protocol it speaks, `1`. A client offers only hosts whose `protocol` it speaks. |
 | `busy` | `""`, or what it is doing: `"streaming n64/zelda"`, `"playing locally"`, `"locked"`. |
 | `builds_on_play` | `true` when a stream request for a game it lacks builds the game itself on first play (the cluster pod); default `false`. A host that says so should keep the request `claimed`, with a reason, until the game is on screen. |
 
 `PUT /stream/hosts/<name>/games {games: [...]}` sends the installed list, only
 when `games_hash` changed (an answer to a beat says `"games": "stale"`), so a
-60 s beat stays small. `GET /stream/hosts?game=<platform>/<id>` adds, per host,
-`game: {installed: bool, runnable: bool}`, so the picker asks one question per
-opened menu and never holds anyone's game list.
+60 s beat stays small. **The list is of builds, not games**: one key per root
+under `games/`, `<platform>/<id>` for the plain game and
+`<platform>/<id>.<variant>` for a mod or port (`xboxseries/world.grand_theft_auto_vi.vodka`).
+A mod is its own environment, so a host with only GTA VI's `larp` and `vodka`
+built does not have the plain game, and must not say so: until 2026-12 the
+host folded every variant into the plain key, the website offered the desktop
+as ready, and the desktop refused the request "not installed".
+
+`GET /stream/hosts?game=<platform>/<id>[&variant=<v>]` adds, per host,
+`game: {installed, runnable, variant, installed_variants}`: `installed` is
+whether that one build is there (no `variant`: the plain game),
+`installed_variants` every build of the game the host has, `""` for the plain
+one, sorted (`["", "vodka"]`). So the picker asks one question per opened
+menu and never holds anyone's game list, and a reader that knows only
+`installed` and `runnable` (a v2 picker from before) still reads the plain
+game's answer. A `variant` without a `game`, or one that is not a variant's
+name, is a 400, as is a request's.
 
 **GOTG revisions are not a field here.** Host and client do **not** have to
 run the same revision: a request names a catalog key, the host builds the
@@ -248,7 +262,7 @@ GOTG** and offers that card's "Update desktop
 too?". A host too old to know the game's catalog key answers the request with
 `refused: unknown game`, and the picker offers the same update.
 
-`games_hash` is the sha256, in lowercase hex, of the unique keys sorted
+`games_hash` is the sha256, in lowercase hex, of the unique build keys sorted
 bytewise, each ending in a newline (`printf '%s\n' "${keys[@]}" | LC_ALL=C
 sort -u | sha256sum`). A v2 beat (one that sends `protocol`) is answered with
 the v2 record, plus `"games": "current"|"stale"` when it sent a `games_hash`.

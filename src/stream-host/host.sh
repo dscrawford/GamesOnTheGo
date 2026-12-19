@@ -400,12 +400,12 @@ shared_file() {
 }
 
 # A game's root under games/ is platform.region.name[.variant] (library-play.sh);
-# the registry wants platform/region.name.
+# the registry wants each build as platform/region.name[.variant].
 games_list() {
   local games="${GOTG_STREAM_HOME:-/home/retro}/.local/state/gotg/games" root name
   for root in "$games"/*; do
     name="${root##*/}"
-    [[ -e "$root/bin" && "$name" =~ ^([a-z0-9][a-z0-9_-]*)\.([a-z]{3,5}\.[a-z0-9][a-z0-9_]*)(\.[a-z0-9_-]+)?$ ]] || continue
+    [[ -e "$root/bin" && "$name" =~ ^([a-z0-9][a-z0-9_-]*)\.([a-z]{3,5}\.[a-z0-9][a-z0-9_]*(\.[a-z0-9][a-z0-9_-]*)?)$ ]] || continue
     printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
   done | LC_ALL=C sort -u >"$(shared_file games)"
 }

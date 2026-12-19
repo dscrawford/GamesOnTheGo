@@ -3,10 +3,13 @@
 
     POST   /stream/hosts                    the 60 s heartbeat: {name, backend, address, port, gpu,
                                             capacity, gate?} and v2's {platforms, games_hash, protocol, busy}
-    GET    /stream/hosts[?version=2][&game=<platform>/<id>]
-                                            the caller's own hosts, then the shared (cluster) ones
+    GET    /stream/hosts[?version=2][&game=<platform>/<id>[&variant=<v>]]
+                                            the caller's own hosts, then the shared (cluster) ones;
+                                            with game, each says {installed, runnable, variant,
+                                            installed_variants}: installed is that one build's
     DELETE /stream/hosts/<name>             the caller's own host, gone now rather than in three beats
-    PUT    /stream/hosts/<name>/games       {games: [...]}, the host's installed games
+    PUT    /stream/hosts/<name>/games       {games: [...]}, the host's builds: <platform>/<id> for
+                                            the plain game, <platform>/<id>.<variant> for a mod
     GET    /stream/hosts/<name>/inbox[?wait=s]   PINs and installs for the host, long-polled
     POST   /stream/hosts/<name>/pair        {pin, client}, a PIN for the host to enter
     POST   /stream/requests                 {host, game, variant?, version?, client, install?}
@@ -27,7 +30,7 @@ from __future__ import annotations
 import json
 from urllib.parse import parse_qs
 
-from ..hosts import HEARTBEAT, NAME_RE, SHARED_OWNER, parse_game, parse_games, parse_host, runs
+from ..hosts import HEARTBEAT, NAME_RE, SHARED_OWNER, parse_game, parse_games, parse_host, parse_variant, runs
 from ..stream_requests import APP, ID_RE, INBOX_WAIT, MAX_REASON, PIN_RE, STATES, TooMany, text
 
 WIRE_VERSION = 1
@@ -87,19 +90,23 @@ class StreamRoutes:
 
     def _stream_list(self, owner: str, query: dict) -> None:
         game = query.get("game", [None])[-1]
-        if game is not None:
-            try:
+        variant = query.get("variant", [""])[-1]
+        try:
+            if game is not None:
                 parse_game(game)
-            except ValueError as error:
-                self._problem(400, str(error))
-                return
+            elif variant:
+                raise ValueError("a variant is asked about with its game")
+            variant = parse_variant(variant)
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
         v2 = game is not None or query.get("version", [""])[-1] == str(WIRE_VERSION_2)
         self._json(
             200,
             {
                 "version": WIRE_VERSION_2 if v2 else WIRE_VERSION,
                 "heartbeat": HEARTBEAT,
-                "hosts": self.hosts.visible(owner, v2=v2, game=game),
+                "hosts": self.hosts.visible(owner, v2=v2, game=game, variant=variant),
             },
         )
 
@@ -227,7 +234,7 @@ class StreamRoutes:
                 raise ValueError("install is true or false")
             fields = {
                 "client": text(asked.get("client"), "client", required=True),
-                "variant": text(asked.get("variant"), "variant"),
+                "variant": parse_variant(asked.get("variant")) or None,
                 "version": text(asked.get("version"), "version"),
             }
         except ValueError as error:
