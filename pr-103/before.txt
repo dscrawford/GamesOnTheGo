@@ -1,0 +1,4 @@
+claimed	building n64/usa.donkey_kong_64, a first play on this host
+claimed	building n64/usa.donkey_kong_64, a first play on this host
+claimed	building n64/usa.donkey_kong_64, a first play on this host
+ended	the game exited with status 1

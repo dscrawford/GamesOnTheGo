@@ -1,0 +1,4 @@
+claimed	building n64/usa.donkey_kong_64, a first play on this host: dk64_tag_anywhere.zip (1 built or building)
+claimed	building n64/usa.donkey_kong_64, a first play on this host: sdl3-3.4.16 (2 built or building)
+claimed	building n64/usa.donkey_kong_64, a first play on this host: sdl2-compat-2.32.72 (3 built or building)
+ended	cluster could not build n64/usa.donkey_kong_64: home directory "/homeless-shelter" exists; please remove it to assure purity of builds without sandboxing
