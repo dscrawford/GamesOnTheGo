@@ -37,6 +37,8 @@ stream_bridge_update_root() {
 }
 
 stream_bridge_write_unit() {
+  local addresses
+  addresses="$(jq -r '.browser_addresses // empty' "$(stream_local_file)" 2>/dev/null || true)"
   cat >"$(stream_units_dir)/$STREAM_BRIDGE_UNIT" <<EOF
 [Unit]
 Description=GOTG browser bridge: the gate the service relays browsers to
@@ -48,7 +50,7 @@ Environment=GOTG_CONFIG_DIR=$GOTG_CONFIG_DIR
 Environment=GOTG_BRIDGE_STATE=$(stream_bridge_state)
 Environment=GOTG_STREAM_REFUSAL=$(stream_refusal_file)
 $(stream_owner_env)
-ExecStart=$(stream_bridge_bin) serve
+ExecStart=$(stream_bridge_bin) serve${addresses:+ --address $addresses}
 Restart=on-failure
 RestartSec=5
 

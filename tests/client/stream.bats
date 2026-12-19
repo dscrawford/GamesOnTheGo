@@ -781,6 +781,25 @@ session_process() {
   grep -q "enable --now gotg-stream-bridge.service" "$TEST_TMP/systemctl.log"
 }
 
+@test "host --address with a LAN and a tailnet address registers the first and offers browsers both" {
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" bin="$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge"
+  gotg stream host --name desk --address 192.168.0.59,100.122.87.62
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .address "$GOTG_CONFIG_DIR/stream.json")" = 192.168.0.59 ]
+  [ "$(hosts_json | jq -r '.hosts[0].address')" = 192.168.0.59 ]
+  grep -q "^ExecStart=$bin serve --address 192.168.0.59,100.122.87.62$" "$unit"
+  # A re-run keeps the list; one address hands the bridge every interface again.
+  gotg stream host
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$bin serve --address 192.168.0.59,100.122.87.62$" "$unit"
+  gotg stream host --address 192.168.0.59
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$bin serve$" "$unit"
+  gotg stream host --address "192.168.0.59,a b"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"a list of IP addresses"* ]]
+}
+
 @test "host pairs the bridge with GOTG's Sunshine by itself, and a second run leaves it paired" {
   unpaired_bridge
   gotg stream host --name desk

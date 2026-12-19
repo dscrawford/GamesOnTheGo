@@ -10,7 +10,7 @@ usage: gotg stream <command>
                               the hosts this account can stream from; with
                               --game, whether each can run it now (JSON v2);
                               this machine's own host is marked "self"
-  host [--backend sunshine|wolf] [--name <n>] [--address <a>] [--port <p>]
+  host [--backend sunshine|wolf] [--name <n>] [--address <a>[,<b>…]] [--port <p>]
        [--gpu <g>] [--capacity <c>] [--encoder nvidia|default]
        [--keep-awake|--no-keep-awake] [--end-after <seconds>|never]
        [--as <api file>|default]
@@ -22,7 +22,9 @@ usage: gotg stream <command>
                               (default 30 s; 0 at once, never to keep it);
                               run again, it keeps every setting not given;
                               --as registers it as the user of another
-                              credential (GOTG_API_FILE=<f> gotg login makes one)
+                              credential (GOTG_API_FILE=<f> gotg login makes one);
+                              --address 192.168.0.59,100.122.87.62 registers the
+                              first and offers browsers all (LAN and tailnet)
   pair <pin> [--client <name>]
                               pair the Moonlight client showing that PIN
   status                      backend, encoder, screen, paired clients, the app, the browser
@@ -245,7 +247,7 @@ stream_swaymsg() { command -v "${GOTG_SWAYMSG:-swaymsg}" 2>/dev/null || true; }
 
 stream_host() {
   local backend="" name="" address="" port="" gpu="" gpu_set=0 capacity=""
-  local encoder="" keep_awake="" end_after="" as=""
+  local encoder="" keep_awake="" end_after="" as="" browser="" browser_set=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --keep-awake | --no-keep-awake)
@@ -263,7 +265,7 @@ stream_host() {
         case "$1" in
           --backend) backend="$2" ;;
           --name) name="$2" ;;
-          --address) address="$2" ;;
+          --address) address="$2" browser_set=1 ;;
           --port) port="$2" ;;
           --gpu) gpu="$2" gpu_set=1 ;;
           --capacity) capacity="$2" ;;
@@ -279,6 +281,12 @@ stream_host() {
   # A re-run without a flag keeps what the last one set: a new name would be a
   # second host in the registry, and the old one's browser link would die.
   local was="{}" detected
+  # `--address <lan>,<tailnet>`: the registry and Moonlight get the first, the
+  # browser bridge offers them all (there is no STUN to find the tailnet one).
+  if [[ "$address" == *,* ]]; then
+    [[ "$address" =~ ^[0-9A-Fa-f.:]+(,[0-9A-Fa-f.:]+)+$ ]] || die "--address with a comma is a list of IP addresses, not $address"
+    browser="$address" address="${address%%,*}"
+  fi
   [[ ! -f "$(stream_file)" ]] || was="$(jq -c . "$(stream_file)" 2>/dev/null || echo '{}')"
   [[ -n "$backend" ]] || backend="$(jq -r '.backend // "sunshine"' <<<"$was")"
   [[ -n "$name" ]] || name="$(jq -r '.name // empty' <<<"$was")"
@@ -300,6 +308,7 @@ stream_host() {
     [[ -n "$keep_awake" ]] || keep_awake="$(jq -r 'if .keep_awake then 1 else 0 end' "$(stream_local_file)")"
     [[ -n "$encoder" ]] || encoder="$(jq -r '.encoder // (if .encoder_note == "--encoder default" then "default" else "" end)' \
       "$(stream_local_file)")"
+    ((browser_set)) || browser="$(jq -r '.browser_addresses // empty' "$(stream_local_file)")"
   fi
   [[ -n "$keep_awake" ]] || keep_awake=0
   [[ "$backend" == wolf || "$backend" == sunshine ]] || die "--backend is wolf or sunshine, not $backend"
@@ -335,7 +344,7 @@ stream_host() {
     running="$(cat "$(stream_running_file)" 2>/dev/null || readlink "$(stream_root)" 2>/dev/null || true)"
   fi
   if [[ "$backend" == sunshine ]]; then
-    stream_setup_sunshine "$encoder" "$keep_awake" "$end_after"
+    stream_setup_sunshine "$encoder" "$keep_awake" "$end_after" "$browser"
     # Sunshine reads its conf once: a new screen left it on the old name,
     # which it no longer found, and it streamed monitor 0.
     ((active == 0)) || [[ ! -f "$(stream_running_file)" ]] ||
@@ -425,9 +434,10 @@ stream_setup_sunshine() {
   [[ -n "$password" ]] || password="$(stream_new_password)"
   (umask 077 && jq -n --arg attr "$attr" --argjson keep_awake "$keep_awake" \
     --arg user "$user" --arg password "$password" --arg encoder "$1" \
-    --arg note "$note" --arg end_after "$end_after" \
+    --arg note "$note" --arg end_after "$end_after" --arg browser "${4:-}" \
     '{attr: $attr, keep_awake: ($keep_awake == 1), user: $user, password: $password,
-      encoder: $encoder, encoder_note: $note, end_after: $end_after}' \
+      encoder: $encoder, encoder_note: $note, end_after: $end_after}
+      + if $browser == "" then {} else {browser_addresses: $browser} end' \
     >"$local_file.tmp")
   mv "$local_file.tmp" "$local_file"
 

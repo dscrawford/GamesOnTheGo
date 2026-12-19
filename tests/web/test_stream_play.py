@@ -526,6 +526,12 @@ def test_a_host_with_an_address_offers_browsers_that_one_alone():
     assert "nat_1to1" not in bridge.bridge_config(bridge.UDP_PORTS)["webrtc"]
 
 
+def test_a_host_with_a_lan_and_a_tailnet_address_offers_browsers_both():
+    config = bridge.bridge_config((48299, 48308), 48290, "192.168.0.6, 100.74.183.90,")
+    assert config["webrtc"]["nat_1to1"] == {"ips": ["192.168.0.6", "100.74.183.90"], "ice_candidate_type": "host"}
+    assert "nat_1to1" not in bridge.bridge_config(bridge.UDP_PORTS, address=" , ")["webrtc"]
+
+
 class RefusingBridge(FakeBridge):
     """Sunshine failed the launch: moonlight-web-stream says 500 and nothing more."""
 

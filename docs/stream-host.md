@@ -148,7 +148,9 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   +310 to +319.
 - **Browser play.** The `bridge` container runs `gotg-stream-bridge serve` on
   those ports and offers browsers the node's address alone (a hostNetwork pod
-  sees every interface). It pairs with Wolf itself: it starts pairing, then
+  sees every interface), plus `GOTG_STREAM_EXTRA_ADDRESSES` (comma-separated).
+  There is no STUN, so a browser on the tailnet but off the LAN connects only
+  when the node's tailnet IP is offered there (`stream.yaml` sets node3's). It pairs with Wolf itself: it starts pairing, then
   hands Wolf the PIN over the API socket, for a request from loopback only. A
   Moonlight elsewhere still pairs with a person's PIN. Its pairing is kept in
   the PVC's `bridge/<user>`, so a restart does not pair again.

@@ -34,6 +34,7 @@ Environment:
   GOTG_SERVICE_URL             the GOTG service holding the token store
   GOTG_STREAM_HOST_TOKEN_FILE  the user's host token (default /run/secrets/gotg-stream/token)
   GOTG_STREAM_ADDRESS          the node's address, as Moonlight reaches it
+  GOTG_STREAM_EXTRA_ADDRESSES  more addresses offered to browsers, comma-separated (the node's tailnet IP)
   GOTG_STREAM_HOME             a session's HOME (default: /home/retro, which must be a mount)
   GOTG_STREAM_HOST_NAME, GOTG_STREAM_GPU, GOTG_STREAM_CAPACITY
                                the registry entry (defaults: cluster, "", 2)
@@ -621,20 +622,22 @@ game_after() {
 }
 
 # The browser client's end (src/bridge): pairs with this pod's Wolf over its
-# socket, so nobody types a PIN, and offers browsers the node's address alone.
+# socket, so nobody types a PIN, and offers browsers the node's address alone,
+# plus GOTG_STREAM_EXTRA_ADDRESSES: there is no STUN, so a tailnet browser needs the tailnet IP.
 bridge() {
   local state="${GOTG_BRIDGE_STATE:-/var/lib/gotg-bridge}"
   stream_user >/dev/null
   [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for browsers"
   [[ -n "${GOTG_SERVICE_URL:-}" ]] || die "no GOTG_SERVICE_URL"
+  local addresses="$GOTG_STREAM_ADDRESS${GOTG_STREAM_EXTRA_ADDRESSES:+,$GOTG_STREAM_EXTRA_ADDRESSES}"
   export_slot_ports
   mkdir -p "$state"
   export GOTG_BRIDGE_STATE="$state" GOTG_STREAM_HOST_NAME="${GOTG_STREAM_HOST_NAME:-cluster}"
   export GOTG_STREAM_HOST_TOKEN_FILE="${GOTG_STREAM_HOST_TOKEN_FILE:-/run/secrets/gotg-stream/token}"
-  log "the browser's gate on TCP $GOTG_BRIDGE_GATE_PORT, WebRTC on UDP $GOTG_BRIDGE_UDP_PORTS"
+  log "the browser's gate on TCP $GOTG_BRIDGE_GATE_PORT, WebRTC on UDP $GOTG_BRIDGE_UDP_PORTS at $addresses"
   exec "${GOTG_STREAM_BRIDGE:-$BRIDGE_BIN}" serve \
     --port "$GOTG_BRIDGE_GATE_PORT" --bridge-port "$GOTG_BRIDGE_PORT" --udp "$GOTG_BRIDGE_UDP_PORTS" \
-    --address "$GOTG_STREAM_ADDRESS" --host-port "$WOLF_HTTP_PORT" --wolf "$(wolf_socket)"
+    --address "$addresses" --host-port "$WOLF_HTTP_PORT" --wolf "$(wolf_socket)"
 }
 
 ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/serverinfo"; }
