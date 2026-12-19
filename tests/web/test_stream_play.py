@@ -755,28 +755,26 @@ class SessionsWolf(BaseHTTPRequestHandler):
         self._json({"success": True})
 
 
-# Wolf's id for each of the bridge's clients (a hash of its certificate); "gotg"'s is node3's.
-WOLF_IDS = {"gotg": "9353898261845063318", "gotg-game-1": "101", "gotg-game-2": "102", "gotg-game-3": "103"}
+# Wolf's id for the bridge's client (a hash of its certificate), node3's.
+OURS = "9353898261845063318"
 DECK = {"client_id": "77", "client_ip": "192.168.0.50", "app_id": "42"}
 
 
-def mine(user, app):
-    """One of the bridge's sessions, its compositor's socket made."""
-    (SessionsWolf.runtime / f"wayland-{WOLF_IDS[user]}").touch()
-    return {"client_id": WOLF_IDS[user], "client_ip": "127.0.0.1", "app_id": app}
+def mine(app):
+    """The bridge's session, its compositor's socket made."""
+    (SessionsWolf.runtime / f"wayland-{OURS}").touch()
+    return {"client_id": OURS, "client_ip": "127.0.0.1", "app_id": app}
 
 
 class WolfBridge(FakeBridge):
     """moonlight-web-stream before Wolf: a launch resumes the client's session or starts one."""
 
     def do_POST(self):  # noqa: N802
-        user = self.headers.get("X-Forwarded-User")
         sdp = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
-        self.seen.append((self.command, self.path, user, sdp))
+        self.seen.append((self.command, self.path, self.headers.get("X-Forwarded-User"), sdp))
         app = sdp.split("x-moonlight-app-id:")[1].split("\r")[0]
-        if not any(s["client_id"] == WOLF_IDS[user] for s in SessionsWolf.sessions):
-            SessionsWolf.sessions = [*SessionsWolf.sessions, mine(user, app)]
-            (SessionsWolf.runtime / f"wayland-{WOLF_IDS[user]}").touch()
+        if not any(s["client_id"] == OURS for s in SessionsWolf.sessions):
+            SessionsWolf.sessions = [*SessionsWolf.sessions, mine(app)]
         self._answer(201, b"v=0 answer", "application/sdp", {"Location": f"/api/host/stream/webrtc/{len(self.seen)}"})
 
 
@@ -797,7 +795,7 @@ def cluster(tmp_path, people, monkeypatch):
     threading.Thread(target=wolf.serve_forever, daemon=True).start()
     with serve(Config(token="client-token"), hosts=hosts, token_store=tokens) as svc, serve_stub(WolfBridge) as fake:
         gate = make_gate(svc.url, minted["alice-pc"], "desk", fake.port)
-        gate.RequestHandlerClass.identities = bridge.Identities(path, bridge.Bridge(fake.port), tmp_path)
+        gate.RequestHandlerClass.wolf = path
         register(svc, minted["alice-pc"], gate=gate.server_port)
         try:
             yield svc, minted["alice-deck"], tmp_path
@@ -812,76 +810,54 @@ GAME_OFFER = OFFER.replace("m=video", "a=x-gotg-app:game\r\nm=video")
 
 
 def launches():
-    return [(user, sdp.split("x-moonlight-app-id:")[1][:2]) for m, _, user, sdp in WolfBridge.seen if m == "POST"]
+    return [sdp.split("x-moonlight-app-id:")[1][:2] for m, _, _, sdp in WolfBridge.seen if m == "POST"]
 
 
-def test_a_game_after_the_picker_launches_on_a_client_of_its_own(cluster):
-    # node3: "GOTG game" right after the picker, on the picker's client id, sent no video.
+def order():
+    return [p for m, p, _, _ in WolfBridge.seen if m in ("WOLF", "POST")]
+
+
+def test_a_game_after_the_picker_waits_till_the_pickers_session_is_gone(cluster):
+    # Wolf resumes a client's session whatever app it asks for, so the picker's must end first.
     svc, deck, state = cluster
-    SessionsWolf.sessions = [mine("gotg", "42"), DECK]
+    SessionsWolf.sessions = [mine("42"), DECK]
     assert offer(svc, deck, body=GAME_OFFER)[0] == 201
-    assert launches() == [("gotg-game-1", "43")]
-    # The picker's paused session ends; the Deck's is not the bridge's to end.
-    assert SessionsWolf.stopped == [WOLF_IDS["gotg"]]
+    assert launches() == ["43"]
+    # The Deck's session is not the bridge's to end.
+    assert SessionsWolf.stopped == [OURS]
     assert DECK in SessionsWolf.sessions
-    assert json.loads((state / "identities.json").read_text())["ids"] == {"gotg-game-1": "101"}
-    # Launched only once the picker's app has exited and its socket is gone.
-    order = [p for m, p, _, _ in WolfBridge.seen if m in ("WOLF", "POST")]
-    assert order == [f"stop {WOLF_IDS['gotg']}", f"exited {WOLF_IDS['gotg']}", "/api/host/stream/webrtc"]
-    assert not (state / f"wayland-{WOLF_IDS['gotg']}").exists()
+    assert order() == [f"stop {OURS}", f"exited {OURS}", "/api/host/stream/webrtc"]
 
 
-def test_one_game_after_another_takes_the_next_client(cluster):
+def test_one_game_after_another_ends_the_one_before(cluster):
     svc, deck, _ = cluster
     assert offer(svc, deck, body=GAME_OFFER)[0] == 201
     assert offer(svc, deck, body=GAME_OFFER)[0] == 201
-    assert [user for user, _ in launches()] == ["gotg-game-1", "gotg-game-2"]
-    assert SessionsWolf.stopped == ["101"]
-
-
-def test_with_every_game_client_busy_the_oldest_is_ended_and_waited_for(cluster):
-    svc, deck, state = cluster
-    (state / "identities.json").write_text(
-        json.dumps(
-            {
-                "ids": {u: WOLF_IDS[u] for u in bridge.GAME_USERS},
-                "used": {"gotg-game-1": 3, "gotg-game-2": 1, "gotg-game-3": 2},
-            }
-        )
-    )
-    SessionsWolf.sessions = [mine(u, "43") for u in bridge.GAME_USERS]
-    assert offer(svc, deck, body=GAME_OFFER)[0] == 201
-    assert launches() == [("gotg-game-2", "43")]
-    order = [p for m, p, _, _ in WolfBridge.seen if m in ("WOLF", "POST")]
-    assert order[-1] == "/api/host/stream/webrtc" and {"stop 102", "exited 102"} <= set(order[:-1])
+    assert launches() == ["43", "43"]
+    assert order() == ["/api/host/stream/webrtc", f"stop {OURS}", f"exited {OURS}", "/api/host/stream/webrtc"]
 
 
 def test_the_picker_comes_back_to_its_own_session(cluster):
     svc, deck, _ = cluster
-    SessionsWolf.sessions = [mine("gotg", "42"), mine("gotg-game-1", "43")]
+    SessionsWolf.sessions = [mine("42")]
     assert offer(svc, deck)[0] == 201
-    assert launches() == [("gotg", "42")]
-    assert SessionsWolf.stopped == ["101"]
+    assert launches() == ["42"]
+    assert SessionsWolf.stopped == []
 
 
-def test_a_stream_is_closed_as_the_client_that_opened_it(cluster):
+def test_the_picker_after_a_game_ends_the_game(cluster):
+    svc, deck, _ = cluster
+    SessionsWolf.sessions = [mine("43")]
+    assert offer(svc, deck)[0] == 201
+    assert launches() == ["42"]
+    assert SessionsWolf.stopped == [OURS]
+
+
+def test_every_launch_is_the_bridges_one_client(cluster):
     svc, deck, _ = cluster
     _, headers, _ = offer(svc, deck, body=GAME_OFFER)
     assert send(f"{svc.url}/stream/play/desk/{headers['Location']}", "DELETE", deck)[0] == 204
-    assert [(m, user) for m, _, user, _ in WolfBridge.seen if m == "DELETE"] == [("DELETE", "gotg-game-1")]
-
-
-@pytest.mark.parametrize(
-    ("live", "used", "chosen"),
-    [
-        (set(), {}, ("gotg-game-1", False)),
-        ({"101"}, {}, ("gotg-game-2", False)),
-        ({"101", "102", "103"}, {"gotg-game-1": 5, "gotg-game-2": 9, "gotg-game-3": 7}, ("gotg-game-1", True)),
-    ],
-)
-def test_a_game_takes_a_free_client_least_recently_used(live, used, chosen):
-    ids = {"gotg-game-1": "101", "gotg-game-2": "102", "gotg-game-3": "103"}
-    assert bridge.choose_identity(list(bridge.GAME_USERS), ids, used, live) == chosen
+    assert {user for m, _, user, _ in WolfBridge.seen if m in ("POST", "DELETE")} == {"gotg"}
 
 
 def test_a_wolf_that_does_not_answer_lets_the_launch_go_on(tmp_path):
@@ -893,9 +869,9 @@ def test_a_wolf_that_does_not_answer_lets_the_launch_go_on(tmp_path):
 
 def test_the_wait_is_logged_step_by_step(cluster, capsys):
     svc, deck, _ = cluster
-    SessionsWolf.sessions = [mine("gotg", "42")]
+    SessionsWolf.sessions = [mine("42")]
     assert offer(svc, deck, body=GAME_OFFER)[0] == 201
     said = [line.split("s ", 1)[1] for line in capsys.readouterr().err.splitlines() if " +" in line]
-    assert said[0] == f"asked Wolf to end session {WOLF_IDS['gotg']} (app 42)"
+    assert said[0] == f"asked Wolf to end session {OURS} (app 42)"
     assert said[-1] == "settled 0s; launching"
     assert any(line.startswith("app exited") for line in said) and any("socket gone" in line for line in said)
