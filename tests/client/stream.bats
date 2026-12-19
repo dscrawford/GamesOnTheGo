@@ -1832,7 +1832,7 @@ deaf_launch_closed() {
   ln -sf "$(command -v bash)" "$h/xdg-screensaver"
   printf '%s\n' "#!$(command -v bash)" \
     'trap "" TERM' \
-    'python3 -c "import os, signal, subprocess, time; signal.signal(signal.SIGTERM, signal.SIG_DFL); subprocess.Popen([os.environ[\"HELPERS\"] + \"/xdg-screensaver\", \"-c\", \"trap \\\"\\\" TERM; while :; do sleep 0.1; done\"]); open(os.environ[\"SESSION\"] + \"/emu.ready\", \"w\").close(); time.sleep(300)" &' \
+    'python3 -c "import os, signal, subprocess, time; signal.signal(signal.SIGTERM, signal.SIG_DFL); subprocess.Popen([os.environ[\"HELPERS\"] + \"/xdg-screensaver\", \"-c\", \"trap \\\"\\\" TERM; while :; do sleep 0.1; done\"]); open(os.environ[\"SESSION\"] + \"/emu.ready\", \"w\").write(str(os.getpid())); time.sleep(300)" &' \
     'sleep 300 | tee /dev/null &' \
     'wait' >"$h/ares-launcher"
   chmod +x "$h/ares-launcher"
@@ -1847,7 +1847,7 @@ deaf_launch_closed() {
   wait_for 5 test -s "$TEST_TMP/wrapper.pid"
   # Every step is waited for, not slept on: a slow runner closed before the
   # emulator or the kill switch was there.
-  wait_for 20 test -e "$SESSION/emu.ready"
+  wait_for 20 test -s "$SESSION/emu.ready"
   local wrapper
   wrapper="$(cat "$TEST_TMP/wrapper.pid")"
   GOTG_STREAM_SESSION="g$CLOSED_ID" GOTG_SESSION_DIR="$session" \
@@ -1869,7 +1869,7 @@ deaf_launch_closed() {
   # The emulator alone: not its launcher script, its tee or its xdg-screensaver.
   local asked
   asked="$(grep "g$id: asked the game to quit: " "$TEST_TMP/game.err")"
-  [[ "$asked" =~ quit:\ [0-9]+\ python3\ \(python3\ -c ]]
+  [[ "$asked" == *"quit: $(cat "$TEST_TMP/play-session/emu.ready") "* ]]
   ! grep -qE '; [0-9]+ ' <<<"$asked"
   # Timing is the load's; that the grace was not waited out is the log's.
   grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
