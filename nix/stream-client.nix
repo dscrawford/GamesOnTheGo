@@ -1,0 +1,33 @@
+# The device in your hands: nixpkgs' Moonlight, launched the way E5 found it
+# works on a Deck (docs/stream-experiments.md, E5).
+{
+  lib,
+  runCommand,
+  writeShellScript,
+  moonlight-qt,
+  mesa,
+}:
+let
+  foreignGl = import ../src/client/env/foreign-gl.nix { inherit mesa; };
+  launcher = writeShellScript "gotg-moonlight" ''
+    ${foreignGl.guarded}
+    # foreign-gl.nix points GL and Vulkan only; Moonlight decodes on VAAPI.
+    if [ "''${GOTG_FOREIGN_GL:-0}" = 1 ] || [ ! -e /run/opengl-driver ]; then
+      export LIBVA_DRIVERS_PATH=${foreignGl.path}/lib/dri
+    fi
+    # Steam's overlay wants a libGL.so.1 nix's loader cannot find: Moonlight never starts.
+    kept=
+    for e in ''${LD_PRELOAD//:/ }; do
+      case "$e" in *gameoverlayrenderer*) ;; *) kept="''${kept:+$kept:}$e" ;; esac
+    done
+    if [ -n "$kept" ]; then export LD_PRELOAD="$kept"; else unset LD_PRELOAD; fi
+    # SDL's pipewire output never wakes a Deck's suspended speaker sink: silence.
+    export SDL_AUDIO_DRIVER=pulseaudio SDL_AUDIODRIVER=pulseaudio
+    exec ${lib.getExe moonlight-qt} "$@"
+  '';
+in
+runCommand "gotg-stream-client-${moonlight-qt.version}" { passthru = { inherit moonlight-qt; }; } ''
+  mkdir -p $out/bin $out/share/gotg
+  ln -s ${launcher} $out/bin/gotg-moonlight
+  echo ${foreignGl.path} >$out/share/gotg/foreign-gl
+''

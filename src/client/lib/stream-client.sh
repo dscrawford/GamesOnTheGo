@@ -1,0 +1,416 @@
+# shellcheck shell=bash
+# This machine as the device in your hands: GOTG's own Moonlight, paired through
+# the service, and one game streamed from a host (docs/streaming-per-game.md §4).
+
+# `gotg stream play`'s exit statuses: what the picker turns into a sentence.
+# The sentence itself is play's last line on stdout.
+STREAM_PLAY_OK=0
+STREAM_PLAY_UNREACHABLE=3 # the GOTG service did not answer
+STREAM_PLAY_NO_HOST=4     # no such host of yours is on
+STREAM_PLAY_CANNOT=5      # the host does not run the game (protocol, platform, not installed)
+STREAM_PLAY_BUSY=6        # the host is busy or locked
+STREAM_PLAY_SAVES=7       # this machine's saves did not go up: nothing was started
+STREAM_PLAY_PAIR=8        # the host did not pair with this Moonlight
+STREAM_PLAY_REFUSED=9     # the host refused the request; the reason is the sentence
+STREAM_PLAY_UNCLAIMED=10  # Moonlight ran, but the host never took the request
+STREAM_PLAY_MOONLIGHT=11  # Moonlight is missing or could not stream
+STREAM_PLAY_NOT_PULLED=12 # played, but the host's saves did not come back here
+
+STREAM_CLIENT_PROTOCOL=1
+# Moonlight pairing again within a minute of an unfinished one gets Sunshine's 409.
+STREAM_PAIR_COOLDOWN="${GOTG_STREAM_PAIR_COOLDOWN:-60}"
+
+stream_client_root() { printf '%s' "${GOTG_STREAM_CLIENT_ROOT:-$GOTG_STATE_DIR/stream-client}"; }
+stream_moonlight() { printf '%s' "${GOTG_MOONLIGHT:-$(stream_client_root)/bin/gotg-moonlight}"; }
+# Its own config, so its keys are GOTG's and a person's own Moonlight is never touched.
+stream_moonlight_home() { printf '%s/moonlight' "$(stream_conf_dir)"; }
+stream_moonlight_conf() { printf '%s/Moonlight Game Streaming Project/Moonlight.conf' "$(stream_moonlight_home)"; }
+stream_client_log() { printf '%s' "$GOTG_STATE_DIR/stream-client.log"; }
+stream_pair_mark() { printf '%s' "$GOTG_STATE_DIR/stream-client-pairing"; }
+
+stream_client_build() {
+  local library="${1:-}" err rc=0
+  [[ -n "$library" ]] || library="$(stream_library)"
+  log "building stream-client (Moonlight) from $library"
+  err="$(mktemp)"
+  "$(nix_bin)" build "$library#stream-client" -o "$(stream_client_root)" --max-jobs 2 --cores 4 2>"$err" || rc=$?
+  if ((rc)) && grep -q "does not provide attribute.*stream-client" "$err"; then
+    warn "this library's gotg is older than this command and has no stream-client; run: gotg update"
+  elif ((rc)); then
+    tail -n 20 "$err" >&2
+  fi
+  rm -f "$err"
+  return "$rc"
+}
+
+# `gotg update` moves Moonlight's root with the others, once there is one.
+stream_client_update_root() {
+  local library="$1"
+  [[ -L "$(stream_client_root)" ]] || return 0
+  "$(nix_bin)" build "$library#stream-client" -o "$(stream_client_root)" --max-jobs 2 --cores 4 >&2 || return 1
+  log "stream-client: up to date"
+}
+
+stream_client() {
+  [[ $# -eq 0 ]] || die "usage: gotg stream client"
+  stream_client_build || die "could not build stream-client"
+  foreign_gl_from "$(stream_client_root)/share/gotg/foreign-gl"
+  success "Moonlight is at $(stream_client_root); gotg stream play <host> <platform>/<id> uses it"
+}
+
+stream_client_ensure() {
+  [[ -x "$(stream_moonlight)" ]] || stream_client_build >&2 || return 1
+  [[ -x "$(stream_moonlight)" ]] || return 1
+  foreign_gl_from "$(stream_client_root)/share/gotg/foreign-gl" >&2
+}
+
+# Run in the background; env execs, so $! is Moonlight itself and a TERM reaches it.
+stream_run_moonlight() {
+  env XDG_CONFIG_HOME="$(stream_moonlight_home)" "$(stream_moonlight)" "$@" >>"$(stream_client_log)" 2>&1 &
+}
+
+# What Moonlight connects to: an IPv6 literal goes in brackets.
+stream_host_target() {
+  local address="$1" port="$2"
+  [[ "$address" == *:* ]] && address="[$address]"
+  printf '%s:%s' "$address" "$port"
+}
+
+# Whether this Moonlight holds <address>'s certificate: what it writes once a
+# pairing completes, which is how the client knows to close its success dialog.
+stream_moonlight_paired() {
+  local address="$1" conf
+  conf="$(stream_moonlight_conf)"
+  [[ -f "$conf" ]] || return 1
+  awk -v want="$address" '
+    /^\[/ { inhosts = ($0 == "[hosts]"); next }
+    !inhosts { next }
+    match($0, /^[0-9]+\\(manualaddress|localaddress|remoteaddress)=/) {
+      n = substr($0, 1, index($0, "\\") - 1); v = substr($0, index($0, "=") + 1)
+      if (v == want) host[n] = 1
+    }
+    match($0, /^[0-9]+\\srvcert=/) {
+      n = substr($0, 1, index($0, "\\") - 1); v = substr($0, index($0, "=") + 1)
+      if (v != "" && v != "@ByteArray()") cert[n] = 1
+    }
+    END { for (n in host) if (n in cert) exit 0; exit 1 }
+  ' "$conf"
+}
+
+# Drop the certificate Moonlight holds for <address>: the host no longer knows
+# it, and a pairing is seen done by the certificate coming back.
+stream_moonlight_forget() {
+  local address="$1" conf
+  conf="$(stream_moonlight_conf)"
+  [[ -f "$conf" ]] || return 0
+  awk -v want="$address" '
+    { line[NR] = $0 }
+    /^\[/ { inhosts = ($0 == "[hosts]") }
+    inhosts && match($0, /^[0-9]+\\(manualaddress|localaddress|remoteaddress)=/) {
+      if (substr($0, index($0, "=") + 1) == want) host[substr($0, 1, index($0, "\\") - 1)] = 1
+    }
+    END {
+      inhosts = 0
+      for (i = 1; i <= NR; i++) {
+        if (line[i] ~ /^\[/) inhosts = (line[i] == "[hosts]")
+        if (inhosts && match(line[i], /^[0-9]+\\srvcert=/) && (substr(line[i], 1, index(line[i], "\\") - 1) in host)) continue
+        print line[i]
+      }
+    }
+  ' "$conf" >"$conf.new" && mv "$conf.new" "$conf"
+}
+
+# This screen's size: the external display when one is connected, else the panel.
+stream_screen() {
+  [[ -n "${GOTG_STREAM_RESOLUTION:-}" ]] && {
+    printf '%s' "$GOTG_STREAM_RESOLUTION"
+    return
+  }
+  local status dir mode panel="" external=""
+  for status in "${GOTG_SYS:-/sys}"/class/drm/card*-*/status; do
+    [[ -f "$status" && "$(cat "$status" 2>/dev/null)" == connected ]] || continue
+    dir="$(dirname "$status")"
+    mode="$(first_line <"$dir/modes" 2>/dev/null)"
+    [[ "$mode" =~ ^[0-9]+x[0-9]+$ ]] || continue
+    case "$(basename "$dir")" in
+      *-eDP-* | *-LVDS-* | *-DSI-*) [[ -n "$panel" ]] || panel="$mode" ;;
+      *) [[ -n "$external" ]] || external="$mode" ;;
+    esac
+  done
+  mode="${external:-$panel}"
+  printf '%s' "${mode:-1280x720}"
+}
+
+# <file>: GET /stream/hosts?game=<game> into it; the HTTP status on stdout.
+stream_fetch_hosts_for() {
+  service_curl -sS --max-time 30 -o "$1" -w '%{http_code}' \
+    "$(service_url)/stream/hosts?game=$(jq -rn --arg g "$2" '$g | @uri')" 2>/dev/null || printf '000'
+}
+
+# Why <host record> will not stream <game> now, as "<status> <sentence>", or nothing.
+stream_host_refusal() {
+  jq -r --arg game "$2" --argjson ours "$STREAM_CLIENT_PROTOCOL" \
+    --argjson cannot "$STREAM_PLAY_CANNOT" --argjson busy "$STREAM_PLAY_BUSY" '
+    ($game | split("/")[0]) as $platform |
+    if .protocol < $ours then "\($cannot) \(.name) runs an older GOTG: update \(.name)"
+    elif .protocol > $ours then "\($cannot) \(.name) runs a newer GOTG: update this machine"
+    elif .busy == "locked" then "\($busy) \(.name) is locked"
+    elif .busy != "" then "\($busy) \(.name) is busy: \(.busy)"
+    elif (.game.runnable | not) then "\($cannot) \(.name) does not run \($platform)"
+    elif (.game.installed or .builds_on_play) | not then "\($cannot) \($game) is not installed on \(.name)"
+    else empty end' <<<"$1" | printable_lines
+}
+
+# The environment <game> [variant] plays in here, when it is built here; nothing
+# when it is not, so there are no saves here to move. Fails when it cannot tell.
+stream_played_here() {
+  local game="$1" variant="$2" attr
+  attr="$(
+    config_load
+    manifest_cached || manifest_ensure
+    env_attr "$(manifest_find "$game")" "$variant"
+  )" || return 1
+  [[ -n "$attr" ]] || return 1
+  if env_built_attrs | grep -qxF "$attr"; then printf '%s' "$attr"; fi
+}
+
+stream_client_saves() { "${GOTG_STREAM_SAVES_BIN:-$(stream_gotg)}" saves "$@" </dev/null >&2; }
+
+# Last line on stdout is the sentence; the status says which kind.
+stream_play_end() {
+  local status="$1" sentence="$2"
+  # The picker reads stdout; its log gets stderr. A terminal needs it once.
+  if [[ ! -t 1 ]]; then
+    if ((status == STREAM_PLAY_OK)); then success "$sentence"; else warn "$sentence"; fi
+  fi
+  printf '%s\n' "$sentence"
+  exit "$status"
+}
+
+# <host name> <target>: a PIN through the host's inbox, then `moonlight pair`
+# until the host has entered it. Fails with the sentence on stdout.
+stream_pair_through_service() {
+  local name="$1" target="$2" address="${2%:*}" mark at now pin out http error pid waited=0
+  local wait="${GOTG_STREAM_PAIR_WAIT:-60}"
+  address="${address#[}" address="${address%]}"
+  mark="$(stream_pair_mark)"
+  if [[ -f "$mark" ]]; then
+    at="$(cat "$mark" 2>/dev/null)"
+    now="$(date +%s)"
+    if [[ "$at" =~ ^[0-9]+$ ]] && ((now - at < STREAM_PAIR_COOLDOWN)); then
+      log "waiting $((STREAM_PAIR_COOLDOWN - (now - at))) s for the last pairing with $name to lapse"
+      sleep "$((STREAM_PAIR_COOLDOWN - (now - at)))"
+    fi
+  fi
+  pin="$(printf '%04d' "$(((RANDOM * 32768 + RANDOM) % 10000))")"
+  out="$(mktemp)"
+  http="$(stream_service_send POST "/stream/hosts/$name/pair" "$out" \
+    "$(jq -nc --arg p "$pin" --arg c "$(stream_default_name)" '{pin: $p, client: $c}')")"
+  error="$(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
+  rm -f "$out"
+  case "$http" in
+    200) ;;
+    000)
+      printf 'could not reach the GOTG service to pair with %s\n' "$name"
+      return 1
+      ;;
+    *)
+      printf 'could not pair with %s: %s\n' "$name" "${error:-HTTP $http}"
+      return 1
+      ;;
+  esac
+  log "pairing this Moonlight with $name through the GOTG service"
+  date +%s >"$mark"
+  mkdir -p "$(stream_moonlight_home)"
+  stream_run_moonlight pair "$target" --pin "$pin"
+  pid=$!
+  # Moonlight stays on "Pairing completed successfully" until OK is pressed;
+  # its config gaining the host's certificate is the pairing done.
+  while ! stream_moonlight_paired "$address"; do
+    if ! kill -0 "$pid" 2>/dev/null || ((waited >= wait * 10)); then
+      kill -TERM "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      printf '%s did not take the PIN: is it on, with its stream host running?\n' "$name"
+      return 1
+    fi
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  rm -f "$mark"
+  log "paired with $name"
+}
+
+# <id> <state> [reason]: the client's own move on its request (only `ended`, to cancel).
+stream_request_cancel() {
+  stream_service_send POST "/stream/requests/$1" /dev/null '{"state": "ended", "reason": "the client gave up before the host took it"}' >/dev/null
+}
+
+stream_request_get() {
+  service_curl -sS --max-time 20 "$(service_url)/stream/requests/$1" 2>/dev/null || true
+}
+
+stream_play() {
+  local host="" game="" variant="" version="" resolution="" fps=""
+  local usage="usage: gotg stream play <host> <platform>/<id> [variant] [--version v] [--resolution WxH] [--fps n]"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --version | --resolution | --fps)
+        [[ $# -ge 2 ]] || die "$1 needs a value"
+        case "$1" in
+          --version) version="$2" ;;
+          --resolution) resolution="$2" ;;
+          --fps) fps="$2" ;;
+        esac
+        shift 2
+        ;;
+      -*) die "unknown option: $1 ($usage)" ;;
+      *)
+        if [[ -z "$host" ]]; then
+          host="$1"
+        elif [[ -z "$game" ]]; then
+          game="$1"
+        elif [[ -z "$variant" ]]; then
+          variant="$1"
+        else
+          die "$usage"
+        fi
+        shift
+        ;;
+    esac
+  done
+  [[ -n "$host" && "$game" == */* ]] || die "$usage"
+  mkdir -p "$GOTG_STATE_DIR"
+  [[ -n "$resolution" ]] || resolution="$(stream_screen)"
+  [[ "$resolution" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || die "--resolution is WxH, like 1280x800"
+  fps="${fps:-${GOTG_STREAM_FPS:-60}}"
+  [[ "$fps" =~ ^[0-9]{2,3}$ ]] || die "--fps is a number, like 60"
+  stream_need_service
+
+  local out http record why target address
+  out="$(mktemp)"
+  http="$(stream_fetch_hosts_for "$out" "$game")"
+  record="$(jq -c --arg n "$host" '.hosts[]? | select(.name == $n)' "$out" 2>/dev/null | first_line)"
+  rm -f "$out"
+  case "$http" in
+    200) ;;
+    000) stream_play_end "$STREAM_PLAY_UNREACHABLE" "could not reach the GOTG service at $(service_url)" ;;
+    403) stream_play_end "$STREAM_PLAY_NO_HOST" "this account may not stream: ask the owner for the stream grant" ;;
+    *) stream_play_end "$STREAM_PLAY_UNREACHABLE" "the GOTG service answered HTTP $http for the hosts" ;;
+  esac
+  [[ -n "$record" ]] || stream_play_end "$STREAM_PLAY_NO_HOST" "$(printable "$host") is not on: no machine of yours by that name is streaming"
+  why="$(stream_host_refusal "$record" "$game")"
+  [[ -z "$why" ]] || stream_play_end "${why%% *}" "${why#* }"
+  address="$(jq -r .address <<<"$record")"
+  target="$(stream_host_target "$address" "$(jq -r .port <<<"$record")")"
+
+  stream_client_ensure ||
+    stream_play_end "$STREAM_PLAY_MOONLIGHT" "Moonlight is not on this machine and could not be built: gotg stream client says why"
+
+  # The host plays what the service has, so an older save there would win (§7).
+  local attr said
+  attr="$(stream_played_here "$game" "$variant")" ||
+    stream_play_end "$STREAM_PLAY_SAVES" "could not tell which saves $game has here; nothing was started"
+  if [[ -n "$attr" ]]; then
+    stream_client_saves push "$attr" ||
+      stream_play_end "$STREAM_PLAY_SAVES" "this machine's saves of $game did not go up, so $host would play an older one; nothing was started"
+  fi
+
+  if ! stream_moonlight_paired "$address"; then
+    said="$(stream_pair_through_service "$host" "$target")" || stream_play_end "$STREAM_PLAY_PAIR" "$said"
+  fi
+
+  local id error
+  out="$(mktemp)"
+  http="$(stream_service_send POST /stream/requests "$out" "$(jq -nc --arg h "$host" --arg g "$game" \
+    --arg v "$variant" --arg ver "$version" --arg c "$(stream_default_name)" \
+    '{host: $h, game: $g, client: $c} + (if $v == "" then {} else {variant: $v} end)
+      + (if $ver == "" then {} else {version: $ver} end)')")"
+  error="$(printable "$(jq -r '.error // empty' "$out" 2>/dev/null)")"
+  id="$(jq -r '.id // empty' "$out" 2>/dev/null)"
+  rm -f "$out"
+  case "$http" in
+    200) [[ "$id" =~ ^[0-9a-f]{16}$ ]] || stream_play_end "$STREAM_PLAY_UNREACHABLE" "the GOTG service gave a request id that is not one" ;;
+    000) stream_play_end "$STREAM_PLAY_UNREACHABLE" "could not reach the GOTG service at $(service_url)" ;;
+    404) stream_play_end "$STREAM_PLAY_NO_HOST" "$host is not on any more" ;;
+    409) [[ "$error" == *busy* ]] && stream_play_end "$STREAM_PLAY_BUSY" "$error"
+      stream_play_end "$STREAM_PLAY_CANNOT" "${error:-$host will not take the request}" ;;
+    *) stream_play_end "$STREAM_PLAY_REFUSED" "the GOTG service refused the request (HTTP $http)${error:+: $error}" ;;
+  esac
+
+  local rc retried=0
+  while :; do
+    rc=0
+    stream_play_moonlight "$target" "$resolution" "$fps" || rc=$?
+    # A host whose pairing went (its Sunshine state wiped): pair again, once.
+    ((rc == 2 && !retried)) || break
+    retried=1
+    stream_moonlight_forget "$address"
+    said="$(stream_pair_through_service "$host" "$target")" || {
+      stream_request_cancel "$id"
+      stream_play_end "$STREAM_PLAY_PAIR" "$said"
+    }
+  done
+
+  local state reason settle="${GOTG_STREAM_SETTLE:-20}" t
+  for ((t = 0; ; t++)); do
+    record="$(stream_request_get "$id")"
+    state="$(jq -r '.state // empty' <<<"$record" 2>/dev/null || true)"
+    reason="$(printable "$(jq -r '.reason // empty' <<<"$record" 2>/dev/null || true)")"
+    if [[ "$state" != claimed && "$state" != playing ]] || ((t >= settle * 2)); then break; fi
+    sleep 0.5
+  done
+
+  local status sentence
+  case "$state" in
+    ended) status="$STREAM_PLAY_OK" sentence="played $game on $host${reason:+: $reason}" ;;
+    refused) status="$STREAM_PLAY_REFUSED" sentence="$host refused $game: ${reason:-no reason given}" ;;
+    pending)
+      stream_request_cancel "$id"
+      if ((rc)); then
+        status="$STREAM_PLAY_MOONLIGHT" sentence="Moonlight could not stream from $host ($(stream_moonlight_said))"
+      else
+        status="$STREAM_PLAY_UNCLAIMED" sentence="$host never started $game: its \"$STREAM_GAME_APP\" did not take the request"
+      fi
+      ;;
+    claimed | playing) status="$STREAM_PLAY_OK" sentence="the stream from $host closed; $host is still ending $game" ;;
+    *) status="$STREAM_PLAY_UNREACHABLE" sentence="the stream ended, but the GOTG service did not say how" ;;
+  esac
+  if [[ -n "$attr" && "$state" != pending ]] && ! stream_client_saves pull "$attr"; then
+    ((status != STREAM_PLAY_OK)) || {
+      status="$STREAM_PLAY_NOT_PULLED"
+      sentence="played $game on $host, but its saves did not come back here: gotg saves pull $game"
+    }
+  fi
+  stream_play_end "$status" "$sentence"
+}
+
+# Moonlight's last words in its log, for a sentence.
+stream_moonlight_said() {
+  local line
+  line="$(grep -v '^[[:space:]]*$' "$(stream_client_log)" 2>/dev/null | tail -n 1 | cut -c1-120)"
+  printable "${line:-no output}"
+}
+
+# <target> <WxH> <fps>: Moonlight's stream until it exits; 2 when the host does
+# not know this Moonlight. A SIGTERM to us (the picker giving up) is Moonlight's
+# close, which quits the host's app (--quit-after).
+stream_play_moonlight() {
+  local target="$1" resolution="$2" fps="$3" pid rc=0 from
+  from=0
+  [[ ! -f "$(stream_client_log)" ]] || from="$(wc -l <"$(stream_client_log)")"
+  stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
+    --resolution "$resolution" --fps "$fps" --quit-after
+  pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
+  while :; do
+    wait "$pid" && rc=0 || rc=$?
+    kill -0 "$pid" 2>/dev/null || break
+  done
+  trap - TERM INT HUP
+  if tail -n "+$((from + 1))" "$(stream_client_log)" 2>/dev/null | grep -q 'has not been paired'; then
+    return 2
+  fi
+  return $((rc ? 1 : 0))
+}

@@ -279,6 +279,21 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   one (Sunshine answers 409). Moonlight names itself `roth` in every pairing
   request, so the host takes the client's name from the inbox's `client`,
   not from Sunshine's pending list.
+- **As built (card 4, `src/client/lib/stream-client.sh`, `nix/stream-client.nix`).**
+  The root's `bin/gotg-moonlight` carries E5's launch (foreign GL plus
+  `LIBVA_DRIVERS_PATH`, the `LD_PRELOAD` strip, `SDL_AUDIO_DRIVER`). The
+  pairing is seen done when Moonlight's own `Moonlight.conf` holds the host's
+  `srvcert` for its address; a stream that answers "has not been paired" (the
+  host lost its state) drops that certificate and pairs again, once. `play`
+  sizes the stream to a connected external display, else the panel
+  (`--resolution`, `GOTG_STREAM_RESOLUTION`), and moves saves only for a game
+  whose environment is built here. Its last line on stdout is the sentence,
+  and its status: 0 played, 3 service unreachable, 4 no such host of yours on,
+  5 the host cannot run it (protocol, platform, not installed), 6 busy or
+  locked, 7 saves not pushed (nothing started), 8 not paired, 9 refused (the
+  host's reason), 10 the host never took the request, 11 Moonlight missing or
+  failed, 12 played but saves not pulled. A SIGTERM closes Moonlight, which
+  quits the host's app, and the saves are still pulled.
 - **The picker: one Stream, then the machine.** The game menu (`menu.py`)
   gains one row under **Play Game**, **Stream**, not one row per host. It
   opens a chooser: one call to `GET /stream/hosts?game=<platform>/<id>` (§3),

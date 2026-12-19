@@ -32,8 +32,9 @@ in
   # The client, the picker and the QA tools, as this library's gotg builds
   # them: what `gotg update` puts where Steam starts them, and what `gotg qa`
   # grades with, and the stream backends and browser bridge `gotg stream host`
-  # roots. And the catalog the lock pins, buildable so a client can keep a
-  # root to it: that is its cache (library_catalog_refresh).
+  # roots, and the Moonlight `gotg stream play` runs. And the catalog the lock
+  # pins, buildable so a client can keep a root to it: that is its cache
+  # (library_catalog_refresh).
   packages = lib.genAttrs systems (system: {
     inherit (packagesFor system)
       gotg
@@ -42,6 +43,7 @@ in
       stream-backend
       stream-backend-nvidia
       gotg-stream-bridge
+      stream-client
       ;
     catalog = (pkgsFor system).runCommand "gotg-catalog" { } "ln -s ${catalog} $out";
   });
