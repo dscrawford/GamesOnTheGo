@@ -106,7 +106,7 @@ def v2(platforms=(), protocol=0, busy="", games=(), builds=False):
 # Every state the website's machine chooser shows, for admin and n64/usa.game_00.
 N64 = ("n64", "snes", "gb")
 V2 = {
-    "desk": v2(N64, 1, games=("n64/usa.game_00", "n64/usa.game_01")),
+    "desk": v2(N64, 1, games=("n64/usa.game_00", "n64/usa.game_00.emulate", "n64/usa.game_01")),
     "htpc": v2(),
     "attic": v2(N64, 1, games=("n64/usa.game_00",)),
     "den": v2(N64, 1, "locked", ("n64/usa.game_00",)),
@@ -281,7 +281,15 @@ class Handler(BaseHTTPRequestHandler):
             record = {**x, **{k: v for k, v in extra.items() if k != "games"}}
             if game is not None:
                 runnable = extra["protocol"] >= 1 and game.partition("/")[0] in extra["platforms"]
-                record["game"] = {"installed": game in extra["games"], "runnable": runnable}
+                # The registry's games are builds: <game> and <game>.<variant>.
+                have = sorted(g[len(game) + 1 :] for g in extra["games"] if g == game or g.startswith(f"{game}."))
+                variant = query.get("variant", [""])[-1]
+                record["game"] = {
+                    "installed": variant in have,
+                    "runnable": runnable,
+                    "variant": variant,
+                    "installed_variants": have,
+                }
             out.append(record)
         return self._json(200, {"version": 2, "heartbeat": 60, "hosts": out})
 

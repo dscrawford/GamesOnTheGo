@@ -1,7 +1,7 @@
 import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf } from "../model.js";
-import { choices } from "../stream.js";
+import { builds, choices, PLAIN } from "../stream.js";
 
 export async function detail(root, ctx) {
   const [platform, id] = ctx.segs;
@@ -88,41 +88,53 @@ function streamButton(game, where) {
 }
 
 /** The person's machines that could stream this game, each with what it can do today.
- * Shown even when only one can: choosing the machine is the person's step. */
+ * Shown even when only one can: choosing the machine is the person's step.
+ * A game with mods gets the picker's "Mods:" choice above them; each machine then says whether that build is there. */
 async function chooser(game, where) {
   const key = `${game.platform}/${game.id}`;
   where.querySelector(".chooser")?.remove();
   const list = h("ul", { class: "machines" }, h("li", { class: "dim" }, "Asking your machines…"));
+  const mods = h("div", { class: "mods" });
   const close = h("button", { class: "close", "aria-label": "Close" }, "✕");
   const panel = h("div", { class: "card chooser", id: "chooser" },
-    h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), list);
+    h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), mods, list);
   close.onclick = () => panel.remove();
   where.append(panel);
   let hosts;
   let machines;
+  let ports;
   try {
-    [hosts, machines] = await Promise.all([api.streamHostsFor(key), api.machines()]);
+    [hosts, machines, ports] = await Promise.all([
+      api.streamHostsFor(key), api.machines(), api.ports(game.platform, game.id).catch(() => null)]);
   } catch (e) {
     if (e.login) location.href = api.loginUrl();
     list.replaceChildren(h("li", { class: "bad" }, `Could not ask the service: ${e.message}`));
     return;
   }
   const reaches = new Map();
+  let variant = "";
   const draw = () => {
-    const rows = choices(hosts, reaches, machines, key);
-    list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, key)) : [h("li", { class: "dim", id: "no-machines" },
+    const rows = choices(hosts, reaches, machines, key, { variant });
+    list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, key, variant)) : [h("li", { class: "dim", id: "no-machines" },
       "None of your machines is streaming. On one, run ", h("code", {}, "gotg stream host"), ".")]));
   };
+  const offered = builds(ports);
+  if (offered.length > 1) {
+    const select = h("select", { id: "mod", "aria-label": "Mods" },
+      offered.map((v) => h("option", { value: v }, v || PLAIN)));
+    select.onchange = () => { variant = select.value; draw(); };
+    mods.replaceChildren(h("label", {}, "Mods: ", select));
+  }
   draw();
   await Promise.all(hosts.filter((x) => !x.shared).map((x) => api.streamReach(x.name)
     .catch((e) => e)
     .then((said) => { reaches.set(x.name, said); draw(); })));
 }
 
-function machineRow(row, key) {
+function machineRow(row, key, variant) {
   const chip = h("span", { class: `chip ${row.state}` }, row.label);
   const name = row.can
-    ? h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds) }, row.name)
+    ? h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds, variant) }, row.name)
     : h("button", { class: "machine", disabled: true, title: row.reason }, row.name);
   return h("li", { "data-host": row.name, "data-state": row.state, class: row.can ? "" : "off" },
     name, " ", chip,

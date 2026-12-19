@@ -190,9 +190,10 @@ def choice(
 
 @dataclass(frozen=True)
 class Chooser:
-    """The machines for one game; None while the answer is still coming."""
+    """The machines for one build of a game (`variant`, "" the plain one); None while the answer is still coming."""
 
     game: str
+    variant: str = ""
     choices: tuple[Choice, ...] | None = None
     machines: tuple[Machine, ...] = ()
     behind: frozenset[str] = frozenset()
@@ -226,9 +227,11 @@ class Chooser:
         return next((i for i, c in enumerate(self.choices or ()) if c.able), 0)
 
 
-def ask_game(game: str) -> tuple[Machine, ...] | None:
-    """`gotg stream hosts --game <platform>/<id>`; None as for ask()."""
-    out = client.ask(["stream", "hosts", "--game", game], timeout=ASK_TIMEOUT_GAME)
+def ask_game(game: str, variant: str = "") -> tuple[Machine, ...] | None:
+    """`gotg stream hosts --game <platform>/<id> [--variant v]`: installed is that build's; None as for ask()."""
+    out = client.ask(
+        ["stream", "hosts", "--game", game, *(["--variant", variant] if variant else [])], timeout=ASK_TIMEOUT_GAME
+    )
     return None if out is None else parse_game(out)
 
 
