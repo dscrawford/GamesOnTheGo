@@ -403,7 +403,7 @@ the home on the PVC, and so does "GOTG", the picker app, beside it (§8).
 | registry, stream grant, session tokens, `/stream/sessions` | registry v1 → v2 (§3), new `/stream/requests` and host inbox | the picker's "Stream to…" panel row (`filters.py`, `streaming.py`'s row) |
 | `gotg stream host/pair/status/end/stop`, the units, NVENC detection, `/dev/uhid` | Sunshine's conf: `HEADLESS-1`, `audio_sink`, keyboard/mouse off; `apps.json`: "GOTG game" + "GOTG" (§8) | sway focus `prep`/`undo` and `--output` (card 7) |
 | the `--end-after` watcher and `gotg stream end` (#62) | `gotg stream run` makes the headless output | in the pod, once "GOTG" runs in gamescope (card 10): cage, `wlr-randr`, `xprop -spy`, `GOTG_OVERLAY_DISPLAY`, software mesa (#57-#60) |
-| `gotg-stream-host nodes`, Xbox override, #63's no-walk rule and `GOTG_REV` pin, nvrtc for NVENC | the Wolf app (§9) | `gotg_ui/glx.py`'s software-renderer fallback, if nothing else needs it |
+| `gotg-stream-host nodes`, Xbox override, #63's no-walk rule and `GOTG_REV` pin, nvrtc for NVENC | the Wolf app (§9) | (kept: `gotg_ui/glx.py`'s software-renderer fallback, for a gamescope Xwayland without glamor) |
 | the browser bridge and gate | the browser page asks for a game (card 11) | |
 
 ## Experiments (owner's desktop, Deck and node3)

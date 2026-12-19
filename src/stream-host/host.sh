@@ -9,7 +9,7 @@ In the pod:
   seed [root]      init container: this image's closure into the PVC's /nix,
                    the shared library, this user's Wolf config, stale tokens revoked
   wolf             the Wolf container's command: this slot's ports, then Wolf
-  session          Wolf's app "GOTG": a session token, then the picker in cage
+  session          Wolf's app "GOTG": a session token, then the picker in gamescope
   game             Wolf's app "GOTG game": claim this host's request, play it in gamescope
   gpu              (wolf, started by it) /run/opengl-driver from the mounted NVIDIA userspace
   inputs           follow Wolf's pads into this pod's /dev/input
@@ -151,45 +151,26 @@ netrc-file = $SESSION_DIR/$SESSION_NAME.netrc"
   session_display
 }
 
+# "GOTG": the picker in gamescope on the GPU, the way "GOTG game" runs a game.
 session() {
   session_start revoke-after
-  local name="$SESSION_NAME"
-  # Wolf's compositor has no layer-shell and no Xwayland, so the overlay had
-  # nowhere to draw; inside cage it takes its X11 way, as in QA. pixman: the
-  # session's GL is mesa in software, whose buffers are shm.
-  # Inside cage its Xwayland is the overlay's alone: with DISPLAY set, SDL
-  # took X11 for the picker, found no GLX on node3 and segfaulted. On Wayland
-  # the picker (and its games) run as they did on Wolf.
-  export WLR_RENDERER="${WLR_RENDERER:-pixman}"
-  # On node3 the picker's GL was the node's, which a pixman cage cannot take:
-  # every renderer, and so the plain window too, was "Parameter 'renderer' is
-  # invalid". nixpkgs' mesa in software draws into shm.
-  if [[ "$WLR_RENDERER" == pixman && -d "$SESSION_MESA/lib/dri" ]]; then
-    export GOTG_FOREIGN_GL=1 LIBGL_ALWAYS_SOFTWARE=1
-  fi
-  # shellcheck disable=SC2016 # expanded inside cage, where DISPLAY is set
-  exec "${GOTG_STREAM_CAGE:-cage}" -d -- \
-    "$BASH" -c "$(cat <<'INSIDE'
-# cage's output is wlroots' nested default, 1280x720, whatever Wolf asks:
-# the picker was pillarboxed in it. Wolf names the stream's size.
-if [[ -n "${GAMESCOPE_WIDTH:-}" && -n "${GAMESCOPE_HEIGHT:-}" ]]; then
-  output="$("$2" | sed -n '1s/ .*//p')"
-  "$2" --output "$output" --custom-mode "${GAMESCOPE_WIDTH}x${GAMESCOPE_HEIGHT}" ||
-    echo "gotg-stream-host: could not size cage's $output to ${GAMESCOPE_WIDTH}x${GAMESCOPE_HEIGHT}" >&2
-fi
-# cage's Xwayland is lazy, and restarted on node3 between two painters: one
-# client for the session keeps it up.
-"$1" -display "$DISPLAY" -root -spy >/dev/null 2>&1 &
-shift 2
-export GOTG_OVERLAY_DISPLAY="${DISPLAY:-}"
-unset DISPLAY
-exec "$@"
-INSIDE
-)" overlay-display "$XPROP" "${GOTG_STREAM_WLR_RANDR:-$WLR_RANDR}" \
-    gotg-stream-session --id "${name##*-stream-}" --backend "$RUNNER"
+  local run="$SESSION_DIR/$SESSION_NAME.run"
+  # gotg-stream-session runs its picker with no arguments.
+  printf '#!%s\nexec %q game-run %q picker-play\n' "$BASH" "$self" "$self" >"$run"
+  chmod 700 "$run"
+  GOTG_PICKER="$run" exec gotg-stream-session --id "${SESSION_NAME##*-stream-}" --backend "$RUNNER"
 }
 
-# cage connects to Wolf's display as it starts, and Wolf starts the app first.
+# Inside gamescope. With Wolf's socket a wayland-first window would open beside
+# gamescope, not in it: the picker and its games are X clients of its Xwayland.
+picker_play() {
+  gpu_witness &
+  glx_check &
+  unset WAYLAND_DISPLAY
+  exec gotg-ui
+}
+
+# gamescope connects to Wolf's display as it starts, and Wolf starts the app first.
 session_display() {
   local socket="${WAYLAND_DISPLAY:-}" i
   [[ -n "$socket" ]] || die "no WAYLAND_DISPLAY: Wolf runs the session on its compositor"
@@ -278,7 +259,7 @@ revoke_after() {
 }
 
 # "GOTG game": the oldest request for this host, streamed as one game in
-# gamescope on the GPU (docs/streaming-per-game.md §2, §9). No picker, no cage.
+# gamescope on the GPU (docs/streaming-per-game.md §2, §9). No picker.
 game() {
   local host request id key variant version
   stream_user >/dev/null
@@ -522,22 +503,15 @@ gpu_witness() {
 # Field 6 of stat, counted after the ")" that ends a comm with spaces in it.
 session_id() { local s; s="$(cat "$1")" && s="${s##*) }" && read -r _ _ _ s _ <<<"$s" && printf '%s' "$s"; }
 
-# What a game can draw with here: GLX on gamescope's Xwayland (and, when that
-# is none, whether mesa's own GLX finds visuals on the same server), EGL on it,
-# and Vulkan on it and on gamescope's Wayland socket.
+# What the session can draw with: GLX and EGL on gamescope's Xwayland, and
+# Vulkan on it and on gamescope's Wayland socket.
 glx_check() {
-  local glx wl="${GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0}"
+  local wl="${GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0}"
   sleep "${GOTG_STREAM_GLX_AFTER:-3}"
   if [[ -z "${DISPLAY:-}" ]]; then
     log "GLX: no X display in this session"
   else
-    glx="$(gl_probe "OpenGL renderer string: " glxinfo -B)"
-    log "GLX on $DISPLAY: $glx"
-    if [[ "$glx" == none* && -d "$SESSION_MESA/lib" ]]; then
-      log "GLX on $DISPLAY for mesa in software: $(LD_LIBRARY_PATH="$SESSION_MESA/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-        LIBGL_DRIVERS_PATH="$SESSION_MESA/lib/dri" __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 \
-        gl_probe "OpenGL renderer string: " glxinfo -B)"
-    fi
+    log "GLX on $DISPLAY: $(gl_probe "OpenGL renderer string: " glxinfo -B)"
     log "EGL on $DISPLAY: $(gl_probe "OpenGL core profile renderer: " eglinfo -B -p x11)"
     log "Vulkan on $DISPLAY: $(vk_probe -u WAYLAND_DISPLAY)"
   fi
@@ -753,6 +727,7 @@ case "${1:-}" in
   game) game ;;
   game-run) shift; game_run "$@" ;;
   game-play) game_play ;;
+  picker-play) picker_play ;;
   game-after) shift; game_after "$@" ;;
   gpu) gpu ;;
   gpu-witness) gpu_witness ;;

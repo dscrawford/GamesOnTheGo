@@ -87,44 +87,36 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   input nodes, and whether `uhid`/`hid_playstation` are loaded.
 - **One GOTG per session.** A game is built from the PVC's library, so the
   client and the killswitch beside it are the library's locked GOTG, which
-  lagged the image's (a game's killswitch knew nothing of
-  `GOTG_OVERLAY_DISPLAY`). `session` pins the library's `gotg` input to the
+  lagged the image's (a game's killswitch lacked the picker's overlay fixes). `session` pins the library's `gotg` input to the
   commit the image was built from (`GOTG_REV`, the flake's `self.rev`).
 - **No walk that cannot be seen.** The killswitch starts the automatic
   button walk for an unmapped pad only where it could draw it. Elsewhere it
   says so once, and the pad plays with danstick's own mapping instead of
   being held back.
-- **The overlay, inside cage.** Wolf's compositor (gst-wayland-display at
-  `016b4fc`) offers `xdg_shell` alone: no layer-shell, no Xwayland, and a new
-  window takes focus and is never given it back. The overlay had nowhere to
-  draw (`no overlay (x11): x11 not available`). `session` now runs
-  `gotg-stream-session` inside `cage -d` on Wolf's display. cage makes the
-  picker and its games fullscreen, and its Xwayland gives the overlay the
-  override-redirect X11 window QA already grades. That Xwayland is the
-  overlay's alone: inside cage, `DISPLAY` becomes `GOTG_OVERLAY_DISPLAY`, so
-  the picker and its games stay on Wayland. With `DISPLAY` set, SDL took X11,
-  found no GLX on node3 and the picker segfaulted (#57's rollout). The
-  picker also asks for SDL's software renderer on any X server without GLX
-  (`gotg_ui/glx.py`). Inside cage, `wlr-randr` sets cage's output to
-  Wolf's `GAMESCOPE_WIDTH`x`GAMESCOPE_HEIGHT`: nested, cage kept wlroots'
-  default 1280x720 and the picker came out pillarboxed. An `xprop -root -spy`
-  keeps cage's lazy Xwayland from restarting between two painters, which
-  node3 logged. In a stream session the killswitch says, even with `--quiet`,
-  when a painter starts and exits, where its window is (`overlay up … window=…
-  on DISPLAY=…`), when the menu goes down and up, and what danstick says
-  about seats (`danstick: <pad> (<node>) is holding to join …`, `… took seat
-  N`, `seats [...]`). The menu exists over a game only: beside the picker
-  the killswitch runs `--overlay-only` and reads no chord. danstick's own log
-  is the session's `$XDG_RUNTIME_DIR/danstick/danstick.log`
-  (`/run/user/wolf/gotg-stream/<id>/runtime/…`). In a pixman cage the picker (and its games) draw with
-  nixpkgs' mesa in software (`GOTG_FOREIGN_GL=1 LIBGL_ALWAYS_SOFTWARE=1`; the
-  image carries that mesa). The node's GL could not draw into the shm
-  buffers pixman takes, so on node3 every renderer failed with `Parameter
-  'renderer' is invalid`. So games in a cluster session render on the CPU,
-  until cage runs with `WLR_RENDERER=gles2` on the GPU, which is untried. `WLR_RENDERER` defaults to
-  pixman: the session's GL is nixpkgs' mesa in software, whose buffers are shm.
-  On that software path the killswitch asks for a 32-bit visual. Before, what
-  the bar does not cover came out opaque black (`overlay.rs`, `argb_visual`).
+- **The picker, in gamescope on the GPU.** Wolf's compositor
+  (gst-wayland-display at `016b4fc`) offers `xdg_shell` alone: no
+  layer-shell, no Xwayland, and a new window takes focus and is never given
+  it back. "GOTG" therefore runs as "GOTG game" does: `session` hands
+  `gotg-stream-session` a picker that is `game-run`, gamescope on Wolf's
+  display at Wolf's `GAMESCOPE_WIDTH`x`GAMESCOPE_HEIGHT`, with what `gpu`
+  found for the node's driver. Inside it the picker runs without Wolf's
+  `WAYLAND_DISPLAY`, so it and its games are X clients of gamescope's
+  Xwayland, and the killswitch draws through gamescope's external overlay,
+  as on a Deck in Game Mode. The wolf log says where each program draws
+  (`GPU: gotg-ui … has NVIDIA's GL and the GPU open`) and what GLX the
+  Xwayland has. Until #57-#60 the picker ran in a pixman cage with nixpkgs'
+  mesa in software; cage, `wlr-randr`, `xprop -spy` and
+  `GOTG_OVERLAY_DISPLAY` went with it (card 10). The picker still asks for
+  SDL's software renderer on an X server without GLX (`gotg_ui/glx.py`):
+  with no glamor (`gpu` says when), gamescope's Xwayland has none, and an
+  accelerated renderer there segfaulted. In a stream session the killswitch
+  says, even with `--quiet`, when a painter starts and exits, where its
+  window is, when the menu goes down and up, and what danstick says about
+  seats (`danstick: <pad> (<node>) is holding to join …`, `… took seat N`,
+  `seats [...]`). The menu exists over a game only: beside the picker the
+  killswitch runs `--overlay-only` and reads no chord. danstick's own log is
+  the session's `$XDG_RUNTIME_DIR/danstick/danstick.log`
+  (`/run/user/wolf/gotg-stream/<id>/runtime/…`).
 - **Encoder.** Upstream's image has no nvrtc, and GStreamer registers
   `cudaconvertscale`, which every nvcodec pipeline checks for, only with one;
   Wolf fell back to x264/x265. `wolf` hands it CUDA 12's nvrtc

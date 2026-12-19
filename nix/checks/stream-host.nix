@@ -27,8 +27,6 @@ let
   '';
   # The real nvrtc is 200 MB of unfree binary; the check needs only its path.
   nvrtc = pkgs.runCommand "fake-nvrtc" { } "mkdir -p $out/lib && touch $out/lib/libnvrtc.so";
-  # A mesa's shape, without a gigabyte of it.
-  mesa = pkgs.runCommand "fake-mesa" { } "mkdir -p $out/lib/dri";
   # The real bridge builds moonlight-web-stream; `bridge` is tested by what it is run with.
   gotg-stream-bridge = pkgs.writeShellScriptBin "gotg-stream-bridge" "exit 0";
   # Notes how it was run and with what, then runs its client as gamescope would.
@@ -40,7 +38,7 @@ let
     exec "$@"
   '';
   host = pkgs.callPackage ../../src/stream-host {
-    inherit gotg mesa gotg-stream-bridge gamescope;
+    inherit gotg gotg-stream-bridge gamescope;
     stream-session = session;
     wolf = pkgs.callPackage ../wolf.nix { } // {
       inherit nvrtc;
