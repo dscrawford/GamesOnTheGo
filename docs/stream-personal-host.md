@@ -28,7 +28,9 @@ back with nothing typed.
 `mkLibrary`:
 
 - `stream-backend`: nixpkgs' Sunshine plus `gotg-stream-session`, joined, so
-  one root names both. Encodes with VAAPI (AMD, Intel) or libx264.
+  one root names both. Encodes with VAAPI (AMD, Intel) or libx264. With an
+  AMD or Intel GPU the conf says `encoder = vaapi`: left to probe, Sunshine
+  picked Vulkan on the Deck, and its HEVC streamed green bands.
 - `stream-backend-nvidia`: the same with `sunshine.override { cudaSupport =
   true; }`, which is what lets Sunshine use NVENC on a wlroots capture.
 
@@ -109,7 +111,7 @@ compositor, picks Sunshine's capture, and execs Sunshine on GOTG's conf:
 | Desktop | Capture | How the picker reaches the chosen screen |
 |---|---|---|
 | sway / wlroots | `wlr`, `output_name = HEADLESS-N` (made by `run`) | `gotg stream picker` runs it in gamescope on that output, placed by pid; the desk's focus never moves |
-| KDE Plasma (SteamOS desktop) | `kwin`, `output_name = Virtual-gotg`, made by `gotg-kwin-output` at `prep` and dropped at `undo`; `portal` when KWin will not let it | gamescope sent there by pid by a KWin script (`stream-kwin.sh`); the desk keeps its focus |
+| KDE Plasma (SteamOS desktop) | `kwin`, `output_name = Virtual-gotg`, made by `gotg-kwin-output` at `prep` and dropped at `undo`; `portal` when KWin will not let it | gamescope sent there by pid by a KWin script (`stream-kwin.sh`), which hands back every activation KWin or gamescope gives it, so the desk keeps its focus |
 | gamescope (SteamOS game mode) | `x11` on gamescope's Xwayland | gamescope has one output |
 
 sway only reaches `graphical-session.target` when its config starts a

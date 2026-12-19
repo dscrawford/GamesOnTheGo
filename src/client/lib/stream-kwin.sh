@@ -128,7 +128,9 @@ stream_kwin_why() {
 }
 
 # A session's gamescope sent to the output by pid as it maps, fullscreen and
-# off the taskbar; the desk keeps its focus (KWin would hand it the new window).
+# off the taskbar. KWin activates a new window after windowAdded (the Deck:
+# the game kept focus over a Konsole), so every activation of it is undone,
+# back to the desk's last window, or its topmost one.
 stream_kwin_place() {
   local pid="$1" output="$2" busctl script
   busctl="$(stream_busctl)"
@@ -140,18 +142,35 @@ stream_kwin_place() {
   stream_kwin_unplace
   cat >"$script" <<JS
 const pid = $pid, want = "$output";
+const ours = w => !!w && w.pid === pid;
+let desk = ours(workspace.activeWindow) ? null : workspace.activeWindow;
+function deskTop() {
+  return workspace.stackingOrder.filter(w => !ours(w) && w.normalWindow && !w.minimized &&
+    !(w.output && w.output.name === want)).pop() || null;
+}
+function giveBack() {
+  if (!ours(workspace.activeWindow)) return;
+  const to = desk || deskTop();
+  if (to) workspace.activeWindow = to;
+}
 function place(w) {
-  if (w.pid !== pid) return;
+  if (!ours(w)) return;
   const out = workspace.screens.find(s => s.name === want);
   if (!out) return;
-  const before = workspace.activeWindow;
   workspace.sendClientToScreen(w, out);
   w.fullScreen = true;
   w.skipTaskbar = true;
   w.skipPager = true;
   w.skipSwitcher = true;
-  if (before && before !== w) workspace.activeWindow = before;
+  giveBack();
 }
+workspace.windowActivated.connect(w => {
+  if (ours(w)) giveBack();
+  else if (w) desk = w;
+});
+workspace.windowRemoved.connect(w => {
+  if (w === desk) desk = null;
+});
 workspace.windowList().forEach(place);
 workspace.windowAdded.connect(place);
 JS

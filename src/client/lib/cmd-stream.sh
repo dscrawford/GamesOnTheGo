@@ -212,6 +212,15 @@ stream_has_nvidia() {
   "${GOTG_LSPCI:-lspci}" 2>/dev/null | grep -E 'VGA|3D controller' | grep -qi nvidia
 }
 
+# An AMD or Intel GPU, which the plain backend encodes on through VA-API.
+stream_has_vaapi_gpu() {
+  local v
+  for v in "${GOTG_SYS:-/sys}"/class/drm/card*/device/vendor; do
+    [[ -f "$v" && "$(<"$v")" =~ ^0x(1002|8086)$ ]] && return 0
+  done
+  return 1
+}
+
 # The cost of building the NVENC backend here, if no cache has its Sunshine;
 # fails when one does, or when Nix cannot say.
 stream_nvenc_cost() {
@@ -560,6 +569,10 @@ stream_sunshine_files() {
     # The web UI is GOTG's to use (`pair`, `status`), from this machine only.
     printf 'sunshine_name = %s\nport = %s\ncapture = %s\norigin_web_ui_allowed = pc\n' "$name" "$port" "$capture"
     [[ -z "$output" ]] || printf 'output_name = %s\n' "$output"
+    # Left to probe, Sunshine tries Vulkan first and keeps an hevc_vulkan that
+    # streamed two green bands on the Deck; VA-API is what E4 passed with.
+    [[ "$(stream_local attr 2>/dev/null)" == stream-backend-nvidia ]] || ! stream_has_vaapi_gpu ||
+      printf 'encoder = vaapi\n'
     # Sunshine's keyboard and mouse are the desk's: a typed key reached
     # whatever had focus there. Pads only.
     printf 'keyboard = disabled\nmouse = disabled\n'
