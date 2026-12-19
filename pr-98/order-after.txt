@@ -1,0 +1,5 @@
+gotg-stream-bridge: 01:31:20.328 +0.003s asked Wolf to end session 9353898261845063318 (app 42)
+gotg-stream-bridge: 01:31:20.330 +0.005s off Wolf's session list
+gotg-stream-bridge: 01:31:20.633 +0.308s Wayland socket gone (had wayland-9353898261845063318)
+gotg-stream-bridge: 01:31:20.683 +0.358s app exited (Wolf's second stop)
+gotg-stream-bridge: 01:31:20.683 +0.358s settled 0s; launching
