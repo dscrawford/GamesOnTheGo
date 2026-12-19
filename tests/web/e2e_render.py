@@ -193,7 +193,7 @@ with sync_playwright() as p:
     page.goto(f"{base}/ui/#/game/n64/usa.game_02")
     rows = page.locator(".installs > div")
     expect(rows).to_have_count(4)
-    expect(page.locator(".installs [data-host=desk] button")).to_have_text("⬇ Install on desk")
+    expect(page.locator(".installs [data-host=desk] button")).to_have_text("+ Install on desk")
     expect(page.locator(".installs [data-host=cluster]")).to_have_count(0)
     page.screenshot(path=out / "15-detail-install-on.png")
     page.locator(".installs [data-host=desk] button").click()

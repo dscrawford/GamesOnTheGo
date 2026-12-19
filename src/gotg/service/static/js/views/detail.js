@@ -120,7 +120,7 @@ async function installRows(game, where, changed) {
   const lacking = new Set(targets(hosts).map((x) => x.name));
   const rows = hosts.filter((x) => !x.shared && (lacking.has(x.name) || runFor(x.name, key, variant))).map((x) => {
     const run = runFor(x.name, key, variant);
-    const button = h("button", { class: "install-on" }, `⬇ Install on ${x.name}`);
+    const button = h("button", { class: "install-on" }, `+ Install on ${x.name}`);
     button.disabled = Boolean(run && going(run.state, Date.now()));
     button.onclick = () => {
       button.disabled = true;

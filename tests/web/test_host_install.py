@@ -142,7 +142,7 @@ def test_the_page_posts_an_install_request_with_the_variant_slot():
     api = (STATIC / "js" / "api.js").read_text()
     assert 'body: { host, game, client: "browser", install: true, ...(variant ? { variant } : {}) }' in api
     detail = (STATIC / "js" / "views" / "detail.js").read_text()
-    assert "`⬇ Install on ${x.name}`" in detail
+    assert "`+ Install on ${x.name}`" in detail
     assert "install(row.name, key, game.title, variant, changed);" in detail
 
 
