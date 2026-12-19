@@ -107,7 +107,11 @@ fake_sunshine_api() {
   echo cert >"$(sunshine_dir)/credentials/cert.pem"
 }
 
-teardown() { stop_saves_service; }
+teardown() {
+  # A Plasma test's virtual-output holder, if it failed before letting go.
+  kill "$(cat "$GOTG_STATE_DIR/stream-kwin-output.pid" 2>/dev/null)" 2>/dev/null || true
+  stop_saves_service
+}
 
 admin() {
   GOTG_ADMIN_TOKEN="admin-token" "$GOTG_BIN" admin "$@"
@@ -1885,4 +1889,169 @@ deaf_launch_closed() {
   grep -q "g$id: no game.pid from the kill switch" "$TEST_TMP/game.err"
   grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "still running after" "$TEST_TMP/game.err"
+}
+
+# A Plasma session: gotg-kwin-output in the root answering `check` (refused
+# while KWIN_DENY is set) and holding Virtual-<name> until killed (failing as
+# KWin does while KWIN_FAIL is set); busctl and kscreen-doctor recorded.
+fake_kwin() {
+  export KWIN_LOG="$TEST_TMP/kwin.log" XDG_DATA_HOME="$TEST_TMP/share" GOTG_KWIN_GRANT_WAIT=1
+  export GOTG_BUSCTL="$TEST_TMP/busctl" GOTG_KSCREEN_DOCTOR="$TEST_TMP/kscreen-doctor"
+  export GOTG_SETSID="${GOTG_SETSID:-$TEST_TMP/setsid}"
+  [ -x "$GOTG_SETSID" ] || make_stub "$GOTG_SETSID" 'exec "$@"'
+  make_stub "$BACKEND/bin/gotg-kwin-output" 'echo "$*" >>"$KWIN_LOG"' \
+    'case "$1" in' \
+    '  check) [ -z "${KWIN_DENY:-}" ] || { echo "gotg-kwin-output: KWin does not offer zkde_screencast_unstable_v1 to this program" >&2; exit 1; } ;;' \
+    '  hold) [ -z "${KWIN_FAIL:-}" ] || { echo "gotg-kwin-output: KWin would not make Virtual-$2: Unsupported compositing type" >&2; exit 1; }' \
+    '    echo "ready Virtual-$2"; trap "echo released >>\"$KWIN_LOG\"; exit 0" TERM; while :; do sleep 0.1; done ;;' \
+    'esac'
+  make_stub "$GOTG_BUSCTL" 'echo "$*" >>"'"$TEST_TMP"'/busctl.log"'
+  make_stub "$GOTG_KSCREEN_DOCTOR" 'echo "$*" >>"'"$TEST_TMP"'/kscreen.log"'
+}
+
+kde_run() { WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=KDE gotg "$@"; }
+
+holder_pid() { cat "$GOTG_STATE_DIR/stream-kwin-output.pid"; }
+holder_running() { [ -f "$GOTG_STATE_DIR/stream-kwin-output.pid" ] && kill -0 "$(holder_pid)" 2>/dev/null; }
+
+@test "a Plasma host captures KWin's virtual output by name, granted to the holder and to Sunshine" {
+  fake_kwin
+  gotg stream host --name deck
+  kde_run stream run
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"capture kwin, screen Virtual-gotg"* ]]
+  grep -qx 'capture = kwin' "$(sunshine_dir)/sunshine.conf"
+  grep -qx 'output_name = Virtual-gotg' "$(sunshine_dir)/sunshine.conf"
+  [ "$(cat "$GOTG_STATE_DIR/stream-headless")" = Virtual-gotg ]
+  # KWin matches Exec against the running program: the store path, not the root's link.
+  local apps="$XDG_DATA_HOME/applications"
+  grep -qx "Exec=$(readlink -f "$BACKEND/bin/gotg-kwin-output")" "$apps/gotg-kwin-output.desktop"
+  grep -qx 'X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1' "$apps/gotg-kwin-output.desktop"
+  grep -qx "Exec=$(readlink -f "$BACKEND/bin/sunshine")" "$apps/gotg-sunshine.desktop"
+  # Made per session, at the client's size: nothing on the desk yet.
+  ! grep -q '^hold' "$KWIN_LOG"
+}
+
+@test "a Plasma whose KWin refuses the holder stays on the portal, streaming no games" {
+  fake_kwin
+  gotg stream host --name deck
+  KWIN_DENY=1 kde_run stream run
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"KWin will not make a display for the stream, so this host streams no games"* ]]
+  grep -qx 'capture = portal' "$(sunshine_dir)/sunshine.conf"
+  ! grep -q '^output_name' "$(sunshine_dir)/sunshine.conf"
+  [ ! -e "$GOTG_STATE_DIR/stream-headless" ]
+  gotg stream beat
+  run curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/hosts?version=2"
+  [ "$(jq -c '.hosts[0].platforms' <<<"$output")" = '[]' ]
+}
+
+@test "prep makes the virtual output at the client's size, away from the desk; undo drops it" {
+  fake_kwin
+  gotg stream host --name deck
+  kde_run stream run
+  SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 kde_run stream prep
+  [ "$status" -eq 0 ]
+  grep -qx 'hold gotg 1280x800' "$KWIN_LOG"
+  holder_running
+  local first
+  first="$(holder_pid)"
+  grep -qx 'output.Virtual-gotg.position.20000,0' "$TEST_TMP/kscreen.log"
+  # The next session's size is the next client's: a new output, the old one gone.
+  SUNSHINE_CLIENT_WIDTH=1920 SUNSHINE_CLIENT_HEIGHT=1080 kde_run stream prep
+  [ "$status" -eq 0 ]
+  grep -qx 'hold gotg 1920x1080' "$KWIN_LOG"
+  wait_for 5 gone "$first"
+  holder_running
+  local second
+  second="$(holder_pid)"
+  kde_run stream undo
+  [ "$status" -eq 0 ]
+  wait_for 5 gone "$second"
+  [ "$(grep -c released "$KWIN_LOG")" = 2 ]
+  grep -q 'unloadScript s gotg-stream-place' "$TEST_TMP/busctl.log"
+}
+
+@test "KWin refusing the output at prep is a refusal with its reason, never the Deck's panel" {
+  fake_kwin
+  gotg stream host --name deck
+  kde_run stream run
+  KWIN_FAIL=1 kde_run stream prep
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"deck cannot stream: KWin would not make its screen Virtual-gotg (KWin would not make Virtual-gotg: Unsupported compositing type)"* ]]
+  [[ "$(jq -r .reason "$GOTG_STATE_DIR/stream-refusal.json")" == *"KWin would not make its screen"* ]]
+  ! holder_running
+}
+
+@test "Sunshine and its apps get the backend's GL and VA-API drivers on a machine without its own" {
+  mkdir -p "$BACKEND/share/gotg"
+  echo 'export LIBVA_DRIVERS_PATH=/nix/store/x-mesa/lib/dri' >"$BACKEND/share/gotg/foreign-gl.sh"
+  make_stub "$BACKEND/bin/sunshine" 'echo "LIBVA_DRIVERS_PATH=${LIBVA_DRIVERS_PATH:-}" >>"'"$TEST_TMP"'/sunshine.log"'
+  gotg stream host --name deck
+  kde_run stream run
+  [ "$status" -eq 0 ]
+  [ "$(tail -n1 "$TEST_TMP/sunshine.log")" = LIBVA_DRIVERS_PATH=/nix/store/x-mesa/lib/dri ]
+}
+
+# game_host's Plasma twin: the Deck in Desktop Mode, set up and running.
+kde_game_host() {
+  fake_kwin
+  fake_pactl
+  export GOTG_STREAM_DIR="$TEST_TMP/sessions"
+  make_stub "$BACKEND/bin/gamescope" 'printf "%s\n" "$*" >"'"$TEST_TMP"'/gamescope.log"'
+  make_stub "$BACKEND/bin/gotg-stream-session" \
+    'case "$1" in --list) for f in "$GOTG_STREAM_DIR"/*/session.json; do [ -f "$f" ] && kill -0 "$(jq -r .pid "$f")" 2>/dev/null && jq -c . "$f"; done ;; esac; true'
+  mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country"
+  gotg stream host --name deck
+  kde_run stream run
+  [ "$status" -eq 0 ]
+  gotg stream beat
+}
+
+@test "GOTG game on Plasma: gamescope sent to Virtual-gotg by a KWin script for its pid, the desk's focus kept" {
+  kde_game_host
+  run curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/hosts?game=$GAME"
+  [ "$(jq -r '.hosts[0].platforms | index("gba") != null' <<<"$output")" = true ]
+  [ "$(jq -c '.hosts[0].game' <<<"$output")" = '{"installed":true,"runnable":true}' ]
+  gotg stream request deck "$GAME"
+  local id="$output"
+  SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 kde_run stream game
+  [ "$status" -eq 0 ]
+  [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == "-W 1280 -H 800 "*"/gotg play $GAME" ]]
+  local script="$GOTG_STATE_DIR/stream-kwin-place.js"
+  grep -q "loadScript ss $script gotg-stream-place" "$TEST_TMP/busctl.log"
+  grep -q 'org.kde.kwin.Scripting start' "$TEST_TMP/busctl.log"
+  grep -Eq '^const pid = [0-9]+, want = "Virtual-gotg";$' "$script"
+  grep -q 'workspace.activeWindow = before' "$script"
+  [ "$(request_record "$id" | jq -r .state)" = ended ]
+}
+
+@test "GOTG on Plasma: the picker in gamescope on the virtual output, off the desk's wayland" {
+  kde_game_host
+  SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 kde_run stream picker
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_TMP/gamescope.log")" = "-W 1280 -H 800 -r 60 -f -- env -u WAYLAND_DISPLAY $GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine" ]
+  grep -q "loadScript ss" "$TEST_TMP/busctl.log"
+}
+
+@test "a Plasma desk behind its lock screen is locked" {
+  kde_game_host
+  mkdir -p "$GOTG_PROC/78"
+  echo kscreenlocker_g >"$GOTG_PROC/78/comm"
+  gotg stream beat
+  [ "$(hosts_v2 | jq -r .busy)" = locked ]
+}
+
+@test "stream stop on Plasma lets go of the virtual output" {
+  fake_kwin
+  gotg stream host --name deck
+  kde_run stream run
+  kde_run stream prep
+  holder_running
+  local pid
+  pid="$(holder_pid)"
+  kde_run stream stop
+  [ "$status" -eq 0 ]
+  wait_for 5 gone "$pid"
+  [ ! -e "$GOTG_STATE_DIR/stream-headless" ]
 }

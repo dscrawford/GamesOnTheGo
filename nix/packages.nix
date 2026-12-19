@@ -18,6 +18,9 @@ let
   # to guess which physical controller is which.
   gotg-pads = pkgs.callPackage ../rust/gotg-pads.nix { sdl3 = sdl3s.gamepad; };
 
+  # A Plasma stream host's own display: a KWin virtual output, held per session.
+  gotg-kwin-output = pkgs.callPackage ../rust/gotg-kwin-output.nix { };
+
   # The controller's way out of a running game.
   gotg-killswitch = pkgs.callPackage ../rust/gotg-killswitch.nix {
     sdl3 = sdl3s.overlay;
@@ -64,11 +67,11 @@ envs
 
   # A personal host's Sunshine, its app and the openssl `pair` pins its cert
   # with, under one root (docs/stream-personal-host.md).
-  stream-backend = pkgs.callPackage ./stream-backend.nix { inherit stream-session; };
+  stream-backend = pkgs.callPackage ./stream-backend.nix { inherit stream-session gotg-kwin-output; };
   # NVENC on a wlroots capture needs Sunshine's CUDA path; Hydra builds no
   # CUDA, cache.nixos-cuda.org does.
   stream-backend-nvidia = pkgs.callPackage ./stream-backend.nix {
-    inherit stream-session;
+    inherit stream-session gotg-kwin-output;
     sunshine = pkgs.sunshine.override { cudaSupport = true; };
   };
 
@@ -161,7 +164,7 @@ envs
   # The browser player's emulators, trimmed to the cores play_systems.json maps.
   emulatorjs = pkgs.callPackage ./emulatorjs.nix { };
   default = gotg;
-  inherit gotg-pads gotg-killswitch;
+  inherit gotg-pads gotg-killswitch gotg-kwin-output;
   inherit (tools)
     dk64recomp
     melee-pc

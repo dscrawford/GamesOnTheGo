@@ -109,7 +109,7 @@ compositor, picks Sunshine's capture, and execs Sunshine on GOTG's conf:
 | Desktop | Capture | How the picker reaches the chosen screen |
 |---|---|---|
 | sway / wlroots | `wlr`, `output_name = HEADLESS-N` (made by `run`) | `gotg stream picker` runs it in gamescope on that output, placed by pid; the desk's focus never moves |
-| KDE Plasma (SteamOS desktop) | `portal` (one permission prompt, then its restore token) | where KWin opens it; KDE is one screen on a Deck |
+| KDE Plasma (SteamOS desktop) | `kwin`, `output_name = Virtual-gotg`, made by `gotg-kwin-output` at `prep` and dropped at `undo`; `portal` when KWin will not let it | gamescope sent there by pid by a KWin script (`stream-kwin.sh`); the desk keeps its focus |
 | gamescope (SteamOS game mode) | `x11` on gamescope's Xwayland | gamescope has one output |
 
 sway only reaches `graphical-session.target` when its config starts a
@@ -119,7 +119,13 @@ themselves.
 
 **Which screen.** On sway, only the headless output `run` makes
 (`docs/streaming-per-game.md`, §1); `--output` is gone, and a backend still
-capturing a monitor is refused at `prep`.
+capturing a monitor is refused at `prep`. On Plasma, only `Virtual-gotg`:
+`run` writes a `.desktop` file for `gotg-kwin-output` and for Sunshine under
+`~/.local/share/applications` (KWin gives its screencast protocol only to a
+program one names) and asks KWin whether it may; `prep` makes the output at
+the client's size and refuses the session if KWin will not, since kwingrab
+would otherwise stream the panel. On SteamOS, `run` points Sunshine and every
+gamescope at the backend's own mesa and VA-API drivers (`share/gotg/foreign-gl.sh`).
 
 **Pairing from a terminal.** Moonlight shows a PIN; `gotg stream pair 1234`
 asks the local Sunshine `GET /api/pin` for pending requests, and with one

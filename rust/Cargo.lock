@@ -280,6 +280,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gotg-kwin-output"
+version = "0.3.0"
+dependencies = [
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
+]
+
+[[package]]
 name = "gotg-pads"
 version = "0.3.0"
 dependencies = [
