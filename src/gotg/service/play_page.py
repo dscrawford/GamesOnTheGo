@@ -69,11 +69,21 @@ class Core:
 
     `system` is what EmulatorJS is told (EJS_core); `core` is the libretro core
     it resolves to, for the licence table; `exts` are the ROM extensions to pick
-    among a catalog entry's member files (archives are handed to EmulatorJS as is).
+    among a catalog entry's member files (archives are handed to EmulatorJS as is);
+    `stick_dpad` has the left stick press the D-pad too (static/play/stick.js).
     """
 
-    def __init__(self, system: str, core: str, exts: tuple[str, ...], note: str = "", experimental: bool = False):
+    def __init__(
+        self,
+        system: str,
+        core: str,
+        exts: tuple[str, ...],
+        note: str = "",
+        experimental: bool = False,
+        stick_dpad: bool = False,
+    ):
         self.system, self.core, self.exts, self.note, self.experimental = system, core, exts, note, experimental
+        self.stick_dpad = stick_dpad
 
     def view(self) -> dict:
         return {
@@ -82,6 +92,7 @@ class Core:
             "exts": list(self.exts),
             "note": self.note,
             "experimental": self.experimental,
+            "stick_dpad": self.stick_dpad,
         }
 
 
@@ -102,6 +113,7 @@ CORES: dict[str, Core] = {
         tuple(entry["exts"]) + ARCHIVES,
         entry.get("note", ""),
         entry.get("experimental", False),
+        entry.get("stick_dpad", False),
     )
     for slug, entry in _SYSTEMS["browser"].items()
 }
@@ -139,6 +151,7 @@ PAGE = """<!doctype html>
 <meta name="referrer" content="no-referrer">
 <title>GOTG play</title>
 <link rel="stylesheet" href="app.css">
+<script src="stick.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -199,18 +212,20 @@ body.pad-in-hand .ejs_virtualGamepad_parent { display: none !important; }
 """
 
 
-def _load_script() -> str:
+def _load_script(name: str = "app.js") -> str:
     from importlib import resources
 
-    return resources.files("gotg.service").joinpath("static/play/app.js").read_text(encoding="utf-8")
+    return resources.files("gotg.service").joinpath("static/play", name).read_text(encoding="utf-8")
 
 
 def routes() -> dict[str, tuple[bytes, str]]:
-    """`path -> (body, content type)` for the page's three static parts."""
+    """`path -> (body, content type)` for the page's static parts."""
     html = "text/html; charset=utf-8"
+    js = "text/javascript; charset=utf-8"
     return {
         "play/": (PAGE.encode(), html),
-        "play/app.js": (_load_script().encode(), "text/javascript; charset=utf-8"),
+        "play/app.js": (_load_script().encode(), js),
+        "play/stick.js": (_load_script("stick.js").encode(), js),
         "play/app.css": (STYLE.encode(), "text/css; charset=utf-8"),
     }
 

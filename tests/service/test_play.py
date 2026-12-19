@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -58,7 +60,7 @@ def test_nix_packages_the_cores_from_the_same_file():
     systems = json.loads(play_page.SYSTEMS_FILE.read_text())
     assert set(systems) >= {"browser", "unsupported"}
     for slug, entry in systems["browser"].items():
-        assert set(entry) <= {"system", "core", "exts", "note", "experimental"}, slug
+        assert set(entry) <= {"system", "core", "exts", "note", "experimental", "stick_dpad"}, slug
         assert entry["core"] == play_page.CORES[slug].core
     nix = (Path(__file__).parents[2] / "nix/emulatorjs.nix").read_text()
     assert "../src/gotg/service/play_systems.json" in nix and "systems.browser" in nix
@@ -265,3 +267,79 @@ def test_a_connected_pad_hides_the_on_screen_buttons_without_turning_them_off():
     # Hidden by a class, never through the setting, so they come back when the pad goes.
     assert "changeSettingOption" not in script and "toggleVirtualGamepad" not in script
     assert "body.pad-in-hand .ejs_virtualGamepad_parent { display: none !important; }" in play_page.STYLE
+
+
+def test_the_stick_drives_the_dpad_only_where_games_read_nothing_else():
+    stick = {slug for slug, core in play_page.CORES.items() if core.stick_dpad}
+    assert stick == {"nes", "snes", "gb", "gbc", "gba", "genesis", "psx"}
+    # N64 games read the stick as a stick.
+    assert play_page.play_plan("n64", "usa.x")["stick_dpad"] is False
+    assert play_page.play_plan("nes", "usa.x")["stick_dpad"] is True
+
+
+def test_the_stick_script_loads_before_the_player_and_before_emulatorjs(served):
+    page = play_page.routes()["play/"][0].decode()
+    assert page.index('src="stick.js"') < page.index('src="app.js"')
+    status, headers, body = served.call("GET", "/play/stick.js", token=None)
+    assert status == 200 and headers["Content-Type"].startswith("text/javascript") and b"GotgStick" in body
+    script = play_page.routes()["play/app.js"][0].decode()
+    assert script.index("GotgStick.install(navigator)") < script.index('"/play/ejs/data/loader.js"')
+    assert "if (plan.stick_dpad && window.GotgStick)" in script
+
+
+STICK_DRIVER = """
+globalThis.window = globalThis;
+require(process.argv[2]);
+const button = (pressed) => ({ pressed, touched: pressed, value: pressed ? 1 : 0 });
+let axes = [0, 0, 0, 0];
+let dpad = [false, false, false, false];
+const pad = (mapping) => ({
+  id: "pad", index: 0, connected: true, mapping, timestamp: 1, axes,
+  buttons: Array.from({ length: 17 }, (_, i) => button(i >= 12 && i <= 15 && dpad[i - 12])),
+});
+let mapping = "standard";
+const nav = { getGamepads: () => [pad(mapping), null] };
+window.GotgStick.install(nav);
+const held = () => [12, 13, 14, 15].filter((i) => nav.getGamepads()[0].buttons[i].pressed);
+const out = {};
+const at = (name, x, y) => { axes = [x, y, 0, 0]; out[name] = held(); };
+at("rest", 0, 0);
+at("up", 0, -0.9);
+at("right", 0.9, 0);
+at("diagonal", -0.7, 0.7);
+at("small", 0.3, 0);
+at("pressed", 0.55, 0);
+at("still held above release", 0.45, 0);
+at("released", 0.35, 0);
+at("not yet pressed", 0.45, 0);
+axes = [0, 0, 0.9, 0.9]; out["right stick ignored"] = held();
+axes = [0, 0, 0, 0]; dpad = [false, true, false, false]; out["real dpad kept"] = held();
+axes = [0.9, 0, 0, 0]; out["both"] = held(); dpad = [false, false, false, false];
+mapping = ""; out["unknown layout untouched"] = held();
+out["null kept"] = nav.getGamepads()[1];
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node (the python-tests check has it)")
+def test_the_stick_presses_the_dpad_with_a_little_hysteresis(tmp_path):
+    driver = tmp_path / "driver.js"
+    driver.write_text(STICK_DRIVER)
+    stick = Path(play_page.__file__).parent / "static/play/stick.js"
+    run = subprocess.run(["node", str(driver), str(stick)], capture_output=True, text=True, check=True)
+    assert json.loads(run.stdout) == {
+        "rest": [],
+        "up": [12],
+        "right": [15],
+        "diagonal": [13, 14],
+        "small": [],
+        "pressed": [15],
+        "still held above release": [15],
+        "released": [],
+        "not yet pressed": [],
+        "right stick ignored": [],
+        "real dpad kept": [13],
+        "both": [13, 15],
+        "unknown layout untouched": [],
+        "null kept": None,
+    }
