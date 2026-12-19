@@ -66,7 +66,7 @@ wolf_run() {
   # Before Wolf: its sessions inherit the GPU from this container.
   "$self" gpu || log "could not link the NVIDIA userspace; games get no GPU"
   # beat reads these from the shared runtime dir; a restarted pod streams nothing.
-  rm -f "$(shared_file busy)"
+  rm -rf "$(shared_file busy)" "$(shared_file busy.d)" "$(shared_file clientless)"
   games_list || log "could not list this pod's games"
   # Wolf is upstream's Ubuntu image: with this script's tools first on PATH its
   # init could take nixpkgs' ldconfig, and on node3 (0366609) its EGL fell to mesa.
@@ -378,8 +378,10 @@ xbox_pads() {
 }
 
 input_events() {
-  local dir="$1" line event="" data sid
+  local dir="$1" line event="" data sid away
   local -A ending=()
+  # Sessions whose client left, for the beat (busy_now).
+  away="$(shared_file clientless)"
   while IFS= read -r line; do
     line="${line%$'\r'}"
     case "$line" in
@@ -390,11 +392,13 @@ input_events() {
         case "$event" in
           *PauseStreamEvent)
             [[ -z "$sid" ]] || {
+              mkdir -p "$away" && touch "$away/$sid"
               end_after "$sid" &
               ending[$sid]=$!
             }
             ;;
           *ResumeStreamEvent | *StopStreamEvent)
+            [[ -z "$sid" ]] || rm -f "$away/$sid"
             if [[ -n "$sid" && -n "${ending[$sid]:-}" ]]; then
               kill "${ending[$sid]}" 2>/dev/null || true
               unset "ending[$sid]"
