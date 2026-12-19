@@ -730,6 +730,22 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
     '[["n64","gamecube"],"streaming n64/usa.zelda"]' ]
 }
 
+@test "a session's start and end are beaten at once, not a heartbeat later" {
+  service
+  export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60 GOTG_STREAM_BUSY_POLL=0.1
+  stub serverinfo 52989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for POST /stream/hosts
+  echo "streaming n64/usa.zelda" >"$T/shared/gotg-stream-host/busy"
+  for _ in $(seq 30); do [ "$(requests POST /stream/hosts | wc -l)" -ge 2 ] && break; sleep 0.1; done
+  rm "$T/shared/gotg-stream-host/busy"
+  for _ in $(seq 30); do [ "$(requests POST /stream/hosts | wc -l)" -ge 3 ] && break; sleep 0.1; done
+  [ "$(requests POST /stream/hosts | jq -r '.body | fromjson | .busy' | paste -sd,)" = ",streaming n64/usa.zelda," ]
+  # Nothing about a games list the wolf container has not written yet.
+  [ ! -s "$T/beat.log" ] || ! grep -q "No such file" "$T/beat.log"
+}
+
 @test "the inbox's PIN pairs the Moonlight waiting on Wolf, and an install is refused" {
   echo '{"pair":[{"pin":"4321","client":"deck"}],"install":[{"id":"00000000000000bb"}]}' >"$T/inbox"
   STUB_INBOX="$T/inbox" service

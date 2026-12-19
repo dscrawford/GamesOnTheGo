@@ -538,10 +538,23 @@ ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/s
 
 # Registered as the user, not the shared `stream` principal: this pod is one
 # person's, and the registry shows a user's hosts to that user alone.
+# A session's start or end is beaten at once: the registry refuses the owner's
+# next game (409 "<host> is busy: …") while its busy is stale.
+until_busy_changes() {
+  local tick rounds i
+  read -r rounds tick < <(awk -v s="$1" -v t="${GOTG_STREAM_BUSY_POLL:-1}" \
+    'BEGIN { if (s < t) t = s; r = int(s / t); if (r * t < s) r++; print r, t }')
+  for ((i = 0; i < rounds; i++)); do
+    sleep "$tick" &
+    wait $!
+    [[ "$(head -1 "$(shared_file busy)" 2>/dev/null)" == "$2" ]] || return 0
+  done
+}
+
 # A v2 beat (§3): `protocol` and `platforms` let a client ask for one game here;
 # `builds_on_play`, since `gotg play` here builds a game it lacks, unattended.
 beat() {
-  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body busy games hash answer sent inbox_pid=""
+  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body seen busy games hash answer sent inbox_pid=""
   [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for Moonlight"
   export_slot_ports
   # The platforms streamed on node3's GPU so far; the manifest widens it.
@@ -551,9 +564,10 @@ beat() {
   # Logged on a change only: once registered, and again after any gap.
   local registered="" waiting=""
   while :; do
-    busy="$(head -1 "$(shared_file busy)" 2>/dev/null | jq -Rr --argjson max "$BUSY_MAX" '.[:$max]')" || busy=""
+    seen="$(head -1 "$(shared_file busy)" 2>/dev/null)" || seen=""
+    busy="$(jq -Rr --argjson max "$BUSY_MAX" '.[:$max]' <<<"$seen")"
     # The games this pod has built, as the wolf container last listed them.
-    games="$(jq -nRc '[inputs | select(. != "")]' <"$(shared_file games)" 2>/dev/null)" || games=""
+    games="$(jq -nRc '[inputs | select(. != "")]' 2>/dev/null <"$(shared_file games)")" || games=""
     hash=""
     [[ -z "$games" ]] || hash="$(jq -r '.[]' <<<"$games" | LC_ALL=C sort -u | sha256sum | cut -d" " -f1)"
     body="$(jq -nc --arg name "$name" --arg backend "$RUNNER" --arg address "$GOTG_STREAM_ADDRESS" \
@@ -599,8 +613,9 @@ beat() {
       inbox_pid=$!
     fi
     # A missed beat is tried again soon, not a minute later (node3: a page found no host).
-    if [[ -n "$registered" ]]; then sleep "${GOTG_STREAM_HEARTBEAT:-60}" & else sleep "${GOTG_STREAM_RETRY:-5}" & fi
-    wait $!
+    if [[ -n "$registered" ]]; then until_busy_changes "${GOTG_STREAM_HEARTBEAT:-60}" "$seen"; else
+      until_busy_changes "${GOTG_STREAM_RETRY:-5}" "$seen"
+    fi
   done
 }
 
