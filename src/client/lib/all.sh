@@ -62,6 +62,8 @@ source "$GOTG_LIB/stream-headless.sh"
 source "$GOTG_LIB/stream-kwin.sh"
 # shellcheck source=lib/stream-game.sh
 source "$GOTG_LIB/stream-game.sh"
+# shellcheck source=lib/stream-install.sh
+source "$GOTG_LIB/stream-install.sh"
 # shellcheck source=lib/remote.sh
 source "$GOTG_LIB/remote.sh"
 # shellcheck source=lib/saves.sh

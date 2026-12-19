@@ -221,3 +221,8 @@ def test_an_answer_for_a_launch_that_was_cancelled_is_dropped():
 def test_a_stream_starts_at_once_with_its_variant_and_version():
     p = pick("stream:desktop", "mod", "v1", installing=True, ready=never_asked)
     assert (p.action, p.variant, p.version, p.after) == (plans.START, "mod", "v1", "stream:desktop")
+
+
+def test_installs_first_asks_the_host_and_the_picker_stays():
+    p = pick("install-on:desktop", "mod", "v1", installing=False, ready=never_asked)
+    assert (p.action, p.variant, p.sets_after) == (plans.HOST_INSTALL, "mod", False)

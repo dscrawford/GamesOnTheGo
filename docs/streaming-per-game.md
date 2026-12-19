@@ -172,13 +172,36 @@ Not chosen:
   for a client; Wolf's is on the pod's unix socket. Neither carries GOTG's
   user or grant.
 
-**A game the host has not installed.** Listed in the chooser (once card 9 lands) as **desktop: installs
+**A game the host has not installed.** Listed in the chooser as **desktop: installs
 first**, not hidden: the host can build anything in the catalog.
 Choosing it does not stream a download bar. It asks the host to install
 (`POST /stream/requests` with `"install": true`, claimed by the host's
 heartbeat loop, §3), the picker's chip shows the host's progress from the
 request's `state`, and the entry becomes plain **desktop: ready** when it is
-done. Until card 9, the entry is greyed: "not installed on desktop".
+done.
+
+As built (card 9, `src/client/lib/stream-install.sh`, `gotg_ui/stream_install.py`):
+
+- The host's inbox runs `GOTG_PROGRESS_LINES=1 gotg install <game> [variant]`
+  in the background as the desk's own login, one install at a time
+  (`$GOTG_STATE_DIR/stream-installs/`), and restates the latest progress or
+  stage line as the request's `claimed` reason (`downloading 45% · …`,
+  `building the emulator · 3 of 12`), at most every 5 s. A second request for
+  a game already installing joins it. When it is done the host beats (its
+  games go up) before the request says `ended: installed on desktop`; a
+  failure is `refused` with the installer's last line, and a port that still
+  needs its first run is `refused` saying so. A version on the request is
+  ignored: `gotg install` takes none.
+- `gotg stream request <host> <game> --install` posts one; `gotg stream
+  request --state <id>` prints a request's record, which the picker polls
+  every 2 s.
+- The picker stays where it was: the chip says `desktop: installing Zelda ·
+  <reason>`, then `Zelda is ready on desktop` or `desktop did not install
+  Zelda: <reason>`, or `desktop stopped answering about Zelda` after 10 min
+  with no change (a host restarted mid-install leaves its request claimed).
+  While it runs the chooser greys that machine as **installing · <reason>**;
+  when it ends an open chooser asks again. A host older than card 9 refuses
+  with "does not install on request yet", which the chip shows as it is.
 
 A host whose first play builds the game by itself, with nobody there (the
 cluster pod: `gotg play` builds it) says so with `builds_on_play` (§3). The
@@ -305,7 +328,7 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   |---|---|---|
   | **ready** | live, `protocol` spoken, `busy` empty, `game.installed` | yes |
   | **older GOTG** | card 0's record says it is behind this machine, same `protocol` | yes; the chooser also offers card 0's "Update desktop too?" |
-  | **installs first** | `game.installed` false (card 9) | yes, from card 9; until then greyed "not installed on desktop" |
+  | **installs first** | `game.installed` false (card 9) | yes: asks the host to install it, progress on the chip |
   | **busy** | `busy` is `streaming …` or `playing locally` | greyed: "busy: streaming n64/mario" |
   | **locked** | `busy` is `locked` | greyed: "locked" |
   | another `protocol` | older or newer than this client speaks | greyed: "older GOTG: update desktop" (with the offer) or "newer GOTG: update this machine" |

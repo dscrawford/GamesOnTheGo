@@ -322,7 +322,7 @@ stream_game_prepare() {
   variant="$(jq -r '.variant // empty' <<<"$request")"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || stream_refuse "the service gave a request id that is not one: $(printable "$id")"
   if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
-    why="$name does not install on request yet"
+    why="an install is not a game to stream"
   else
     why="$(stream_game_refusal "$game" "$variant" "$name")"
   fi
@@ -377,8 +377,8 @@ stream_game() {
   version="$(jq -r '.version // empty' <<<"$request")"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "the service gave a request id that is not one: $(printable "$id")"
   if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
-    stream_request_state "$id" refused "$name does not install on request yet"
-    die "request $id asks for an install, which this host does not do yet"
+    stream_request_state "$id" refused "an install is not a game to stream"
+    die "request $id asks for an install, which comes through the inbox, not $STREAM_GAME_APP"
   fi
   why="$(stream_game_refusal "$game" "$variant" "$name")"
   if [[ -n "$why" ]]; then
@@ -679,9 +679,9 @@ stream_game_push() {
 }
 
 # One look at the inbox, waiting up to <seconds>: PINs are paired, installs
-# refused until this host does them. Fails when the service did not answer.
+# started (stream-install.sh). Fails when the service did not answer.
 stream_inbox_once() {
-  local wait="${1:-0}" name out http item pin client id
+  local wait="${1:-0}" name out http item pin client
   name="$(jq -r .name "$(stream_file)")"
   out="$(mktemp)"
   http="$(stream_as_owner && service_curl -sS --max-time "$((wait + 15))" -o "$out" -w '%{http_code}' \
@@ -696,10 +696,9 @@ stream_inbox_once() {
     [[ "$pin" =~ ^[0-9]{4}$ ]] || continue
     stream_inbox_pair "$pin" "$client"
   done < <(jq -c '.pair[]?' "$out")
-  while IFS= read -r id; do
-    [[ "$id" =~ ^[0-9a-f]{16}$ ]] || continue
-    stream_request_state "$id" refused "$name does not install on request yet"
-  done < <(jq -r '.install[]?.id' "$out")
+  while IFS= read -r item; do
+    stream_install_take "$item"
+  done < <(jq -c '.install[]?' "$out")
   rm -f "$out"
 }
 
@@ -765,6 +764,11 @@ stream_request() {
         follow=1
         shift
         ;;
+      --state)
+        [[ $# -eq 2 ]] || die "usage: gotg stream request --state <id>"
+        stream_request_read "$2"
+        return
+        ;;
       -*) die "unknown option: $1 (see gotg stream help)" ;;
       *)
         if [[ -z "$host" ]]; then
@@ -774,14 +778,14 @@ stream_request() {
         elif [[ -z "$variant" ]]; then
           variant="$1"
         else
-          die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--follow]"
+          die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--install] [--follow]"
         fi
         shift
         ;;
     esac
   done
   [[ -n "$host" && "$game" == */* ]] ||
-    die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--follow]"
+    die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--install] [--follow]"
   stream_need_service
   local out http id where
   out="$(mktemp)"
@@ -803,6 +807,12 @@ stream_request() {
   rm -f "$out"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "the service gave a request id that is not one: $(printable "$id")"
   printf '%s\n' "$id"
+  if [[ "$install" == true ]]; then
+    log "asked $host to install $game"
+    ((follow)) || return 0
+    stream_request_follow "$id"
+    return
+  fi
   out="$(mktemp)"
   where=""
   if stream_fetch_hosts "$out" 2>/dev/null; then
@@ -813,6 +823,23 @@ stream_request() {
   log "  moonlight stream ${where:-<$host>} \"$STREAM_GAME_APP\""
   ((follow)) || return 0
   stream_request_follow "$id"
+}
+
+# One read of a request, its record as JSON on stdout: what the picker polls
+# while a host installs for it.
+stream_request_read() {
+  local id="$1" out http
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "not a request id: $(printable "$id")"
+  stream_need_service
+  out="$(mktemp)"
+  http="$(service_curl -sS --max-time 20 -o "$out" -w '%{http_code}' "$(service_url)/stream/requests/$id")" || http=000
+  if [[ "$http" == 200 ]] && jq -c . "$out" 2>/dev/null; then
+    rm -f "$out"
+    return 0
+  fi
+  rm -f "$out"
+  [[ "$http" != 000 ]] || die "could not reach the GOTG service at $(service_url)"
+  die "the GOTG service did not give request $id (HTTP $http)"
 }
 
 # Print a request's state as it changes, until it ends: 0 ended, 1 refused.

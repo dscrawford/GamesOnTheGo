@@ -72,6 +72,44 @@ install_fake() {
   [[ "$stderr" == *"not installed"* ]]
 }
 
+# What the library leaves under games/ for a game built here: the root and
+# its stamp, a variant's beside it, and a neighbour whose name starts the same.
+built_roots() {
+  local g="$GOTG_STATE_DIR/games"
+  mkdir -p "$g/snes.world.super_metroid" "$g/snes.world.super_metroid.rando" "$g/snes.world.super_metroid_x"
+  printf stamp >"$g/snes.world.super_metroid.by"
+  printf stamp >"$g/snes.world.super_metroid.rando.by"
+  ln -s /nowhere "$g/snes.world.super_metroid.spec"
+}
+
+installed_keys() {
+  (
+    load_client_libs
+    stream_installed_keys
+  )
+}
+
+@test "the game's builds go too, every variant, so a stream host stops offering it" {
+  install_fake
+  built_roots
+  [ "$(installed_keys | grep -c '^snes/world\.super_metroid$')" = 1 ]
+  gotg uninstall world.super_metroid
+  [ "$status" -eq 0 ]
+  [ -z "$(installed_keys | grep '^snes/world\.super_metroid$')" ]
+  [ "$(ls "$GOTG_STATE_DIR/games")" = snes.world.super_metroid_x ]
+  [[ "$stderr" == *"removed build: $GOTG_STATE_DIR/games/snes.world.super_metroid.rando"* ]]
+}
+
+@test "a game whose build was all that was left is uninstalled, then not installed" {
+  built_roots
+  gotg uninstall world.super_metroid
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"uninstalled: Super Metroid"* ]]
+  gotg uninstall world.super_metroid
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"not installed: Super Metroid"* ]]
+}
+
 @test "a partial download is cleared too" {
   mkdir -p "$GOTG_PARTIAL_DIR/world.super_metroid"
   printf 'half' >"$GOTG_PARTIAL_DIR/world.super_metroid/world.super_metroid.sfc.part"
