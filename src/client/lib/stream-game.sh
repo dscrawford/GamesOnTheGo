@@ -388,6 +388,27 @@ stream_game() {
   stream_game_play "$id" "$game" "$variant" "$version"
 }
 
+# The "GOTG" app: the picker placed as a game is; bare on a host without the output.
+stream_picker() {
+  [[ $# -eq 0 ]] || die "usage: gotg stream picker"
+  stream_need_host
+  stream_find_display
+  local session hl swaymsg w h r
+  session="$(stream_session)"
+  hl="$(stream_headless)"
+  swaymsg="$(stream_swaymsg)"
+  if [[ -z "$hl" || -z "$swaymsg" || ! -x "$(stream_gamescope)" ]]; then
+    exec "$session" --backend sunshine
+  fi
+  read -r w h r <<<"$(stream_client_mode)"
+  log "the picker in gamescope on $hl at ${w}x${h}@${r}"
+  "$swaymsg" -q "assign [pid=$BASHPID] output $hl" >/dev/null 2>&1 || true
+  "$swaymsg" -q "for_window [pid=$BASHPID] fullscreen enable" >/dev/null 2>&1 || true
+  # The desk's wayland socket would let a wayland-first window open on the desk.
+  # Not setsid: Sunshine's Quit takes the app's group, picker and all.
+  exec "$(stream_gamescope)" -W "$w" -H "$h" -r "$r" -f -- env -u WAYLAND_DISPLAY "$session" --backend sunshine
+}
+
 stream_game_play() {
   local id="$1" game="$2" variant="$3" version="$4" sid hl swaymsg dir outer w h r child rc=0
   sid="g$id"
@@ -462,11 +483,13 @@ stream_game_play() {
 stream_game_close() {
   ((STREAM_GAME_CLOSED)) && return 0
   STREAM_GAME_CLOSED=1
-  local ks argv="" watched="" leaves t=0 tenths=$((STREAM_GAME_GRACE * 10))
+  local ks argv="" watched="" own="" leaves t=0 tenths=$((STREAM_GAME_GRACE * 10))
   ks="$(stream_session_killswitch "$STREAM_GAME_ID" | first_line)"
   if [[ -n "$ks" ]]; then
     argv="$(tr '\0' ' ' 2>/dev/null <"${GOTG_PROC:-/proc}/$ks/cmdline")"
     watched="$(stream_killswitch_game "$ks")"
+    # Read before the Exit: the kill switch may be gone after it.
+    own="$(stream_game_own_pid "$ks")"
   fi
   if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
     log "$STREAM_GAME_ID: the stream closed; asked the kill switch (pid $ks) to exit the game (pid ${watched:-unknown})"
@@ -478,6 +501,7 @@ stream_game_close() {
     log "$STREAM_GAME_ID: pid $watched is not under this session's gamescope; asking all under it instead"
     watched=""
   fi
+  [[ -z "$own" ]] || stream_pid_under "$own" "$STREAM_GAME_CHILD" || own=""
   # The emulator is asked itself, so it quits while gamescope's display is up.
   leaves="$(stream_game_leaves "${watched:-$STREAM_GAME_CHILD}")"
   if [[ -n "$leaves" ]]; then
@@ -486,21 +510,24 @@ stream_game_close() {
     kill -TERM "${pids[@]}" 2>/dev/null || true
     log "$STREAM_GAME_ID: asked the game to quit: $(tr '\n' ' ' <<<"$leaves" | sed 's/ $//')"
   fi
-  local until="${watched:-$STREAM_GAME_CHILD}"
+  # The game's own process: the wrapper and danstick above it wait on helpers.
+  local until="${own:-${watched:-$STREAM_GAME_CHILD}}"
   while ((t < tenths)) && kill -0 "$until" 2>/dev/null; do
     sleep 0.1
     t=$((t + 1))
   done
+  local wait=3
   if kill -0 "$until" 2>/dev/null; then
     log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
   else
-    log "$STREAM_GAME_ID: the game exited by itself $((t / 10)).$((t % 10)) s after being asked"
-    # What is left (wrappers, tee, xdg-screensaver) is the session's plumbing.
+    log "$STREAM_GAME_ID: the game exited $((t / 10)).$((t % 10)) s after being asked"
+    # What is left (danstick, wrappers, tee, xdg-screensaver) is plumbing, not waited on.
     stream_wait_gone "$STREAM_GAME_CHILD" 5 && return 0
+    wait=1
   fi
   # No longer live, so undo's sweep takes all that carries its id, gamescope first.
   rm -f "$(stream_sessions_dir)/$STREAM_GAME_ID/session.json"
-  GOTG_STREAM_LEFTOVER_WAIT=3 stream_end_leftovers
+  GOTG_STREAM_LEFTOVER_WAIT=$wait stream_end_leftovers
 }
 
 # Whether <pid> is <root> or below it.
@@ -550,6 +577,16 @@ stream_game_leaves() {
     esac
     printf '%s:%s\n' "$pid" "$comm"
   done
+}
+
+# The game's own pid, as gotg-play wrote it for the overlay beside it.
+stream_game_own_pid() {
+  local ks="$1" dir pid
+  [[ "$ks" =~ ^[0-9]+$ ]] || return 0
+  dir="$(tr '\0' '\n' 2>/dev/null <"${GOTG_PROC:-/proc}/$ks/environ" | sed -n 's/^GOTG_SESSION_DIR=//p' | first_line || true)"
+  [[ "$dir" == /* && -f "$dir/game.pid" ]] || return 0
+  pid="$(head -c 16 "$dir/game.pid" | first_line)"
+  [[ ! "$pid" =~ ^[0-9]+$ ]] || printf '%s' "$pid"
 }
 
 # The pid a kill switch watches: its --pid.

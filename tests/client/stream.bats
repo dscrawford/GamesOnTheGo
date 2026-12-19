@@ -206,7 +206,7 @@ nvidia_without_lspci() {
   run jq -c '[.apps[] | [.name, .cmd, .["prep-cmd"][0].do, .["prep-cmd"][0].undo]]' "$d/apps.json"
   local gotg
   gotg="$(readlink -f "$GOTG_BIN")"
-  [ "$output" = "[[\"GOTG\",\"$GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine\",\"$gotg stream prep\",\"$gotg stream undo\"],[\"GOTG game\",\"$gotg stream game\",\"$gotg stream prep --game\",\"$gotg stream undo\"]]" ]
+  [ "$output" = "[[\"GOTG\",\"$gotg stream picker\",\"$gotg stream prep\",\"$gotg stream undo\"],[\"GOTG game\",\"$gotg stream game\",\"$gotg stream prep --game\",\"$gotg stream undo\"]]" ]
 }
 
 @test "the web credentials are generated once, kept 0600, and given to Sunshine" {
@@ -282,32 +282,22 @@ running_on_old_build() {
   [[ "$output" == *"running the older backend; switch: systemctl --user restart gotg-stream-backend"* ]]
 }
 
-@test "the screen is the one named, and on sway the picker is sent to it" {
-  make_stub "$GOTG_SWAYMSG" 'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}, {\"name\": \"DP-2\", \"active\": true}]"'
+@test "--output is gone: a monitor is never captured, and the desk's focus never moves" {
+  make_stub "$GOTG_SWAYMSG" 'echo "$*" >>"'"$TEST_TMP"'/sway.log"' \
+    'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}, {\"name\": \"DP-2\", \"active\": true}]"'
   gotg stream host --name desk --output DP-2
   [ "$status" -eq 0 ]
+  [[ "$stderr" == *"--output is gone"* ]]
+  [ "$(jq -r 'has("output")' "$GOTG_CONFIG_DIR/stream-host.json")" = false ]
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock gotg stream run
   [ "$status" -eq 0 ]
   grep -q '^capture = wlr$' "$(sunshine_dir)/sunshine.conf"
-  grep -q '^output_name = DP-2$' "$(sunshine_dir)/sunshine.conf"
-  # What Sunshine runs as the app starts and ends: focus there, then back.
-  make_stub "$GOTG_SWAYMSG" 'echo "$*" >>"'"$TEST_TMP"'/sway.log"' \
-    'echo "[{\"name\": \"HDMI-A-1\", \"focused\": true}, {\"name\": \"DP-2\", \"active\": true}]"'
+  ! grep -q '^output_name' "$(sunshine_dir)/sunshine.conf"
   gotg stream prep
-  [ "$status" -eq 0 ]
-  gotg stream undo
-  [ "$status" -eq 0 ]
-  run grep focus "$TEST_TMP/sway.log"
-  [ "$output" = "$(printf 'focus output DP-2\nfocus output HDMI-A-1')" ]
-  [ ! -e "$GOTG_STATE_DIR/stream-focus-before" ]
-}
-
-@test "without --output, the screen sway had focused is kept" {
-  make_stub "$GOTG_SWAYMSG" 'echo "[{\"name\": \"DP-1\", \"focused\": false}, {\"name\": \"HDMI-A-1\", \"focused\": true}]"'
-  gotg stream host --name desk
-  [ "$(jq -r .output "$GOTG_CONFIG_DIR/stream-host.json")" = HDMI-A-1 ]
-  gotg stream host --name desk --output 'DP-1; rm -rf ~'
   [ "$status" -ne 0 ]
+  [[ "$stderr" == *"desk cannot stream: it names no screen of its own"* ]]
+  gotg stream undo
+  ! grep -q focus "$TEST_TMP/sway.log"
 }
 
 @test "stream run finds the session's display and picks the capture for the desktop" {
@@ -562,7 +552,7 @@ session_process() {
 
 @test "stream status says what the backend encodes with, which screen, who is paired and the registry" {
   make_stub "$GOTG_SWAYMSG" 'echo "[]"'
-  gotg stream host --name desk --output DP-2
+  gotg stream host --name desk
   fake_sunshine_api
   make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
   echo "[2026-12-17 18:00:00]: Info: Found H.264 encoder: h264_nvenc [nvenc]" >"$GOTG_STATE_DIR/stream-sunshine.log"
@@ -570,7 +560,7 @@ session_process() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"backend    active, backend"* ]]
   [[ "$output" == *"encoder    h264_nvenc [nvenc]"* ]]
-  [[ "$output" == *"screen     DP-2, capture"* ]]
+  [[ "$output" == *"screen     none of its own, capture"* ]]
   [[ "$output" == *"paired     steamdeck"* ]]
   [[ "$output" == *"registry   listed, seen"* ]]
   [[ "$output" == *"uhid       not writable"* ]]
@@ -874,7 +864,7 @@ session_process() {
   make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
   export GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit"
   gotg stream host --name desktop --port 48000 --capacity 2 --gpu "Big GPU" --address 10.0.0.5 \
-    --output DP-2 --keep-awake --encoder default --end-after 90
+    --keep-awake --encoder default --end-after 90
   [ "$status" -eq 0 ]
   local before
   before="$(jq -c . "$GOTG_CONFIG_DIR/stream.json")"
@@ -884,8 +874,8 @@ session_process() {
   [ "$status" -eq 0 ]
   [ "$(jq -c . "$GOTG_CONFIG_DIR/stream.json")" = "$before" ]
   [[ "$stderr" == *"keeping the address 10.0.0.5 (this machine's default route is 192.168.0.99; --address changes it)"* ]]
-  [ "$(jq -r '"\(.output) \(.keep_awake) \(.encoder) \(.attr) \(.end_after)"' "$GOTG_CONFIG_DIR/stream-host.json")" = \
-    "DP-2 true default stream-backend 90" ]
+  [ "$(jq -r '"\(.keep_awake) \(.encoder) \(.attr) \(.end_after)"' "$GOTG_CONFIG_DIR/stream-host.json")" = \
+    "true default stream-backend 90" ]
   grep -q "^ExecStart=$TEST_TMP/bin/systemd-inhibit " "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
   [ "$(hosts_json | jq -c '[.hosts[].name]')" = '["desktop"]' ]
 }
@@ -1048,7 +1038,7 @@ sway_run() { WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock gotg "$@"; }
 
 @test "run makes the stream's headless output, born disabled away from the desk, and reads its name back" {
   fake_sway
-  gotg stream host --name desk --output DP-1
+  gotg stream host --name desk
   sway_run stream run
   [ "$status" -eq 0 ]
   [ "$(cat "$GOTG_STATE_DIR/stream-headless")" = HEADLESS-3 ]
@@ -1066,7 +1056,7 @@ sway_run() { WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock gotg "$@"; }
   grep -qx 'output_name = HEADLESS-4' "$(sunshine_dir)/sunshine.conf"
 }
 
-@test "prep turns the headless output on at the client's mode and sends the picker there; undo turns it off" {
+@test "prep turns the headless output on at the client's mode; undo turns it off; the focus never moves" {
   fake_sway
   gotg stream host --name desk
   sway_run stream run
@@ -1076,33 +1066,24 @@ sway_run() { WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock gotg "$@"; }
   gotg stream undo
   run grep -E 'HEADLESS|focus' "$SWAY_DIR/log"
   [ "$output" = "$(printf '%s\n' '-q output HEADLESS-3 enable mode 1280x800@60Hz pos 20000 0' \
-    'focus output HEADLESS-3' '-q output HEADLESS-3 disable' 'focus output DP-1')" ]
+    '-q output HEADLESS-3 disable')" ]
 }
 
-@test "a screen that is off refuses the session with a sentence, never a desk monitor in its place" {
+@test "a backend still capturing a monitor from before --output retired is refused, never streamed" {
   # 2026-12-18: two monitors off, stream-host.json still naming DP-3; Sunshine
   # took monitor 0, the owner's main screen.
   fake_sway
-  export NO_HEADLESS=1
-  gotg stream host --name desk --output DP-3
+  gotg stream host --name desk
   sway_run stream run
-  grep -qx 'output_name = DP-3' "$(sunshine_dir)/sunshine.conf"
+  sed -i 's/^output_name = .*/output_name = DP-1/' "$GOTG_STATE_DIR/stream-running-conf"
   gotg stream prep
   [ "$status" -ne 0 ]
-  [[ "$stderr" == *"desk cannot stream: its screen DP-3 is off"* ]]
-  ! grep -q focus "$SWAY_DIR/log"
-  [ "$(jq -r .reason "$GOTG_STATE_DIR/stream-refusal.json")" = "desk cannot stream: its screen DP-3 is off" ]
+  [[ "$stderr" == *"desk cannot stream: its Sunshine captures DP-1, not a screen of its own; run: systemctl --user restart gotg-stream-backend"* ]]
+  ! grep -q enable "$SWAY_DIR/log"
   run --separate-stderr "$GOTG_BIN" stream status
-  [[ "$output" == *"refused    desk cannot stream: its screen DP-3 is off"* ]]
-  # The screen Sunshine started with is what counts, not one written since.
-  sed -i 's/^output_name = .*/output_name = DP-1/' "$(sunshine_dir)/sunshine.conf"
-  gotg stream prep
-  [ "$status" -ne 0 ]
-  # A disabled one too; and a ready screen clears the refusal.
-  echo '[{"name": "DP-1", "active": true, "focused": true}, {"name": "DP-3", "active": false}]' >"$SWAY_DIR/outputs.json"
-  gotg stream prep
-  [[ "$stderr" == *"its screen DP-3 is disabled"* ]]
-  echo '[{"name": "DP-1", "active": true, "focused": true}, {"name": "DP-3", "active": true}]' >"$SWAY_DIR/outputs.json"
+  [[ "$output" == *"refused    desk cannot stream: its Sunshine captures DP-1"* ]]
+  # Restarted, it captures its own screen, and a ready one clears the refusal.
+  sway_run stream run
   gotg stream prep
   [ "$status" -eq 0 ]
   [ ! -e "$GOTG_STATE_DIR/stream-refusal.json" ]
@@ -1129,17 +1110,17 @@ backend_running() {
 
 @test "host with a new screen restarts the running backend, which reads its conf only when it starts" {
   fake_sway
-  gotg stream host --name desk --output DP-1
+  gotg stream host --name desk
   backend_running
-  gotg stream host --name desk --output DP-1
+  gotg stream host --name desk
   ! grep -q restart "$TEST_TMP/systemctl.log"
-  gotg stream host --name desk --output HEADLESS-2
+  gotg stream host --name desk --end-after 45
   [[ "$stderr" == *"restarting the backend on its new settings"* ]]
   grep -qx -- "--user restart gotg-stream-backend.service gotg-stream-heartbeat.service" "$TEST_TMP/systemctl.log"
   # With a client connected it is left alone, and says so.
   backend_running
   make_stub "$BACKEND/bin/gotg-stream-session" '[ "$1" = --list ] && echo "{\"id\": \"s1\"}"'
-  gotg stream host --name desk --output DP-1
+  gotg stream host --name desk --end-after 30
   ! grep -q restart "$TEST_TMP/systemctl.log"
   [[ "$stderr" == *"a client is connected, so the backend keeps running without its new settings"* ]]
 }
@@ -1161,9 +1142,9 @@ backend_running() {
   "$GOTG_SWAYMSG" -q "output HEADLESS-3 unplug"
   gotg stream prep
   [ "$status" -ne 0 ]
-  # Until the backend restarts, Sunshine still captures HEADLESS-3, not the
-  # older screen stream-host.json names.
-  gotg stream host --name desk --output HEADLESS-2
+  # Until the backend restarts, Sunshine still captures HEADLESS-3, whatever
+  # a new conf says.
+  gotg stream host --name desk
   run --separate-stderr "$GOTG_BIN" stream status
   [[ "$output" == *"screen     HEADLESS-3, capture wlr"* ]]
   [[ "$output" == *"refused    desk cannot stream: its screen HEADLESS-3 is off"* ]]
@@ -1275,7 +1256,7 @@ request_is() { [ "$(request_record "$1" | jq -r .state)" = "$2" ]; }
   [ "$(jq -c '.hosts[0] | [.protocol, .platforms]' <<<"$output")" = '[1,[]]' ]
 }
 
-@test "prep enables the headless output at the client's mode; a game's moves no focus, the picker's does and gives it back" {
+@test "prep enables the headless output at the client's mode; neither app moves the focus" {
   game_host
   gotg stream request desk "$GAME"
   : >"$SWAY_DIR/log"
@@ -1287,9 +1268,30 @@ request_is() { [ "$(request_record "$1" | jq -r .state)" = "$2" ]; }
   grep -qx -- '-q output HEADLESS-3 disable' "$SWAY_DIR/log"
   : >"$SWAY_DIR/log"
   gotg stream prep
+  [ "$status" -eq 0 ]
   gotg stream undo
-  run grep focus "$SWAY_DIR/log"
-  [ "$output" = "$(printf 'focus output HEADLESS-3\nfocus output DP-1')" ]
+  ! grep -q focus "$SWAY_DIR/log"
+}
+
+@test "GOTG: the picker in gamescope on the headless output, placed by pid, off the desk's wayland" {
+  game_host
+  : >"$SWAY_DIR/log"
+  SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 sway_run stream picker
+  [ "$status" -eq 0 ]
+  run cat "$TEST_TMP/gamescope.log"
+  [ "${lines[0]}" = "-W 1280 -H 800 -r 60 -f -- env -u WAYLAND_DISPLAY $GOTG_STATE_DIR/stream/bin/gotg-stream-session --backend sunshine" ]
+  grep -q -- '-q assign \[pid=[0-9]*\] output HEADLESS-3' "$SWAY_DIR/log"
+  grep -q -- '-q for_window \[pid=[0-9]*\] fullscreen enable' "$SWAY_DIR/log"
+  ! grep -q focus "$SWAY_DIR/log"
+}
+
+@test "GOTG on a host with no headless output is the bare session, as before" {
+  make_stub "$BACKEND/bin/gotg-stream-session" 'echo "$*" >"'"$TEST_TMP"'/session.log"'
+  gotg stream host --name desk
+  WAYLAND_DISPLAY=wayland-1 XDG_CURRENT_DESKTOP=KDE gotg stream picker
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_TMP/session.log")" = "--backend sunshine" ]
+  [ ! -e "$TEST_TMP/gamescope.log" ]
 }
 
 @test "prep refuses to start when the headless output cannot be enabled: Sunshine would take a desk monitor" {
@@ -1709,7 +1711,7 @@ fake_killswitch() {
   kill -TERM "$game_pid"
   wait_for 15 gone "$game_pid"
   grep -q "asked the kill switch (pid $ks) to exit the game (pid $emu)" "$TEST_TMP/game.err"
-  grep -q "g$id: the game exited by itself [0-9.]* s after being asked" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "stopping gamescope\|stopping it" "$TEST_TMP/game.err"
 }
 
@@ -1733,7 +1735,7 @@ fake_killswitch() {
   [ -e "$FLUSHED" ]
   grep -q "g$id: the kill switch's command line names no game: .*gotg-killswitch --hold-ms 300" "$TEST_TMP/game.err"
   grep -q "g$id: asked the game to quit: [0-9]*:python3" "$TEST_TMP/game.err"
-  grep -q "g$id: the game exited by itself [0-9.]* s after being asked" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "stopping gamescope" "$TEST_TMP/game.err"
   kill "$KS_FAKE" 2>/dev/null || true
 }
@@ -1782,7 +1784,42 @@ fake_killswitch() {
   [ -e "$FLUSHED" ]
   grep -q "asked the kill switch (pid $ks) to exit the game (pid $watched)" "$TEST_TMP/game.err"
   grep -q "asked the game to quit: [0-9]*:python3" "$TEST_TMP/game.err"
-  grep -q "the game exited by itself [0-9.]* s after being asked" "$TEST_TMP/game.err"
+  grep -q "the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "still running after" "$TEST_TMP/game.err"
+  kill "$ks" 2>/dev/null || true
+}
+
+@test "a closed game ends the session once its own process is gone, not the launcher's helpers" {
+  game_host
+  gotg stream request desk "$GAME"
+  local id="$output"
+  # 2026-12-18: the emulator quit when asked, then the session waited the
+  # whole grace on danstick, the gotg shells, tee and xdg-screensaver.
+  export GOTG_PROC=/proc GOTG_STREAM_GAME_GRACE=8 SESSION="$TEST_TMP/play-session"
+  mkdir -p "$SESSION"
+  # The wrapper the kill switch watches, deaf to SIGTERM, waiting on the
+  # emulator and a helper that is deaf too.
+  make_stub "$BACKEND/bin/gamescope" \
+    'bash -c '"'"'trap "" TERM; python3 -c "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_DFL); time.sleep(300)" & echo $! >"$SESSION/game.pid"; bash -c "trap \"\" TERM; while :; do sleep 0.1; done" & wait'"'"' &' \
+    'echo $! >"'"$TEST_TMP"'/wrapper.pid"' \
+    'wait'
+  WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
+  local game_pid=$!
+  wait_for 10 request_is "$id" playing
+  wait_for 5 test -s "$SESSION/game.pid"
+  wait_for 5 test -s "$TEST_TMP/wrapper.pid"
+  local wrapper emu
+  wrapper="$(cat "$TEST_TMP/wrapper.pid")" emu="$(cat "$SESSION/game.pid")"
+  GOTG_STREAM_SESSION="g$id" GOTG_SESSION_DIR="$SESSION" \
+    bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$wrapper" &
+  local ks=$!
+  sleep 0.5
+  kill -TERM "$game_pid"
+  wait_for 15 gone "$game_pid"
+  # Timing is the load's; that the grace was not waited out is the log's.
+  grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
+  ! grep -q "still running after" "$TEST_TMP/game.err"
+  run request_record "$id"
+  [[ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" == "ended the stream was closed; saves "* ]]
   kill "$ks" 2>/dev/null || true
 }

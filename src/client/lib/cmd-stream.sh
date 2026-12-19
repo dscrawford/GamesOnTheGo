@@ -8,7 +8,7 @@ usage: gotg stream <command>
 
   hosts [--json]              the hosts this account can stream from
   host [--backend sunshine|wolf] [--name <n>] [--address <a>] [--port <p>]
-       [--gpu <g>] [--capacity <c>] [--output <screen>] [--encoder nvidia|default]
+       [--gpu <g>] [--capacity <c>] [--encoder nvidia|default]
        [--keep-awake|--no-keep-awake] [--end-after <seconds>|never]
        [--as <api file>|default]
                               make this machine one: build the backend from the
@@ -33,6 +33,7 @@ usage: gotg stream <command>
                               on it from Moonlight within 60 s
   game                        what Sunshine runs as "GOTG game": the requested
                               game in gamescope on this host's own display
+  picker                      what Sunshine runs as "GOTG": the picker, the same way
   inbox [--wait <s>]          pair the PINs and answer the installs sent here once
   prep [--game] | undo        what Sunshine runs as an app starts and ends
 EOF
@@ -53,6 +54,7 @@ cmd_stream() {
     beat) stream_use_owner && stream_beat "$@" ;;
     run) stream_run "$@" ;;
     game) stream_game "$@" ;;
+    picker) stream_picker "$@" ;;
     request) stream_request "$@" ;;
     inbox) stream_use_owner && stream_inbox "$@" ;;
     help | -h | --help | "") stream_usage ;;
@@ -78,8 +80,6 @@ stream_beat_state() { printf '%s' "$GOTG_STATE_DIR/stream-beat.json"; }
 stream_running_file() { printf '%s' "$GOTG_STATE_DIR/stream-running-root"; }
 # Whether a client watches, as `stream run`'s watcher last saw it.
 stream_clients_file() { printf '%s' "$GOTG_STATE_DIR/stream-clients.json"; }
-# The output sway had focused before GOTG's app took it.
-stream_focus_file() { printf '%s' "$GOTG_STATE_DIR/stream-focus-before"; }
 stream_units_dir() { printf '%s' "${GOTG_SYSTEMD_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"; }
 stream_systemctl() { "${GOTG_SYSTEMCTL:-systemctl}" --user "$@"; }
 # The launcher under the root, never a bare name: nothing puts it on PATH.
@@ -194,18 +194,9 @@ stream_default_name() {
 
 stream_swaymsg() { command -v "${GOTG_SWAYMSG:-swaymsg}" 2>/dev/null || true; }
 
-# The output sway has focused now, so the host keeps serving the screen it
-# was set up from rather than whichever has focus after the next login.
-stream_focused_output() {
-  local swaymsg
-  swaymsg="$(stream_swaymsg)"
-  [[ -n "$swaymsg" ]] || return 0
-  "$swaymsg" -t get_outputs -r 2>/dev/null | jq -r '.[] | select(.focused) | .name' 2>/dev/null | first_line || true
-}
-
 stream_host() {
   local backend="" name="" address="" port="" gpu="" gpu_set=0 capacity=""
-  local output="" encoder="" keep_awake="" end_after="" as=""
+  local encoder="" keep_awake="" end_after="" as=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --keep-awake | --no-keep-awake)
@@ -213,7 +204,12 @@ stream_host() {
         [[ "$1" == --keep-awake ]] || keep_awake=0
         shift
         ;;
-      --backend | --name | --address | --port | --gpu | --capacity | --output | --encoder | --end-after | --as)
+      --output)
+        [[ $# -ge 2 ]] || die "$1 needs a value"
+        warn "--output is gone: a sway host streams a headless output of its own, never a monitor"
+        shift 2
+        ;;
+      --backend | --name | --address | --port | --gpu | --capacity | --encoder | --end-after | --as)
         [[ $# -ge 2 ]] || die "$1 needs a value"
         case "$1" in
           --backend) backend="$2" ;;
@@ -222,7 +218,6 @@ stream_host() {
           --port) port="$2" ;;
           --gpu) gpu="$2" gpu_set=1 ;;
           --capacity) capacity="$2" ;;
-          --output) output="$2" ;;
           --encoder) encoder="$2" ;;
           --end-after) end_after="$2" ;;
           --as) as="$2" ;;
@@ -253,7 +248,6 @@ stream_host() {
     fi
   fi
   if [[ -f "$(stream_local_file)" ]]; then
-    [[ -n "$output" ]] || output="$(stream_local output)"
     [[ -n "$keep_awake" ]] || keep_awake="$(jq -r 'if .keep_awake then 1 else 0 end' "$(stream_local_file)")"
     [[ -n "$encoder" ]] || encoder="$(jq -r '.encoder // (if .encoder_note == "--encoder default" then "default" else "" end)' \
       "$(stream_local_file)")"
@@ -264,7 +258,6 @@ stream_host() {
   [[ "$capacity" =~ ^[0-9]+$ ]] || die "--capacity is a number"
   [[ -z "$encoder" || "$encoder" == nvidia || "$encoder" == default ]] ||
     die "--encoder is nvidia or default, not $encoder"
-  [[ -z "$output" || "$output" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die "not a screen name: $output"
   [[ -z "$end_after" || "$end_after" =~ ^([0-9]{1,6}|never)$ ]] || die "--end-after is seconds or never, not $end_after"
   stream_owner_setup "$as"
   stream_need_service
@@ -293,7 +286,7 @@ stream_host() {
     running="$(cat "$(stream_running_file)" 2>/dev/null || readlink "$(stream_root)" 2>/dev/null || true)"
   fi
   if [[ "$backend" == sunshine ]]; then
-    stream_setup_sunshine "$output" "$encoder" "$keep_awake" "$end_after"
+    stream_setup_sunshine "$encoder" "$keep_awake" "$end_after"
     # Sunshine reads its conf once: a new screen left it on the old name,
     # which it no longer found, and it streamed monitor 0.
     ((active == 0)) || [[ ! -f "$(stream_running_file)" ]] ||
@@ -350,7 +343,7 @@ stream_session_target_hint() {
 }
 
 stream_setup_sunshine() {
-  local output="$1" encoder="$2" keep_awake="$3" end_after="$4" attr=stream-backend user password local_file note="" cost
+  local encoder="$1" keep_awake="$2" end_after="$3" attr=stream-backend user password local_file note="" cost
   case "$encoder" in
     "")
       if ! stream_has_nvidia; then
@@ -370,7 +363,6 @@ stream_setup_sunshine() {
     default) note="--encoder default" ;;
   esac
   [[ "$encoder" == nvidia ]] && attr=stream-backend-nvidia
-  [[ -n "$output" ]] || output="$(stream_focused_output)"
   stream_build_backend "$attr"
 
   local_file="$(stream_local_file)"
@@ -382,10 +374,10 @@ stream_setup_sunshine() {
   local creds=0
   [[ -n "$password" && -f "$(stream_sunshine_dir)/credentials.json" ]] || creds=1
   [[ -n "$password" ]] || password="$(stream_new_password)"
-  (umask 077 && jq -n --arg attr "$attr" --arg output "$output" --argjson keep_awake "$keep_awake" \
-    --arg user "$user" --arg password "$password" --arg encoder "$2" \
+  (umask 077 && jq -n --arg attr "$attr" --argjson keep_awake "$keep_awake" \
+    --arg user "$user" --arg password "$password" --arg encoder "$1" \
     --arg note "$note" --arg end_after "$end_after" \
-    '{attr: $attr, output: $output, keep_awake: ($keep_awake == 1), user: $user, password: $password,
+    '{attr: $attr, keep_awake: ($keep_awake == 1), user: $user, password: $password,
       encoder: $encoder, encoder_note: $note, end_after: $end_after}' \
     >"$local_file.tmp")
   mv "$local_file.tmp" "$local_file"
@@ -518,7 +510,7 @@ stream_sunshine_files() {
   local capture="$1" dir root output name port gotg
   dir="$(stream_sunshine_dir)"
   root="$(stream_root)"
-  output="$(stream_screen)"
+  output="$(stream_headless)"
   name="$(jq -r .name "$(stream_file)")"
   port="$(jq -r .port "$(stream_file)")"
   mkdir -p "$dir" "$(dirname "$(stream_log_file)")"
@@ -540,7 +532,7 @@ stream_sunshine_files() {
   gotg="$(stream_gotg)"
   local sink=""
   ! stream_sink_have || sink="$STREAM_SINK"
-  jq -n --arg cmd "$(stream_session) --backend sunshine" \
+  jq -n --arg cmd "$gotg stream picker" \
     --arg prep "$gotg stream prep" --arg undo "$gotg stream undo" \
     --arg game "$STREAM_GAME_APP" --arg game_cmd "$gotg stream game" --arg game_prep "$gotg stream prep --game" \
     --arg exit_timeout "$STREAM_GAME_EXIT_TIMEOUT" --arg sink "$sink" \
@@ -566,7 +558,7 @@ stream_run() {
   stream_sunshine_files "$capture"
   cp "$(stream_sunshine_dir)/sunshine.conf" "$(stream_running_conf)"
   stream_settings_hash >"$(stream_running_settings)"
-  log "GOTG's Sunshine on ${WAYLAND_DISPLAY:-${DISPLAY:-}}, capture $capture, screen $(stream_screen | sed 's/^$/(the first)/')"
+  log "GOTG's Sunshine on ${WAYLAND_DISPLAY:-${DISPLAY:-}}, capture $capture, screen $(stream_headless | sed 's/^$/(none of its own)/')"
   export CONFIGURATION_DIRECTORY
   CONFIGURATION_DIRECTORY="$(stream_conf_dir)"
   readlink "$(stream_root)" >"$(stream_running_file)" 2>/dev/null || true
@@ -837,8 +829,8 @@ stream_status() {
     conf="$(stream_live_conf)"
     capture="$(sed -n 's/^capture = //p' "$conf" 2>/dev/null || true)"
     output="$(sed -n 's/^output_name = //p' "$conf" 2>/dev/null | first_line || true)"
-    [[ -n "$output" ]] || output="$(stream_screen)"
-    printf '%-10s %s, capture %s\n' screen "${output:-the first}" "${capture:-?}"
+    [[ -n "$output" ]] || output="$(stream_headless)"
+    printf '%-10s %s, capture %s\n' screen "${output:-none of its own}" "${capture:-?}"
     [[ ! -f "$(stream_refusal_file)" ]] ||
       printf '%-10s %s\n' refused "$(jq -r '.reason' "$(stream_refusal_file)" | printable_lines)"
     clients="-"
@@ -1093,10 +1085,9 @@ stream_end_leftovers() {
 }
 
 # Sunshine runs these around its apps: the screen it captures made ready, or
-# the session refused. "GOTG" moves the focus there until `undo` (the picker
-# opens on the focused output); a game is placed by pid.
+# the session refused. Both apps place their gamescope by pid; focus never moves.
 stream_prep() {
-  local game=0 output capture swaymsg before
+  local game=0
   case "${1:-}" in
     --game) game=1 ;;
     "") ;;
@@ -1110,30 +1101,12 @@ stream_prep() {
     return 0
   fi
   rm -f "$(stream_refusal_file)"
-  capture="$(sed -n 's/^capture = //p' "$(stream_live_conf)" 2>/dev/null || true)"
-  swaymsg="$(stream_swaymsg)"
-  output="$(stream_screen)"
-  [[ "$capture" == wlr && -n "$output" && -n "$swaymsg" ]] || return 0
-  before="$(stream_focused_output)"
-  if [[ -n "$before" && "$before" != "$output" ]]; then
-    printf '%s\n' "$before" >"$(stream_focus_file)"
-  else
-    rm -f "$(stream_focus_file)"
-  fi
-  "$swaymsg" focus output "$output" >/dev/null
 }
 
 stream_undo() {
-  local before swaymsg
   stream_end_leftovers
   "$(stream_session)" --sweep || true
   stream_headless_disable
-  [[ -f "$(stream_focus_file)" ]] || return 0
-  before="$(first_line <"$(stream_focus_file)")"
-  rm -f "$(stream_focus_file)"
-  swaymsg="$(stream_swaymsg)"
-  [[ "$before" =~ ^[A-Za-z0-9_.-]{1,64}$ && -n "$swaymsg" ]] || return 0
-  "$swaymsg" focus output "$before" >/dev/null || true
 }
 
 # One line for `status`: the running session, and whether anybody watches it.
