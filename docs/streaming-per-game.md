@@ -183,9 +183,10 @@ done. Until card 9, the entry is greyed: "not installed on desktop".
 A host whose first play builds the game by itself, with nobody there (the
 cluster pod: `gotg play` builds it) says so with `builds_on_play` (§3). The
 build fetches the game's closure, and for a port its prebuilt release; the image
-seeds GOTG's own SDL, which no cache serves. On node3, DK64 compiled that SDL
-before it was seeded. For such a host, **installs first** is choosable now and
-says "builds it first, a few minutes". While it builds, the request names the
+seeds GOTG's own SDL, which no cache serves. On node3, a first DK64 compiled
+that SDL before it was seeded; seeded, it played 60 s after the request. For such
+a host, **installs first** is choosable now and says "builds it first, about a
+minute". While it builds, the request names the
 derivation in progress. Choosing it posts a plain stream request (`install` false: the
 host's claim takes it, and the cluster refuses inbox installs); the client
 covers the picture with the request's state until the host says `playing`.

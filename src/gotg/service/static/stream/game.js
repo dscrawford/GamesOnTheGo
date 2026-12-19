@@ -25,7 +25,7 @@ export function requestText(host, record, builds = false) {
   switch (record.state) {
     case "pending": return `Asking ${host} to start the game…`;
     case "claimed":
-      if (builds && !record.reason) return `${host} is building the game first; a few minutes the first time`;
+      if (builds && !record.reason) return `${host} is building the game first; about a minute`;
       return `${host} is starting the game${why}`;
     case "playing": return "Playing";
     case "refused": return `${host} refused${why}`;

@@ -48,7 +48,7 @@ function verdict(host, reach, machine, platform) {
   if (!has.installed) {
     // A host whose first play builds it (the cluster) streams it as it is; one that has to be
     // asked to install waits for install-then-stream (card 9).
-    if (host.builds_on_play) return row("install", "installs first", "builds it first, a few minutes", true, false, true);
+    if (host.builds_on_play) return row("install", "installs first", "builds it first, about a minute", true, false, true);
     return row("install", "installs first", `not installed on ${host.name} yet`);
   }
   if (older) return row("ready", "ready · older GOTG", `${host.name} runs an older GOTG; it can still stream this`, true);
