@@ -208,7 +208,7 @@ stream_locked() {
     [[ -O "$p" ]] || continue
     comm="$(cat "$p/comm" 2>/dev/null)" || continue
     case "$comm" in
-      swaylock | gtklock | waylock | hyprlock) return 0 ;;
+      swaylock | gtklock | waylock | hyprlock | kscreenlocker_g*) return 0 ;;
     esac
   done
   return 1
@@ -291,7 +291,7 @@ stream_game_refusal() {
   elif [[ -n "$variant" && ! "$variant" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
     echo "unknown variant"
   elif [[ -z "$(stream_headless)" ]]; then
-    echo "$name has no display for a game (sway's headless output)"
+    echo "$name has no display for a game (sway's headless output, or KWin's virtual one)"
   elif [[ ! -x "$(stream_gamescope)" ]]; then
     echo "$name has no gamescope; run: gotg stream host"
   elif stream_playing_locally; then
@@ -393,27 +393,24 @@ stream_picker() {
   [[ $# -eq 0 ]] || die "usage: gotg stream picker"
   stream_need_host
   stream_find_display
-  local session hl swaymsg w h r
+  local session hl w h r
   session="$(stream_session)"
   hl="$(stream_headless)"
-  swaymsg="$(stream_swaymsg)"
-  if [[ -z "$hl" || -z "$swaymsg" || ! -x "$(stream_gamescope)" ]]; then
+  if ! stream_can_place || [[ ! -x "$(stream_gamescope)" ]]; then
     exec "$session" --backend sunshine
   fi
   read -r w h r <<<"$(stream_client_mode)"
   log "the picker in gamescope on $hl at ${w}x${h}@${r}"
-  "$swaymsg" -q "assign [pid=$BASHPID] output $hl" >/dev/null 2>&1 || true
-  "$swaymsg" -q "for_window [pid=$BASHPID] fullscreen enable" >/dev/null 2>&1 || true
+  stream_place "$BASHPID"
   # The desk's wayland socket would let a wayland-first window open on the desk.
   # Not setsid: Sunshine's Quit takes the app's group, picker and all.
   exec "$(stream_gamescope)" -W "$w" -H "$h" -r "$r" -f -- env -u WAYLAND_DISPLAY "$session" --backend sunshine
 }
 
 stream_game_play() {
-  local id="$1" game="$2" variant="$3" version="$4" sid hl swaymsg dir outer w h r child rc=0
+  local id="$1" game="$2" variant="$3" version="$4" sid hl dir outer w h r child rc=0
   sid="g$id"
   hl="$(stream_headless)"
-  swaymsg="$(stream_swaymsg)"
   outer="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   dir="$(stream_sessions_dir)/$sid"
   mkdir -p "$dir/runtime"
@@ -444,8 +441,7 @@ stream_game_play() {
     export XDG_RUNTIME_DIR="$dir/runtime" GOTG_STREAM_SESSION="$sid" PULSE_SINK="$STREAM_SINK" GOTG_FULLSCREEN=1 \
       GOTG_KILLSWITCH_SAVES=0
     # Placed by pid as it maps, so the desk's focus never moves.
-    "$swaymsg" -q "assign [pid=$BASHPID] output $hl" >/dev/null 2>&1 || true
-    "$swaymsg" -q "for_window [pid=$BASHPID] fullscreen enable" >/dev/null 2>&1 || true
+    stream_place "$BASHPID"
     # Its own session: Sunshine's SIGTERM to the app's group reaches only
     # this script, which ends the game by its kill switch so saves are pushed.
     exec "${GOTG_SETSID:-setsid}" "$(stream_gamescope)" -W "$w" -H "$h" ${scale[@]+"${scale[@]}"} -r "$r" -f -- \

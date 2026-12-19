@@ -67,7 +67,7 @@ the package and the nesting are known here.
 | Host | The session's display | How the encoder captures only it |
 |---|---|---|
 | **Personal, sway** (the owner's desktop) | a sway headless output, made by `gotg stream run` when the unit starts, configured disabled and far off *before* `create_output` so it is born that way, its name read back (`HEADLESS-1` on the desktop's sway, but later outputs get new numbers), and kept disabled between sessions; enabled and set to the client's mode (`SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS`) when a session starts. Positioned away from every real output so the pointer cannot reach it. gamescope opens fullscreen on it (`swaymsg '[pid=…] move to output HEADLESS-1, fullscreen enable'`, `no_focus` so the person at the desk keeps focus). | Sunshine `capture = wlr`, `output_name` = that name. The real monitors are never named. **E1 passed:** Sunshine takes the output at each session, follows the client's mode between connects and mid-stream, and uses one NVENC session. If the output is missing or still disabled when the session starts, Sunshine quietly takes monitor 0, so `prep-cmd` enables it first. |
-| **Personal, KDE Plasma** | KWin makes a virtual output for a screencast (what krdp and krfb use), and Sunshine's `kwin` capture streams it by name (**E4** passed). | Until card 12 makes and holds that output itself, a KDE host does not offer per-game streaming (it advertises no platforms, see §3). |
+| **Personal, KDE Plasma** | `Virtual-gotg`, a KWin virtual output that `gotg-kwin-output` (a Rust client of `zkde_screencast_unstable_v1`, as krfb is) makes at the client's size in `prep` and holds until `undo` kills it. gamescope is sent there by a KWin script matching its pid, which gives the desk back its focus (card 12). | Sunshine `capture = kwin`, `output_name = Virtual-gotg` (**E4** passed). A KWin that will not grant the protocol leaves the host on `portal` with no platforms (§3); an output KWin will not make refuses the session, since kwingrab would stream the panel. |
 | **Personal, gamescope session** (Deck in Game Mode as a host) | gamescope-session has one output, the Deck's own screen. There is no second display to put a game on. | Not a host. A Deck is the device in your hands. |
 | **Cluster, Wolf pod** | Wolf's own compositor, one per session, already headless and per client. The Wolf app is gamescope, nested in it (`docs/stream-gpu.md`, "The three shapes"). | Wolf encodes its compositor's dmabufs; that compositor holds only this session. |
 
@@ -201,7 +201,7 @@ with no v2 fields is a v1 host: `protocol` 0, no `platforms`.
 
 | Field (POST and record) | |
 |---|---|
-| `platforms` | the platforms this host runs, from what it can build and its GPU (`["n64", "gamecube", "switch", …]`). `[]` means "streams no games" (a KDE host before card 12, a host without gamescope). |
+| `platforms` | the platforms this host runs, from what it can build and its GPU (`["n64", "gamecube", "switch", …]`). `[]` means "streams no games" (a KDE host whose KWin refuses the virtual output, a host without gamescope). |
 | `games_hash` | a hash of the installed `platform/id` keys. |
 | `protocol` | the per-game request protocol it speaks, `1`. A client offers only hosts whose `protocol` it speaks. |
 | `busy` | `""`, or what it is doing: `"streaming n64/zelda"`, `"playing locally"`, `"locked"`. |
@@ -550,7 +550,9 @@ uses it, or it ships behind the step before.
     that machine through the bridge. An
     addition: the browser client keeps "GOTG" (the host picker) as it has it
     today.
-12. **KDE as a host** (E4 passed).
+12. **KDE as a host** (E4 passed). `gotg-kwin-output`, `stream-kwin.sh`, the
+    backend's foreign GL for SteamOS. Owner: on the Deck in Desktop Mode,
+    `gotg stream host`, then stream a game from the desktop's Moonlight.
 
 ## What becomes of the cards in flight
 

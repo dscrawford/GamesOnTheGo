@@ -482,8 +482,9 @@ stream_update_root() {
   stream_bridge_update_root "$library"
 }
 
-# Sunshine's capture for the desktop this runs in: wlr only on wlroots, and
-# KWin and GNOME through the portal, since kms would need cap_sys_admin.
+# Sunshine's capture for the desktop this runs in: wlr only on wlroots, kwin
+# on a Plasma that makes GOTG its own output, and else the portal, since kms
+# would need cap_sys_admin.
 stream_capture() {
   [[ -n "${GOTG_STREAM_CAPTURE:-}" ]] && {
     printf '%s' "$GOTG_STREAM_CAPTURE"
@@ -493,6 +494,8 @@ stream_capture() {
   desk="${desk,,}"
   if [[ "$desk" == *gamescope* ]]; then
     echo x11
+  elif [[ "$desk" == *kde* && "$(stream_headless)" == "$(stream_kwin_output)" ]]; then
+    echo kwin
   elif [[ "$desk" == *kde* ]]; then
     echo portal
   elif [[ -n "${SWAYSOCK:-}" || "$desk" == *sway* || "$desk" == *wlroots* ]]; then
@@ -548,9 +551,11 @@ stream_run() {
   [[ $# -eq 0 ]] || die "usage: gotg stream run"
   stream_need_host
   stream_find_display
+  stream_foreign_gl
   local capture
-  capture="$(stream_capture)"
+  # The screen first: whether Plasma gets kwin depends on it.
   stream_headless_make
+  capture="$(stream_capture)"
   # A new backend on a new screen: the last refusal is not about it.
   rm -f "$(stream_refusal_file)"
   stream_sink_ensure || true
@@ -565,6 +570,17 @@ stream_run() {
   # $$ is the pid Sunshine is about to have.
   stream_watch "$$" </dev/null &
   exec "$(stream_root)/bin/sunshine" "$(stream_sunshine_dir)/sunshine.conf"
+}
+
+# SteamOS: the GL, Vulkan and VA-API drivers the backend's root was built
+# against, for Sunshine's encoder and every gamescope it starts.
+stream_foreign_gl() {
+  local root
+  root="$(stream_root)"
+  foreign_gl_from "$root/share/gotg/foreign-gl"
+  [[ -f "$root/share/gotg/foreign-gl.sh" ]] || return 0
+  # shellcheck source=/dev/null
+  source "$root/share/gotg/foreign-gl.sh"
 }
 
 # A session that did not import its environment into systemd still has its

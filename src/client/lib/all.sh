@@ -58,6 +58,8 @@ source "$GOTG_LIB/keys.sh"
 source "$GOTG_LIB/firmware.sh"
 # shellcheck source=lib/stream-headless.sh
 source "$GOTG_LIB/stream-headless.sh"
+# shellcheck source=lib/stream-kwin.sh
+source "$GOTG_LIB/stream-kwin.sh"
 # shellcheck source=lib/stream-game.sh
 source "$GOTG_LIB/stream-game.sh"
 # shellcheck source=lib/remote.sh

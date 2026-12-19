@@ -1,0 +1,15 @@
+[package]
+name = "gotg-kwin-output"
+description = "Makes and holds a KWin virtual output for a streamed game's session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-scanner = "0.31"
+
+[lints]
+workspace = true
