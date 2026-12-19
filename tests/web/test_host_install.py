@@ -144,6 +144,8 @@ def test_the_page_posts_an_install_request_with_the_variant_slot():
     detail = (STATIC / "js" / "views" / "detail.js").read_text()
     assert "`+ Install on ${x.name}`" in detail
     assert "install(row.name, key, game.title, variant, changed);" in detail
+    # The chooser's row installs the build its Mods: choice names.
+    assert "machineRow(row, game, variant, changed)" in detail
 
 
 # --- the mock plays #118's host ------------------------------------------------------
@@ -163,6 +165,19 @@ def test_the_mock_runs_an_install_to_installed_and_the_host_then_has_it(mocked):
         ("ended", "installed on desk"),
     ]
     desk = next(x for x in as_admin(mocked, f"/stream/hosts?game={LACKS}")[1]["hosts"] if x["name"] == "desk")
+    assert desk["game"]["installed"] is True
+
+
+def test_an_installed_mod_is_that_build_on_the_host_and_not_the_plain_game(mocked):
+    body = {"host": "desk", "game": LACKS, "client": "browser", "install": True, "variant": "vodka"}
+    made = as_admin(mocked, "/stream/requests", "POST", body)[1]
+    for _ in range(4):
+        as_admin(mocked, f"/stream/requests/{made['id']}")
+    [desk] = [x for x in as_admin(mocked, f"/stream/hosts?game={LACKS}")[1]["hosts"] if x["name"] == "desk"]
+    assert (desk["game"]["installed"], desk["game"]["installed_variants"]) == (False, ["vodka"])
+    [desk] = [
+        x for x in as_admin(mocked, f"/stream/hosts?game={LACKS}&variant=vodka")[1]["hosts"] if x["name"] == "desk"
+    ]
     assert desk["game"]["installed"] is True
 
 

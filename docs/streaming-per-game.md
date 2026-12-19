@@ -359,6 +359,14 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   **not** `exec`: unlike a local game nothing on this machine has to become
   the game, and the picker has to come back. It suspends, runs `gotg stream
   play` as a child, and resumes on its exit with the result on the chip.
+- **A mod is its own build, in both choosers.** The picker's chooser asks
+  about the build its **Mods:** row names (`gotg stream hosts --game …
+  --variant <v>`), and installs first or streams that build. The website's
+  **Stream** offers the same choice: the plain game (*vanilla*), then each
+  variant `GET /ports/<platform>/<id>` lists. Each machine is **ready** or
+  **installs first** for that build, from `installed_variants`, and the play
+  page sends the variant in `POST /stream/requests`. A machine with only GTA
+  VI's `vodka` built is ready for vodka and installs first for the plain game.
 - **The Deck's controller while streaming.** Before Moonlight starts, the
   picker lets go of every pad: it stops its danstick (so no clones exist for
   Moonlight to see twice) and releases its hush grabs. Moonlight then reads

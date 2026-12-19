@@ -124,7 +124,7 @@ def v2(platforms=(), protocol=0, busy="", games=(), builds=False):
 # Every state the website's machine chooser shows, for admin and n64/usa.game_00.
 N64 = ("n64", "snes", "gb")
 V2 = {
-    "desk": v2(N64, 1, games=("n64/usa.game_00", "n64/usa.game_01")),
+    "desk": v2(N64, 1, games=("n64/usa.game_00", "n64/usa.game_00.emulate", "n64/usa.game_01")),
     "htpc": v2(),
     "attic": v2(N64, 1, games=("n64/usa.game_00",)),
     "den": v2(N64, 1, "locked", ("n64/usa.game_00",)),
@@ -312,8 +312,16 @@ class Handler(BaseHTTPRequestHandler):
             record = {**x, **{k: v for k, v in extra.items() if k != "games"}}
             if game is not None:
                 runnable = extra["protocol"] >= 1 and game.partition("/")[0] in extra["platforms"]
-                installed = game in self.state.installed.get(x["name"], ())
-                record["game"] = {"installed": installed, "runnable": runnable}
+                # The host's games are builds: <game> and <game>.<variant>.
+                ours = self.state.installed.get(x["name"], ())
+                have = sorted(g[len(game) + 1 :] for g in ours if g == game or g.startswith(f"{game}."))
+                variant = query.get("variant", [""])[-1]
+                record["game"] = {
+                    "installed": variant in have,
+                    "runnable": runnable,
+                    "variant": variant,
+                    "installed_variants": have,
+                }
             out.append(record)
         return self._json(200, {"version": 2, "heartbeat": 60, "hosts": out})
 
@@ -369,7 +377,8 @@ class Handler(BaseHTTPRequestHandler):
         if record["game"] == REFUSED and state == "ended":
             state, reason = "refused", REFUSAL
         if state == "ended":
-            self.state.installed.setdefault(record["host"], set()).add(record["game"])
+            build = record["game"] + (f".{record['variant']}" if record.get("variant") else "")
+            self.state.installed.setdefault(record["host"], set()).add(build)
         record.update(state=state, reason=reason.format(host=record["host"]), updated_at=int(time.time()))
 
     def _play(self, who, name, what, body):
