@@ -51,6 +51,23 @@ jobs:
             *) base="" ;;   # workflow_dispatch builds everything
           esac
           echo "base=$base" | tee -a "$GITHUB_OUTPUT"
+      # A PR builds only what differs from its base, so what is already broken
+      # on master never fails it; say so rather than let it merge unnoticed.
+      - name: Is master red?
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch master --event push \
+                    --status completed --limit 20 --json databaseId,conclusion,headSha \
+                    -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0]' || true)"
+          [[ "$(jq -r '.conclusion // empty' <<<"$last")" == failure ]] || exit 0
+          id="$(jq -r .databaseId <<<"$last")"
+          jobs="$(gh run view -R "$GITHUB_REPOSITORY" "$id" --json jobs \
+                    -q '[.jobs[] | select(.conclusion == "failure" and .name != "ci ok") | .name] | join(", ")' || true)"
+          msg="master is red at $(jq -r '.headSha[:7]' <<<"$last") ($jobs): this PR does not build what broke there. $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+          echo "::warning title=master is red::$msg"
+          echo "**master is red**: $msg" >>"$GITHUB_STEP_SUMMARY"
       - name: Evaluate, and compare with the base
         id: plan
         env:
@@ -98,9 +115,11 @@ jobs:
           use-flakehub: false
       - env:
           CHECK: ${{ matrix.check }}
+        shell: bash   # -o pipefail, so the tee keeps nix's failure
         run: |
           # shellcheck disable=SC2086 # NIX_FLAGS is a list
-          nix build ".#checks.x86_64-linux.$CHECK" $NIX_FLAGS
+          nix build ".#checks.x86_64-linux.$CHECK" $NIX_FLAGS 2>&1 | tee build.log ||
+            { .github/scripts/nix-verdict.sh build.log; exit 1; }
 
   # checks.environments builds all ~50 launchers; a change touches a few. A
   # manual run builds all.
@@ -125,11 +144,13 @@ jobs:
       - name: Build them
         env:
           ENVS: ${{ needs.plan.outputs.envs }}
+        shell: bash   # -o pipefail, so the tee keeps nix's failure
         run: |
           mapfile -t envs < <(jq -r '.[]' <<<"$ENVS")
           echo "${#envs[@]} environment(s):"; printf '  %s\n' "${envs[@]}"
           # shellcheck disable=SC2086
-          nix build --no-link $NIX_FLAGS "${envs[@]/#/.#packages.x86_64-linux.}"
+          nix build --no-link $NIX_FLAGS "${envs[@]/#/.#packages.x86_64-linux.}" 2>&1 | tee build.log ||
+            { .github/scripts/nix-verdict.sh build.log; exit 1; }
 
   picker-lint:
     name: ruff (picker + e2e)

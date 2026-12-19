@@ -47,15 +47,16 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "snowboardkids2recomp";
-  version = "2.0.0+alpha3";
+  version = "2.0.2";
 
   # A plain tarball, unlike DK64's zip-around-a-tarball, so the default
-  # unpackPhase handles it.
+  # unpackPhase handles it. Pin full releases only: upstream deleted the
+  # v2.0.0+alpha3 release (its tag stayed) and the fetch 404ed from then on.
   src = fetchurl {
     url =
       "https://github.com/cdlewis/snowboardkids2-recomp/releases/download/"
-      + "v${finalAttrs.version}/SnowboardKids2Recompiled-Linux-X64-Release.tar.gz";
-    hash = "sha256-0Y/WhX3rNJpIv41hArqIy72jA6eK0tvZN1QCnYNUWbo=";
+      + "v${finalAttrs.version}/SnowboardKids2Recompiled-Linux-X64.tar.gz";
+    hash = "sha256-vomnUcJuM/HUZ9AUu3hISEAllu9NIZ8mL3uVGPWzaQ4=";
   };
 
   # The tarball has no top-level directory — it unpacks the binary, assets/
