@@ -14,4 +14,5 @@ export function h(tag, props = {}, ...kids) {
 
 export const when = (epoch) => (epoch ? new Date(epoch * 1000).toLocaleString() : "never");
 export const iso = (s) => (s ? new Date(s).toLocaleString() : "");
-export const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`);
+export const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB`
+  : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MiB` : `${(n / 1073741824).toFixed(1)} GiB`);

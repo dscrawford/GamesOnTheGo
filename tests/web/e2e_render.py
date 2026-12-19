@@ -72,14 +72,14 @@ with sync_playwright() as p:
 
     page.goto(f"{base}/auth/login?as=admin&next=/ui/")
     expect(page.locator(".tile").first).to_be_visible()
-    expect(page.locator("#count")).to_have_text("63 games")
+    expect(page.locator("#count")).to_have_text("64 games")
     expect(page.locator(".tile")).to_have_count(48)  # one page
     expect(page.locator('nav a[data-nav="admin"]')).to_be_visible()
     expect(page.locator(".tile img").first).to_be_visible()  # art loaded
     page.screenshot(path=out / "1-browse.png")
 
     page.select_option("select[name=region]", "eur")  # eur + world
-    expect(page.locator("#count")).to_have_text("2 games")
+    expect(page.locator("#count")).to_have_text("3 games")
     page.select_option("select[name=region]", "")
     page.select_option("select[name=platform]", "snes")
     expect(page.locator("#count")).to_have_text("1 game")
@@ -91,8 +91,24 @@ with sync_playwright() as p:
     expect(page.locator("h1")).to_have_text("Tetris")
     page.screenshot(path=out / "2-detail.png")
 
+    # A game of many files: one Download for all of it, the files folded away.
+    page.goto(f"{base}/ui/#/game/xboxseries/world.grand_theft_auto_vi")
+    expect(page.locator("#download")).to_have_count(1)
+    expect(page.locator("#download")).to_contain_text("130 files as .zip")
+    expect(page.locator("details.files table")).not_to_be_visible()
+    page.locator("details.files summary").click()
+    expect(page.locator("details.files tr")).to_have_count(131)
+    expect(page.locator("details.files button")).to_have_count(0)
+    with page.expect_download() as zipped:
+        page.locator("#download").click()
+    assert zipped.value.url == f"{base}/games/xboxseries/world.grand_theft_auto_vi"
+    assert zipped.value.suggested_filename == "world.grand_theft_auto_vi.zip"
+    page.screenshot(path=out / "2a-many-files.png")
+
     page.goto(f"{base}/ui/#/game/n64/usa.game_00")
     expect(page.locator(".detail img")).to_be_visible()
+    # One file downloads as itself.
+    expect(page.locator("#download")).to_have_text("⬇ Download (8.0 MiB)")
     # The flake's builds of it: a Download for the pushed one, the push command for the other.
     expect(page.locator("tr.port")).to_have_count(2)
     expect(page.locator("tr[data-output='n64.usa.game_00'] a.button")).to_have_attribute(

@@ -145,13 +145,19 @@ export async function downloadToken() {
   return data.token;
 }
 
-/** The link for one member file of a game. */
-export async function fileUrl(platform, id, name) {
+/** A link under the byte host's /games, carrying a token when it is on another origin. */
+async function gamesUrl(segments) {
   const base = fileBases(await catalog())[0];
-  const url = `${base}/games/${[platform, id, ...name.split("/")].map(encodeURIComponent).join("/")}`;
+  const url = `${base}/games/${segments.map(encodeURIComponent).join("/")}`;
   if (base === location.origin + BASE) return url; // same origin: the cookie is enough
   return `${url}?token=${encodeURIComponent(await downloadToken())}`;
 }
+
+/** The link for one member file of a game. */
+export const fileUrl = (platform, id, name) => gamesUrl([platform, id, ...name.split("/")]);
+
+/** The link for a whole game as one zip of every member. */
+export const gameZipUrl = (platform, id) => gamesUrl([platform, id]);
 
 export const catalog = () => (catalogCache ??= call("/catalog").catch((e) => { catalogCache = undefined; throw e; }));
 

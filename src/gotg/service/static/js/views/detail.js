@@ -47,24 +47,29 @@ export async function detail(root, ctx) {
       h("div", { class: "menu" },
         play,
         stream,
+        game.files.length ? downloadButton(game, total) : null,
         h("a", { class: "row", href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
       machinesAt,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
       ports,
-      h("h2", {}, `Files (${bytes(total)})`),
-      h("table", { class: "files" }, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Size"), h("th", {}, "")),
-        game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes)),
-          h("td", {}, downloadButton(game, f))))))));
+      h("details", { class: "files" },
+        h("summary", {}, `Files (${game.files.length} · ${bytes(total)})`),
+        h("table", { class: "files" }, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Size")),
+          game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes)))))))));
 }
 
-/** A link to one file, resolved on click: the byte host's port moves when its
- * tunnel reconnects, and the token is minted only when someone wants it. */
-export function downloadButton(game, file) {
-  const button = h("button", { class: "download" }, "⬇ Download");
+/** The one download of a game: its file as it is, or every file as one zip.
+ * Resolved on click: the byte host's port moves when its tunnel reconnects,
+ * and the token is minted only when someone wants it. */
+export function downloadButton(game, total) {
+  const [only] = game.files.length === 1 ? game.files : [];
+  const button = h("button", { class: "row download", id: "download" },
+    `⬇ Download (${bytes(total)}${only ? "" : `, ${game.files.length} files as .zip`})`);
   button.onclick = async () => {
     button.disabled = true;
     try {
-      const a = h("a", { href: await api.fileUrl(game.platform, game.id, file.name), download: file.name.split("/").pop() });
+      const href = only ? await api.fileUrl(game.platform, game.id, only.name) : await api.gameZipUrl(game.platform, game.id);
+      const a = h("a", { href, download: only ? only.name.split("/").pop() : `${game.id}.zip` });
       document.body.append(a);
       a.click();
       a.remove();

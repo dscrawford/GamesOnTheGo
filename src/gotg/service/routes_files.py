@@ -1,4 +1,4 @@
-"""`/games` and `/files`: streaming a member file or a hand-placed key.
+"""`/games` and `/files`: streaming a member file, a whole game or a hand-placed key.
 
 These are the routes that move gigabytes. `range_window` is the whole range
 decision as a pure function (a 416, an ignored header, a 206 and a stale
@@ -14,6 +14,8 @@ import stat
 import sys
 import urllib.parse
 from pathlib import Path
+
+from . import gamezip
 
 # A single byte-range request: bytes=N- or bytes=N-M. Multi-range answers 200
 # with the whole file rather than a multipart body nothing here needs. The
@@ -106,8 +108,11 @@ class FileRoutes:
         if parts is None:
             return
         segments = [urllib.parse.unquote(s) for s in parts.path.strip("/").split("/") if s]
+        if len(segments) == 2:
+            self._game_zip(*segments)
+            return
         if len(segments) < 3:
-            self._problem(404, "a file lives at /games/<platform>/<id>/<name>")
+            self._problem(404, "a file lives at /games/<platform>/<id>/<name>, a whole game at /games/<platform>/<id>")
             return
         # A member name may nest — a WiiU dump is fetched as its tree.
         platform, game_id = segments[0], segments[1]
@@ -129,6 +134,60 @@ class FileRoutes:
             self._stream_fd(fd, name, member_etag(meta.get("sha256"), st.st_size, st.st_mtime))
         finally:
             os.close(fd)
+
+    def _game_zip(self, platform: str, game_id: str) -> None:
+        """`GET /games/<platform>/<id>`: every member as one stored zip, under
+        a folder named for the game. The length is exact, so a browser shows
+        progress; there is no Range, because a resume would need the CRC of
+        everything before it (`gamezip`)."""
+        opened = self.catalog.open_members(platform, game_id)
+        if not opened:
+            self._problem(404, f"no such game: {platform}/{game_id}")
+            return
+        fds = [fd for _, fd in opened if fd is not None]
+        try:
+            missing = [meta["name"] for meta, fd in opened if fd is None]
+            if missing:
+                for name in missing:
+                    print(f"catalog names a missing file: {platform}/{game_id}/{name}", file=sys.stderr)
+                self._problem(404, f"no such file: {platform}/{game_id}/{missing[0]}")
+                return
+            # Sizes from the open files, not the catalog's rows: the length promised is what gets read.
+            members = []
+            for meta, fd in opened:
+                st = os.fstat(fd)
+                members.append(gamezip.Member(f"{game_id}/{meta['name']}", st.st_size, st.st_mtime))
+            self._stream_zip(members, fds, f"{game_id}.zip")
+        finally:
+            for fd in fds:
+                os.close(fd)
+
+    def _stream_zip(self, members: list[gamezip.Member], fds: list[int], name: str) -> None:
+        streaming = self.command == "GET"
+        if streaming and not self.streams.acquire(blocking=False):
+            self.send_response(503)
+            self.send_header("Retry-After", "5")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(gamezip.layout(members)[1]))
+            self.send_header("Accept-Ranges", "none")
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(name)}")
+            self.end_headers()
+            if not streaming:
+                return
+            try:
+                for chunk in gamezip.stream(members, lambda i, at, n: os.pread(fds[i], n, at)):
+                    self.wfile.write(chunk)
+            except OSError:
+                # A client gone, or a file cut short under us: the promised length is broken either way.
+                self.close_connection = True
+        finally:
+            if streaming:
+                self.streams.release()
 
     def _files(self, rest: str) -> None:
         """`GET /files/<platform>/<name>` — keys and firmware, hand-placed.

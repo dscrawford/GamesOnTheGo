@@ -24,6 +24,8 @@ pkgs.runCommand "check-python-tests" {
   # pygame on purpose, so it runs in this venv like anything else.
   # Its drawing does not, and is not tested here.
   cp -r ${../../src/ui} src/ui
+  # tests/web drives the stream bridge against the service.
+  mkdir -p src/bridge && cp ${../../src/bridge/gotg_stream_bridge.py} src/bridge/gotg_stream_bridge.py
   # The theme and settings the picker reads.
   cp -r ${../../config} config
   cp ${../../src/client/lib/common.sh} src/client/lib/common.sh
@@ -37,6 +39,6 @@ pkgs.runCommand "check-python-tests" {
   chmod -R u+w tests src config nix
   # And how the controller suite is split across the cluster's nodes: pure,
   # beside a suite that otherwise needs real devices.
-  python -m pytest tests/service tests/indexer tests/ui tests/e2e/test_shards.py -q
+  python -m pytest tests/service tests/indexer tests/ui tests/web tests/e2e/test_shards.py -q
   touch $out
 ''

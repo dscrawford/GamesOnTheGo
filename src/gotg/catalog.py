@@ -491,13 +491,41 @@ class CatalogStore:
             ).fetchone()
         if row is None or not self._contained(row["path"]):
             return None
-        meta = self._file_view(row, full=False)
+        return self._file_view(row, full=False), self._open_row(row["path"])
+
+    def open_members(self, platform: str, game_id: str) -> list[tuple[dict, int | None]] | None:
+        """Every member of a game in name order, each as `open_member` gives
+        it, fd None for one whose bytes are gone; None for no such game. The
+        caller owns the fds."""
+        if not (PLATFORM_RE.match(platform) and ID_RE.match(game_id)):
+            return None
+        with self._read() as conn:
+            conn.execute("BEGIN")
+            try:
+                entry = conn.execute(
+                    "SELECT 1 FROM entry WHERE platform = ? AND id = ?", (platform, game_id)
+                ).fetchone()
+                rows = conn.execute(
+                    "SELECT name, path, size_bytes, mtime, sha256 FROM entry_file"
+                    " WHERE platform = ? AND id = ? ORDER BY name",
+                    (platform, game_id),
+                ).fetchall()
+            finally:
+                conn.execute("COMMIT")
+        if entry is None:
+            return None
+        return [
+            (self._file_view(row, full=False), self._open_row(row["path"]) if self._contained(row["path"]) else None)
+            for row in rows
+        ]
+
+    def _open_row(self, path: str) -> int | None:
         try:
-            fd = os.open(row["path"], os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
         except OSError:
-            return meta, None
+            return None
         real = Path(os.path.realpath(f"/proc/self/fd/{fd}"))
         if not any(real.is_relative_to(root) for root in self.roots):
             os.close(fd)
-            return meta, None
-        return meta, fd
+            return None
+        return fd

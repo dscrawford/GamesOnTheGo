@@ -177,7 +177,7 @@ def test_head_answers_headers_without_a_body(service):
         "/games/n64/usa.zelda/missing.z64",
         "/games/n64/usa.ghost/usa.zelda.z64",
         "/games/gb/usa.zelda/usa.zelda.z64",
-        "/games/n64/usa.zelda",
+        "/games/n64/usa.ghost",
         "/games/n64/usa.zelda/usa.zelda.z64/extra",
     ],
 )
