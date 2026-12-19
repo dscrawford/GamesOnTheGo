@@ -29,6 +29,7 @@ back to exactly what it did before, and says so in the trace.
 from __future__ import annotations
 
 import os
+import pathlib
 import sys
 import time
 
@@ -40,6 +41,7 @@ from .opening import first_that_opens
 from .pace import Pace, wait
 
 TITLE = "GamesOnTheGo"
+LOGO = pathlib.Path(__file__).resolve().parents[1] / "assets" / "logo.svg"
 
 _alpha: pygame.Surface | None = None
 
@@ -62,6 +64,14 @@ def image(path) -> pygame.Surface:
     """An image from disk, ready to blit. Safe off the main thread: nothing
     here touches the window."""
     return pygame.image.load(str(path)).convert(alpha_format())
+
+
+def logo(side: int) -> pygame.Surface | None:
+    """GOTG's mark, `side` pixels square, or None when this pygame or SDL_image cannot read SVG."""
+    try:
+        return pygame.image.load_sized_svg(str(LOGO), (side, side)).convert(alpha_format())
+    except (pygame.error, OSError, AttributeError):
+        return None
 
 
 class Display:
@@ -208,6 +218,8 @@ def _renderer(size, fullscreen: bool, vsync: bool) -> Display | None:
     options = glx.renderer_options(driver, glx.has_glx() if driver == "x11" else None)
     try:
         window = pygame.Window(TITLE, size, fullscreen_desktop=fullscreen)
+        if (icon := logo(64)) is not None:
+            window.set_icon(icon)
         try:
             renderer = Renderer(window, vsync=vsync, **options)
         except (pygame.error, SDLError) as error:
@@ -246,6 +258,8 @@ def _renderer(size, fullscreen: bool, vsync: bool) -> Display | None:
 def _window(size, fullscreen: bool, vsync: bool) -> Display:
     """The way it was: pygame's own window, `SCALED` when full screen."""
     pygame.display.set_caption(TITLE)
+    if (icon := logo(64)) is not None:
+        pygame.display.set_icon(icon)
     flags = (pygame.FULLSCREEN | pygame.SCALED) if fullscreen else 0
     surface = None
     if vsync:
