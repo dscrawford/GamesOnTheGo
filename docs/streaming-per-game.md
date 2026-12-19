@@ -269,8 +269,12 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   `gotg stream pair <pin>` on Sunshine (built), Wolf's
   `/api/v1/pair/client` on the pod (built as `gotg-stream-host pair`). That
   is also the plan's "pairing through GOTG" for the cluster; PINs never pass
-  through a log line. Whether nixpkgs' `moonlight-qt` takes `pair --pin`
-  non-interactively is checked in **E5**.
+  through a log line. nixpkgs' `moonlight-qt` takes `pair --pin` without
+  typing (E5's generic run), but it does not exit when pairing is done: it
+  shows "Pairing completed successfully" until OK is pressed. So the client
+  waits for the host to report the pairing done, then closes that Moonlight
+  itself, and never starts a second pair within a minute of an unfinished
+  one (Sunshine answers 409).
 - **The picker: one Stream, then the machine.** The game menu (`menu.py`)
   gains one row under **Play Game**, **Stream**, not one row per host. It
   opens a chooser: one call to `GET /stream/hosts?game=<platform>/<id>` (§3),
@@ -411,8 +415,9 @@ the home on the PVC, and so does "GOTG", the picker app, beside it (§8).
 Each answers one "not sure"; a follow-up card waits on the ones it names.
 
 The runs are in `docs/stream-experiments.md`: scripts, pass/fail and each
-verdict table. E1-E3 ran on the desktop on 2026-12-18; E4 and E5 are not run
-yet.
+verdict table. E1-E3 ran on the desktop on 2026-12-18. E4 and E5 have not
+been run on the Deck. The parts that need no Deck were run in a sandbox on
+2026-12-19 ("generic run" in each section).
 
 - **E1. Sunshine captures a sway headless output with NVENC.** **PASS.**
   The output was `HEADLESS-1` (not `HEADLESS-2` as read from sway's source),
@@ -444,11 +449,18 @@ yet.
   playing, the default sink never changes.
 - **E4. KDE virtual output.** On the Deck's desktop mode (Plasma): can
   Sunshine's portal capture be given a KWin virtual output rather than a
-  monitor? If not, KDE stays a non-host.
+  monitor? If not, KDE stays a non-host. Generic run: krfb asks KWin for
+  the output only after a VNC login (the script now logs in from the
+  desktop); KWin without a GPU refused it (`Unsupported compositing type`),
+  which needs the Deck's OpenGL compositing to settle.
 - **E5. nixpkgs' moonlight-qt on the Deck.** Built through the library, in
   Game Mode: `moonlight pair <host> --pin 1234` without a prompt, `moonlight
   stream … --quit-after` fullscreen, HEVC decoded by VAAPI at 60 fps (its
-  stats overlay says the decoder), the pad through Steam Input.
+  stats overlay says the decoder), the pad through Steam Input. Generic
+  run: `pair --pin` takes no typing but leaves Moonlight open on "Pairing
+  completed successfully" until OK; closing the stream window with
+  `--quit-after` ended the host's app; the pinned mesa ships radeonsi's VAAPI
+  driver. HEVC on VAAPI, sound and the pad still need the Deck.
 - **E6. node3's GPU for a game:** `docs/stream-gpu.md`, "What it needs", 1-5.
 
 ## Follow-up cards, in the order they can land
@@ -488,7 +500,8 @@ uses it, or it ships behind the step before.
    Deck's own Moonlight, `gotg qa <id>` in the session.
 4. **Client: Moonlight from the library and `gotg stream play`.** Needs 1
    (E5) and 2. `stream-client` output, `gotg stream client`, `play` (saves
-   push/pull around it), pairing through the inbox, exit statuses. Tests:
+   push/pull around it), pairing through the inbox (closing Moonlight once
+   the host has paired it, since it waits on an OK), exit statuses. Tests:
    bats with a stub moonlight; owner: on the Deck.
 5. **Picker: "Stream", then a machine.** Needs 3 and 4. `menu.py`'s one
    **Stream** row and its machine chooser (§4): every one of the user's
