@@ -42,6 +42,9 @@
  *    reaches that host's bridge, and whether the bridge can start one game ("GOTG game").
  *    /stream/play/<name>?game=<platform>/<id> plays that game from it (POST /stream/requests, §2).
  *  GET /machines -> {version:1, now, machines:[{name, owner, rev, current, busy, ...}]} (docs/machine-updates.md).
+ *  POST /stream/requests {host, game, variant?, client, install: true} -> the request record {id, state, reason, ...}:
+ *    asks one of the caller's hosts to install a game (#118). GET /stream/requests/<id> reads how it goes:
+ *    pending, claimed (reason = progress), then ended ("installed on <host>") or refused (reason = why).
  *
  *  Admin (existing): GET /admin/info {public_url}; GET /admin/invites
  *    {invites:[{name,user,created_at,expires_at}]}; POST /admin/invites
@@ -223,6 +226,12 @@ export const streamHostsFor = (game) => call("/stream/hosts", { query: { game } 
 export const streamReach = (name) => call(`/stream/play/${encodeURIComponent(name)}/reach`);
 /** The caller's machines and the GOTG each runs; [] when the service keeps none. */
 export const machines = () => call("/machines").then((r) => r.machines).catch(() => []);
+/** Asks one of the caller's hosts to install a game; resolves the request's record. `variant` "" is the default build. */
+export const requestInstall = (host, game, variant = "") => call("/stream/requests", {
+  method: "POST", body: { host, game, client: "browser", install: true, ...(variant ? { variant } : {}) },
+});
+/** One stream request of the caller's, as it stands. */
+export const streamRequest = (id) => call(`/stream/requests/${encodeURIComponent(id)}`);
 
 export const admin = {
   tokens: () => call("/admin/tokens").then((r) => r.tokens),

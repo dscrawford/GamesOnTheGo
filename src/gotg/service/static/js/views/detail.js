@@ -1,7 +1,12 @@
 import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf } from "../model.js";
+import { going, targets } from "../install.js";
 import { choices } from "../stream.js";
+import { install, progress, runFor } from "./installing.js";
+
+/** The build an install asks for; "" is the game's default. The mod chooser (card 2ac9aa97) will set it. */
+const variantOf = () => "";
 
 export async function detail(root, ctx) {
   const [platform, id] = ctx.segs;
@@ -30,8 +35,16 @@ export async function detail(root, ctx) {
   // The button is a row of the menu; the machines open under the menu, not inside it.
   const stream = h("div");
   const machinesAt = h("div", { class: "stream" });
+  const installs = h("div", { class: "installs" });
+  // An install that ended changes what its host has: both lists read the hosts again.
+  const changed = () => {
+    installRows(game, installs, changed);
+    machinesAt.querySelector(".chooser")?.refresh();
+  };
   api.streamHosts().then((data) => {
-    if (data) stream.replaceChildren(streamButton(game, machinesAt));
+    if (!data) return;
+    stream.replaceChildren(streamButton(game, machinesAt, changed));
+    installRows(game, installs, changed);
   }).catch(() => { /* the page still works without it */ });
   // The flake's native ports and variants of this game, filled in when the service answers.
   const ports = h("div", { class: "ports" });
@@ -47,6 +60,7 @@ export async function detail(root, ctx) {
       h("div", { class: "menu" },
         play,
         stream,
+        installs,
         game.files.length ? downloadButton(game, total) : null,
         h("a", { class: "row", href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
       machinesAt,
@@ -83,18 +97,44 @@ export function downloadButton(game, total) {
   return button;
 }
 
-function streamButton(game, where) {
+function streamButton(game, where, changed) {
   const button = h("button", { class: "primary", id: "stream" }, "⇶ Stream");
   button.onclick = () => {
     button.disabled = true;
-    chooser(game, where).finally(() => { button.disabled = false; });
+    chooser(game, where, changed).finally(() => { button.disabled = false; });
   };
   return button;
 }
 
+/** "Install on <host>" for each of the person's machines that runs this game but lacks it, and the
+ * progress of any install asked for here; read again whenever one ends. */
+async function installRows(game, where, changed) {
+  const key = `${game.platform}/${game.id}`;
+  const variant = variantOf(game);
+  let hosts;
+  try {
+    hosts = await api.streamHostsFor(key);
+  } catch {
+    return; // the page still works without it
+  }
+  const lacking = new Set(targets(hosts).map((x) => x.name));
+  const rows = hosts.filter((x) => !x.shared && (lacking.has(x.name) || runFor(x.name, key, variant))).map((x) => {
+    const run = runFor(x.name, key, variant);
+    const button = h("button", { class: "install-on" }, `+ Install on ${x.name}`);
+    button.disabled = Boolean(run && going(run.state, Date.now()));
+    button.onclick = () => {
+      button.disabled = true;
+      install(x.name, key, game.title, variant, changed);
+      changed();
+    };
+    return h("div", { "data-host": x.name }, lacking.has(x.name) ? button : null, run ? progress(run) : null);
+  });
+  where.replaceChildren(...rows);
+}
+
 /** The person's machines that could stream this game, each with what it can do today.
  * Shown even when only one can: choosing the machine is the person's step. */
-async function chooser(game, where) {
+async function chooser(game, where, changed) {
   const key = `${game.platform}/${game.id}`;
   where.querySelector(".chooser")?.remove();
   const list = h("ul", { class: "machines" }, h("li", { class: "dim" }, "Asking your machines…"));
@@ -115,8 +155,12 @@ async function chooser(game, where) {
   const reaches = new Map();
   const draw = () => {
     const rows = choices(hosts, reaches, machines, key);
-    list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, key)) : [h("li", { class: "dim", id: "no-machines" },
+    list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, game, changed)) : [h("li", { class: "dim", id: "no-machines" },
       "None of your machines is streaming. On one, run ", h("code", {}, "gotg stream host"), ".")]));
+  };
+  panel.refresh = async () => {
+    hosts = await api.streamHostsFor(key).catch(() => hosts);
+    if (panel.isConnected) draw();
   };
   draw();
   await Promise.all(hosts.filter((x) => !x.shared).map((x) => api.streamReach(x.name)
@@ -124,15 +168,30 @@ async function chooser(game, where) {
     .then((said) => { reaches.set(x.name, said); draw(); })));
 }
 
-function machineRow(row, key) {
+function machineRow(row, game, changed) {
+  const key = `${game.platform}/${game.id}`;
+  const variant = variantOf(game);
   const chip = h("span", { class: `chip ${row.state}` }, row.label);
-  const name = row.can
-    ? h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds) }, row.name)
-    : h("button", { class: "machine", disabled: true, title: row.reason }, row.name);
+  const run = runFor(row.name, key, variant);
+  let name;
+  if (row.install) {
+    name = h("button", { class: "primary machine", title: row.reason }, row.name);
+    name.disabled = Boolean(run && going(run.state, Date.now()));
+    name.onclick = () => {
+      name.disabled = true;
+      install(row.name, key, game.title, variant, changed);
+      changed();
+    };
+  } else if (row.can) {
+    name = h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds) }, row.name);
+  } else {
+    name = h("button", { class: "machine", disabled: true, title: row.reason }, row.name);
+  }
   return h("li", { "data-host": row.name, "data-state": row.state, class: row.can ? "" : "off" },
     name, " ", chip,
     row.reason ? h("div", { class: "dim reason" }, row.reason) : null,
-    row.picker ? h("div", { class: "reason" }, h("a", { href: api.streamPlayUrl(row.name) }, `Stream ${row.name}'s GOTG picker instead`)) : null);
+    row.picker ? h("div", { class: "reason" }, h("a", { href: api.streamPlayUrl(row.name) }, `Stream ${row.name}'s GOTG picker instead`)) : null,
+    run ? progress(run) : null);
 }
 
 const mib = (n) => `${Math.max(1, Math.round(n / 1048576))} MiB`;
