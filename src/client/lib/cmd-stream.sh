@@ -1069,9 +1069,9 @@ stream_end() {
 
 # Sunshine's Quit SIGTERMs only the picker's group; a game leads its own and its
 # kill switch leaves on SIGTERM, so a slow or deaf game outlived its session.
-# The saves and log watchers are left to finish.
+# The saves and log watchers are left to finish. [id]: only that session's.
 stream_end_leftovers() {
-  local live p id argv pid tenths=$((${GOTG_STREAM_LEFTOVER_WAIT:-10} * 10)) pids=() left=()
+  local only="${1:-}" live p id argv pid tenths=$((${GOTG_STREAM_LEFTOVER_WAIT:-10} * 10)) pids=() left=()
   live="$(stream_live_sessions | jq -r .id 2>/dev/null || true)"
   for p in "${GOTG_PROC:-/proc}"/[0-9]*; do
     pid="${p##*/}"
@@ -1080,7 +1080,7 @@ stream_end_leftovers() {
     [[ -O "$p" ]] || continue
     kill -0 "$pid" 2>/dev/null || continue
     id="$(tr '\0' '\n' 2>/dev/null <"$p/environ" | sed -n 's/^GOTG_STREAM_SESSION=//p' | first_line)" || continue
-    [[ -n "$id" ]] || continue
+    [[ -n "$id" && (-z "$only" || "$id" == "$only") ]] || continue
     ! grep -qxF "$id" <<<"$live" || continue
     argv="$(tr '\0' ' ' 2>/dev/null <"$p/cmdline")" || continue
     [[ "$argv" != *" saves watch "* && "$argv" != *" saves push "* && "$argv" != *" logs watch "* ]] || continue

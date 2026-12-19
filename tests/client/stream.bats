@@ -382,7 +382,9 @@ stop_watcher() {
   sunshine_says "192.168.0.50: Ping Timeout"
   wait_for 3 grep -q '"end_at": "[0-9]' "$GOTG_STATE_DIR/stream-clients.json"
   gotg stream status
-  [[ "$output" == *"app        s1, the picker, playing a game, no client for "*"s; ends in "*"s"* ]]
+  # A slow runner can reach status after the 2 s are up.
+  [[ "$output" == *"app        s1, the picker, playing a game, no client for "*"s; ends in "*"s"* ||
+    "$output" == *"app        s1, the picker, playing a game, no client for "*"s; ending"* ]]
   wait_for 10 gone "$SESSION_PID"
   [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
   stop_watcher
@@ -1638,7 +1640,7 @@ mm_on_desk() {
   kill -TERM "$game_pid"
   wait_for 15 gone "$game_pid"
   ((SECONDS < 8))
-  grep -q "still running after 1s; stopping gamescope" "$TEST_TMP/game.err"
+  grep -q "still running after 1s: .*; stopping gamescope" "$TEST_TMP/game.err"
   grep -q "g$id: saves " "$TEST_TMP/game.err"
   [[ "$(request_record "$id" | jq -r .reason)" == "the stream was closed; saves "* ]]
 }
@@ -1763,7 +1765,7 @@ fake_killswitch() {
   wait_for 15 gone "$game_pid"
   [ -e "$FLUSHED" ]
   grep -q "g$id: the kill switch's command line names no game: .*gotg-killswitch --hold-ms 300" "$TEST_TMP/game.err"
-  grep -q "g$id: asked the game to quit: [0-9]*:python3" "$TEST_TMP/game.err"
+  grep -q "g$id: asked the game to quit: [0-9]* python3" "$TEST_TMP/game.err"
   grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "stopping gamescope" "$TEST_TMP/game.err"
   kill "$KS_FAKE" 2>/dev/null || true
@@ -1805,32 +1807,37 @@ fake_killswitch() {
   watched="$(cat "$TEST_TMP/game.pid")"
   GOTG_STREAM_SESSION="g$id" bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$watched" &
   local ks=$!
-  sleep 0.5
-  SECONDS=0
+  wait_for 10 grep -q gotg-killswitch "/proc/$ks/cmdline"
   kill -TERM "$game_pid"
-  wait_for 15 gone "$game_pid"
-  ((SECONDS < 7))
+  wait_for 30 gone "$game_pid"
   [ -e "$FLUSHED" ]
   grep -q "asked the kill switch (pid $ks) to exit the game (pid $watched)" "$TEST_TMP/game.err"
-  grep -q "asked the game to quit: [0-9]*:python3" "$TEST_TMP/game.err"
+  grep -q "asked the game to quit: [0-9]* python3" "$TEST_TMP/game.err"
   grep -q "the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "still running after" "$TEST_TMP/game.err"
   kill "$ks" 2>/dev/null || true
 }
 
-# A launch as on the desktop, closed: the wrapper the kill switch watches and a
-# helper (named xdg-screensaver) are deaf to SIGTERM; the emulator is not, and
-# the kill switch's Exit stops it itself. <session dir or "">: where gotg-play
-# wrote game.pid, as the kill switch's environment says.
+# A launch shaped as on the desktop, closed. The wrapper the kill switch
+# watches is deaf to SIGTERM; under it the environment's launcher script
+# (game.pid) runs the emulator beside a tee; the emulator quits when asked but
+# has a child of its own (xdg-screensaver), deaf too, as ares had.
+# <session dir or "">: where gotg-play wrote game.pid, per the kill switch's environment.
 deaf_launch_closed() {
-  local session="$1"
+  local session="$1" h="$TEST_TMP/helpers"
   gotg stream request desk "$GAME"
   CLOSED_ID="$output"
-  export GOTG_PROC=/proc GOTG_STREAM_GAME_GRACE=8 SESSION="$TEST_TMP/play-session"
-  mkdir -p "$SESSION" "$TEST_TMP/helpers"
-  ln -sf "$(command -v bash)" "$TEST_TMP/helpers/xdg-screensaver"
+  export GOTG_PROC=/proc GOTG_STREAM_GAME_GRACE=8 SESSION="$TEST_TMP/play-session" HELPERS="$h"
+  mkdir -p "$SESSION" "$h"
+  ln -sf "$(command -v bash)" "$h/xdg-screensaver"
+  printf '%s\n' "#!$(command -v bash)" \
+    'trap "" TERM' \
+    'python3 -c "import os, signal, subprocess, time; signal.signal(signal.SIGTERM, signal.SIG_DFL); subprocess.Popen([os.environ[\"HELPERS\"] + \"/xdg-screensaver\", \"-c\", \"trap \\\"\\\" TERM; while :; do sleep 0.1; done\"]); open(os.environ[\"SESSION\"] + \"/emu.ready\", \"w\").write(str(os.getpid())); time.sleep(300)" &' \
+    'sleep 300 | tee /dev/null &' \
+    'wait' >"$h/ares-launcher"
+  chmod +x "$h/ares-launcher"
   make_stub "$BACKEND/bin/gamescope" \
-    'bash -c '"'"'trap "" TERM; python3 -c "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_DFL); time.sleep(300)" & echo $! >"$SESSION/game.pid"; "'"$TEST_TMP"'/helpers/xdg-screensaver" -c "trap \"\" TERM; while :; do sleep 0.1; done" & wait'"'"' &' \
+    'bash -c '"'"'trap "" TERM; "$HELPERS/ares-launcher" & echo $! >"$SESSION/game.pid"; wait'"'"' &' \
     'echo $! >"'"$TEST_TMP"'/wrapper.pid"' \
     'wait'
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
@@ -1838,14 +1845,17 @@ deaf_launch_closed() {
   wait_for 10 request_is "$CLOSED_ID" playing
   wait_for 5 test -s "$SESSION/game.pid"
   wait_for 5 test -s "$TEST_TMP/wrapper.pid"
-  local wrapper emu
-  wrapper="$(cat "$TEST_TMP/wrapper.pid")" emu="$(cat "$SESSION/game.pid")"
+  # Every step is waited for, not slept on: a slow runner closed before the
+  # emulator or the kill switch was there.
+  wait_for 20 test -s "$SESSION/emu.ready"
+  local wrapper
+  wrapper="$(cat "$TEST_TMP/wrapper.pid")"
   GOTG_STREAM_SESSION="g$CLOSED_ID" GOTG_SESSION_DIR="$session" \
-    bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"kill $2; exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1" "$2"' _ "$wrapper" "$emu" &
+    bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$wrapper" &
   local ks=$!
-  sleep 0.5
+  wait_for 10 grep -q gotg-killswitch "/proc/$ks/cmdline"
   kill -TERM "$game_pid"
-  wait_for 20 gone "$game_pid"
+  wait_for 30 gone "$game_pid"
   kill "$ks" 2>/dev/null || true
 }
 
@@ -1855,7 +1865,12 @@ deaf_launch_closed() {
   # whole grace on danstick, the gotg shells, tee and xdg-screensaver.
   deaf_launch_closed "$TEST_TMP/play-session"
   local id="$CLOSED_ID"
-  grep -q "g$id: waiting on the game's own pid" "$TEST_TMP/game.err"
+  grep -q "g$id: the kill switch's game.pid is [0-9]* ares-launcher" "$TEST_TMP/game.err"
+  # The emulator alone: not its launcher script, its tee or its xdg-screensaver.
+  local asked
+  asked="$(grep "g$id: asked the game to quit: " "$TEST_TMP/game.err")"
+  [[ "$asked" == *"quit: $(cat "$TEST_TMP/play-session/emu.ready") "* ]]
+  ! grep -qE '; [0-9]+ ' <<<"$asked"
   # Timing is the load's; that the grace was not waited out is the log's.
   grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "still running after" "$TEST_TMP/game.err"
