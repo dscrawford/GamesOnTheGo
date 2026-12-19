@@ -917,7 +917,7 @@ stream_unlist() {
 # Sunshine keeps the app for a resume and tells it nothing; only its log says
 # a client went (docs/stream-personal-host.md, "Closing Moonlight").
 stream_watch() {
-  local sunshine="$1" line clients=0 since="" deadline="" after now rc
+  local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0
   stream_clients_record 0 "" ""
   while kill -0 "$sunshine" 2>/dev/null; do
     rc=0
@@ -942,6 +942,10 @@ stream_watch() {
             [[ "$after" == never ]] || ((after <= STREAM_GAME_END_AFTER)) ||
               [[ -z "$(stream_live_sessions | jq -r '.game // empty' 2>/dev/null)" ]] ||
               after=$STREAM_GAME_END_AFTER
+            # Nor a picker with no game in it: a resume would get a fresh one, and while
+            # it runs Sunshine refuses the owner's next launch ("already running").
+            idle=0
+            ! stream_idle_picker || { after=0 idle=1; }
             [[ "$after" == never ]] || deadline=$((since + after))
             stream_clients_record 0 "$since" "$deadline"
           fi
@@ -956,7 +960,11 @@ stream_watch() {
       stream_clients_record 0 "$since" "$deadline"
       deadline=""
       if [[ -n "$(stream_live_sessions)" ]]; then
-        log "nobody has watched for $after s: ending the session"
+        if ((idle)); then
+          log "the client left: ending the session"
+        else
+          log "nobody has watched for $after s: ending the session"
+        fi
         stream_end_session || warn "could not end the session; see: gotg stream status"
       fi
     fi
@@ -977,6 +985,15 @@ stream_clients_record() {
 }
 
 stream_live_sessions() { "$(stream_session)" --list 2>/dev/null || true; }
+
+# The live session is the "GOTG" picker, playing nothing.
+stream_idle_picker() {
+  local sessions id
+  sessions="$(stream_live_sessions)"
+  [[ -n "$sessions" && -z "$(jq -r '.game // empty' <<<"$sessions" 2>/dev/null)" ]] || return 1
+  id="$(jq -r .id <<<"$sessions" | first_line)"
+  [[ -z "$(stream_session_killswitch "$id")" ]]
+}
 
 # The kill switch watching a session's game: it stops the game the way the
 # menu's Exit does. The one beside the picker (--overlay-only) is not a game's.
@@ -1107,6 +1124,8 @@ stream_undo() {
   stream_end_leftovers
   "$(stream_session)" --sweep || true
   stream_headless_disable
+  # Free now, not at the next beat: the owner's chooser said "busy" for a minute.
+  (stream_use_owner && stream_post_once >/dev/null 2>&1 &)
 }
 
 # One line for `status`: the running session, and whether anybody watches it.
