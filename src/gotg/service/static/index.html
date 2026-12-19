@@ -4,19 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GamesOnTheGo</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <a class="brand" href="#/">GamesOnTheGo</a>
-  <nav>
-    <a href="#/" data-nav="browse">Games</a>
-    <a href="#/saves" data-nav="saves">Saves</a>
-    <a href="#/stream" data-nav="stream">Stream</a>
-    <a href="#/admin" data-nav="admin" hidden>Admin</a>
-  </nav>
-  <span id="pad-chip" class="chip" hidden>Controller</span>
-  <span id="who"></span>
+  <div class="left">
+    <a class="brand" href="#/" aria-label="GamesOnTheGo"><img src="logo.svg" alt=""></a>
+    <nav>
+      <a href="#/" data-nav="browse">Games</a>
+      <a href="#/saves" data-nav="saves">Saves</a>
+      <a href="#/stream" data-nav="stream">Stream</a>
+      <a href="#/admin" data-nav="admin" hidden>Admin</a>
+    </nav>
+  </div>
+  <div id="focus-title" aria-hidden="true"></div>
+  <div class="right">
+    <span id="pad-chip" class="chip" hidden>Controller</span>
+    <span id="who" class="chip"></span>
+  </div>
 </header>
 <main id="view" aria-live="polite"></main>
 <script type="module" src="js/main.js"></script>

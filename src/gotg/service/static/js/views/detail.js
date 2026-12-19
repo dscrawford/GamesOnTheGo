@@ -27,9 +27,11 @@ export async function detail(root, ctx) {
     }
   }).catch(() => { /* the page still works without a play button */ });
   // Stream: shown to anyone the service lets stream; the machines are asked when it is chosen.
-  const stream = h("div", { class: "stream" });
+  // The button is a row of the menu; the machines open under the menu, not inside it.
+  const stream = h("div");
+  const machinesAt = h("div", { class: "stream" });
   api.streamHosts().then((data) => {
-    if (data) stream.replaceChildren(streamButton(game, stream));
+    if (data) stream.replaceChildren(streamButton(game, machinesAt));
   }).catch(() => { /* the page still works without it */ });
   // The flake's native ports and variants of this game, filled in when the service answers.
   const ports = h("div", { class: "ports" });
@@ -38,14 +40,17 @@ export async function detail(root, ctx) {
   }).catch(() => { /* the page still works without it */ });
   root.replaceChildren(
     h("p", {}, h("a", { href: "#/" }, "← All games")),
-    h("div", { class: "detail" }, art, h("div", {},
+    h("div", { class: "detail" }, art, h("div", { class: "info" },
       h("h1", {}, game.title),
       h("p", { class: "dim" }, `${game.platform} · ${regionOf(game)} · ${game.handler}`),
-      play,
-      stream,
+      // The picker's per-game menu: one row per thing to do with this game.
+      h("div", { class: "menu" },
+        play,
+        stream,
+        h("a", { class: "row", href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
+      machinesAt,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
       ports,
-      h("p", {}, h("a", { href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
       h("h2", {}, `Files (${bytes(total)})`),
       h("table", { class: "files" }, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Size"), h("th", {}, "")),
         game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes)),

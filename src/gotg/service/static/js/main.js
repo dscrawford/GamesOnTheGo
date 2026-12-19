@@ -35,7 +35,7 @@ function notSignedIn() {
 function back() {
   const chooser = document.getElementById("chooser");
   if (chooser) {
-    chooser.closest(".stream")?.querySelector("#stream")?.focus();
+    document.getElementById("stream")?.focus();
     chooser.remove();
   } else if (parse(location.hash).segs.length) {
     history.length > 1 ? history.back() : (location.hash = "#/");
@@ -59,10 +59,20 @@ const pad = padNav({
   change: (on) => { document.getElementById("pad-chip").hidden = !on; },
 });
 
+// The picker's top strip: the full title of the game under the cursor, a pointer's or a pad's.
+const strip = document.getElementById("focus-title");
+const name = (e) => {
+  const at = e.target.closest?.(".tile");
+  if (at) strip.textContent = at.dataset.title;
+};
+view.addEventListener("focusin", name);
+view.addEventListener("mouseover", name);
+
 async function render() {
   const { segs, q } = parse(location.hash);
   const name = segs[0] ?? "";
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === (name === "game" ? "" : name) || (name === "" && a.dataset.nav === "browse")));
+  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === (name === "game" || name === "" ? "browse" : name)));
+  strip.textContent = "";
   view.replaceChildren(h("p", { class: "dim" }, "Loading…"));
   try {
     await (routes[name] ?? browse)(view, { ...ctx, segs: segs.slice(1), q });

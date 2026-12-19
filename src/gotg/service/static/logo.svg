@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- GOTG's mark: a stick figure running with a handheld held out in front of it,
+     drawn for GOTG, CC0. The handheld is unbranded, the same shape as icons/steamdeck.svg. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <g fill="none" stroke="#e8eaf0" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <path id="speed" stroke-width="10" opacity="0.55" d="M 14 96 L 58 96 M 6 128 L 62 128 M 18 160 L 56 160" />
+    <path id="back-leg" d="M 112 150 L 92 192 L 52 204" />
+    <path id="front-leg" d="M 112 150 L 156 170 L 148 222" />
+    <path id="torso" d="M 112 150 L 134 82" />
+    <path id="back-arm" d="M 132 90 L 150 124 L 176 112" />
+    <path id="front-arm" d="M 132 90 L 166 104 L 196 100" />
+  </g>
+  <circle id="head" cx="150" cy="48" r="22" fill="#e8eaf0" />
+  <g id="handheld" transform="rotate(-12 204 104)">
+    <path id="shell" fill="#6aa8ff" stroke="#1b1c20" stroke-width="4"
+          d="M 168 86 L 240 86 C 250 86 254 94 254 104 C 254 116 250 126 240 126
+             L 168 126 C 158 126 154 116 154 104 C 154 94 158 86 168 86 Z" />
+    <rect id="screen" x="180" y="92" width="48" height="28" rx="4" fill="#1d1f24" />
+  </g>
+</svg>
