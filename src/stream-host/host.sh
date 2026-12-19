@@ -79,6 +79,8 @@ api() {
   if [[ "$http" != 2?? ]]; then
     # The service's own reason: a missing stream grant names the command that gives it.
     log "$method $path: ${http/#000/no answer} $(jq -r '.error // empty' 2>/dev/null <<<"$reply")"
+    # 2: the service refused what was sent, not that it was sent.
+    [[ "$http" != 400 ]] || return 2
     return 1
   fi
   printf '%s\n' "$reply"
@@ -287,7 +289,7 @@ game() {
   log "request $id: $key${variant:+ ($variant)}${version:+ version $version}"
 
   session_start game-after "$id" "$key" "$variant"
-  printf 'streaming %s\n' "$key" >"$(shared_file busy)"
+  busy_text streaming "$key" "" >"$(shared_file busy)"
   ON_DIE=""
   request_state "$id" claimed "starting" >/dev/null || log "request $id: could not say it is starting"
 
@@ -307,6 +309,15 @@ game_refused() {
 
 request_state() {
   api POST "/stream/requests/$1" "$(jq -nc --arg state "$2" --arg reason "$3" '{$state, $reason}')"
+}
+
+# The registry's busy is printable text up to 64 characters (src/gotg/hosts.py):
+# a game id past that is cut, and says so with an ellipsis.
+BUSY_MAX=64
+busy_text() {
+  jq -nr --arg verb "$1 " --arg key "$2" --arg after "$3" --argjson max "$BUSY_MAX" \
+    '($max - ($verb + $after | length)) as $room
+     | $verb + (if ($key | length) > $room then $key[:$room - 1] + "…" else $key end) + $after'
 }
 
 # What beat reads from the wolf container: busy while a game streams (one at a
@@ -487,7 +498,7 @@ game_after() {
   case "$status" in
     "")
       reason="the stream closed"
-      printf 'closing %s: saving\n' "$key" >"$(shared_file busy)"
+      busy_text closing "$key" ": saving" >"$(shared_file busy)"
       request_state "$id" playing "closing: the stream closed, saving" >/dev/null || true
       if GOTG_CONFIG_DIR="$dir/$name.config" gotg saves push "$key" ${variant:+"$variant"} >&2; then
         log "request $id: pushed $key's saves after the stream closed"
@@ -530,7 +541,7 @@ ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/s
 # A v2 beat (§3): `protocol` and `platforms` let a client ask for one game here;
 # `builds_on_play`, since `gotg play` here builds a game it lacks, unattended.
 beat() {
-  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body busy games hash answer inbox_pid=""
+  local name="${GOTG_STREAM_HOST_NAME:-cluster}" body busy games hash answer sent inbox_pid=""
   [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for Moonlight"
   export_slot_ports
   # The platforms streamed on node3's GPU so far; the manifest widens it.
@@ -540,7 +551,7 @@ beat() {
   # Logged on a change only: once registered, and again after any gap.
   local registered="" waiting=""
   while :; do
-    busy="$(head -c 200 "$(shared_file busy)" 2>/dev/null | head -1)" || busy=""
+    busy="$(head -1 "$(shared_file busy)" 2>/dev/null | jq -Rr --argjson max "$BUSY_MAX" '.[:$max]')" || busy=""
     # The games this pod has built, as the wolf container last listed them.
     games="$(jq -nRc '[inputs | select(. != "")]' <"$(shared_file games)" 2>/dev/null)" || games=""
     hash=""
@@ -560,7 +571,15 @@ beat() {
       continue
     fi
     waiting=""
-    if ! answer="$(api POST /stream/hosts "$body")"; then
+    sent=0
+    answer="$(api POST /stream/hosts "$body")" || sent=$?
+    # A field the registry refuses must not take the host off its list.
+    if [[ "$sent" == 2 && -n "$busy" ]]; then
+      log "the registry refused the heartbeat's busy text ($busy); sent again without it"
+      sent=0
+      answer="$(api POST /stream/hosts "$(jq -c 'del(.busy)' <<<"$body")")" || sent=$?
+    fi
+    if [[ "$sent" != 0 ]]; then
       log "the registry missed a heartbeat"
       registered=""
     else

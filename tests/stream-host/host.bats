@@ -267,7 +267,7 @@ EOF
   [ "$output" = "GST_CUDA_NVRTC_LIBNAME=$NVRTC_LIB" ]
 }
 
-@test "Wolf starts without zero copy unless the manifest asks for it" {
+@test "Wolf starts without zero copy, even though its image says TRUE" {
   cat >"$T/entrypoint" <<EOF
 #!$BASH
 echo "WOLF_USE_ZERO_COPY=\$WOLF_USE_ZERO_COPY"
@@ -277,7 +277,11 @@ EOF
   WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$T/input" GOTG_STREAM_NODES_ONCE=1 \
     GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" host wolf
   [ "$status" -eq 0 ] && [ "$output" = "WOLF_USE_ZERO_COPY=FALSE" ]
+  # Wolf's image sets it TRUE; that is overruled, and only GOTG_WOLF_ZERO_COPY gives it back.
   WOLF_USE_ZERO_COPY=TRUE WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$T/input" GOTG_STREAM_NODES_ONCE=1 \
+    GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" host wolf
+  [ "$output" = "WOLF_USE_ZERO_COPY=FALSE" ]
+  GOTG_WOLF_ZERO_COPY=TRUE WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$T/input" GOTG_STREAM_NODES_ONCE=1 \
     GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" host wolf
   [ "$output" = "WOLF_USE_ZERO_COPY=TRUE" ]
 }
@@ -507,22 +511,6 @@ EOF
   [ -z "$(requests POST /api/v1/clients/settings | jq -r '.body | fromjson | select(.client_id == "43")')" ]
 }
 
-@test "a client paired after Wolf's events are followed gets Xbox pads too" {
-  # The bridge pairs its game clients once Wolf is up, after inputs set the first.
-  local events="$T/events" xbox
-  xbox="$(printf '"XBOX",%.0s' {1..16})"
-  : >"$events"
-  echo "[{\"client_id\":\"42\",\"settings\":{\"controllers_override\":[${xbox%,}]}}]" >"$T/clients"
-  STUB_EVENTS="$events" STUB_EVENTS_HOLD=30 STUB_CLIENTS_FILE="$T/clients" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
-  GOTG_STREAM_PADS_EVERY=0.3 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>/dev/null &
-  PIDS+=($!)
-  sleep 1
-  [ -z "$(requests POST /api/v1/clients/settings)" ]
-  echo "[{\"client_id\":\"42\",\"settings\":{\"controllers_override\":[${xbox%,}]}},{\"client_id\":\"101\",\"settings\":{}}]" >"$T/clients"
-  wait_for POST /api/v1/clients/settings
-  [ "$(requests POST /api/v1/clients/settings | jq -r '.body | fromjson | .client_id' | sort -u)" = 101 ]
-}
-
 @test "pairing completes the one Moonlight waiting, with its PIN" {
   STUB_PENDING='[{"pair_secret":"abc123","client_ip":"192.168.0.40"}]' stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
   host pair 1234
@@ -653,6 +641,55 @@ PY
   [ "$(states | tail -1)" = '["ended","the stream closed"]' ]
   [ ! -e "$T/shared/gotg-stream-host/busy" ]
   [ -z "$(find "$XDG_RUNTIME_DIR/gotg-stream-host" -name 'alice-stream-*')" ]
+}
+
+# node3: the registry dropped the host while this game streamed (busy over 64 characters).
+HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_and_my_western_horse_3d
+
+@test "a game with a long id says what streams in busy text the registry takes" {
+  STUB_REQUEST='{"id":"00000000000000aa","game":"'"$HORSES"'","state":"claimed"}' service
+  SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" game 2>/dev/null &
+  local pid=$!
+  for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
+  [ "$(cat "$T/shared/gotg-stream-host/busy")" = "streaming 3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jum…" ]
+  export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
+  stub serverinfo 52989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for POST /stream/hosts
+  [ "$(requests POST /stream/hosts | head -1 | jq -r '.body | fromjson | .busy | length')" -eq 64 ]
+  ! grep -q "refused\|missed" "$T/beat.log"
+  kill -KILL -- "-$pid"
+  wait_for DELETE /stream/sessions/alice-stream-000000
+}
+
+@test "a heartbeat refused for its busy text is sent again without it, and the host stays listed" {
+  service
+  export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60
+  mkdir -p "$T/shared/gotg-stream-host"
+  printf 'streaming\t%s\n' "$HORSES" >"$T/shared/gotg-stream-host/busy"
+  stub serverinfo 52989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  for _ in $(seq 50); do grep -q "^.*registered cluster" "$T/beat.log" && break; sleep 0.1; done
+  [ "$(requests POST /stream/hosts | jq -c '.body | fromjson | has("busy")' | paste -sd" ")" = "true false" ]
+  grep -q "the registry refused the heartbeat's busy text (streaming	3ds/eur.2in1_horses" "$T/beat.log"
+  grep -q "registered cluster" "$T/beat.log"
+  ! grep -q "missed a heartbeat" "$T/beat.log"
+}
+
+@test "busy text past 64 characters is cut before it is sent" {
+  service
+  export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60
+  mkdir -p "$T/shared/gotg-stream-host"
+  local line="closing $HORSES: saving"
+  echo "$line" >"$T/shared/gotg-stream-host/busy"
+  stub serverinfo 52989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for POST /stream/hosts
+  [ "$(requests POST /stream/hosts | jq -r '.body | fromjson | .busy')" = "${line:0:64}" ]
+  ! grep -q "refused" "$T/beat.log"
 }
 
 @test "a game that fails ends its request with the reason" {

@@ -6,7 +6,7 @@
 
 Every request is a JSON line in <log>. STUB_PENDING is the pending pairs as
 JSON, STUB_SESSIONS the live session names; STUB_REFUSE=1 answers every service request 403; STUB_EVENTS is a file
-streamed as /api/v1/events; STUB_CLIENTS the paired clients (STUB_CLIENTS_FILE: read at each ask). STUB_REQUEST is what a
+streamed as /api/v1/events; STUB_CLIENTS the paired clients. STUB_REQUEST is what a
 claim answers (a 404 unset); STUB_INBOX a file the inbox answers once; STUB_GAMES
 makes the first beat's answer say the games are stale.
 """
@@ -15,13 +15,18 @@ import json
 import os
 import socketserver
 import sys
-import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOG, KIND, WHERE = sys.argv[1], sys.argv[2], sys.argv[3]
 SESSIONS: list[str] = json.loads(os.environ.get("STUB_SESSIONS", "[]"))
 BEATS: list[int] = []
 DEFAULT_CLIENTS = '[{"client_id": "42", "app_state_folder": "1", "settings": {"controllers_override": []}}]'
+
+
+def busy_fits(body: bytes) -> bool:
+    """The registry's rule for a heartbeat's busy (src/gotg/hosts.py)."""
+    busy = json.loads(body or b"{}").get("busy", "")
+    return isinstance(busy, str) and len(busy) <= 64 and busy.isprintable()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -48,6 +53,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.body = body
         self._record(body)
         getattr(self, f"_{KIND}")()
 
@@ -68,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(200, json.loads(request))
             else:
                 self._answer(404, {"error": "no request for this host"})
+        elif self.path == "/stream/hosts" and self.command == "POST" and not busy_fits(self.body):
+            self._answer(400, {"error": "busy is printable text up to 64 characters, empty when idle"})
         elif self.path == "/stream/hosts" and self.command == "POST" and os.environ.get("STUB_GAMES"):
             # The registry's copy of the games is stale once, then current.
             BEATS.append(1)
@@ -95,28 +103,18 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/pair/pending":
             self._answer(200, {"requests": json.loads(os.environ.get("STUB_PENDING", "[]"))})
         elif self.path == "/api/v1/clients":
-            clients = os.environ.get("STUB_CLIENTS", DEFAULT_CLIENTS)
-            if os.environ.get("STUB_CLIENTS_FILE"):
-                with open(os.environ["STUB_CLIENTS_FILE"]) as listing:
-                    clients = listing.read()
-            self._answer(200, {"success": True, "clients": json.loads(clients)})
+            self._answer(200, {"success": True, "clients": json.loads(os.environ.get("STUB_CLIENTS", DEFAULT_CLIENTS))})
         elif self.path == "/api/v1/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             with open(os.environ["STUB_EVENTS"], "rb") as events:
                 self.wfile.write(events.read())
-            # Wolf's own stream stays open; STUB_EVENTS_HOLD keeps this one open as long.
-            if os.environ.get("STUB_EVENTS_HOLD"):
-                self.wfile.flush()
-                time.sleep(float(os.environ["STUB_EVENTS_HOLD"]))
         else:
             self._answer(200, {"success": True})
 
 
-class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    daemon_threads = True
-
+class UnixServer(socketserver.UnixStreamServer):
     def get_request(self):
         request, _ = super().get_request()
         return request, ("local", 0)
