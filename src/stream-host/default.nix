@@ -3,9 +3,7 @@
   lib,
   writeShellApplication,
   symlinkJoin,
-  cage,
   coreutils,
-  xwayland,
   curl,
   egl-gbm,
   glibc,
@@ -33,21 +31,17 @@
   gnugrep,
   gnused,
   jq,
-  mesa,
   mesa-demos,
   vulkan-tools,
   nix,
   python3,
   util-linux,
-  wlr-randr,
-  xprop,
   stream-session,
   wolf,
   patchelf,
 }:
 let
   runtimeInputs = [
-    (cage.override { inherit xwayland; })
     coreutils
     curl
     findutils
@@ -75,11 +69,6 @@ writeShellApplication {
     WOLF_DEFAULTS=${wolf.defaultConfig}
     NVRTC_LIB=${wolf.nvrtc}/lib/libnvrtc.so
     NODES_PYTHON=${python3}/bin/python3
-    # Carried, not just named as the picker names it: a pixman cage takes shm
-    # buffers alone, which this mesa in software draws (src/client/env/foreign-gl.nix).
-    SESSION_MESA=${mesa}
-    XPROP=${lib.getExe xprop}
-    WLR_RANDR=${lib.getExe wlr-randr}
     NODES_SCRIPT=${./nodes.py}
     NOTICE_PYTHON=${python3.withPackages (ps: [ ps.pygame-ce ])}/bin/python3
     NOTICE_SCRIPT=${./notice.py}

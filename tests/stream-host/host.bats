@@ -22,22 +22,18 @@ setup() {
   echo '{}' >"$T/sysnames"
   printf '#!%s\necho "$5 $6" >"$3"\n' "$BASH" >"$T/mknod-session"
   chmod +x "$T/mknod-session"
-  # Wolf's display, and a cage that notes how it was run and runs its client.
-  export WAYLAND_DISPLAY=wayland-1 GOTG_STREAM_CAGE="$T/cage" CAGE_OUT="$T/cage.out"
+  # Wolf's display, and a picker that notes what it was run with.
+  export WAYLAND_DISPLAY=wayland-1 PICKER_OUT="$T/picker"
   python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/wayland-1"
   # The game app's gamescope, the stub in nix/checks/stream-host.nix.
   export GAMESCOPE_OUT="$T/gamescope" GOTG_STREAM_WATCH=0.1
   # Never the real /run: the GPU step works in the test's own dirs.
   export GOTG_GPU_DIR="$T/gpu" GOTG_OPENGL_DRIVER="$T/no-driver"
   export GOTG_STREAM_SHARED="$T/shared" GOTG_STREAM_WITNESS_ROUNDS=0 SDL_VIDEODRIVER=dummy GOTG_STREAM_GLX_AFTER=0
-  cat >"$T/cage" <<EOF
-#!$BASH
-echo "WLR_RENDERER=\$WLR_RENDERER ARGS=\$*" >"\$CAGE_OUT"
-while [ "\$1" != -- ]; do shift; done
-shift
-exec "\$@"
-EOF
-  chmod +x "$T/cage"
+  mkdir -p "$T/bin"
+  printf '#!%s\nenv >"$PICKER_OUT"\n' "$BASH" >"$T/bin/gotg-ui"
+  chmod +x "$T/bin/gotg-ui"
+  export PATH="$T/bin:$PATH"
   PIDS=()
 }
 
@@ -135,59 +131,53 @@ wait_for() {
   [ "$(cat "$T/devinput/event18")" = "13 82" ]
 }
 
-@test "a session runs inside cage on Wolf's display, so the overlay has an X11 to draw on" {
+@test "a session runs the picker in gamescope on Wolf's display, at the stream's size" {
   service
-  host session
+  GAMESCOPE_WIDTH=1280 GAMESCOPE_HEIGHT=800 GAMESCOPE_REFRESH=60 SESSION_RUNS_PICKER=1 DISPLAY=:9 host session
   [ "$status" -eq 0 ]
-  [[ "$(cat "$CAGE_OUT")" == "WLR_RENDERER=pixman ARGS=-d -- "*" -c "*" overlay-display "*"/bin/xprop "*"wlr-randr gotg-stream-session --id 000000 --backend wolf" ]]
   grep -qx "ARGS=--id 000000 --backend wolf" "$SESSION_OUT"
+  grep -q "^ARGS=--backend wayland -W 1280 -H 800 -w 1280 -h 800 -r 60 -f -- .*/gotg-stream-host picker-play$" "$GAMESCOPE_OUT"
+  # gamescope's own Xwayland, not anything the app inherited.
+  ! grep -q "^DISPLAY=" "$GAMESCOPE_OUT"
+  [ -e "$PICKER_OUT" ]
 }
 
-@test "in a pixman cage the picker draws with the mesa the image carries, in software" {
+@test "inside gamescope the picker is an X client of it, not of Wolf's compositor" {
   service
-  host session
+  GAMESCOPE_DISPLAY=:7 SESSION_RUNS_PICKER=1 host session
   [ "$status" -eq 0 ]
-  grep -qx "GOTG_FOREIGN_GL=1" "$SESSION_OUT"
-  grep -qx "LIBGL_ALWAYS_SOFTWARE=1" "$SESSION_OUT"
-  rm "$SESSION_OUT"
-  WLR_RENDERER=gles2 host session
-  [ "$status" -eq 0 ]
-  grep -qx "WLR_RENDERER=gles2" "$SESSION_OUT"
-  ! grep -q "^LIBGL_ALWAYS_SOFTWARE=" "$SESSION_OUT"
+  grep -qx "DISPLAY=:7" "$PICKER_OUT"
+  ! grep -q "^WAYLAND_DISPLAY=" "$PICKER_OUT"
+  # On the GPU: nothing of the software mesa cage needed.
+  ! grep -qE "^(GOTG_FOREIGN_GL|LIBGL_ALWAYS_SOFTWARE|GOTG_OVERLAY_DISPLAY|WLR_RENDERER)=" "$PICKER_OUT"
 }
 
-@test "inside cage the output is the stream's size, which Wolf names" {
+@test "the picker's gamescope gets what gpu found for the node's driver" {
   service
-  cat >"$T/wlr-randr" <<EOF
-#!$BASH
-if [ \$# -eq 0 ]; then echo 'WL-1 "Wayland output 1"'; else echo "\$*" >>"$T/randr"; fi
-EOF
-  chmod +x "$T/wlr-randr"
-  GOTG_STREAM_WLR_RANDR="$T/wlr-randr" GAMESCOPE_WIDTH=1280 GAMESCOPE_HEIGHT=800 host session
+  mkdir -p "$T/gpu"
+  echo "VK_DRIVER_FILES=$T/gpu/nvidia_icd.json" >"$T/gpu/env"
+  SESSION_RUNS_PICKER=1 host session
   [ "$status" -eq 0 ]
-  [ "$(cat "$T/randr")" = "--output WL-1 --custom-mode 1280x800" ]
+  grep -qx "VK_DRIVER_FILES=$T/gpu/nvidia_icd.json" "$GAMESCOPE_OUT"
+  grep -qx "VK_DRIVER_FILES=$T/gpu/nvidia_icd.json" "$PICKER_OUT"
 }
 
-@test "inside cage the picker gets no X11: cage's DISPLAY is the overlay's alone" {
+@test "the picker's session says what GLX its X11 has" {
   service
-  # cage sets DISPLAY for its client, as Xwayland's.
-  sed -i 's|^exec "\$@"$|DISPLAY=:7 exec "\$@"|' "$T/cage"
-  host session
-  [ "$status" -eq 0 ]
-  ! grep -q "^DISPLAY=" "$SESSION_OUT"
-  grep -qx "GOTG_OVERLAY_DISPLAY=:7" "$SESSION_OUT"
+  SESSION_RUNS_PICKER=1 host session
+  [[ "$stderr" == *"GLX: no X display in this session"* ]]
 }
 
 @test "a session waits for Wolf's display, and gives up on one that never comes" {
   service
   rm "$XDG_RUNTIME_DIR/wayland-1"
   (sleep 1 && python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/wayland-1") &
-  host session
-  [ "$status" -eq 0 ] && [ -e "$CAGE_OUT" ]
-  rm "$XDG_RUNTIME_DIR/wayland-1" "$CAGE_OUT"
-  GOTG_STREAM_WAIT=1 host session
+  SESSION_RUNS_PICKER=1 host session
+  [ "$status" -eq 0 ] && [ -e "$GAMESCOPE_OUT" ]
+  rm "$XDG_RUNTIME_DIR/wayland-1" "$GAMESCOPE_OUT"
+  SESSION_RUNS_PICKER=1 GOTG_STREAM_WAIT=1 host session
   [ "$status" -ne 0 ] && [[ "$stderr" == *"no display socket at $XDG_RUNTIME_DIR/wayland-1"* ]]
-  [ ! -e "$CAGE_OUT" ]
+  [ ! -e "$GAMESCOPE_OUT" ]
 }
 
 @test "a session pins the library's GOTG to the image's, and leaves a matching one alone" {
@@ -1128,11 +1118,11 @@ n64/usa.zelda" ]
   [[ "$stderr" == *"GLX: no X display in this session"* ]]
 }
 
-@test "an X11 with no GPU says so for GLX, mesa's GLX, EGL and Vulkan, and so does gamescope's Wayland" {
+@test "an X11 with no GPU says so for GLX, EGL and Vulkan, and so does gamescope's Wayland" {
   STUB_REQUEST="$ZELDA" service
   GAMESCOPE_DISPLAY=:97 SESSION_RUNS_PICKER=1 PLAY_SLEEP=4 host game
   [[ "$stderr" == *"GLX on :97: none (Error: unable to open display :97)"* ]]
-  [[ "$stderr" == *"GLX on :97 for mesa in software: none ("* ]]
+  [[ "$stderr" != *"mesa in software"* ]]
   [[ "$stderr" == *"EGL on :97: none ("* ]]
   [[ "$stderr" == *"Vulkan on :97: none ("* ]]
   [[ "$stderr" == *"Vulkan on gamescope-0: none ("* ]]

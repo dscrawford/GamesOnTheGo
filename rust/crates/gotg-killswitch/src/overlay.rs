@@ -214,14 +214,7 @@ pub fn drawable() -> Result<Kind, NoOverlay> {
     match kind {
         Kind::LayerShell => Ok(kind),
         Kind::Gamescope | Kind::X11 => {
-            let display = std::env::var("DISPLAY")
-                .ok()
-                .filter(|name| !name.is_empty())
-                .or_else(|| {
-                    std::env::var("GOTG_OVERLAY_DISPLAY")
-                        .ok()
-                        .filter(|name| !name.is_empty())
-                });
+            let display = std::env::var("DISPLAY").ok().filter(|name| !name.is_empty());
             let Some(display) = display else {
                 return Err(fail("no DISPLAY"));
             };
@@ -580,16 +573,6 @@ impl Overlay {
     pub fn open() -> Result<Self, NoOverlay> {
         let kind = choose();
         let fail = |why: String| NoOverlay { kind, why };
-        // A cluster session keeps its X server from the picker and its games
-        // (gotg-stream-host overlay-display): the overlay is its one client.
-        if kind == Kind::X11
-            && std::env::var_os("DISPLAY").is_none_or(|name| name.is_empty())
-            && let Some(display) = std::env::var_os("GOTG_OVERLAY_DISPLAY").filter(|name| !name.is_empty())
-        {
-            // SAFETY: the painter is one thread, and nothing has read the
-            // environment for X11 yet: SDL is not initialised.
-            unsafe { std::env::set_var("DISPLAY", display) };
-        }
         if kind == Kind::Gamescope {
             let display = gamescope_display();
             eprintln!("gotg-killswitch: gamescope overlay on display {display}");
@@ -609,7 +592,7 @@ impl Overlay {
             if kind == Kind::X11 {
                 SDL_SetHint(SDL_HINT_X11_FORCE_OVERRIDE_REDIRECT, c"1".as_ptr());
                 // SDL picks an ARGB visual for GL alone: on the software
-                // renderer (Xwayland under a pixman cage, the cluster's) the
+                // renderer (Xwayland under a pixman cage) the
                 // clear part of the panel came out opaque black.
                 if let Some(visual) = argb_visual()
                     && let Ok(id) = std::ffi::CString::new(visual.to_string())
