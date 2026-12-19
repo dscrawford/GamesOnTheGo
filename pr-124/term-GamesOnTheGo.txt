@@ -1,0 +1,16 @@
+$ ls ~/.local/state/gotg/games
+  xboxseries.world.grand_theft_auto_vi.larp
+  xboxseries.world.grand_theft_auto_vi.larp.by
+  xboxseries.world.grand_theft_auto_vi.vodka
+  xboxseries.world.grand_theft_auto_vi.vodka.by
+$ stream_installed_keys   # PUT /stream/hosts/desktop/games
+  xboxseries/world.grand_theft_auto_vi.larp
+  xboxseries/world.grand_theft_auto_vi.vodka
+$ GET /stream/hosts?game=xboxseries/world.grand_theft_auto_vi  → desktop's .game
+  {"installed": false, "runnable": true, "variant": "", "installed_variants": ["larp", "vodka"]}
+$ GET /stream/hosts?game=xboxseries/world.grand_theft_auto_vi&variant=vodka  → desktop's .game
+  {"installed": true, "runnable": true, "variant": "vodka", "installed_variants": ["larp", "vodka"]}
+$ request for no variant  → the desktop's claim check
+  not installed on desktop; built there: larp, vodka
+$ request for vodka  → the desktop's claim check
+  plays it
