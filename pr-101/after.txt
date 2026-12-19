@@ -1,0 +1,11 @@
+$ curl -sIL -o /dev/null -w '%{http_code}' <v2.0.2 asset>
+200
+$ nix build .#packages.x86_64-linux.env-n64-usa_snowboard_kids_2 --print-out-paths
+/nix/store/4madpczqw27bm8z2llx32f805mpf4xxr-gotg-env-env-n64-usa_snowboard_kids_2
+$ .github/scripts/nix-verdict.sh <same master log>
+failed on a download, not on the cache: 
+https://github.com/cdlewis/snowboardkids2-recomp/releases/download/v2.0.0+alpha3/SnowboardKids2Recompiled
+-Linux-X64-Release.tar.gz returned 404 (GitHub throttled the cache too; that is not why)
+$ .github/scripts/nix-verdict.sh <same client-tests log>
+failed on a test, not on the cache: check-client-tests: a closed game ends the session once its own 
+process is gone, not the launcher's helpers (GitHub throttled the cache too; that is not why)

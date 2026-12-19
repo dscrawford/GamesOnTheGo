@@ -1,0 +1,11 @@
+$ curl -sIL -o /dev/null -w '%{http_code}' <v2.0.0+alpha3 asset>
+404
+$ end of 'environments (changed)', run 50426875886 (master a567d17)
+x git+file:///home/runner/work/GamesOnTheGo/GamesOnTheGo?shallow=1#packages.x86_64-linux.env-n64-usa_snowboard
+error: Cannot build '…-gotg-env-env-n64-usa_snowboard_kids_2.drv'.
+       Reason: 1 dependency failed.
+##[error]Process completed with exit code 1.
+$ end of 'client-tests', run 50431492219 (PR)
+       > ok 1246 the version a launch settled on reaches the environment
+       > ok 1247 a version that is not here stops the launch before the emulator
+##[error]Process completed with exit code 1.
