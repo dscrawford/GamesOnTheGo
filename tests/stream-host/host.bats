@@ -267,6 +267,21 @@ EOF
   [ "$output" = "GST_CUDA_NVRTC_LIBNAME=$NVRTC_LIB" ]
 }
 
+@test "Wolf starts without zero copy unless the manifest asks for it" {
+  cat >"$T/entrypoint" <<EOF
+#!$BASH
+echo "WOLF_USE_ZERO_COPY=\$WOLF_USE_ZERO_COPY"
+EOF
+  chmod +x "$T/entrypoint"
+  echo '{}' >"$T/sysnames"
+  WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$T/input" GOTG_STREAM_NODES_ONCE=1 \
+    GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" host wolf
+  [ "$status" -eq 0 ] && [ "$output" = "WOLF_USE_ZERO_COPY=FALSE" ]
+  WOLF_USE_ZERO_COPY=TRUE WOLF_ENTRYPOINT="$T/entrypoint" GOTG_STREAM_INPUT_DIR="$T/input" GOTG_STREAM_NODES_ONCE=1 \
+    GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" host wolf
+  [ "$output" = "WOLF_USE_ZERO_COPY=TRUE" ]
+}
+
 @test "a session's token is revoked once it ends, even killed with its group" {
   service
   SESSION_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" session &

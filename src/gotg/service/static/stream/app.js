@@ -5,7 +5,7 @@
 import {
   IDLE, arrival, controllerState, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
 } from "./pads.js";
-import { asGame, finished, requestText, waiting, wanted } from "./game.js";
+import { asGame, finished, pictureCheck, requestText, waiting, wanted } from "./game.js";
 import { offering, problemText } from "./problem.js";
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +31,9 @@ let udp = "";
 let reachTimer = null;
 let request = null;
 let requestTimer = null;
+let pictureTimer = null;
+let picture = false;
+let retried = false;
 
 $("host").textContent = want ? `${want.game} from ${host}` : host;
 document.title = want ? `GOTG: ${want.game} from ${host}` : document.title;
@@ -108,7 +111,10 @@ async function start() {
   };
   pc.onconnectionstatechange = () => {
     const state = pc?.connectionState;
-    if (state === "connected") say(waiting(request) ? told() : "Playing");
+    if (state === "connected") {
+      say(waiting(request) ? told() : "Waiting for the picture…");
+      watchPicture(Date.now());
+    }
     if (state === "failed") {
       const ports = udp ? `UDP ${udp}` : "the bridge's UDP ports";
       stop(`The connection to ${host} failed: ${ports} has to be open on it, from this network.`);
@@ -188,18 +194,18 @@ async function watch() {
     cover(told());
   } else {
     cover("");
-    if (pc.connectionState === "connected") say("Playing");
+    if (pc.connectionState === "connected" && picture) say("Playing");
   }
   requestTimer = setTimeout(watch, REQUEST_MS);
 }
 
-function letGo() {
+function letGo(reason = "closed in the browser") {
   clearTimeout(requestTimer);
   if (request && !finished(request)) {
     fetch(`${requests}/${request.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state: "ended", reason: "closed in the browser" }),
+      body: JSON.stringify({ state: "ended", reason }),
       credentials: "same-origin",
       keepalive: true,
     }).catch(() => {});
@@ -208,8 +214,41 @@ function letGo() {
   cover("");
 }
 
-function stop(reason) {
-  letGo();
+async function videoPackets(peer) {
+  let packets = 0;
+  (await peer.getStats()).forEach((report) => {
+    if (report.type === "inbound-rtp" && report.kind === "video") packets += report.packetsReceived || 0;
+  });
+  return packets;
+}
+
+// "Playing" is said once video arrives; a launch that sends none is started once more.
+function watchPicture(since) {
+  clearTimeout(pictureTimer);
+  pictureTimer = setTimeout(async () => {
+    const peer = pc;
+    if (!peer) return;
+    const packets = await videoPackets(peer).catch(() => 0);
+    if (peer !== pc) return;
+    const verdict = pictureCheck(packets, Date.now() - since, retried);
+    if (verdict === "ok") {
+      picture = true;
+      if (!waiting(request)) say("Playing");
+    } else if (verdict === "wait") {
+      watchPicture(since);
+    } else if (verdict === "retry") {
+      retried = true;
+      teardown("no picture reached the browser; started again");
+      say(`${host} sent no picture; starting it again…`);
+      start().catch((error) => stop(`Could not start: ${error.message}`));
+    } else {
+      stop(`${host} could not start the picture, twice. Try again in a moment.`);
+    }
+  }, 1000);
+}
+
+function teardown(reason) {
+  letGo(reason);
   if (streamUrl) {
     fetch(streamUrl, { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
   }
@@ -219,6 +258,12 @@ function stop(reason) {
   pads = null;
   sent = new Map();
   $("screen").srcObject = null;
+  clearTimeout(pictureTimer);
+  picture = false;
+}
+
+function stop(reason) {
+  teardown();
   $("stop").hidden = true;
   $("go").hidden = false;
   say(reason || "Stopped");
@@ -267,7 +312,10 @@ function poll(now) {
   requestAnimationFrame(poll);
 }
 
-$("go").addEventListener("click", () => start().catch((error) => stop(`Could not start: ${error.message}`)));
+$("go").addEventListener("click", () => {
+  retried = false;
+  start().catch((error) => stop(`Could not start: ${error.message}`));
+});
 $("stop").addEventListener("click", () => stop());
 $("full").addEventListener("click", () => $("stage").requestFullscreen?.());
 window.addEventListener("pagehide", () => stop());
