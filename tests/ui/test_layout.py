@@ -28,6 +28,20 @@ def test_the_chip_sits_in_the_strip_above_the_tiles_inside_the_right_margin():
         assert chip.width == 150 + 20 and chip.height == 20 + 20
 
 
+def test_the_logo_is_a_square_in_the_strip_above_the_tiles_inside_the_left_margin():
+    from gotg_ui.layout import corner, mark
+
+    for size in (DECK, DESKTOP, (640, 480)):
+        width, height = size
+        logo = mark(width, height)
+        first = grid(width, height)[0]
+        assert logo.width == logo.height
+        assert logo.x == first.x
+        assert logo.y >= 0
+        assert logo.y + logo.height <= first.y, "above the first row"
+        assert logo.x + logo.width < corner(width, height, 150, 20).x, "clear of the chip"
+
+
 def test_ten_tiles_five_across_and_two_down():
     assert (COLUMNS, ROWS) == (5, 2)
     tiles = grid(*DECK)

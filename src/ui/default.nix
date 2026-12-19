@@ -56,6 +56,8 @@ stdenvNoCC.mkDerivation {
     # Named, not carried: `gotg sync` fetches it where it is loaded.
     echo ${foreignGlParts.path} >$out/share/gotg-ui/foreign-gl
     cp -r gotg_ui $out/share/gotg-ui/
+    mkdir $out/share/gotg-ui/assets
+    cp assets/logo.svg $out/share/gotg-ui/assets/
     cp -r ${configDir} $out/share/gotg-ui/config
 
     # The client's own artwork sources ride on PYTHONPATH rather than being

@@ -10,9 +10,10 @@ import math
 
 import pygame
 
+from . import display
 from .browser import SHELF
 from .gridview import GridView, row_under_text, status_line
-from .layout import corner, grid, shelf, shelf_at, tile_at
+from .layout import corner, grid, mark, shelf, shelf_at, tile_at
 from .menu import Menu
 from .recent import Recent
 from .theme import ATTENTION, BACKGROUND, TEXT, TEXT_DIM, TILE, TILE_SELECTED
@@ -84,6 +85,20 @@ def draw_chip(screen, font_at, text: str | None):
     at = (chip.x + (chip.width - label.get_width()) // 2, chip.y + (chip.height - label.get_height()) // 2)
     screen.blit(label, at)
     return chip
+
+
+_logos: dict[int, object] = {}
+
+
+def draw_mark(screen):
+    """The logo at the top left of the grid; its Tile, for the title to keep clear of."""
+    width, height = screen.get_size()
+    spot = mark(width, height)
+    if spot.width not in _logos:
+        _logos[spot.width] = display.logo(spot.width)
+    if _logos[spot.width] is not None:
+        screen.blit(_logos[spot.width], (spot.x, spot.y))
+    return spot
 
 
 def draw_ring(screen, centre, radius: int, fraction: float | None, failed: bool) -> None:
@@ -355,11 +370,13 @@ def draw(screen, font_at, view: GridView, typing: str | None = None, menu=None):
     # Tiles shrink long titles toward unreadable and art hides them entirely;
     # the selection is the one game whose whole name is worth a line, and
     # hover moves the selection, so pointer and stick share it.
-    # The chip shares that strip; the title fits in what the chip leaves.
+    # The chip and the logo share that strip; the centred title fits between them.
     chip_rect = draw_chip(screen, font_at, view.chip)
+    logo = draw_mark(screen)
     if state.game is not None:
         text = state.game.title[:200]
-        room = width - 48 - (2 * (chip_rect.width + 24) if chip_rect is not None else 0)
+        beside = max(logo.x + logo.width, chip_rect.width + 24 if chip_rect is not None else 0)
+        room = width - 48 - 2 * beside
         label = _fit(font_at, text, max(120, room), 26).render(text, True, TEXT)
         screen.blit(label, ((width - label.get_width()) // 2, (tiles[0].y - label.get_height()) // 2))
 

@@ -105,6 +105,14 @@ def corner(width: int, height: int, text_width: int, text_height: int, pad: int 
     return Tile(x, y, w, h)
 
 
+def mark(width: int, height: int) -> Tile:
+    """The logo at the top left: a square in the strip above the first row,
+    a little shorter than the strip, lined up with the first tile."""
+    first = grid(width, height)[0]
+    side = max(16, first.y - 8)
+    return Tile(first.x, max(0, (first.y - side) // 2), side, side)
+
+
 def tile_at(x: int, y: int, width: int, height: int, reserved: int = 0) -> int | None:
     """Which tile a point is on, or None for the gaps and the margins.
 
