@@ -67,7 +67,7 @@ the package and the nesting are known here.
 | Host | The session's display | How the encoder captures only it |
 |---|---|---|
 | **Personal, sway** (the owner's desktop) | a sway headless output, made by `gotg stream run` when the unit starts, configured disabled and far off *before* `create_output` so it is born that way, its name read back (`HEADLESS-1` on the desktop's sway, but later outputs get new numbers), and kept disabled between sessions; enabled and set to the client's mode (`SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS`) when a session starts. Positioned away from every real output so the pointer cannot reach it. gamescope opens fullscreen on it (`swaymsg '[pid=…] move to output HEADLESS-1, fullscreen enable'`, `no_focus` so the person at the desk keeps focus). | Sunshine `capture = wlr`, `output_name` = that name. The real monitors are never named. **E1 passed:** Sunshine takes the output at each session, follows the client's mode between connects and mid-stream, and uses one NVENC session. If the output is missing or still disabled when the session starts, Sunshine quietly takes monitor 0, so `prep-cmd` enables it first. |
-| **Personal, KDE Plasma** | KWin can make a virtual output for a screencast (what krdp uses), but whether Sunshine's `portal` capture can ask for one is not known. | **E4.** Until it passes, a KDE host does not offer per-game streaming (it advertises no platforms, see §3). |
+| **Personal, KDE Plasma** | KWin makes a virtual output for a screencast (what krdp and krfb use), and Sunshine's `kwin` capture streams it by name (**E4** passed). | Until card 12 makes and holds that output itself, a KDE host does not offer per-game streaming (it advertises no platforms, see §3). |
 | **Personal, gamescope session** (Deck in Game Mode as a host) | gamescope-session has one output, the Deck's own screen. There is no second display to put a game on. | Not a host. A Deck is the device in your hands. |
 | **Cluster, Wolf pod** | Wolf's own compositor, one per session, already headless and per client. The Wolf app is gamescope, nested in it (`docs/stream-gpu.md`, "The three shapes"). | Wolf encodes its compositor's dmabufs; that compositor holds only this session. |
 
@@ -201,7 +201,7 @@ with no v2 fields is a v1 host: `protocol` 0, no `platforms`.
 
 | Field (POST and record) | |
 |---|---|
-| `platforms` | the platforms this host runs, from what it can build and its GPU (`["n64", "gamecube", "switch", …]`). `[]` means "streams no games" (a KDE host before E4, a host without gamescope). |
+| `platforms` | the platforms this host runs, from what it can build and its GPU (`["n64", "gamecube", "switch", …]`). `[]` means "streams no games" (a KDE host before card 12, a host without gamescope). |
 | `games_hash` | a hash of the installed `platform/id` keys. |
 | `protocol` | the per-game request protocol it speaks, `1`. A client offers only hosts whose `protocol` it speaks. |
 | `busy` | `""`, or what it is doing: `"streaming n64/zelda"`, `"playing locally"`, `"locked"`. |
@@ -249,10 +249,12 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   `$GOTG_CONFIG_DIR/stream/moonlight`, so its pairing keys are GOTG's and a
   person's own Moonlight (the Flatpak on a Deck) is never touched. On a Deck
   it runs through the same foreign-GL path as the emulators
-  (`lib/foreign-gl.sh`), and must decode HEVC with VAAPI: **E5**. If E5 fails,
-  the fallback is driving the installed Flatpak
-  (`flatpak run com.moonlight_stream.Moonlight stream …`), with its own
-  pairing state.
+  (`lib/foreign-gl.sh`), and decodes HEVC with VAAPI (**E5** passed). Its
+  launch also exports `LIBVA_DRIVERS_PATH`, strips Steam's
+  `gameoverlayrenderer` from `LD_PRELOAD` (it needs a `libGL.so.1` nix's
+  loader cannot find, and Moonlight does not start), and sets
+  `SDL_AUDIO_DRIVER=pulseaudio` (SDL's pipewire output never wakes the
+  Deck's suspended speaker sink: a silent stream).
 - **`gotg stream play <host> <platform>/<id> [variant] [--version v]`**:
   check the host is live and runnable for the game, `gotg saves push` the
   game's environment (refuse on a failed push: the host would play an older
@@ -274,7 +276,9 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   shows "Pairing completed successfully" until OK is pressed. So the client
   waits for the host to report the pairing done, then closes that Moonlight
   itself, and never starts a second pair within a minute of an unfinished
-  one (Sunshine answers 409).
+  one (Sunshine answers 409). Moonlight names itself `roth` in every pairing
+  request, so the host takes the client's name from the inbox's `client`,
+  not from Sunshine's pending list.
 - **The picker: one Stream, then the machine.** The game menu (`menu.py`)
   gains one row under **Play Game**, **Stream**, not one row per host. It
   opens a chooser: one call to `GET /stream/hosts?game=<platform>/<id>` (§3),
@@ -415,9 +419,8 @@ the home on the PVC, and so does "GOTG", the picker app, beside it (§8).
 Each answers one "not sure"; a follow-up card waits on the ones it names.
 
 The runs are in `docs/stream-experiments.md`: scripts, pass/fail and each
-verdict table. E1-E3 ran on the desktop on 2026-12-18. E4 and E5 have not
-been run on the Deck. The parts that need no Deck were run in a sandbox on
-2026-12-19 ("generic run" in each section).
+verdict table. E1-E3 ran on the desktop on 2026-12-18, E4 and E5 on the
+Deck on 2026-12-19 (after a sandbox "generic run" of each the same day).
 
 - **E1. Sunshine captures a sway headless output with NVENC.** **PASS.**
   The output was `HEADLESS-1` (not `HEADLESS-2` as read from sway's source),
@@ -449,18 +452,22 @@ been run on the Deck. The parts that need no Deck were run in a sandbox on
   playing, the default sink never changes.
 - **E4. KDE virtual output.** On the Deck's desktop mode (Plasma): can
   Sunshine's portal capture be given a KWin virtual output rather than a
-  monitor? If not, KDE stays a non-host. Generic run: krfb asks KWin for
-  the output only after a VNC login (the script now logs in from the
-  desktop); KWin without a GPU refused it (`Unsupported compositing type`),
-  which needs the Deck's OpenGL compositing to settle.
+  monitor? If not, KDE stays a non-host. **PASS** (Plasma 6.4.3, Wayland):
+  after a VNC login to krfb, KWin made `Virtual-gotg`; Sunshine's `capture =
+  kwin` found it by name and streamed it with VAAPI HEVC, the Deck's panel
+  out of it, and a window moved there showed in the stream. The portal
+  dialog was not tried.
 - **E5. nixpkgs' moonlight-qt on the Deck.** Built through the library, in
   Game Mode: `moonlight pair <host> --pin 1234` without a prompt, `moonlight
   stream … --quit-after` fullscreen, HEVC decoded by VAAPI at 60 fps (its
-  stats overlay says the decoder), the pad through Steam Input. Generic
-  run: `pair --pin` takes no typing but leaves Moonlight open on "Pairing
-  completed successfully" until OK; closing the stream window with
-  `--quit-after` ended the host's app; the pinned mesa ships radeonsi's VAAPI
-  driver. HEVC on VAAPI, sound and the pad still need the Deck.
+  stats overlay says the decoder), the pad through Steam Input. **PASS with
+  two fixes**: from a Steam shortcut Moonlight did not start until
+  `gameoverlayrenderer` was stripped from `LD_PRELOAD`, and the stream was
+  silent until `SDL_AUDIO_DRIVER=pulseaudio`. Then: pairing without typing
+  (Moonlight stays on its success dialog; closing it went back to Game
+  Mode), the picker fullscreen at HEVC 1280x800 60 fps on VAAPI, the pad
+  through Steam Input, and a quit that ended the host's app. Every such
+  Moonlight pairs under the name `roth`, whatever the machine.
 - **E6. node3's GPU for a game:** `docs/stream-gpu.md`, "What it needs", 1-5.
 
 ## Follow-up cards, in the order they can land
@@ -473,9 +480,8 @@ uses it, or it ships behind the step before.
    to update, are what card 5 shows ("older GOTG") and offers. This design
    adds no revision field of its own.
 1. **Stream: experiments E1-E5** (owner-run; the card writes the commands,
-   collects the verdicts into this doc). E6 stays with card 8. E1-E3 done
-   (E2's pad, menu and Exit deferred to card 5). E5 is on the critical path
-   (card 4 waits on it); E4 only matters to card 12.
+   collects the verdicts into this doc). E6 stays with card 8. Done: E1-E5
+   (E2's pad, menu and Exit deferred to card 5).
 2. **Service: per-game requests and the host inbox.** `/stream/requests`
    (+ claim, state), `/stream/hosts/<name>/inbox` and `/pair`, registry v2
    (`platforms`, `games_hash`, `PUT …/games`, `protocol`, `busy`,
@@ -544,7 +550,7 @@ uses it, or it ships behind the step before.
     that machine through the bridge. An
     addition: the browser client keeps "GOTG" (the host picker) as it has it
     today.
-12. **KDE as a host** (only if E4 passes).
+12. **KDE as a host** (E4 passed).
 
 ## What becomes of the cards in flight
 
