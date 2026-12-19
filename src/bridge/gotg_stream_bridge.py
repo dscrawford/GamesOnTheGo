@@ -329,16 +329,18 @@ class Gate(BaseHTTPRequestHandler):
 def bridge_config(udp: tuple[int, int], port: int = BRIDGE_PORT, address: str = "") -> dict:
     """moonlight-web-stream's config: loopback only, header auth, no STUN off the LAN.
 
-    With an address, that is the only ICE candidate offered: a hostNetwork pod
-    sees every interface on its node, and the browser would try them all.
+    With addresses (comma-separated), those are the only ICE candidates offered:
+    a hostNetwork pod sees every interface on its node, and the browser would try
+    them all. A LAN and a tailnet address let both kinds of browser in.
     """
     webrtc = {
         "ice_servers": [],
         "port_range": {"min": udp[0], "max": udp[1]},
         "include_loopback_candidates": False,
     }
-    if address:
-        webrtc["nat_1to1"] = {"ips": [address], "ice_candidate_type": "host"}
+    ips = [each.strip() for each in address.split(",") if each.strip()]
+    if ips:
+        webrtc["nat_1to1"] = {"ips": ips, "ice_candidate_type": "host"}
     return {
         "web_server": {
             "bind_address": f"127.0.0.1:{port}",
@@ -687,7 +689,7 @@ def main(argv: list[str] | None = None) -> int:
         if command == "serve":
             each.add_argument("--port", type=int, default=GATE_PORT, help="the gate, the one port on the network")
             each.add_argument("--udp", type=port_range, default=UDP_PORTS, help="WebRTC's ports, as LOW-HIGH")
-            each.add_argument("--address", help="the one address offered to browsers (default: every interface's)")
+            each.add_argument("--address", metavar="A[,B]", help="offered to browsers (default: every interface's)")
     args = parser.parse_args(argv)
     if args.command == "serve":
         serve(args)

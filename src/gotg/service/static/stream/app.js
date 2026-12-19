@@ -127,7 +127,11 @@ async function start() {
     }
     if (state === "failed") {
       const ports = udp ? `UDP ${udp}` : "the bridge's UDP ports";
-      stop(`The connection to ${host} failed: ${ports} has to be open on it, from this network.`);
+      // No STUN: a browser off the host's LAN and tailnet fails the same way as a closed port.
+      stop(
+        `The connection to ${host} failed: ${ports} has to be open on it, ` +
+          "and this device must be on the home network or the tailnet.",
+      );
     }
     if (state === "disconnected") say("Reconnecting…");
   };

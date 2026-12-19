@@ -592,6 +592,16 @@ EOF
   [ -d "$T/bridge-state" ]
 }
 
+@test "the bridge offers browsers the node's tailnet address too, from GOTG_STREAM_EXTRA_ADDRESSES" {
+  printf '#!%s\necho "ARGS=$*" >"%s"\n' "$BASH" "$T/bridge.out" >"$T/bridge"
+  chmod +x "$T/bridge"
+  export GOTG_STREAM_BRIDGE="$T/bridge" GOTG_BRIDGE_STATE="$T/bridge-state"
+  export GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_EXTRA_ADDRESSES=100.74.183.90 GOTG_SERVICE_URL=http://127.0.0.1:1
+  host bridge
+  [ "$status" -eq 0 ]
+  grep -q -- "--address 192.168.0.6,100.74.183.90 --host-port" "$T/bridge.out"
+}
+
 @test "the bridge will not start without the node's address" {
   export GOTG_STREAM_BRIDGE=/bin/false GOTG_SERVICE_URL=http://127.0.0.1:1
   unset GOTG_STREAM_ADDRESS

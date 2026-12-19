@@ -143,6 +143,12 @@ gate is TCP 48100; WebRTC uses UDP 48110-48119. A bridge unit made by hand
 at the same path is overwritten, and its pairing (`~/.local/state/gotg/bridge`)
 is kept.
 
+The bridge offers browsers every interface's address, the tailnet's included.
+`--address 192.168.0.59,100.122.87.62` narrows it to that list: the first is
+what the registry and Moonlight get, and the bridge offers them all
+(`serve --address <list>`, kept in `stream-host.json`). One `--address`
+registers it and leaves the bridge on every interface.
+
 `host` then pairs the bridge with GOTG's Sunshine when `gotg-stream-bridge
 paired` says it is not: it runs `gotg-stream-bridge pair --json`, which
 prints the PIN as a flushed JSON line (`python -I` ignores
