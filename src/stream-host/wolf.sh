@@ -51,7 +51,8 @@ wolf_run() {
   # Zero copy hands each session Wolf's cached CUDA context, which this image's
   # gst-wayland-display (016b4fc) releases once too often: about every second
   # launch on node3 had no video (not-negotiated). wolf#501, gst-wayland-display#69.
-  export WOLF_USE_ZERO_COPY="${WOLF_USE_ZERO_COPY:-FALSE}"
+  # Wolf's image sets it TRUE itself, so it is set here, not defaulted.
+  export WOLF_USE_ZERO_COPY="${GOTG_WOLF_ZERO_COPY:-FALSE}"
   # Without nvrtc GStreamer has no cudaconvertscale, and Wolf encodes on the CPU.
   if [[ -z "${GST_CUDA_NVRTC_LIBNAME:-}" && -e "$NVRTC_LIB" ]]; then
     export GST_CUDA_NVRTC_LIBNAME="$NVRTC_LIB"
@@ -348,8 +349,6 @@ wolf_api() {
 inputs() {
   local dir="${GOTG_STREAM_INPUT_DIR:-/run/gotg/input}"
   log "following $(wolf_socket); $dir is the wolf container's nodes loop's (nodes.py)"
-  # The bridge pairs its game clients once Wolf is up: each gets Xbox pads as it appears.
-  (while sleep "${GOTG_STREAM_PADS_EVERY:-10}" && kill -0 "$$" 2>/dev/null; do xbox_pads || true; done) &
   while :; do
     if xbox_pads; then
       curl -sN --unix-socket "$(wolf_socket)" http://localhost/api/v1/events 2>/dev/null | input_events "$dir" || true
