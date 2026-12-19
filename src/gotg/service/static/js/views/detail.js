@@ -124,8 +124,8 @@ async function installRows(game, where, changed) {
     button.disabled = Boolean(run && going(run.state, Date.now()));
     button.onclick = () => {
       button.disabled = true;
-      where.querySelector(`[data-host="${x.name}"] .install-progress`)?.remove();
-      button.after(progress(install(x.name, key, game.title, variant, changed)));
+      install(x.name, key, game.title, variant, changed);
+      changed();
     };
     return h("div", { "data-host": x.name }, lacking.has(x.name) ? button : null, run ? progress(run) : null);
   });
@@ -173,28 +173,25 @@ function machineRow(row, game, changed) {
   const variant = variantOf(game);
   const chip = h("span", { class: `chip ${row.state}` }, row.label);
   const run = runFor(row.name, key, variant);
-  const shown = run ? progress(run) : null;
   let name;
   if (row.install) {
-    // Installs first, then the row turns ready once the hosts are read again.
     name = h("button", { class: "primary machine", title: row.reason }, row.name);
     name.disabled = Boolean(run && going(run.state, Date.now()));
     name.onclick = () => {
       name.disabled = true;
-      li.querySelector(".install-progress")?.remove();
-      li.append(progress(install(row.name, key, game.title, variant, changed)));
+      install(row.name, key, game.title, variant, changed);
+      changed();
     };
   } else if (row.can) {
     name = h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds) }, row.name);
   } else {
     name = h("button", { class: "machine", disabled: true, title: row.reason }, row.name);
   }
-  const li = h("li", { "data-host": row.name, "data-state": row.state, class: row.can ? "" : "off" },
+  return h("li", { "data-host": row.name, "data-state": row.state, class: row.can ? "" : "off" },
     name, " ", chip,
     row.reason ? h("div", { class: "dim reason" }, row.reason) : null,
     row.picker ? h("div", { class: "reason" }, h("a", { href: api.streamPlayUrl(row.name) }, `Stream ${row.name}'s GOTG picker instead`)) : null,
-    shown);
-  return li;
+    run ? progress(run) : null);
 }
 
 const mib = (n) => `${Math.max(1, Math.round(n / 1048576))} MiB`;

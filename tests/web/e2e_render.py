@@ -181,6 +181,8 @@ with sync_playwright() as p:
     said = "desk: installing USA Game 04 · downloading 45%"
     expect(desk.locator(".install-progress")).to_contain_text(said, timeout=15000)
     expect(desk.locator(".install-progress")).to_have_attribute("data-state", "installing")
+    # One run: the menu's row for the same host follows it and is not offered twice.
+    expect(page.locator(".installs [data-host=desk] button")).to_be_disabled()
     page.screenshot(path=out / "13-chooser-installing.png")
     expect(desk).to_have_attribute("data-state", "ready", timeout=15000)
     expect(desk.locator("a.machine")).to_have_attribute("href", "/stream/play/desk?game=n64%2Fusa.game_04")
