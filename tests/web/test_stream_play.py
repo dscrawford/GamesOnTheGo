@@ -716,63 +716,136 @@ class SessionsWolf(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):  # noqa: N802
-        self._json({"success": True, "sessions": self.sessions})
+        self._json({"success": True, "sessions": SessionsWolf.sessions})
 
     def do_POST(self):  # noqa: N802
         sid = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["session_id"]
-        self.stopped.append(sid)
+        SessionsWolf.stopped.append(sid)
         FakeBridge.seen.append(("WOLF", f"stop {sid}", None, ""))
-        type(self).sessions = [s for s in self.sessions if s["client_id"] != sid]
+        SessionsWolf.sessions = [s for s in SessionsWolf.sessions if s["client_id"] != sid]
         self._json({"success": True})
 
 
-# The bridge's own Moonlight is on loopback (its session id, node3's); a Deck's is not.
-OURS = {"client_id": "9353898261845063318", "client_ip": "127.0.0.1", "video_width": 1280, "video_height": 720}
+# Wolf's id for each of the bridge's clients (a hash of its certificate); "gotg"'s is node3's.
+WOLF_IDS = {"gotg": "9353898261845063318", "gotg-game-1": "101", "gotg-game-2": "102", "gotg-game-3": "103"}
 DECK = {"client_id": "77", "client_ip": "192.168.0.50", "app_id": "42"}
 
 
+def mine(user, app):
+    return {"client_id": WOLF_IDS[user], "client_ip": "127.0.0.1", "app_id": app}
+
+
+class WolfBridge(FakeBridge):
+    """moonlight-web-stream before Wolf: a launch resumes the client's session or starts one."""
+
+    def do_POST(self):  # noqa: N802
+        user = self.headers.get("X-Forwarded-User")
+        sdp = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        self.seen.append((self.command, self.path, user, sdp))
+        app = sdp.split("x-moonlight-app-id:")[1].split("\r")[0]
+        if not any(s["client_id"] == WOLF_IDS[user] for s in SessionsWolf.sessions):
+            SessionsWolf.sessions = [*SessionsWolf.sessions, mine(user, app)]
+        self._answer(201, b"v=0 answer", "application/sdp", {"Location": f"/api/host/stream/webrtc/{len(self.seen)}"})
+
+
 @pytest.fixture
-def sessions(tmp_path):
+def cluster(tmp_path, people, monkeypatch):
+    """The cluster's gate, its bridge on Wolf, and Wolf's sessions API."""
     import socketserver
 
-    SessionsWolf.stopped = []
-    path = str(tmp_path / "wolf.sock")
-    server = type("UnixHTTP", (socketserver.ThreadingMixIn, socketserver.UnixStreamServer), {"daemon_threads": True})(
-        path, SessionsWolf
-    )
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield path
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def test_a_game_after_the_picker_ends_the_pickers_session_before_it_launches(world, sessions, monkeypatch):
-    # node3: the picker's page closed, its session waited out the grace, and
-    # "GOTG game" launched within it was given the picker's display instead.
     monkeypatch.setattr(bridge, "SESSION_SETTLE", 0)
-    SessionsWolf.sessions = [{**OURS, "app_id": "42"}, DECK]
-    svc, minted, gate = world
-    gate.RequestHandlerClass.wolf = sessions
-    status, _, body = offer(svc, minted["alice-deck"], body=OFFER.replace("m=video", "a=x-gotg-app:game\r\nm=video"))
-    assert status == 201, body
-    assert SessionsWolf.stopped == [OURS["client_id"]]
-    # Ended before moonlight-web-stream's launch, and the Deck's left alone.
-    order = [(m, p) for m, p, _, _ in FakeBridge.seen if m in ("WOLF", "POST")]
-    assert order == [("WOLF", f"stop {OURS['client_id']}"), ("POST", "/api/host/stream/webrtc")]
+    WolfBridge.seen = FakeBridge.seen = []
+    SessionsWolf.sessions, SessionsWolf.stopped = [], []
+    tokens, minted = people
+    hosts = HostStore(db=tmp_path / "hosts.db")
+    path = str(tmp_path / "wolf.sock")
+    unix = type("UnixHTTP", (socketserver.ThreadingMixIn, socketserver.UnixStreamServer), {"daemon_threads": True})
+    wolf = unix(path, SessionsWolf)
+    threading.Thread(target=wolf.serve_forever, daemon=True).start()
+    with serve(Config(token="client-token"), hosts=hosts, token_store=tokens) as svc, serve_stub(WolfBridge) as fake:
+        gate = make_gate(svc.url, minted["alice-pc"], "desk", fake.port)
+        gate.RequestHandlerClass.identities = bridge.Identities(path, bridge.Bridge(fake.port), tmp_path)
+        register(svc, minted["alice-pc"], gate=gate.server_port)
+        try:
+            yield svc, minted["alice-deck"], tmp_path
+        finally:
+            gate.shutdown()
+            gate.server_close()
+            wolf.shutdown()
+            wolf.server_close()
 
 
-def test_a_game_after_a_game_starts_the_new_request(sessions):
-    SessionsWolf.sessions = [{**OURS, "app_id": "43"}]
-    assert bridge.end_own_sessions(sessions, 43, game=True, settle=0) == [OURS["client_id"]]
+GAME_OFFER = OFFER.replace("m=video", "a=x-gotg-app:game\r\nm=video")
 
 
-def test_the_picker_comes_back_to_its_own_session(sessions):
-    SessionsWolf.sessions = [{**OURS, "app_id": "42"}, DECK]
-    assert bridge.end_own_sessions(sessions, 42, game=False, settle=0) == []
-    assert SessionsWolf.stopped == []
+def launches():
+    return [(user, sdp.split("x-moonlight-app-id:")[1][:2]) for m, _, user, sdp in WolfBridge.seen if m == "POST"]
+
+
+def test_a_game_after_the_picker_launches_on_a_client_of_its_own(cluster):
+    # node3: "GOTG game" right after the picker, on the picker's client id, sent no video.
+    svc, deck, state = cluster
+    SessionsWolf.sessions = [mine("gotg", "42"), DECK]
+    assert offer(svc, deck, body=GAME_OFFER)[0] == 201
+    assert launches() == [("gotg-game-1", "43")]
+    # The picker's paused session ends; the Deck's is not the bridge's to end.
+    assert SessionsWolf.stopped == [WOLF_IDS["gotg"]]
+    assert DECK in SessionsWolf.sessions
+    assert json.loads((state / "identities.json").read_text())["ids"] == {"gotg-game-1": "101"}
+
+
+def test_one_game_after_another_takes_the_next_client(cluster):
+    svc, deck, _ = cluster
+    assert offer(svc, deck, body=GAME_OFFER)[0] == 201
+    assert offer(svc, deck, body=GAME_OFFER)[0] == 201
+    assert [user for user, _ in launches()] == ["gotg-game-1", "gotg-game-2"]
+    assert SessionsWolf.stopped == ["101"]
+
+
+def test_with_every_game_client_busy_the_oldest_is_ended_and_waited_for(cluster):
+    svc, deck, state = cluster
+    (state / "identities.json").write_text(
+        json.dumps(
+            {
+                "ids": {u: WOLF_IDS[u] for u in bridge.GAME_USERS},
+                "used": {"gotg-game-1": 3, "gotg-game-2": 1, "gotg-game-3": 2},
+            }
+        )
+    )
+    SessionsWolf.sessions = [mine(u, "43") for u in bridge.GAME_USERS]
+    assert offer(svc, deck, body=GAME_OFFER)[0] == 201
+    assert launches() == [("gotg-game-2", "43")]
+    order = [p for m, p, _, _ in WolfBridge.seen if m in ("WOLF", "POST")]
+    assert order[-1] == "/api/host/stream/webrtc" and "stop 102" in order[:-1]
+
+
+def test_the_picker_comes_back_to_its_own_session(cluster):
+    svc, deck, _ = cluster
+    SessionsWolf.sessions = [mine("gotg", "42"), mine("gotg-game-1", "43")]
+    assert offer(svc, deck)[0] == 201
+    assert launches() == [("gotg", "42")]
+    assert SessionsWolf.stopped == ["101"]
+
+
+def test_a_stream_is_closed_as_the_client_that_opened_it(cluster):
+    svc, deck, _ = cluster
+    _, headers, _ = offer(svc, deck, body=GAME_OFFER)
+    assert send(f"{svc.url}/stream/play/desk/{headers['Location']}", "DELETE", deck)[0] == 204
+    assert [(m, user) for m, _, user, _ in WolfBridge.seen if m == "DELETE"] == [("DELETE", "gotg-game-1")]
+
+
+@pytest.mark.parametrize(
+    ("live", "used", "chosen"),
+    [
+        (set(), {}, ("gotg-game-1", False)),
+        ({"101"}, {}, ("gotg-game-2", False)),
+        ({"101", "102", "103"}, {"gotg-game-1": 5, "gotg-game-2": 9, "gotg-game-3": 7}, ("gotg-game-1", True)),
+    ],
+)
+def test_a_game_takes_a_free_client_least_recently_used(live, used, chosen):
+    ids = {"gotg-game-1": "101", "gotg-game-2": "102", "gotg-game-3": "103"}
+    assert bridge.choose_identity(list(bridge.GAME_USERS), ids, used, live) == chosen
 
 
 def test_a_wolf_that_does_not_answer_lets_the_launch_go_on(tmp_path):
-    assert bridge.end_own_sessions(str(tmp_path / "absent.sock"), 43, game=True, settle=0) == []
+    assert bridge.own_sessions(str(tmp_path / "absent.sock")) == {}

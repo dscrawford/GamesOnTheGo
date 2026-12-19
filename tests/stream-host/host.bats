@@ -481,6 +481,22 @@ EOF
   [ -z "$(requests POST /api/v1/clients/settings | jq -r '.body | fromjson | select(.client_id == "43")')" ]
 }
 
+@test "a client paired after Wolf's events are followed gets Xbox pads too" {
+  # The bridge pairs its game clients once Wolf is up, after inputs set the first.
+  local events="$T/events" xbox
+  xbox="$(printf '"XBOX",%.0s' {1..16})"
+  : >"$events"
+  echo "[{\"client_id\":\"42\",\"settings\":{\"controllers_override\":[${xbox%,}]}}]" >"$T/clients"
+  STUB_EVENTS="$events" STUB_EVENTS_HOLD=30 STUB_CLIENTS_FILE="$T/clients" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  GOTG_STREAM_PADS_EVERY=0.3 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>/dev/null &
+  PIDS+=($!)
+  sleep 1
+  [ -z "$(requests POST /api/v1/clients/settings)" ]
+  echo "[{\"client_id\":\"42\",\"settings\":{\"controllers_override\":[${xbox%,}]}},{\"client_id\":\"101\",\"settings\":{}}]" >"$T/clients"
+  wait_for POST /api/v1/clients/settings
+  [ "$(requests POST /api/v1/clients/settings | jq -r '.body | fromjson | .client_id' | sort -u)" = 101 ]
+}
+
 @test "pairing completes the one Moonlight waiting, with its PIN" {
   STUB_PENDING='[{"pair_secret":"abc123","client_ip":"192.168.0.40"}]' stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
   host pair 1234

@@ -31,6 +31,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -43,6 +44,9 @@ MAX_BODY = 64 * 1024
 # decided it is them.
 BRIDGE_USER = "gotg"
 APP_TITLE = "GOTG"
+# Wolf names a session, its pipelines and its stop by the client's id: "GOTG game"
+# gets clients of its own, taken in turn (Identities).
+GAME_USERS = ("gotg-game-1", "gotg-game-2", "gotg-game-3")
 # The page asks for one game with this offer attribute; the request it posted
 # first says which game, so the attribute names an app and nothing else.
 GAME_TITLE = "GOTG game"
@@ -172,12 +176,18 @@ def pick_app(apps: list[dict], title: str = APP_TITLE) -> int | None:
 class Bridge:
     """moonlight-web-stream's HTTP API, on loopback, as the bridge's one user."""
 
-    def __init__(self, port: int = BRIDGE_PORT):
+    def __init__(self, port: int = BRIDGE_PORT, user: str = BRIDGE_USER):
         self.base = f"http://127.0.0.1:{port}/api"
+        self.user = user
+
+    def as_user(self, user: str) -> Bridge:
+        other = Bridge(user=user)
+        other.base = self.base
+        return other
 
     def call(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None, timeout=10):
         request = urllib.request.Request(self.base + path, data=body, method=method)
-        request.add_header("X-Forwarded-User", BRIDGE_USER)
+        request.add_header("X-Forwarded-User", self.user)
         for key, value in (headers or {}).items():
             request.add_header(key, value)
         try:
@@ -208,7 +218,7 @@ class Gate(BaseHTTPRequestHandler):
     service: str
     token: str
     bridge: Bridge
-    wolf: str = ""
+    identities: Identities | None = None
 
     def log_message(self, format, *args):  # noqa: A002
         sys.stderr.write(f"gate: {self.address_string()} {format % args}\n")
@@ -255,37 +265,49 @@ class Gate(BaseHTTPRequestHandler):
         if SDP_TYPES[self.command]:
             headers["Content-Type"] = SDP_TYPES[self.command]
         if self.command == "POST":
-            sdp = body.decode("utf-8", "replace")
-            title = APPS.get(asked_app(sdp))
+            asked = asked_app(body.decode("utf-8", "replace"))
+            title = APPS.get(asked)
             if title is None:
-                self._plain(400, f"the offer asks for an app this bridge does not start ({asked_app(sdp)!r})")
+                self._plain(400, f"the offer asks for an app this bridge does not start ({asked!r})")
                 return
-            host_id = self.bridge.paired_host()
-            if host_id is None:
-                self._plain(409, f"{self.name} is not paired with its bridge yet: run `gotg-stream-bridge pair` there")
+            if self.identities is None:
+                self._offer(Launch(self.bridge), title, body, headers)
                 return
-            app_id = self.bridge.app_for(host_id, title)
-            if app_id is None:
-                self._plain(409, f"{self.name} has no {title!r} app yet: it streams its GOTG picker only")
-                return
-            if self.wolf:
-                end_own_sessions(self.wolf, app_id, game=title == GAME_TITLE)
-            attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
-            sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))
-            body = with_session_attrs(sdp, attrs).encode()
+            with self.identities.launch(title == GAME_TITLE) as launch:
+                self._offer(launch, title, body, headers)
+            return
+        user = self.identities.streams.get(path.rpartition("/")[2], BRIDGE_USER) if self.identities else BRIDGE_USER
+        status, payload, answer = self.bridge.as_user(user).call("DELETE", "/host/stream" + path, None, headers)
+        self._relay(status, payload, answer)
+
+    def _offer(self, launch: Launch, title: str, body: bytes, headers: dict) -> None:
+        bridge = launch.bridge
+        host_id = bridge.paired_host()
+        if host_id is None:
+            self._plain(409, f"{self.name} is not paired with its bridge yet: run `gotg-stream-bridge pair` there")
+            return
+        app_id = bridge.app_for(host_id, title)
+        if app_id is None:
+            self._plain(409, f"{self.name} has no {title!r} app yet: it streams its GOTG picker only")
+            return
+        launch.clear(app_id)
+        attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
+        sdp = body.decode("utf-8", "replace")
+        sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))
         started = time.time()
-        status, payload, answer = self.bridge.call(
-            self.command,
-            "/host/stream" + path,
-            body if self.command != "DELETE" else None,
-            headers,
-            timeout=BRIDGE_TIMEOUT,
+        status, payload, answer = bridge.call(
+            "POST", "/host/stream/webrtc", with_session_attrs(sdp, attrs).encode(), headers, timeout=BRIDGE_TIMEOUT
         )
         # Sunshine fails a launch its prep refused, and the bridge says only 500.
-        refused = host_refusal(started) if self.command == "POST" and status >= 400 else ""
+        refused = host_refusal(started) if status >= 400 else ""
         if refused:
             self._plain(409, refused)
             return
+        location = answer.get("Location", "") if answer else ""
+        launch.done(location.rstrip("/").rpartition("/")[2] if status == 201 else "")
+        self._relay(status, payload, answer)
+
+    def _relay(self, status: int, payload: bytes, answer) -> None:
         self.send_response(status)
         location = answer.get("Location", "") if answer else ""
         if status == 201 and location:
@@ -351,7 +373,8 @@ def serve(args) -> None:
     child = subprocess.Popen([web_server], cwd=state)
     Gate.name, Gate.service, Gate.token, Gate.udp = name, url, token, args.udp
     Gate.bridge = Bridge(args.bridge_port)
-    Gate.wolf = args.wolf or ""
+    if args.wolf:
+        Gate.identities = Identities(args.wolf, Gate.bridge, state)
     server = ThreadingHTTPServer(("", args.port), Gate)
     print(f"gotg-stream-bridge: {name} is ready for the browser on TCP {args.port}", file=sys.stderr)
     threading.Thread(target=lambda: _outlive(child), daemon=True).start()
@@ -373,11 +396,13 @@ def _outlive(child: subprocess.Popen) -> None:
 
 
 def _pair_until_done(args, wait: float = 5.0) -> None:
-    """Pair with Wolf as the pod starts: it may come up after the bridge, so keep asking."""
-    while True:
+    """Pair each of the bridge's clients with Wolf as the pod starts; Wolf may come up later, so keep asking."""
+    users = [BRIDGE_USER, *GAME_USERS]
+    while users:
         try:
-            if pair(args):
-                return
+            if pair(args, users[0]):
+                users.pop(0)
+                continue
         except SystemExit as said:
             if isinstance(said.code, str):
                 print(said.code, file=sys.stderr)
@@ -429,59 +454,135 @@ def enter_pin_in_wolf(socket_path: str, pin: str, tries: int = 50, wait: float =
     raise OSError("Wolf never showed the bridge's pairing request")
 
 
-# Wolf answers a launch from a client that still has a session by resuming that
-# session, whatever app was asked for (rest/endpoints.hpp, launch). A page left
-# within the host's grace (wolf.sh end_after) leaves one: the next offer got the
-# old app's display at the old size, and Wolf's video, not-negotiated, sent nothing.
+# Wolf answers a launch from a client that still has a session by resuming it,
+# whatever app was asked for (rest/endpoints.hpp, launch), and a session it ends
+# goes on holding its client's id for a while: its runner's exit fires another
+# StopStreamEvent for that id, and its producer's interpipesink is named by it
+# (sessions/moonlight.cpp, streaming.cpp). A game launched on the picker's
+# client within that time got no video (node3, #98: not-negotiated).
 SESSION_GONE = 10.0
 SESSION_SETTLE = 2.0
 
 
-def wolf_sessions(socket_path: str) -> list[dict]:
-    return wolf_api(socket_path, "GET", "/api/v1/sessions").get("sessions", [])
-
-
-def end_own_sessions(
-    socket_path: str, app_id: int, game: bool, wait: float = SESSION_GONE, settle: float = SESSION_SETTLE
-) -> list[str]:
-    """End the bridge's own Wolf sessions this launch would resume instead; the ids ended.
-
-    A "GOTG game" offer is a new request, so any of them; the picker only another app's.
-    """
+def own_sessions(socket_path: str) -> dict[str, str]:
+    """The bridge's own sessions in Wolf (its clients are on loopback): client id to app id."""
     try:
-        sessions = wolf_sessions(socket_path)
+        sessions = wolf_api(socket_path, "GET", "/api/v1/sessions").get("sessions", [])
     except (OSError, ValueError) as error:
         print(f"gotg-stream-bridge: could not ask Wolf for its sessions ({error})", file=sys.stderr)
-        return []
-    apps = {
+        return {}
+    return {
         str(s["client_id"]): str(s.get("app_id"))
         for s in sessions
         if s.get("client_ip") in LOOPBACK and s.get("client_id")
     }
-    ending = [sid for sid, app in apps.items() if game or app != str(app_id)]
-    for sid in ending:
-        print(f"gotg-stream-bridge: ending Wolf session {sid} (app {apps[sid]}) to start app {app_id}", file=sys.stderr)
+
+
+def end_sessions(
+    socket_path: str,
+    ending: dict[str, str],
+    wait_for: set[str],
+    wait: float = SESSION_GONE,
+    settle: float = SESSION_SETTLE,
+) -> None:
+    """Stop these sessions; for those in `wait_for`, whose id is about to be launched on, wait till Wolf drops them."""
+    for sid, app in ending.items():
+        print(f"gotg-stream-bridge: ending Wolf session {sid} (app {app})", file=sys.stderr)
         try:
             wolf_api(socket_path, "POST", "/api/v1/sessions/stop", {"session_id": sid})
         except (OSError, ValueError) as error:
             print(f"gotg-stream-bridge: Wolf would not end session {sid} ({error})", file=sys.stderr)
+    left = set(wait_for) & set(ending)
     deadline = time.monotonic() + wait
-    left = set(ending)
     while left and time.monotonic() < deadline:
-        try:
-            left &= {str(s.get("client_id")) for s in wolf_sessions(socket_path)}
-        except (OSError, ValueError):
-            break
+        left &= set(own_sessions(socket_path))
         if left:
             time.sleep(0.2)
     if left:
         print(
             f"gotg-stream-bridge: Wolf still lists session {', '.join(sorted(left))} after {wait:g}s", file=sys.stderr
         )
-    if ending:
-        # Off the list at once; its compositor and pipelines stop just after.
+    if wait_for & set(ending):
         time.sleep(settle)
-    return ending
+
+
+def choose_identity(users: list[str], ids: dict, used: dict, live: set[str]) -> tuple[str, bool]:
+    """The game client a launch takes, and whether its own session must end first.
+
+    One with no session in Wolf, least recently used; with none free, the least recently used.
+    """
+    free = [u for u in users if ids.get(u) not in live]
+    return min(free or users, key=lambda u: used.get(u, 0)), not free
+
+
+class Launch:
+    """One offer's client: which it is, what must end before it, and what it taught us."""
+
+    def __init__(self, bridge: Bridge, identities: Identities | None = None, game: bool = False):
+        self.bridge, self.identities, self.game = bridge, identities, game
+        self.before: dict[str, str] = {}
+        self.pool = False
+
+    def clear(self, app_id: int) -> None:
+        ids = self.identities
+        if ids is None:
+            return
+        known = ids.ids
+        if self.pool:
+            # Every other session of ours goes; this client's own only if it has one, and then waited for.
+            mine = known.get(self.bridge.user)
+            end_sessions(ids.wolf, self.before, {mine} if mine in self.before else set())
+            return
+        games = {known.get(u) for u in GAME_USERS}
+        ending = {sid: app for sid, app in self.before.items() if self.game or app != str(app_id)}
+        end_sessions(ids.wolf, ending, set(ending) - games)
+
+    def done(self, stream: str) -> None:
+        ids = self.identities
+        if ids is None or not stream:
+            return
+        new = set(own_sessions(ids.wolf)) - set(self.before)
+        if len(new) == 1:
+            ids.ids[self.bridge.user] = new.pop()
+        ids.used[self.bridge.user] = time.time()
+        ids.streams[stream] = self.bridge.user
+
+
+class Identities:
+    """The bridge's Moonlight clients on Wolf, and which Wolf id each turned out to have."""
+
+    def __init__(self, wolf: str, bridge: Bridge, state: Path):
+        self.wolf, self.bridge, self.file = wolf, bridge, state / "identities.json"
+        self.lock = threading.Lock()
+        self.streams: dict[str, str] = {}
+        self.ids: dict[str, str] = {}
+        self.used: dict[str, float] = {}
+
+    @contextmanager
+    def launch(self, game: bool):
+        with self.lock:
+            try:
+                kept = json.loads(self.file.read_text())
+                self.ids, self.used = dict(kept.get("ids", {})), dict(kept.get("used", {}))
+            except (OSError, ValueError, AttributeError):
+                self.ids, self.used = {}, {}
+            launch = Launch(self.bridge, self, game)
+            launch.before = own_sessions(self.wolf)
+            users = [u for u in GAME_USERS if self.bridge.as_user(u).paired_host() is not None] if game else []
+            if users:
+                user, busy = choose_identity(users, self.ids, self.used, set(launch.before))
+                if busy:
+                    print(
+                        f"gotg-stream-bridge: every game client has a session; {user}'s is ended first", file=sys.stderr
+                    )
+                launch.bridge, launch.pool = self.bridge.as_user(user), True
+            try:
+                yield launch
+            finally:
+                try:
+                    self.file.write_text(json.dumps({"ids": self.ids, "used": self.used}))
+                except OSError as error:
+                    print(f"gotg-stream-bridge: could not keep {self.file} ({error})", file=sys.stderr)
 
 
 # `pair` and `paired` exit with this when moonlight-web-stream does not answer,
@@ -529,14 +630,15 @@ def paired(args) -> int:
     return 1
 
 
-def pair(args) -> bool:
-    bridge = Bridge(args.bridge_port)
+def pair(args, user: str = BRIDGE_USER) -> bool:
+    who = "" if user == BRIDGE_USER else f"{user}: "
+    bridge = Bridge(args.bridge_port, user)
     hosts = bridge_hosts(bridge)
     if hosts is None:
         fail(args, "the bridge is not running here; start `gotg-stream-bridge serve` first", NOT_RUNNING)
     backend = "Wolf" if args.wolf else "Sunshine"
     if any(h.get("paired") == "Paired" for h in hosts):
-        tell(args, f"gotg-stream-bridge: already paired with this host's {backend}", paired=True, already=True)
+        tell(args, f"gotg-stream-bridge: {who}already paired with this host's {backend}", paired=True, already=True)
         return True
     if hosts:
         host_id = hosts[0]["host_id"]
@@ -550,7 +652,7 @@ def pair(args) -> bool:
     request = urllib.request.Request(
         bridge.base + "/pair", data=json.dumps({"host_id": host_id}).encode(), method="POST"
     )
-    request.add_header("X-Forwarded-User", BRIDGE_USER)
+    request.add_header("X-Forwarded-User", user)
     request.add_header("Content-Type", "application/json")
     with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
         first = json.loads(response.readline() or b"null")
@@ -564,7 +666,7 @@ def pair(args) -> bool:
         outcome = json.loads(response.readline() or b"null")
     if not (isinstance(outcome, dict) and "Paired" in outcome):
         fail(args, f"pairing failed ({outcome}); run it again")
-    tell(args, f"gotg-stream-bridge: paired with {backend}. Your browser can play this host now.", paired=True)
+    tell(args, f"gotg-stream-bridge: {who}paired with {backend}. Your browser can play this host now.", paired=True)
     return True
 
 

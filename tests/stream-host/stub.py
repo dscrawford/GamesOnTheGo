@@ -6,7 +6,7 @@
 
 Every request is a JSON line in <log>. STUB_PENDING is the pending pairs as
 JSON, STUB_SESSIONS the live session names; STUB_REFUSE=1 answers every service request 403; STUB_EVENTS is a file
-streamed as /api/v1/events; STUB_CLIENTS the paired clients. STUB_REQUEST is what a
+streamed as /api/v1/events; STUB_CLIENTS the paired clients (STUB_CLIENTS_FILE: read at each ask). STUB_REQUEST is what a
 claim answers (a 404 unset); STUB_INBOX a file the inbox answers once; STUB_GAMES
 makes the first beat's answer say the games are stale.
 """
@@ -15,6 +15,7 @@ import json
 import os
 import socketserver
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOG, KIND, WHERE = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -94,18 +95,28 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/pair/pending":
             self._answer(200, {"requests": json.loads(os.environ.get("STUB_PENDING", "[]"))})
         elif self.path == "/api/v1/clients":
-            self._answer(200, {"success": True, "clients": json.loads(os.environ.get("STUB_CLIENTS", DEFAULT_CLIENTS))})
+            clients = os.environ.get("STUB_CLIENTS", DEFAULT_CLIENTS)
+            if os.environ.get("STUB_CLIENTS_FILE"):
+                with open(os.environ["STUB_CLIENTS_FILE"]) as listing:
+                    clients = listing.read()
+            self._answer(200, {"success": True, "clients": json.loads(clients)})
         elif self.path == "/api/v1/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             with open(os.environ["STUB_EVENTS"], "rb") as events:
                 self.wfile.write(events.read())
+            # Wolf's own stream stays open; STUB_EVENTS_HOLD keeps this one open as long.
+            if os.environ.get("STUB_EVENTS_HOLD"):
+                self.wfile.flush()
+                time.sleep(float(os.environ["STUB_EVENTS_HOLD"]))
         else:
             self._answer(200, {"success": True})
 
 
-class UnixServer(socketserver.UnixStreamServer):
+class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
     def get_request(self):
         request, _ = super().get_request()
         return request, ("local", 0)

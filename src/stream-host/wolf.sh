@@ -344,6 +344,8 @@ wolf_api() {
 inputs() {
   local dir="${GOTG_STREAM_INPUT_DIR:-/run/gotg/input}"
   log "following $(wolf_socket); $dir is the wolf container's nodes loop's (nodes.py)"
+  # The bridge pairs its game clients once Wolf is up: each gets Xbox pads as it appears.
+  (while sleep "${GOTG_STREAM_PADS_EVERY:-10}" && kill -0 "$$" 2>/dev/null; do xbox_pads || true; done) &
   while :; do
     if xbox_pads; then
       curl -sN --unix-socket "$(wolf_socket)" http://localhost/api/v1/events 2>/dev/null | input_events "$dir" || true
