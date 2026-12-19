@@ -25,8 +25,18 @@ desktop, and no pad or ear on the Deck was involved. E1 and E3 pass. E2 passes
 except its interactive half (a pad joining, the menu, Exit), which is
 deferred to card 5: it is checked in card 5's owner test, through the
 picker's Stream and its machine chooser, not as a hand-made Moonlight app. E4 and E5
-have not been run. **E5 is the one experiment left on the critical path**:
-card 4 waits on it. E4 only matters to card 12. The verdicts are in each
+have not been run on the Deck. **E5 is the one experiment left on the critical path**:
+card 4 waits on it. E4 only matters to card 12.
+
+**Generic runs, 2026-12-19.** With no Deck to hand, the parts of E4 and E5
+that do not need one were run in a Linux sandbox with no GPU, from the same
+nixpkgs pin. They do not fill the Deck verdict tables. Each section has its
+own table under "Generic run". What they settled:
+E5's `pair --pin` needs no typing, but Moonlight then stays open on a
+"Pairing completed successfully" dialog until someone presses OK. A window
+closed during `stream --quit-after` ends the host's app. E4's step 1 made
+no output until a VNC client logged in to krfb, so the script now has that
+login. The verdicts are in each
 section's table, and what they change is in "What each verdict changes".
 
 ## What the sources already say
@@ -607,10 +617,20 @@ printf '[Desktop Entry]\nType=Application\nName=gotg-e4 virtual monitor\nNoDispl
 sleep 3
 "$KV" --resolution 1280x800 --name gotg --password e4e4e4e4 --port 5959 >"$E/krfb.log" 2>&1 &
 echo $! >"$E/krfb.pid"; sleep 3
+```
+
+krfb asks KWin for its output only once a VNC client has logged in (the
+generic run below: nothing at start, `stream_virtual_output` on login). So
+log in from the desktop and leave the viewer open until the undo:
+`nix shell github:NixOS/nixpkgs/c59305bab2065cfecc4944690d9eedbb56f3a9fa#tigervnc -c vncviewer 192.168.0.80::5959`,
+password `e4e4e4e4`. Then, back on the Deck:
+
+```bash
 kscreen-doctor -o | sed 's/\x1b\[[0-9;]*m//g' | grep -E '^Output|Geometry|enabled'
 ```
 
-Look for a new output (KWin calls virtual ones `Virtual-<name>`) and note its
+Look for a new output (KWin calls virtual ones `Virtual-<name>`; a KWin
+started with `--virtual` also names its own screen `Virtual-0`) and note its
 name and geometry. Plasma places it beside the Deck's panel, so the pointer
 can reach it: that is a disturbance in Desktop Mode, harmless for the run.
 If no output appeared, E4 ends here: write "no virtual output" with
@@ -660,13 +680,13 @@ once more.
 
 | Observation | Pass | Fail |
 |---|---|---|
-| step 1 | a `Virtual-…` output in `kscreen-doctor -o` | nothing; krfb errors |
+| step 1 | with the VNC viewer logged in, a `Virtual-…` output in `kscreen-doctor -o` | nothing; krfb errors; `WAYLAND_DEBUG=1` on krfb shows `zkde_screencast_stream_unstable_v1….failed(…)` |
 | Sunshine log | `[kwingrab] Found output: Virtual-…`, `Screencasting output name Virtual-…`, `Found H.264 encoder: h264_vaapi` | `zkde_screencast_unstable_v1 not found` (permission file not picked up: restart Sunshine once), or `Screencasting output name eDP-1` (fell back to the panel) |
 | the desktop's Moonlight | the virtual output: wallpaper or an empty desktop, not what is on the Deck's panel | the Deck's panel |
 | a window moved there | `kwin`: drag a Konsole window onto the virtual output, and it appears in the stream | it does not |
 | optional, portal | the dialog lists the virtual output and streams it | only the panel is offered |
 
-Undo:
+Undo (close the desktop's VNC viewer first):
 
 ```bash
 pkill -f "$HOME/gotg-e4/sunshine.conf"; kill "$(cat ~/gotg-e4/krfb.pid)"
@@ -694,6 +714,19 @@ RDP server, as part of the host is not acceptable.
 | VAAPI encoder on the Deck | | |
 | optional: the portal offers it | | |
 | **E4** | | |
+
+### E4 generic run (sandbox, no GPU)
+
+KWin 6.7.5 (`kwin_wayland --virtual`, the headless backend) and krfb 26.08.1
+from the pin, with a private dbus, PipeWire 1.6.9 and WirePlumber. No Plasma
+and no `/dev/dri`. This only covers step 1, and it can't pass here:
+
+| Item | Result | Notes / log lines |
+|---|---|---|
+| the `.desktop` permission file lets krfb use the screencast protocol | pass | KWin advertised `zkde_screencast_unstable_v1` to krfb (KWin hides it from programs without the permission) |
+| krfb asks for its output at start | **no** | nothing until a VNC client logged in (password auth); then `stream_virtual_output(…, "gotg", 1280, 800, 1.0, 4)`. Step 1 now logs in from the desktop |
+| KWin makes the output | not here | `failed("Unsupported compositing type")`: with no GPU, KWin composites with QPainter, and screencasting needs OpenGL. Plasma on the Deck composites with OpenGL, so this is the sandbox's limit, not a verdict |
+| Sunshine `kwin` capture | not run | needs the output above |
 
 ---
 
@@ -758,7 +791,13 @@ card 4 would rely on.
 1. **Pair.** Launch `pair.sh` from Game Mode. Moonlight shows a PIN screen
    with `4821` already filled in. On the desktop, run
    `gotg stream pair 4821` (add `--client <name>` if it says two are
-   waiting). Then `gotg stream status | grep paired` there.
+   waiting; Moonlight's name there is the Deck's hostname). Then
+   `gotg stream status | grep paired` there. Moonlight then shows
+   "Pairing completed successfully" and stays open until A presses OK (the
+   generic run). Note whether that one press is all it takes to get back to
+   Game Mode. Launching `pair.sh` again within about a minute of an
+   unfinished pairing gets `409 "A pairing session with this uniqueid
+   already exists"` in `pair.log`.
 2. **Stream.** Launch `stream.sh`. The desktop's picker comes up on the Deck.
    Hold a button to take a seat, move through the list, open a game's menu,
    and press nothing more. Watch the performance overlay for 30 s. Then quit
@@ -776,7 +815,7 @@ card 4 would rely on.
 
 | Observation | Pass | Fail |
 |---|---|---|
-| pair | no prompt to type on the Deck; the PIN screen closes paired; the desktop's `paired` lists a new client | Moonlight asks for input, or `pair.log` says failed |
+| pair | no prompt to type on the Deck; "Pairing completed successfully", closed with A; the desktop's `paired` lists a new client | Moonlight asks for input, or `pair.log` says failed |
 | first frame | the picker, fullscreen, within ~5 s | black, a window, a Qt/EGL error in `stream.log` |
 | decoder | `stream.log`: `Initialized VAAPI 1.x`, `Driver: Mesa Gallium driver … radeonsi`; overlay `Codec: HEVC` | `Codec: H.264`, software decode, or Moonlight refuses `--video-decoder hardware` |
 | rate | overlay: incoming, decoding and rendering ≈ 60 FPS, decode time a few ms | rendering well under 60, rising frame drops |
@@ -801,12 +840,48 @@ credentials in `~/.config/gotg/stream.json`) → Troubleshooting → Clients.
 | pad through Steam Input | | |
 | **E5** | | |
 
+### E5 generic run (sandbox, no GPU)
+
+The pinned moonlight-qt 6.1.0, mesa 26.2.3 and Sunshine 2026.914. Sunshine
+ran on a headless sway 1.12 (pixman renderer) with `encoder = software`, its
+own state, and an app "E5 app" running `sleep 600`. Moonlight ran on a
+second headless output of the same sway, with `XDG_CONFIG_HOME` of its own,
+as `run.sh` above. Pairing went through Sunshine's API, as `gotg stream pair`
+does: `GET /api/pin`, then `POST /api/pin {pairing_id, pin, name}`.
+
+| Item | Result | Notes / log lines |
+|---|---|---|
+| the CLI flags `pair.sh` and `stream.sh` use | pass | `pair --pin`; `stream --display-mode --resolution --fps --video-codec --video-decoder --performance-overlay --quit-after` all in `--help` |
+| VAAPI built in | pass (static) | moonlight links `libva`, `libva-drm`, `libva-wayland`; its FFmpeg 8.1.2 has `ff_hevc_vaapi_hwaccel` |
+| the mesa has radeonsi's VAAPI driver | pass (static) | `lib/dri/radeonsi_drv_video.so` → `libgallium-26.2.3.so`, `__vaDriverInit_1_24`, built with `video-codecs=all`. `vainfo` needs the Deck: no `/dev/dri` here |
+| prediction 8 | confirmed | nixpkgs' `moonlight` wrapper sets only Qt paths, no `LIBVA_DRIVERS_PATH`, so `run.sh` has to export it |
+| `pair --pin` with no prompt | pass | the PIN screen came up pre-filled, `GET /api/pin` listed it (name: the machine's hostname), and after the POST Sunshine's client list had it |
+| Moonlight exits after pairing | **no** | it shows "Pairing completed successfully" with an OK button and stays open (killed by `timeout` after 60 s). On a machine with no hardware decoder, a "No functioning hardware accelerated video decoder" dialog comes first |
+| pairing again while one is pending | 409 | `A pairing session with this uniqueid already exists`, until the first one times out or Sunshine restarts |
+| fullscreen stream | pass | sway: the window is fullscreen; `Received first video packet after 200 ms`; `FFmpeg-based video decoder chosen`, H.264 1280x800 |
+| the picture | not here | black: Sunshine's wlr capture logs `[wayland] SHM capture not implemented` without a GPU, so it sent empty frames |
+| HEVC | not here | the software encoder offered H.264 only (`ACTIVE_HEVC_MODE: 1`) |
+| `--quit-after` ends the app | pass | `swaymsg '[app_id="com.moonlight_stream.Moonlight"] kill'` → `Quit response: <cancel>1</cancel>`, Moonlight exit 0, the app's `sleep 600` gone. A SIGTERM to Moonlight does the same |
+| sound, pad | not here | no audio device; Sunshine: `virtualhid-not-available` |
+
 ---
 
 ## What each verdict changes
 
 Written into `docs/streaming-per-game.md` once the runs come back. E1-E3 are
-there ("Experiments"); E4 and E5 wait for their runs.
+there ("Experiments"); E4 and E5 wait for their Deck runs.
+
+What the generic runs settled (2026-12-19), whatever the Deck says:
+
+- **E5** → card 4 can't run `moonlight pair` and wait for it to exit:
+  Moonlight stays on its success dialog. Card 4 either asks for the A press
+  ("Paired. Press A.") or waits until the host reports the pairing done and
+  then closes Moonlight itself. It also must not start a second pair within
+  a minute of an unfinished one (409). `run.sh`'s `LIBVA_DRIVERS_PATH` export
+  is needed (prediction 8).
+- **E4** → card 12's own virtual-output client has to do what krfb does on a
+  login: call `stream_virtual_output` and keep the stream open for the
+  session, under a `.desktop` file that grants `zkde_screencast_unstable_v1`.
 
 What the E1-E3 runs settled:
 
