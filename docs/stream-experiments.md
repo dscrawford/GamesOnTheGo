@@ -24,9 +24,16 @@ was hidden: what the stream showed was read with `grim -o HEADLESS-1` on the
 desktop, and no pad or ear on the Deck was involved. E1 and E3 pass. E2 passes
 except its interactive half (a pad joining, the menu, Exit), which is
 deferred to card 5: it is checked in card 5's owner test, through the
-picker's Stream and its machine chooser, not as a hand-made Moonlight app. E4 and E5
-have not been run on the Deck. **E5 is the one experiment left on the critical path**:
-card 4 waits on it. E4 only matters to card 12.
+picker's Stream and its machine chooser, not as a hand-made Moonlight app.
+
+**Deck runs, 2026-12-19.** E5 passes with two fixes now in its `run.sh`
+(Steam's overlay preload, SDL's audio driver), and E4 passes. Both were
+driven over the tailnet with the Deck off-site: Steam shortcuts written with
+`client/steam/shortcuts.py` while Steam was stopped and started with
+`steam://rungameid/`, the screen read with `gamescopectl screenshot`, presses
+from a uinput pad through Steam Input, sound measured with `pw-record` on the
+Deck's speaker sink, and E4's VNC login and Moonlight run headless on the
+desktop. Both were undone afterwards.
 
 **Generic runs, 2026-12-19.** With no Deck to hand, the parts of E4 and E5
 that do not need one were run in a Linux sandbox with no GPU, from the same
@@ -707,13 +714,13 @@ RDP server, as part of the host is not acceptable.
 
 | Item | Result | Notes / log lines |
 |---|---|---|
-| Plasma / KWin versions, session type | | |
-| a KWin virtual output (tool used, name) | | |
-| Sunshine `kwin` lists it by name | | |
-| it streams, the panel stays out | | |
-| VAAPI encoder on the Deck | | |
-| optional: the portal offers it | | |
-| **E4** | | |
+| Plasma / KWin versions, session type | 6.4.3 / 6.4.3, wayland | SteamOS 3.8.16. The system has `krdpserver` (with `--virtual-monitor`), not `krfb-virtualmonitor` |
+| a KWin virtual output (tool used, name) | pass | nixpkgs' `krfb-virtualmonitor`; once a VNC client (`vncdo` from the desktop) logged in, `Virtual-gotg` 1280x800 at 1280,0, wallpaper only |
+| Sunshine `kwin` lists it by name | pass | `[kwingrab] Found output: Virtual-gotg order: 1 position: 1280x0 resolution: 1280x800`, `Screencasting output name Virtual-gotg` |
+| it streams, the panel stays out | pass | the desktop's nixpkgs Moonlight showed the wallpaper with no Plasma panel, HEVC 1280x800; a Konsole moved there by a KWin script appeared in the stream |
+| VAAPI encoder on the Deck | pass | `Found H.264 encoder: h264_vaapi [vaapi]`, `Found HEVC encoder: hevc_vaapi [vaapi]` |
+| optional: the portal offers it | not run | needs clicks in the dialog |
+| **E4** | **PASS** | krfb and Sunshine ran as `systemd-run --user` units (krfb died with the ssh session otherwise). Pairing went through `/api/pin` with a `pairing_id`, not the browser |
 
 ### E4 generic run (sandbox, no GPU)
 
@@ -761,6 +768,11 @@ export VK_DRIVER_FILES=\$M/share/vulkan/icd.d/radeon_icd.x86_64.json
 export LIBVA_DRIVERS_PATH=\$M/lib/dri LIBVA_DRIVER_NAME=radeonsi
 export LD_LIBRARY_PATH=\$M/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}
 export XDG_CONFIG_HOME=$E/config
+# Steam preloads its overlay, which needs a libGL.so.1 nix's loader cannot find (the Deck run).
+kept=; for e in \${LD_PRELOAD//:/ }; do [[ \$e == *gameoverlayrenderer* ]] || kept=\${kept:+\$kept:}\$e; done
+if [ -n "\$kept" ]; then export LD_PRELOAD=\$kept; else unset LD_PRELOAD; fi
+# SDL's pipewire output never wakes a suspended sink on SteamOS: silence (the Deck run).
+export SDL_AUDIO_DRIVER=pulseaudio SDL_AUDIODRIVER=pulseaudio
 exec $E/moonlight-qt/bin/moonlight "\$@"
 EOF
 cat >"$E/pair.sh" <<EOF
@@ -832,13 +844,15 @@ credentials in `~/.config/gotg/stream.json`) → Troubleshooting → Clients.
 
 | Item | Result | Notes / log lines |
 |---|---|---|
-| `vainfo` HEVC VLD on the nixpkgs mesa | | |
-| `pair --pin` with no prompt | | |
-| fullscreen stream, `--quit-after` ends the app | | |
-| HEVC on VAAPI at 60 fps | | |
-| sound | | |
-| pad through Steam Input | | |
-| **E5** | | |
+| `vainfo` HEVC VLD on the nixpkgs mesa | pass | `Driver version: Mesa Gallium driver 26.2.3 for AMD Custom GPU 0932 (radeonsi, vangogh …)`, `VAProfileHEVCMain : VAEntrypointVLD` |
+| launched from a Steam shortcut | **fail, then pass** | `libGL.so.1: cannot open shared object file`: Steam's `LD_PRELOAD` of `gameoverlayrenderer.so` needs `libGL.so.1`, which nix's loader does not look for in `/usr/lib`. Stripping it from `LD_PRELOAD`, as `cmd-steam.sh` and `danstick.sh` already do, fixed it (now in `run.sh`) |
+| `pair --pin` with no prompt | pass | PIN screen pre-filled; `gotg stream pair 4821` on the desktop → `roth is paired with this host`; "Pairing completed successfully" on the Deck. Not closed with A: a SIGTERM (card 4's way) went straight back to Game Mode |
+| the client's name | **`roth`, not the hostname** | Moonlight 6.1.0 sends a fixed `devicename=roth` (the desktop's own nixpkgs Moonlight did the same in E4), so `GET /api/pin` and the paired list say `roth` for every such client and `gotg stream pair --client` cannot tell two apart |
+| fullscreen stream, `--quit-after` ends the app | pass | the picker, fullscreen. ~8 s from launch to the picker: ~6 s of Moonlight probing decoders (VDPAU, AMF fail) before `/launch`, then `Received first video packet after 100 ms`. A SIGTERM (what Steam's Exit sends) → `Quit response: <cancel>1</cancel>`, Moonlight gone in 3 s, Game Mode back, the desktop's `app none` |
+| HEVC on VAAPI at 60 fps | pass | `Initialized VAAPI 1.24`, `Driver: Mesa Gallium driver 26.2.3 … radeonsi`; overlay `1280x800 60.35 FPS (Codec: HEVC)`, incoming = decoding = rendering 60, decode 0.3-0.5 ms, 0 % dropped |
+| sound | **fail, then pass** | the picker has no sounds, so a tone was played into the desktop's `gotg-stream` sink. With SDL's default pipewire output it never reached the Deck's speaker: Moonlight's node sat in the graph unscheduled, the speaker sink stayed suspended (heard only while something else was playing). `SDL_AUDIO_DRIVER=pulseaudio` (now in `run.sh`): Moonlight drives the sink itself, the tone came through at its sent level |
+| pad through Steam Input | pass | `Gamepad 0 … Steam Virtual Gamepad (0x28de/0x11ff)`; the host: `Gamepad 0 will be Sunshine (libvirtualhid) X-Box Series Controller` (uhid is not writable on the desktop). Presses came from a uinput Xbox pad on the Deck, which reached Moonlight only through Steam Input: a hold took a seat, the D-pad moved to Mario Tennis |
+| **E5** | **PASS with two fixes** | `run.sh`'s `LD_PRELOAD` strip and `SDL_AUDIO_DRIVER=pulseaudio`. The Deck was off-site, on the tailnet (desktop `100.122.87.62`, 87 ms), not the LAN. Nobody pressed the Deck's own buttons |
 
 ### E5 generic run (sandbox, no GPU)
 
@@ -869,9 +883,24 @@ does: `GET /api/pin`, then `POST /api/pin {pairing_id, pin, name}`.
 ## What each verdict changes
 
 Written into `docs/streaming-per-game.md` once the runs come back. E1-E3 are
-there ("Experiments"); E4 and E5 wait for their Deck runs.
+there ("Experiments"), and E4 and E5 since their Deck runs (2026-12-19).
 
-What the generic runs settled (2026-12-19), whatever the Deck says:
+What the Deck runs settled (2026-12-19):
+
+- **E5 passed with two fixes** → card 4 ships `stream-client` from nixpkgs.
+  Its launch, after the foreign-GL exports and `LIBVA_DRIVERS_PATH`, strips
+  `gameoverlayrenderer` from `LD_PRELOAD` (or Moonlight does not start from
+  a Steam shortcut) and sets `SDL_AUDIO_DRIVER=pulseaudio` (or the stream is
+  silent on SteamOS). Closing Moonlight itself once the host reports the
+  pairing returns cleanly to Game Mode. The host cannot name the client from
+  Moonlight's pairing request (always `roth`): the name it saves has to come
+  from card 4's inbox `client`, and two pending pairs are told apart by
+  address or PIN, not by `--client`.
+- **E4 passed** → card 12 exists: `capture = kwin` with `output_name` set to
+  a KWin virtual output, VAAPI on the Deck. What it still needs is the
+  output made and held by GOTG itself, as krfb does on a login.
+
+What the generic runs settled (2026-12-19), before the Deck runs:
 
 - **E5** → card 4 can't run `moonlight pair` and wait for it to exit:
   Moonlight stays on its success dialog. Card 4 either asks for the A press
