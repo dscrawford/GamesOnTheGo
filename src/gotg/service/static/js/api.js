@@ -216,9 +216,9 @@ export const streamHosts = () =>
     throw e;
   });
 export const streamPlayUrl = (name) => `${BASE}/stream/play/${encodeURIComponent(name)}`;
-/** The browser player for one game from that host ("GOTG game", not its picker); `builds`: its first play builds it. */
-export const streamGameUrl = (name, game, builds = false) =>
-  `${streamPlayUrl(name)}?${new URLSearchParams({ game, ...(builds ? { builds: "1" } : {}) })}`;
+/** The browser player for one build of a game from that host ("GOTG game", not its picker); `builds`: its first play builds it. */
+export const streamGameUrl = (name, game, builds = false, variant = "") =>
+  `${streamPlayUrl(name)}?${new URLSearchParams({ game, ...(variant ? { variant } : {}), ...(builds ? { builds: "1" } : {}) })}`;
 
 /** GET /stream/hosts?game=: v2 records, each saying whether it has and can run that game. */
 export const streamHostsFor = (game) => call("/stream/hosts", { query: { game } }).then((r) => r.hosts);

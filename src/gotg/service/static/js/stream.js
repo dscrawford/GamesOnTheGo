@@ -4,28 +4,41 @@
 /** The per-game request protocol this page speaks (§3 `protocol`). */
 export const PROTOCOL = 1;
 
+/** The name the plain game goes by among its mods, as in the picker's "Mods:" row. */
+export const PLAIN = "vanilla";
+
+/** The builds to offer for a game: the plain one ("") first, then each variant /ports lists. */
+export const builds = (ports) => ["", ...new Set((ports || []).map((p) => p.variant).filter((v) => v))];
+
+/** Whether a host's `game` answer has `variant`'s build; a registry without installed_variants knows only the plain one. */
+export function built(has, variant = "") {
+  if (Array.isArray(has.installed_variants)) return has.installed_variants.includes(variant);
+  return variant === "" && !!has.installed;
+}
+
 /**
  * One row per live host of the caller's own, in the registry's order.
  *  hosts:    GET /stream/hosts?game=<platform>/<id> (v2; a v1 answer reads as protocol 0)
  *  reaches:  Map name -> GET /stream/play/<name>/reach, or an Error when it could not be asked
  *  machines: GET /machines' list, or [] when the service keeps none
+ *  variant:  the build asked about, "" for the plain game; a mod is its own build
  * Ready machines first, then those that install it first. Each row is {name, state, label, reason, can, picker,
  * builds, install}: `can` is whether choosing it streams the game, `picker` whether that machine streams its GOTG
  * picker instead, `builds` whether its first play builds the game, `install` whether choosing it asks that machine
  * to install the game before it can stream.
  */
-export function choices(hosts, reaches, machines, game, now = Date.now() / 1000) {
+export function choices(hosts, reaches, machines, game, { variant = "", now = Date.now() / 1000 } = {}) {
   const platform = game.split("/")[0];
   const rows = hosts.filter((x) => !x.shared && x.expires_at > now).map((x) => {
     const machine = machines.find((m) => m.name === x.name && m.owner === x.owner);
-    return { name: x.name, ...verdict(x, reaches.get(x.name), machine, platform) };
+    return { name: x.name, ...verdict(x, reaches.get(x.name), machine, platform, variant) };
   });
   // Ready, then installs first, then the rest; otherwise the registry's order (by name).
   const rank = (r) => (r.can ? (r.builds || r.install ? 1 : 0) : 2);
   return [0, 1, 2].flatMap((n) => rows.filter((r) => rank(r) === n));
 }
 
-function verdict(host, reach, machine, platform) {
+function verdict(host, reach, machine, platform, variant) {
   const older = machine ? machine.current === false : false;
   const row = (state, label, reason, can = false, picker = false, builds = false, install = false) =>
     ({ state, label, reason, can, picker, builds, install });
@@ -46,10 +59,12 @@ function verdict(host, reach, machine, platform) {
   if (busy) return row("busy", "busy", `${host.name} is busy: ${busy}`);
   const has = host.game || {};
   if (!has.runnable) return row("cannot", "cannot run it", `${host.name} does not run ${platform}`);
-  if (!has.installed) {
-    // The cluster builds it on first play; a personal host is asked to install it.
+  if (!built(has, variant)) {
+    // The cluster builds it on first play; a personal host is asked to install that build.
     if (host.builds_on_play) return row("install", "installs first", "builds it first, about a minute", true, false, true);
-    return row("install", "installs first", `not installed on ${host.name} yet: choose it to install, then stream`,
+    const others = (has.installed_variants || []).filter((v) => v !== variant).map((v) => v || PLAIN);
+    return row("install", "installs first", `${variant ? `${variant} is ` : ""}not installed on ${host.name} yet: `
+      + `choose it to install, then stream${others.length ? ` (built there: ${others.join(", ")})` : ""}`,
       true, false, false, true);
   }
   if (older) return row("ready", "ready · older GOTG", `${host.name} runs an older GOTG; it can still stream this`, true);

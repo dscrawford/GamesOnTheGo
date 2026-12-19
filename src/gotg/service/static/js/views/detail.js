@@ -2,11 +2,8 @@ import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf } from "../model.js";
 import { going, targets } from "../install.js";
-import { choices } from "../stream.js";
+import { builds, choices, PLAIN } from "../stream.js";
 import { install, progress, runFor } from "./installing.js";
-
-/** The build an install asks for; "" is the game's default. The mod chooser (card 2ac9aa97) will set it. */
-const variantOf = () => "";
 
 export async function detail(root, ctx) {
   const [platform, id] = ctx.segs;
@@ -110,7 +107,7 @@ function streamButton(game, where, changed) {
  * progress of any install asked for here; read again whenever one ends. */
 async function installRows(game, where, changed) {
   const key = `${game.platform}/${game.id}`;
-  const variant = variantOf(game);
+  const variant = ""; // the plain game; a mod is installed from the Stream chooser, under its Mods: choice
   let hosts;
   try {
     hosts = await api.streamHostsFor(key);
@@ -133,44 +130,56 @@ async function installRows(game, where, changed) {
 }
 
 /** The person's machines that could stream this game, each with what it can do today.
- * Shown even when only one can: choosing the machine is the person's step. */
+ * Shown even when only one can: choosing the machine is the person's step.
+ * A game with mods gets the picker's "Mods:" choice above them; each machine then says whether that build is there,
+ * and choosing one that lacks it installs that build. */
 async function chooser(game, where, changed) {
   const key = `${game.platform}/${game.id}`;
   where.querySelector(".chooser")?.remove();
   const list = h("ul", { class: "machines" }, h("li", { class: "dim" }, "Asking your machines…"));
+  const mods = h("div", { class: "mods" });
   const close = h("button", { class: "close", "aria-label": "Close" }, "✕");
   const panel = h("div", { class: "card chooser", id: "chooser" },
-    h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), list);
+    h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), mods, list);
   close.onclick = () => panel.remove();
   where.append(panel);
   let hosts;
   let machines;
+  let ports;
   try {
-    [hosts, machines] = await Promise.all([api.streamHostsFor(key), api.machines()]);
+    [hosts, machines, ports] = await Promise.all([
+      api.streamHostsFor(key), api.machines(), api.ports(game.platform, game.id).catch(() => null)]);
   } catch (e) {
     if (e.login) location.href = api.loginUrl();
     list.replaceChildren(h("li", { class: "bad" }, `Could not ask the service: ${e.message}`));
     return;
   }
   const reaches = new Map();
+  let variant = "";
   const draw = () => {
-    const rows = choices(hosts, reaches, machines, key);
-    list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, game, changed)) : [h("li", { class: "dim", id: "no-machines" },
+    const rows = choices(hosts, reaches, machines, key, { variant });
+    list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, game, variant, changed)) : [h("li", { class: "dim", id: "no-machines" },
       "None of your machines is streaming. On one, run ", h("code", {}, "gotg stream host"), ".")]));
   };
   panel.refresh = async () => {
     hosts = await api.streamHostsFor(key).catch(() => hosts);
     if (panel.isConnected) draw();
   };
+  const offered = builds(ports);
+  if (offered.length > 1) {
+    const select = h("select", { id: "mod", "aria-label": "Mods" },
+      offered.map((v) => h("option", { value: v }, v || PLAIN)));
+    select.onchange = () => { variant = select.value; draw(); };
+    mods.replaceChildren(h("label", {}, "Mods: ", select));
+  }
   draw();
   await Promise.all(hosts.filter((x) => !x.shared).map((x) => api.streamReach(x.name)
     .catch((e) => e)
     .then((said) => { reaches.set(x.name, said); draw(); })));
 }
 
-function machineRow(row, game, changed) {
+function machineRow(row, game, variant, changed) {
   const key = `${game.platform}/${game.id}`;
-  const variant = variantOf(game);
   const chip = h("span", { class: `chip ${row.state}` }, row.label);
   const run = runFor(row.name, key, variant);
   let name;
@@ -183,7 +192,7 @@ function machineRow(row, game, changed) {
       changed();
     };
   } else if (row.can) {
-    name = h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds) }, row.name);
+    name = h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds, variant) }, row.name);
   } else {
     name = h("button", { class: "machine", disabled: true, title: row.reason }, row.name);
   }
