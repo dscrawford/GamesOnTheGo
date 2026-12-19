@@ -502,28 +502,31 @@ stream_game_close() {
     log "$STREAM_GAME_ID: pid $watched is not under this session's gamescope; asking all under it instead"
     watched=""
   fi
+  # Under the launcher, the game is what is neither a shell nor its plumbing:
+  # the emulator can have children (xdg-screensaver), and its launcher script too.
+  local root="${own:-$watched}" game="" pids=()
+  if [[ -n "$root" ]]; then
+    [[ -n "$own" ]] && log "$STREAM_GAME_ID: the kill switch's game.pid is $(stream_proc_desc "$own:")"
+    [[ -n "$own" ]] || log "$STREAM_GAME_ID: no game.pid from the kill switch; looking under pid $watched"
+    game="$(stream_game_procs "$root")"
+    leaves="$game"
+  else
+    leaves="$(stream_game_leaves "$STREAM_GAME_CHILD")"
+  fi
   # The emulator is asked itself, so it quits while gamescope's display is up.
-  leaves="$(stream_game_leaves "${watched:-$STREAM_GAME_CHILD}")"
   if [[ -n "$leaves" ]]; then
-    local pids=()
     mapfile -t pids < <(cut -d: -f1 <<<"$leaves")
+    leaves="$(stream_proc_desc "$leaves")"
     kill -TERM "${pids[@]}" 2>/dev/null || true
-    log "$STREAM_GAME_ID: asked the game to quit: $(tr '\n' ' ' <<<"$leaves" | sed 's/ $//')"
+    log "$STREAM_GAME_ID: asked the game to quit: $leaves"
   fi
-  # The game's own process: the wrapper and danstick above it wait on helpers.
-  local root="$watched"
-  if [[ -n "$own" ]]; then
-    log "$STREAM_GAME_ID: waiting on the game's own pid $own"
-  elif [[ -n "$watched" ]]; then
-    log "$STREAM_GAME_ID: no game.pid from the kill switch; waiting until only the launcher's plumbing is left"
-  fi
-  while ((t < tenths)) && stream_game_running "$own" "$root"; do
+  while ((t < tenths)) && stream_game_running "$root"; do
     sleep 0.1
     t=$((t + 1))
   done
   local wait=3
-  if stream_game_running "$own" "$root"; then
-    log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
+  if stream_game_running "$root"; then
+    log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s: $(stream_proc_desc "$(stream_game_procs "${root:-$STREAM_GAME_CHILD}")"); stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
   else
     log "$STREAM_GAME_ID: the game exited $((t / 10)).$((t % 10)) s after being asked"
     # What is left (danstick, wrappers, tee, xdg-screensaver) is plumbing, not waited on.
@@ -584,19 +587,65 @@ stream_game_leaves() {
   done
 }
 
-# What a launch leaves beside the game, by comm: never the game itself.
-STREAM_PLUMBING_RE='[.]?danstick.*|gotg|tee|xdg-screensaver|xprop|sleep'
+# What a launch runs beside the game, by comm, and the interpreters its
+# scripts run as, by exe: never the game itself.
+STREAM_PLUMBING_RE='[.]?danstick.*|gotg.*|tee|head|cat|xdg-screensaver|xprop|xset|sleep|Xwayland|gamescope.*'
+STREAM_SHELL_RE='bash|sh|dash|zsh|env|setsid|timeout|nice'
 
-# <own pid> <launcher pid>: the game is running, by its pid when known, else
-# as a leaf under the launcher that is not its plumbing, else while gamescope is.
+# <root>: the game is running under it, else (no root) while gamescope is.
 stream_game_running() {
   if [[ -n "$1" ]]; then
-    kill -0 "$1" 2>/dev/null
-  elif [[ -n "$2" ]]; then
-    kill -0 "$2" 2>/dev/null && stream_game_leaves "$2" | cut -d: -f2 | grep -qvxE "$STREAM_PLUMBING_RE"
+    [[ -n "$(stream_game_procs "$1")" ]]
   else
     kill -0 "$STREAM_GAME_CHILD" 2>/dev/null
   fi
+}
+
+# "pid:comm" per process of the game at or under <root>.
+stream_game_procs() {
+  local root="$1" f rest pid ppid comm exe
+  [[ "$root" =~ ^[0-9]+$ ]] || return 0
+  for f in /proc/[0-9]*/stat; do
+    rest="$(cat "$f" 2>/dev/null)" || continue
+    pid="${rest%% *}"
+    comm="${rest#*(}"
+    comm="${comm%)*}"
+    rest="${rest##*) }"
+    ppid="$(cut -d' ' -f2 <<<"$rest")"
+    printf '%s %s %s\n' "$pid" "$ppid" "${comm// /_}"
+  done | awk -v root="$root" '
+    { parent[$1] = $2; name[$1] = $3 }
+    END {
+      if (!(root in name)) exit
+      under[root] = 1
+      do {
+        grew = 0
+        for (p in parent) if (!(p in under) && (parent[p] in under)) { under[p] = 1; grew = 1 }
+      } while (grew)
+      for (p in under) print p ":" name[p]
+    }' | sort -n | while IFS=: read -r pid comm; do
+    [[ ! "$comm" =~ ^($STREAM_PLUMBING_RE)$ ]] || continue
+    exe="$(readlink "/proc/$pid/exe" 2>/dev/null)" || exe=""
+    exe="${exe##*/}"
+    [[ ! "${exe% (deleted)}" =~ ^($STREAM_SHELL_RE)$ ]] || continue
+    case " $(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline")" in
+      *" saves watch "* | *" saves push "* | *" logs watch "*) continue ;;
+    esac
+    printf '%s:%s\n' "$pid" "$comm"
+  done
+}
+
+# "pid:comm" lines as "pid comm (its command line)", for the log.
+stream_proc_desc() {
+  local pid comm args out=()
+  while IFS=: read -r pid comm; do
+    [[ -n "$pid" ]] || continue
+    [[ -n "$comm" ]] || comm="$(cat "/proc/$pid/comm" 2>/dev/null || echo gone)"
+    args="$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline" | cut -c1-160 | sed 's/ $//')"
+    out+=("$pid $comm${args:+ ($(printable "$args"))}")
+  done <<<"$1"
+  local IFS=';'
+  printf '%s' "${out[*]:-none}" | sed 's/;/; /g'
 }
 
 # The game's own pid, as gotg-play wrote it for the overlay beside it.
