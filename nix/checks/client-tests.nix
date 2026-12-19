@@ -47,6 +47,7 @@ pkgs.runCommand "check-client-tests"
       gitMinimal # sync fingerprints a checkout by its commit
       ffmpeg # qa.bats synthesizes its fixtures and runs the analyzers
       imagemagick # qa.bats: the golden-frame phash comparison
+      quickjs # stream.bats runs the KWin placement script against a stand-in workspace
       packages.gotg-proxy
       # The watcher itself, so its own process handling — a target already
       # gone, a target that exits while it waits — is tested against the real

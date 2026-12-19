@@ -192,6 +192,28 @@ nvidia_without_lspci() {
   [ "$output" = 0 ]
 }
 
+@test "an AMD or Intel host encodes through VA-API, never Sunshine's Vulkan probe; NVENC and no GPU are left to Sunshine" {
+  # The Deck: Sunshine's own probe chose h264_vulkan, and an hevc_vulkan that
+  # streamed two green bands.
+  mkdir -p "$GOTG_SYS/class/drm/card0/device"
+  echo 0x1002 >"$GOTG_SYS/class/drm/card0/device/vendor"
+  gotg stream host --name deck --encoder default
+  [ "$status" -eq 0 ]
+  grep -qx 'encoder = vaapi' "$(sunshine_dir)/sunshine.conf"
+  echo 0x8086 >"$GOTG_SYS/class/drm/card0/device/vendor"
+  gotg stream host --name deck
+  grep -qx 'encoder = vaapi' "$(sunshine_dir)/sunshine.conf"
+  rm -r "$GOTG_SYS/class/drm/card0"
+  gotg stream host --name deck
+  run grep -c '^encoder' "$(sunshine_dir)/sunshine.conf"
+  [ "$output" = 0 ]
+  nvidia_without_lspci
+  gotg stream host --name desk --encoder nvidia
+  grep -q "#stream-backend-nvidia -o" "$TEST_TMP/nix.log"
+  run grep -c '^encoder' "$(sunshine_dir)/sunshine.conf"
+  [ "$output" = 0 ]
+}
+
 @test "GOTG's Sunshine keeps to GOTG's directory and leaves the person's own alone" {
   mkdir -p "$XDG_CONFIG_HOME/sunshine"
   echo '{"env": {}, "apps": [{"name": "Desktop"}]}' >"$XDG_CONFIG_HOME/sunshine/apps.json"
@@ -2008,6 +2030,14 @@ kde_game_host() {
   gotg stream beat
 }
 
+# The placement script `prep` loaded, run in a stand-in for KWin's workspace
+# with the desk focused (1) or not (0), for the game window of <pid>.
+kwin_place_run() {
+  local fx="$BATS_TEST_DIRNAME/fixtures"
+  cat "$fx/kwin-workspace.js" "$GOTG_STATE_DIR/stream-kwin-place.js" "$fx/kwin-check.js" >"$TEST_TMP/kwin-run.js"
+  KWIN_DESK="$1" KWIN_GAME_PID="$2" qjs --std "$TEST_TMP/kwin-run.js"
+}
+
 @test "GOTG game on Plasma: gamescope sent to Virtual-gotg by a KWin script for its pid, the desk's focus kept" {
   kde_game_host
   run curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/hosts?game=$GAME"
@@ -2022,7 +2052,17 @@ kde_game_host() {
   grep -q "loadScript ss $script gotg-stream-place" "$TEST_TMP/busctl.log"
   grep -q 'org.kde.kwin.Scripting start' "$TEST_TMP/busctl.log"
   grep -Eq '^const pid = [0-9]+, want = "Virtual-gotg";$' "$script"
-  grep -q 'workspace.activeWindow = before' "$script"
+  # KWin activates the game after placing it, and gamescope asks again: the
+  # Konsole on the panel keeps focus, or gets it when nothing had it.
+  local pid
+  pid="$(sed -n 's/^const pid = \([0-9]*\),.*/\1/p' "$script")"
+  run kwin_place_run 1 "$pid"
+  [ "$output" = "Virtual-gotg fullscreen=true taskbar=false active=Konsole,Konsole" ]
+  run kwin_place_run 0 "$pid"
+  [ "$output" = "Virtual-gotg fullscreen=true taskbar=false active=Konsole,Konsole" ]
+  # Another program's window is not the session's.
+  run kwin_place_run 1 1
+  [ "$output" = "eDP-1 fullscreen=false taskbar=true active=DK64 | gamescope,DK64 | gamescope" ]
   [ "$(request_record "$id" | jq -r .state)" = ended ]
 }
 
