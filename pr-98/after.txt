@@ -1,0 +1,5 @@
+tests/web/test_stream_play.py::test_a_game_after_the_picker_ends_the_pickers_session_before_it_launches PASSED
+tests/web/test_stream_play.py::test_a_game_after_a_game_starts_the_new_request PASSED
+tests/web/test_stream_play.py::test_the_picker_comes_back_to_its_own_session PASSED
+tests/web/test_stream_play.py::test_a_wolf_that_does_not_answer_lets_the_launch_go_on PASSED
+======================= 4 passed, 63 deselected in 4.09s =======================
