@@ -148,6 +148,19 @@ picker_env() { grep "^$2=" "$ENV_OUT.$1" | cut -d= -f2-; }
   [ ! -e "$GOTG_STREAM_DIR/a" ]
 }
 
+@test "a dead session's dir that cannot be cleared does not stop the next session" {
+  # On node3 a document portal's FUSE mount in it made rm fail, and the start with it.
+  display_up
+  session --id a
+  mkdir -p "$GOTG_STREAM_DIR/a/runtime/doc/by-app"
+  chmod 500 "$GOTG_STREAM_DIR/a/runtime/doc"
+  session --id b
+  chmod 700 "$GOTG_STREAM_DIR/a/runtime/doc"
+  [ "$status" -eq 0 ]
+  [ -n "$(picker_env b XDG_RUNTIME_DIR)" ]
+  [[ "$stderr" == *"could not clear $GOTG_STREAM_DIR/a; leaving it"* ]]
+}
+
 @test "--sweep removes ended sessions and keeps live ones" {
   display_up
   session --id ended
