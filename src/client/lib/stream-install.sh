@@ -25,6 +25,8 @@ stream_install_take() {
   key="${game%%/*}.${game#*/}${variant:+.$variant}"
   dir="$(stream_installs_dir)"
   mkdir -p "$dir"
+  # Before the job starts: said after, it could overwrite the job's first word.
+  stream_request_state "$id" claimed "$name is starting the install"
   (
     flock 7
     echo "$id" >>"$dir/$key.ids"
@@ -36,7 +38,6 @@ stream_install_take() {
     echo "$!" >"$dir/$key.pid"
     log "installing $game for request $id"
   ) 7>"$dir/$key.lock"
-  stream_request_state "$id" claimed "$name is starting the install"
 }
 
 stream_install_refusal() {
