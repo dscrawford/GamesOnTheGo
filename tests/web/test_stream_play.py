@@ -694,3 +694,85 @@ def test_paired_answers_with_its_exit_code(paired, code):
     with serve_stub(SunshinePairingBridge) as fake:
         assert run_bridge("paired", "--bridge-port", str(fake.port)).wait(10) == code
     assert run_bridge("paired", "--bridge-port", str(free_port())).wait(10) == bridge.NOT_RUNNING
+
+
+class SessionsWolf(BaseHTTPRequestHandler):
+    """Wolf's sessions API: a stop drops the session from the list, as Wolf's StopStreamEvent does."""
+
+    sessions: list = []
+    stopped: list = []
+
+    def log_message(self, *args):
+        pass
+
+    def address_string(self):
+        return "wolf.sock"
+
+    def _json(self, value):
+        body = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):  # noqa: N802
+        self._json({"success": True, "sessions": self.sessions})
+
+    def do_POST(self):  # noqa: N802
+        sid = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["session_id"]
+        self.stopped.append(sid)
+        FakeBridge.seen.append(("WOLF", f"stop {sid}", None, ""))
+        type(self).sessions = [s for s in self.sessions if s["client_id"] != sid]
+        self._json({"success": True})
+
+
+# The bridge's own Moonlight is on loopback (its session id, node3's); a Deck's is not.
+OURS = {"client_id": "9353898261845063318", "client_ip": "127.0.0.1", "video_width": 1280, "video_height": 720}
+DECK = {"client_id": "77", "client_ip": "192.168.0.50", "app_id": "42"}
+
+
+@pytest.fixture
+def sessions(tmp_path):
+    import socketserver
+
+    SessionsWolf.stopped = []
+    path = str(tmp_path / "wolf.sock")
+    server = type("UnixHTTP", (socketserver.ThreadingMixIn, socketserver.UnixStreamServer), {"daemon_threads": True})(
+        path, SessionsWolf
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield path
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_game_after_the_picker_ends_the_pickers_session_before_it_launches(world, sessions, monkeypatch):
+    # node3: the picker's page closed, its session waited out the grace, and
+    # "GOTG game" launched within it was given the picker's display instead.
+    monkeypatch.setattr(bridge, "SESSION_SETTLE", 0)
+    SessionsWolf.sessions = [{**OURS, "app_id": "42"}, DECK]
+    svc, minted, gate = world
+    gate.RequestHandlerClass.wolf = sessions
+    status, _, body = offer(svc, minted["alice-deck"], body=OFFER.replace("m=video", "a=x-gotg-app:game\r\nm=video"))
+    assert status == 201, body
+    assert SessionsWolf.stopped == [OURS["client_id"]]
+    # Ended before moonlight-web-stream's launch, and the Deck's left alone.
+    order = [(m, p) for m, p, _, _ in FakeBridge.seen if m in ("WOLF", "POST")]
+    assert order == [("WOLF", f"stop {OURS['client_id']}"), ("POST", "/api/host/stream/webrtc")]
+
+
+def test_a_game_after_a_game_starts_the_new_request(sessions):
+    SessionsWolf.sessions = [{**OURS, "app_id": "43"}]
+    assert bridge.end_own_sessions(sessions, 43, game=True, settle=0) == [OURS["client_id"]]
+
+
+def test_the_picker_comes_back_to_its_own_session(sessions):
+    SessionsWolf.sessions = [{**OURS, "app_id": "42"}, DECK]
+    assert bridge.end_own_sessions(sessions, 42, game=False, settle=0) == []
+    assert SessionsWolf.stopped == []
+
+
+def test_a_wolf_that_does_not_answer_lets_the_launch_go_on(tmp_path):
+    assert bridge.end_own_sessions(str(tmp_path / "absent.sock"), 43, game=True, settle=0) == []

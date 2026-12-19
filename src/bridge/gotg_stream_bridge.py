@@ -208,6 +208,7 @@ class Gate(BaseHTTPRequestHandler):
     service: str
     token: str
     bridge: Bridge
+    wolf: str = ""
 
     def log_message(self, format, *args):  # noqa: A002
         sys.stderr.write(f"gate: {self.address_string()} {format % args}\n")
@@ -267,6 +268,8 @@ class Gate(BaseHTTPRequestHandler):
             if app_id is None:
                 self._plain(409, f"{self.name} has no {title!r} app yet: it streams its GOTG picker only")
                 return
+            if self.wolf:
+                end_own_sessions(self.wolf, app_id, game=title == GAME_TITLE)
             attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
             sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))
             body = with_session_attrs(sdp, attrs).encode()
@@ -348,6 +351,7 @@ def serve(args) -> None:
     child = subprocess.Popen([web_server], cwd=state)
     Gate.name, Gate.service, Gate.token, Gate.udp = name, url, token, args.udp
     Gate.bridge = Bridge(args.bridge_port)
+    Gate.wolf = args.wolf or ""
     server = ThreadingHTTPServer(("", args.port), Gate)
     print(f"gotg-stream-bridge: {name} is ready for the browser on TCP {args.port}", file=sys.stderr)
     threading.Thread(target=lambda: _outlive(child), daemon=True).start()
@@ -423,6 +427,61 @@ def enter_pin_in_wolf(socket_path: str, pin: str, tries: int = 50, wait: float =
             return
         time.sleep(wait)
     raise OSError("Wolf never showed the bridge's pairing request")
+
+
+# Wolf answers a launch from a client that still has a session by resuming that
+# session, whatever app was asked for (rest/endpoints.hpp, launch). A page left
+# within the host's grace (wolf.sh end_after) leaves one: the next offer got the
+# old app's display at the old size, and Wolf's video, not-negotiated, sent nothing.
+SESSION_GONE = 10.0
+SESSION_SETTLE = 2.0
+
+
+def wolf_sessions(socket_path: str) -> list[dict]:
+    return wolf_api(socket_path, "GET", "/api/v1/sessions").get("sessions", [])
+
+
+def end_own_sessions(
+    socket_path: str, app_id: int, game: bool, wait: float = SESSION_GONE, settle: float = SESSION_SETTLE
+) -> list[str]:
+    """End the bridge's own Wolf sessions this launch would resume instead; the ids ended.
+
+    A "GOTG game" offer is a new request, so any of them; the picker only another app's.
+    """
+    try:
+        sessions = wolf_sessions(socket_path)
+    except (OSError, ValueError) as error:
+        print(f"gotg-stream-bridge: could not ask Wolf for its sessions ({error})", file=sys.stderr)
+        return []
+    apps = {
+        str(s["client_id"]): str(s.get("app_id"))
+        for s in sessions
+        if s.get("client_ip") in LOOPBACK and s.get("client_id")
+    }
+    ending = [sid for sid, app in apps.items() if game or app != str(app_id)]
+    for sid in ending:
+        print(f"gotg-stream-bridge: ending Wolf session {sid} (app {apps[sid]}) to start app {app_id}", file=sys.stderr)
+        try:
+            wolf_api(socket_path, "POST", "/api/v1/sessions/stop", {"session_id": sid})
+        except (OSError, ValueError) as error:
+            print(f"gotg-stream-bridge: Wolf would not end session {sid} ({error})", file=sys.stderr)
+    deadline = time.monotonic() + wait
+    left = set(ending)
+    while left and time.monotonic() < deadline:
+        try:
+            left &= {str(s.get("client_id")) for s in wolf_sessions(socket_path)}
+        except (OSError, ValueError):
+            break
+        if left:
+            time.sleep(0.2)
+    if left:
+        print(
+            f"gotg-stream-bridge: Wolf still lists session {', '.join(sorted(left))} after {wait:g}s", file=sys.stderr
+        )
+    if ending:
+        # Off the list at once; its compositor and pipelines stop just after.
+        time.sleep(settle)
+    return ending
 
 
 # `pair` and `paired` exit with this when moonlight-web-stream does not answer,
