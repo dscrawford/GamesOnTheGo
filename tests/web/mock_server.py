@@ -41,8 +41,26 @@ def games():
         {"id": "eur.zelda", "platform": "n64", "handler": "mupen", "title": "Zelda (EUR)", "files": []},
         {"id": "jpn.mario", "platform": "snes", "handler": "snes9x", "title": "Mario (JPN)", "files": []},
         {"id": "world.tetris", "platform": "gb", "handler": "sameboy", "title": "Tetris", "files": []},
+        {
+            "id": "world.grand_theft_auto_vi",
+            "platform": "xboxseries",
+            "handler": "xbox_series_dump",
+            "title": "Grand Theft Auto VI",
+            "files": many_files(),
+        },
     ]
     return out
+
+
+def many_files():
+    """A big multi-file game in GTA VI's shape: 130 files, 209 GB, one of them 76 GB."""
+    gb = 1_000_000_000
+    files = [{"name": "game/levels.rpf", "size_bytes": 76 * gb, "sha256": "ef" * 32}]
+    rest = 209 * gb - files[0]["size_bytes"]
+    for i in range(129):
+        size = rest // 129 + (rest % 129 if i == 0 else 0)
+        files.append({"name": f"game/dlc/pack_{i:03d}.rpf", "size_bytes": size, "sha256": "ef" * 32})
+    return files
 
 
 # What the flake builds for usa.game_00, as GET /ports/<platform>/<id> says: one pushed.

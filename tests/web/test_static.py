@@ -164,3 +164,26 @@ def test_the_ui_reaches_the_service_through_its_base_only():
             line = text[: match.start()].count("\n") + 1
             context = text.splitlines()[line - 1]
             assert "call(" in context or "raw(" in context or "BASE" in context, f"{js.name}:{line}: {context.strip()}"
+
+
+def test_detail_has_one_download_for_the_whole_game_and_the_files_folded():
+    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
+    api = (STATIC_DIR / "js" / "api.js").read_text()
+    # One button, in the game's menu, never one per file row.
+    assert detail.count("downloadButton(") == 2  # its call and its definition
+    assert "game.files.length ? downloadButton(game, total) : null" in detail
+    assert 'game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes))))' in detail
+    assert 'h("details", { class: "files" }' in detail and 'h("summary"' in detail
+    # A single file downloads as itself; more than one as the service's zip of the game.
+    assert "api.fileUrl(game.platform, game.id, only.name)" in detail
+    assert "api.gameZipUrl(game.platform, game.id)" in detail
+    assert "export const gameZipUrl = (platform, id) => gamesUrl([platform, id]);" in api
+    assert 'export const fileUrl = (platform, id, name) => gamesUrl([platform, id, ...name.split("/")]);' in api
+
+
+def test_the_mock_has_a_game_of_many_files_for_the_detail_page():
+    from mock_server import games
+
+    big = next(g for g in games() if g["id"] == "world.grand_theft_auto_vi")
+    assert len(big["files"]) == 130
+    assert sum(f["size_bytes"] for f in big["files"]) == 209_000_000_000

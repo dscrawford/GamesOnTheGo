@@ -108,3 +108,7 @@ code { background:var(--panel); padding:.1rem .35rem; border-radius:4px; word-br
   .grid { grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); }
 }
 .chip:empty { display:none; }
+details.files { margin-top:1.2rem; }
+details.files > summary { cursor:pointer; color:var(--dim); font-weight:600; font-size:1.05rem; }
+details.files > summary:hover, details.files > summary:focus { color:var(--fg); }
+details.files > table { margin-top:.5rem; }
