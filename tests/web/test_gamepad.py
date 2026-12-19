@@ -1,0 +1,111 @@
+"""The pad as page navigation: padnav's presses, spatial's choice of neighbour, the stream's held-back pad."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+STATIC = ROOT / "src/gotg/service/static"
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
+
+PAD = """
+const pad = (pressed = [], axes = [0, 0]) => ({
+  buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: pressed.includes(i) ? 1 : 0 })),
+  axes,
+});
+const run = (frames) => {
+  let memo = null;
+  return frames.map(([t, p]) => { const s = n.step(memo, n.held(p), t); memo = s.memo; return s.actions; });
+};
+"""
+
+
+def js(module: str, body: str):
+    script = f"import * as n from {json.dumps(str(STATIC / module))};{PAD}console.log(JSON.stringify({body}));"
+    run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def test_buttons_and_the_stick_are_named():
+    assert sorted(js("js/padnav.js", "[...n.held(pad([0, 4, 7, 12]))]")) == ["a", "lb", "rt", "up"]
+    assert sorted(js("js/padnav.js", "[...n.held(pad([], [0.9, 0.8]))]")) == ["down", "right"]
+    # A stick resting a little off centre is not a move.
+    assert js("js/padnav.js", "[...n.held(pad([], [0.3, -0.2]))]") == []
+
+
+def test_the_press_that_reveals_a_pad_does_nothing():
+    # Chrome shows a page a pad only once a button on it is pressed; that press is a baseline.
+    assert js("js/padnav.js", "run([[0, pad([0])], [16, pad([0])], [32, pad()], [48, pad([0])]])") == [
+        [],
+        [],
+        [],
+        ["a"],
+    ]
+
+
+def test_a_press_is_one_action_and_a_held_direction_repeats():
+    frames = "[[0, pad()], [10, pad([1])], [20, pad([1])], [600, pad([1])], [700, pad()]]"
+    assert js("js/padnav.js", f"run({frames})") == [[], ["b"], [], [], []]
+    held = "[[0, pad()], [10, pad([13])], [300, pad([13])], [410, pad([13])], [500, pad([13])], [540, pad([13])]]"
+    # Fires on the press, again REPEAT_DELAY later, then every REPEAT_EVERY.
+    assert js("js/padnav.js", f"run({held})") == [[], ["down"], [], ["down"], [], ["down"]]
+
+
+GRID = [{"x": 100 * c, "y": 200 * r, "w": 90, "h": 190} for r in range(2) for c in range(4)]
+
+
+@pytest.mark.parametrize(
+    ("start", "direction", "expected"),
+    [
+        (0, "right", 1),
+        (0, "down", 4),
+        (5, "up", 1),
+        (5, "left", 4),
+        (3, "right", -1),
+        (0, "up", -1),
+    ],
+)
+def test_a_move_takes_the_neighbour_that_way(start, direction, expected):
+    others = [b for i, b in enumerate(GRID) if i != start]
+    got = js("js/spatial.js", f"n.nearest({json.dumps(GRID[start])}, {json.dumps(others)}, {json.dumps(direction)})")
+    index = -1 if got < 0 else GRID.index(others[got])
+    assert index == expected
+
+
+def test_down_prefers_what_is_straight_below_to_what_is_nearer_aside():
+    here = {"x": 0, "y": 0, "w": 100, "h": 30}
+    below = {"x": 0, "y": 200, "w": 100, "h": 30}
+    aside = {"x": 300, "y": 40, "w": 100, "h": 30}
+    assert js("js/spatial.js", f"n.nearest({json.dumps(here)}, {json.dumps([aside, below])}, 'down')") == 1
+
+
+def test_the_press_that_started_a_stream_never_reaches_the_host():
+    body = """(() => {
+      const IDLE = p.IDLE;
+      const a = { ...IDLE, buttons: 0x1000 };
+      let latched = new Set([0]);
+      const out = [];
+      for (const s of [a, a, IDLE, a]) {
+        const r = p.heldBack(latched, 0, s);
+        latched = r.latched;
+        out.push(r.state.buttons);
+      }
+      out.push(p.heldBack(new Set([0]), 1, a).state.buttons);
+      return out;
+    })()"""
+    script = f"import * as p from {json.dumps(str(STATIC / 'stream/pads.js'))};console.log(JSON.stringify({body}));"
+    run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    # Held through the start: idle. Let go, then pressed again: the game's.
+    # Another pad was never held back.
+    assert json.loads(run.stdout) == [0, 0, 0, 0x1000, 0x1000]
+
+
+def test_the_scripts_parse():
+    for name in ("js/gamepad.js", "js/main.js", "stream/app.js"):
+        subprocess.run(["node", "--check", str(STATIC / name)], check=True)

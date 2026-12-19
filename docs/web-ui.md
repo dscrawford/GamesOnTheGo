@@ -19,6 +19,16 @@ ones, each with a `moonlight://` link and "Play in browser" to
 `/stream/play/<name>`. The server decides who sees what; the page only splits on
 `shared` and hides a record past its `expires_at`.
 
+A controller drives the site when the browser has one (`js/gamepad.js`, with
+the pure `padnav.js` and `spatial.js`): the D-pad or left stick moves the focus
+to the nearest control that way, A presses it, B closes the stream chooser or
+goes back, LB/RB change tab and LT/RT turn the library's page. The press that
+makes the browser reveal a pad does nothing. `/stream/play/<host>` uses the same
+module until a stream starts: B goes back to the game's page, and a pad still
+holding the button that pressed Play reads as idle to the host until it lets go
+(`heldBack`). A stream started from a pad may be refused sound, since a pad press
+is not a user gesture; it then plays muted, with a "Sound on" button.
+
 Develop without the real service:
 
 ```bash

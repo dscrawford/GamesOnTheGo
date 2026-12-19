@@ -3,7 +3,7 @@
 // picture, sound and pads go straight between this tab and the host.
 // With ?game=<platform>/<id>, that one game ("GOTG game") instead of the host's picker.
 import {
-  IDLE, arrival, controllerState, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
+  IDLE, arrival, controllerState, heldBack, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
 } from "./pads.js";
 import { asGame, finished, pictureCheck, requestText, waiting, wanted } from "./game.js";
 import { offering, problemText } from "./problem.js";
@@ -26,6 +26,7 @@ let pads = null;
 let streamUrl = null;
 let seats = new Map();
 let sent = new Map();
+let latched = new Set();
 let lastSend = 0;
 let udp = "";
 let reachTimer = null;
@@ -89,11 +90,13 @@ function offer(said, kept) {
   if (pc) return;
   udp = said.udp || "";
   $("go").disabled = !said.play;
+  if (said.play && document.documentElement.classList.contains("pad")) $("go").focus();
   say(said.play && kept ? kept : said.text);
   if (!said.play) reachTimer = setTimeout(reach, REACH_MS);
 }
 
 async function start() {
+  latched = new Set(navigator.getGamepads?.().filter(Boolean).map((p) => p.index) ?? []);
   $("go").hidden = true;
   say("Connecting…");
   pc = new RTCPeerConnection({ iceServers: [] });
@@ -104,6 +107,13 @@ async function start() {
   pads.onopen = () => { for (const [index] of seats) announce(index); };
   const media = new MediaStream();
   $("screen").srcObject = media;
+  // A pad press is not a user gesture, so a stream started with one may not be
+  // let play sound: play muted then, with a button to turn it on.
+  $("screen").play().catch(() => {
+    $("screen").muted = true;
+    $("sound").hidden = false;
+    $("screen").play().catch(() => {});
+  });
   pc.ontrack = (event) => {
     media.addTrack(event.track);
     // Play what arrives now rather than buffer for smoothness: this is a game.
@@ -258,6 +268,8 @@ function teardown(reason) {
   pads = null;
   sent = new Map();
   $("screen").srcObject = null;
+  $("screen").muted = false;
+  $("sound").hidden = true;
   clearTimeout(pictureTimer);
   picture = false;
 }
@@ -302,7 +314,8 @@ function poll(now) {
   const resend = now - lastSend > RESEND_MS;
   for (const pad of navigator.getGamepads()) {
     if (!pad || !seats.has(pad.index) || pad.mapping !== "standard") continue;
-    const state = stateOf(pad);
+    let state;
+    ({ latched, state } = heldBack(latched, pad.index, stateOf(pad)));
     if (resend || !sameState(state, sent.get(pad.index))) {
       send(controllerState(seats.get(pad.index), maskOf(seats), state));
       sent.set(pad.index, state);
@@ -317,8 +330,26 @@ $("go").addEventListener("click", () => {
   start().catch((error) => stop(`Could not start: ${error.message}`));
 });
 $("stop").addEventListener("click", () => stop());
-$("full").addEventListener("click", () => $("stage").requestFullscreen?.());
+$("full").addEventListener("click", () => $("stage").requestFullscreen?.()?.catch(() => say("Fullscreen needs a tap or a click")));
+$("sound").addEventListener("click", () => {
+  $("screen").muted = false;
+  $("sound").hidden = true;
+});
 window.addEventListener("pagehide", () => stop());
+// Before a stream the pad drives this bar; once one starts the pad is the host's.
+// B goes back to the game's page on the site, where the stream was chosen.
+// The site's /ui/ is served from its own image, so a page that cannot load it still plays.
+import("../../../ui/js/gamepad.js").then(({ padNav }) => padNav({
+  root: $("bar"),
+  active: () => !pc,
+  home: () => [$("go"), $("full")].find((b) => !b.hidden && !b.disabled),
+  on: {
+    b: () => {
+      if (want) location.href = `../../ui/#/game/${want.game.split("/").map(encodeURIComponent).join("/")}`;
+      else history.back();
+    },
+  },
+})).catch(() => {});
 showPads();
 $("go").disabled = true;
 say("Asking whether this host is offering browser play…");

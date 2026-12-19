@@ -61,6 +61,7 @@ PAGE = """<!doctype html>
     <span id="pads"></span>
     <button id="go" type="button">Play</button>
     <button id="stop" type="button" hidden>Stop</button>
+    <button id="sound" type="button" hidden>Sound on</button>
     <button id="full" type="button">Fullscreen</button>
   </div>
 </main>

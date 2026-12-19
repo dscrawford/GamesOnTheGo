@@ -5,6 +5,7 @@ import { detail } from "./views/detail.js";
 import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
 import { hosts } from "./views/hosts.js";
+import { padNav } from "./gamepad.js";
 
 const view = document.getElementById("view");
 const ctx = { who: null, admin: false };
@@ -30,6 +31,34 @@ function notSignedIn() {
           h("input", { name: "t", type: "password", placeholder: "bearer token" }), h("button", {}, "Use")))));
 }
 
+// A pad's B: shut the stream chooser, else back; the library is as far back as it goes.
+function back() {
+  const chooser = document.getElementById("chooser");
+  if (chooser) {
+    chooser.closest(".stream")?.querySelector("#stream")?.focus();
+    chooser.remove();
+  } else if (parse(location.hash).segs.length) {
+    history.length > 1 ? history.back() : (location.hash = "#/");
+  }
+}
+
+function tab(by) {
+  const tabs = [...document.querySelectorAll("nav a")].filter((a) => !a.hidden);
+  const at = tabs.findIndex((a) => a.classList.contains("active"));
+  const next = tabs[Math.min(tabs.length - 1, Math.max(0, at + by))];
+  if (next && next !== tabs[at]) location.hash = next.getAttribute("href");
+}
+
+// LT/RT turn the browse page, as its Previous and Next buttons do.
+const turn = (by) => () => view.querySelectorAll(".pager button")[by < 0 ? 0 : 1]?.click();
+
+const FIRST = "a[href], button:not([disabled]), input, select";
+const pad = padNav({
+  home: () => view.querySelector(".tile") ?? view.querySelector(FIRST),
+  on: { b: back, lb: () => tab(-1), rb: () => tab(1), lt: turn(-1), rt: turn(1) },
+  change: (on) => { document.getElementById("pad-chip").hidden = !on; },
+});
+
 async function render() {
   const { segs, q } = parse(location.hash);
   const name = segs[0] ?? "";
@@ -37,6 +66,7 @@ async function render() {
   view.replaceChildren(h("p", { class: "dim" }, "Loading…"));
   try {
     await (routes[name] ?? browse)(view, { ...ctx, segs: segs.slice(1), q });
+    pad.settle();
   } catch (e) {
     if (e.login) return notSignedIn();
     view.replaceChildren(h("div", { class: "banner" }, `Something went wrong: ${e.message}`));

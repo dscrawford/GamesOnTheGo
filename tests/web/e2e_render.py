@@ -12,6 +12,47 @@ from mock_server import serve
 from playwright.sync_api import expect, sync_playwright
 
 out = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/webui-shots")
+
+# One standard-mapping pad the page sees only once it is "revealed", as Chrome
+# shows a page a pad only after a button on it is pressed.
+FAKE_PAD = """(() => {
+  const pad = { index: 0, id: "fake pad", mapping: "standard", connected: true, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false })) };
+  let on = false;
+  navigator.getGamepads = () => [on ? pad : null, null, null, null];
+  window.padButton = (i, down) => { pad.buttons[i] = { pressed: down, value: down ? 1 : 0, touched: down }; };
+  window.padReveal = () => {
+    pad.buttons[0] = { pressed: true, value: 1, touched: true };
+    on = true;
+    dispatchEvent(Object.assign(new Event("gamepadconnected"), { gamepad: pad }));
+  };
+})();"""
+A, B, LB, RB, LT, RT, UP, DOWN, LEFT, RIGHT = 0, 1, 4, 5, 6, 7, 12, 13, 14, 15
+
+
+def tap(page, button):
+    page.evaluate(f"padButton({button}, true)")
+    page.wait_for_timeout(60)
+    page.evaluate(f"padButton({button}, false)")
+    page.wait_for_timeout(60)
+
+
+def reveal(page):
+    page.evaluate("padReveal()")
+    page.wait_for_timeout(60)
+    page.evaluate(f"padButton({A}, false)")
+    page.wait_for_timeout(60)
+
+
+def walk_to(page, button, selector, limit=12):
+    """Taps `button` until `selector` has the focus."""
+    for _ in range(limit):
+        if page.evaluate(f"document.activeElement.matches({selector!r})"):
+            return
+        tap(page, button)
+    raise AssertionError(f"never reached {selector}")
+
+
 out.mkdir(parents=True, exist_ok=True)
 server = serve()
 base = f"http://127.0.0.1:{server.server_port}"
@@ -111,6 +152,67 @@ with sync_playwright() as p:
     )
     expect(page.locator("#chooser li[data-host=htpc] a")).to_have_attribute("href", "/stream/play/htpc")
     page.screenshot(path=out / "7-stream-chooser.png")
+
+    # A pad all the way from the library to a stream: game -> Stream -> machine -> Play.
+    pad = browser.new_page(viewport={"width": 1100, "height": 800})
+    pad.add_init_script(FAKE_PAD)
+    pad.on("pageerror", lambda e: errors.append(str(e)))
+    pad.goto(f"{base}/auth/login?as=admin&next=/ui/")
+    expect(pad.locator(".tile").first).to_be_visible()
+    expect(pad.locator("#pad-chip")).to_be_hidden()
+    reveal(pad)
+    expect(pad.locator("#pad-chip")).to_be_visible()
+    # The press that revealed the pad focused the library and opened nothing.
+    expect(pad.locator(".tile").first).to_be_focused()
+    expect(pad.locator("h1")).to_have_text("Games")
+    tap(pad, RIGHT)
+    expect(pad.locator(".tile").nth(1)).to_be_focused()
+    row = "(t, _, all) => t.offsetTop === all[0].offsetTop"
+    cols = pad.evaluate(f"[...document.querySelectorAll('.tile')].filter({row}).length")
+    tap(pad, DOWN)
+    expect(pad.locator(".tile").nth(1 + cols)).to_be_focused()
+    pad.screenshot(path=out / "9-pad-browse.png")
+    tap(pad, RT)
+    expect(pad.locator(".pager")).to_contain_text("Page 2 of 2")
+    tap(pad, LT)
+    expect(pad.locator(".pager")).to_contain_text("Page 1 of 2")
+    tap(pad, RB)
+    expect(pad.locator("h1")).to_have_text("Saves")
+    tap(pad, LB)
+    expect(pad.locator("h1")).to_have_text("Games")
+    expect(pad.locator(".tile").first).to_be_focused()
+    tap(pad, A)
+    expect(pad.locator(".detail h1")).to_be_visible()
+    tap(pad, B)
+    expect(pad.locator("h1")).to_have_text("Games")
+
+    pad.goto(f"{base}/ui/#/game/n64/usa.game_00")
+    expect(pad.locator("#stream")).to_be_visible()
+    walk_to(pad, DOWN, "#stream")
+    tap(pad, A)
+    expect(pad.locator("#chooser li[data-host]")).to_have_count(6)
+    tap(pad, B)
+    expect(pad.locator("#chooser")).to_have_count(0)
+    expect(pad.locator("#stream")).to_be_focused()
+    tap(pad, A)
+    expect(pad.locator("#chooser li[data-host]")).to_have_count(6)
+    walk_to(pad, DOWN, "#chooser [data-host=desk] a.machine")
+    pad.screenshot(path=out / "10-pad-chooser.png")
+    tap(pad, A)
+    pad.wait_for_url("**/stream/play/desk?game=*")
+    reveal(pad)
+    expect(pad.locator("#go")).to_be_focused()
+    pad.screenshot(path=out / "11-pad-play.png")
+    tap(pad, B)
+    pad.wait_for_url("**/ui/#/game/n64/usa.game_00")
+    expect(pad.locator(".detail h1")).to_be_visible()
+    pad.go_back()
+    reveal(pad)
+    expect(pad.locator("#go")).to_be_focused()
+    tap(pad, A)
+    # The mock has no bridge: Play asked the host for the game, and the refusal came back.
+    expect(pad.locator("#status")).to_contain_text("the mock")
+    pad.close()
 
     # A non-admin session sees no Admin tab and is refused the screen.
     page.goto(f"{base}/auth/login?as=bob&next=/ui/")

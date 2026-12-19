@@ -52,3 +52,6 @@ code { background:#0c0d10; padding:.1rem .3rem; border-radius:4px; word-break:br
 .chip { font-size:.8rem; padding:.1rem .5rem; border-radius:999px; border:1px solid var(--line); color:var(--dim); }
 .chip.ready { color:var(--ok); border-color:var(--ok); }
 .chip.busy, .chip.locked, .chip.unreachable, .chip.cannot { color:var(--bad); border-color:var(--bad); }
+.pad :focus { outline:3px solid var(--accent); outline-offset:2px; }
+.pad .tile:focus { box-shadow:0 0 0 3px var(--accent); }
+#pad-chip { color:var(--fg); border-color:var(--accent); }
