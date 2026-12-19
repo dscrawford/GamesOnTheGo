@@ -535,7 +535,7 @@ stream_game_close() {
   fi
   # No longer live, so undo's sweep takes all that carries its id, gamescope first.
   rm -f "$(stream_sessions_dir)/$STREAM_GAME_ID/session.json"
-  GOTG_STREAM_LEFTOVER_WAIT=$wait stream_end_leftovers
+  GOTG_STREAM_LEFTOVER_WAIT=$wait stream_end_leftovers "$STREAM_GAME_ID"
 }
 
 # Whether <pid> is <root> or below it.
