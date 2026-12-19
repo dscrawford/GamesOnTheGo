@@ -172,3 +172,36 @@ def test_a_host_list_landing_while_the_menu_is_open_brings_the_stream_row_and_ke
     m.hosts_heard(False)
     assert STREAM not in [v for _, v in m.actions]
     assert m.actions[m.selected] == row
+
+
+def test_the_chooser_asks_about_the_build_mods_names(fake_client):
+    m = open_chooser(variants=("larp", "vodka"))
+    assert m.chooser.variant == ""
+    m.close_list()
+    m.choose("variant:vodka")
+    m.selected = [v for _, v in m.actions].index(STREAM)
+    m.confirm()
+    assert (m.chooser.game, m.chooser.variant) == (KEY, "vodka")
+    streaming.ask_game(m.chooser.game, m.chooser.variant)
+    streaming.ask_game(KEY)
+    assert fake_client.calls == [
+        ["stream", "hosts", "--game", KEY, "--variant", "vodka"],
+        ["stream", "hosts", "--game", KEY],
+    ]
+
+
+def test_an_answer_for_another_build_of_the_game_is_ignored():
+    m = open_chooser(variants=("vodka",))
+    m.heard(Chooser(KEY, "vodka").heard(machines()))
+    assert m.chooser.asking
+    m.heard(Chooser(KEY).heard(machines()))
+    assert not m.chooser.asking
+
+
+def test_a_machine_with_only_the_mod_built_offers_the_plain_game_as_installs_first():
+    # GTA VI on the desktop: larp and vodka built, the plain game not.
+    data = json.loads(FIXTURE.read_text())
+    data["hosts"][1]["game"].update(installed=False, variant="", installed_variants=["larp", "vodka"])
+    m = open_chooser(variants=("larp", "vodka"))
+    m.heard(Chooser(KEY).heard(parse_game(json.dumps(data))[:1]))
+    assert m.actions[m.selected] == ("desktop · installs first", "install-on:desktop")

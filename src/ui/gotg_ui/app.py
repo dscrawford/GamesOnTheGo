@@ -225,7 +225,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     stream_asking: Future | None = stream_asker.submit(streaming.ask)
     # The machines for the game whose Stream was chosen, asked on open.
     chooser_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-chooser")
-    chooser_asking: tuple[str, Future] | None = None
+    chooser_asking: tuple[str, str, Future] | None = None
     # A game another machine installs for us (stream_install.py): posted and
     # polled on a worker, said on the chip; the picker carries on meanwhile.
     host_install: stream_install.HostInstall | None = None
@@ -286,14 +286,14 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         """Stream was just chosen: ask which machines run this game."""
         nonlocal chooser_asking
         if menu is not None and menu.expanded == STREAM and menu.chooser is not None and menu.chooser.asking:
-            game = menu.chooser.game
-            chooser_asking = (game, chooser_asker.submit(streaming.ask_game, game))
+            game, variant = menu.chooser.game, menu.chooser.variant
+            chooser_asking = (game, variant, chooser_asker.submit(streaming.ask_game, game, variant))
 
     def land_chooser() -> None:
         nonlocal chooser_asking
-        if chooser_asking is None or not chooser_asking[1].done():
+        if chooser_asking is None or not chooser_asking[2].done():
             return
-        game, future = chooser_asking
+        game, variant, future = chooser_asking
         chooser_asking = None
         try:
             heard = future.result()
@@ -301,10 +301,12 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             trace.say("stream-chooser-failed", why=str(error))
             heard = None
         if menu is not None:
-            menu.heard(streaming.Chooser(game).heard(heard, installing=installing_for(game)))
+            menu.heard(streaming.Chooser(game, variant).heard(heard, installing=installing_for(game, variant)))
 
-    def installing_for(game: str) -> dict[str, str]:
-        if host_install is None or not host_install.running or host_install.game != game:
+    def installing_for(game: str, variant: str) -> dict[str, str]:
+        if host_install is None or not host_install.running:
+            return {}
+        if (host_install.game, host_install.variant) != (game, variant):
             return {}
         return {host_install.host: host_install.progress}
 
@@ -314,7 +316,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             return
         host_install_said = ""
         host_install = stream_install.HostInstall.begun(
-            host, f"{game.platform}/{game.id}", game.title, time.monotonic()
+            host, f"{game.platform}/{game.id}", game.title, time.monotonic(), variant or ""
         )
         host_install_asking = host_install_asker.submit(stream_install.post, host, host_install.game, variant)
 
@@ -339,17 +341,17 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         if words != host_install_said:
             host_install_said = words
             chip = chip.tell(words, now, stream_install.QUIET_SECONDS if going else TOLD_SECONDS)
-        game = host_install.game
+        game, variant = host_install.game, host_install.variant
         open_here = menu is not None and menu.expanded == STREAM and menu.chooser is not None
-        open_here = open_here and menu.chooser.game == game
+        open_here = open_here and (menu.chooser.game, menu.chooser.variant) == (game, variant)
         if going:
             if open_here:
-                menu.chooser = menu.chooser.installing(installing_for(game))
+                menu.chooser = menu.chooser.installing(installing_for(game, variant))
             return
         # Over: an open chooser asks again, so the machine reads ready (or not) now.
         host_install = None
         if open_here:
-            menu.chooser = streaming.Chooser(game)
+            menu.chooser = streaming.Chooser(game, variant)
             ask_chooser()
 
     def open_panel() -> Filters:

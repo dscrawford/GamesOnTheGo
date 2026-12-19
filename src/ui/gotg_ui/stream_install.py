@@ -24,15 +24,16 @@ class HostInstall:
     host: str
     game: str
     title: str
+    variant: str = ""
     id: str | None = None
     state: str = "asking"
     reason: str = ""
     heard_at: float = 0.0
 
     @classmethod
-    def begun(cls, host: str, game: str, title: str, now: float) -> HostInstall:
+    def begun(cls, host: str, game: str, title: str, now: float, variant: str = "") -> HostInstall:
         """Asked for at `now`, the quiet clock's start (a monotonic clock is far from 0)."""
-        return cls(host, game, title, heard_at=now)
+        return cls(host, game, title, variant, heard_at=now)
 
     def landed(self, answer: object, now: float) -> HostInstall:
         """What the worker came back with: the post's id first, then each read."""

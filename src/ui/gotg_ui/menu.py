@@ -174,7 +174,7 @@ class Menu:
 
     def heard(self, chooser: Chooser) -> None:
         """The machines for this game arrived; the cursor goes to the first that can be chosen."""
-        if self.chooser is None or chooser.game != self.chooser.game:
+        if self.chooser is None or (chooser.game, chooser.variant) != (self.chooser.game, self.chooser.variant):
             return
         self.chooser = chooser
         if self.expanded == STREAM and chooser.choices:
@@ -227,7 +227,8 @@ class Menu:
         verb = self.action
         if verb == STREAM:
             self.expanded = STREAM
-            self.chooser = Chooser(f"{self.game.platform}/{self.game.id}")
+            # The build Mods: names, so "ready" means that mod is built there.
+            self.chooser = Chooser(f"{self.game.platform}/{self.game.id}", self.variant or "")
             self.selected = 1
             return None
         if verb == ASKING:

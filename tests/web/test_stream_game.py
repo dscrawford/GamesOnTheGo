@@ -44,9 +44,12 @@ def js(module: Path, expression: str, prelude: str = ""):
     return json.loads(run.stdout)
 
 
-def chooser(hosts, reaches, machines, game=GAME):
+def chooser(hosts, reaches, machines, game=GAME, variant=""):
     prelude = f"const reaches = new Map(Object.entries({json.dumps(reaches)}));"
-    expression = f"m.choices({json.dumps(hosts)}, reaches, {json.dumps(machines)}, {json.dumps(game)})"
+    expression = (
+        f"m.choices({json.dumps(hosts)}, reaches, {json.dumps(machines)}, {json.dumps(game)},"
+        f" {{variant: {json.dumps(variant)}}})"
+    )
     return js(STATIC / "js" / "stream.js", expression, prelude)
 
 
@@ -87,7 +90,7 @@ def test_a_machine_whose_first_play_builds_the_game_is_offered_and_says_so(mocke
     # The cluster pod, as the real registry has it: installed nothing, and gotg play builds unattended.
     hosts = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]["hosts"]
     cluster = next(x for x in hosts if x["name"] == "cluster")
-    assert cluster["game"] == {"installed": False, "runnable": True} and cluster["builds_on_play"] is True
+    assert cluster["game"]["installed"] is False and cluster["builds_on_play"] is True
     row = next(r for r in chooser(hosts, REACH, MACHINES) if r["name"] == "cluster")
     assert (row["state"], row["label"], row["can"], row["builds"]) == ("install", "installs first", True, True)
     assert row["reason"] == "builds it first, about a minute"
@@ -149,10 +152,46 @@ def test_a_machine_still_being_asked_says_so_and_a_failed_ask_is_its_reason():
     assert row["reason"] == "not offering browser play: the service answered 503"
 
 
-def test_the_chooser_links_to_the_play_page_for_that_game():
+@node
+def test_a_mod_only_machine_is_ready_for_that_mod_and_installs_first_for_the_plain_game():
+    # GTA VI on the desktop: larp and vodka built, the plain game never.
+    host = {"name": "desktop", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1, "busy": ""}
+    host["game"] = {"installed": False, "runnable": True, "variant": "", "installed_variants": ["larp", "vodka"]}
+    reach = {"desktop": {"reachable": True, "game": True}}
+    [plain] = chooser([host], reach, [])
+    assert (plain["state"], plain["label"], plain["can"]) == ("install", "installs first", False)
+    assert plain["reason"] == "not installed on desktop yet; built there: larp, vodka"
+    [vodka] = chooser([host], reach, [], variant="vodka")
+    assert (vodka["state"], vodka["label"], vodka["can"]) == ("ready", "ready", True)
+    [hd] = chooser([host], reach, [], variant="hd")
+    assert hd["reason"] == "hd is not installed on desktop yet; built there: larp, vodka"
+
+
+@node
+def test_a_registry_without_installed_variants_knows_only_the_plain_build():
+    host = {"name": "desk", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1, "busy": ""}
+    host["game"] = {"installed": True, "runnable": True}
+    reach = {"desk": {"reachable": True, "game": True}}
+    assert chooser([host], reach, [])[0]["state"] == "ready"
+    assert chooser([host], reach, [], variant="vodka")[0]["state"] == "install"
+
+
+@node
+def test_the_mods_offered_are_the_plain_game_then_the_ports_variants(mocked):
+    ports = as_admin(mocked, f"/ports/{GAME}")[1]["available"]
+    assert js(STATIC / "js" / "stream.js", f"m.builds({json.dumps(ports)})") == ["", "emulate"]
+    assert js(STATIC / "js" / "stream.js", "m.builds(null)") == [""]
+    hosts = as_admin(mocked, f"/stream/hosts?game={GAME}&variant=emulate")[1]["hosts"]
+    desk = next(r for r in chooser(hosts, REACH, MACHINES, variant="emulate") if r["name"] == "desk")
+    assert desk["state"] == "ready"
+
+
+def test_the_chooser_links_to_the_play_page_for_that_build():
     api = (STATIC / "js" / "api.js").read_text()
-    assert "export const streamGameUrl = (name, game, builds = false) =>" in api
-    assert "api.streamGameUrl(row.name, key, row.builds)" in (STATIC / "js" / "views" / "detail.js").read_text()
+    assert 'export const streamGameUrl = (name, game, builds = false, variant = "") =>' in api
+    assert "...(variant ? { variant } : {})" in api
+    detail = (STATIC / "js" / "views" / "detail.js").read_text()
+    assert "api.streamGameUrl(row.name, key, row.builds, variant)" in detail
 
 
 def test_the_game_page_has_one_stream_action_not_a_row_per_host():
@@ -228,7 +267,8 @@ def test_the_mock_answers_v1_without_v2_fields_and_v2_with_them(mocked):
     v2 = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]
     assert v2["version"] == 2
     desk = next(x for x in v2["hosts"] if x["name"] == "desk")
-    assert desk["game"] == {"installed": True, "runnable": True} and desk["protocol"] == 1
+    assert desk["game"]["installed"] is True and desk["game"]["installed_variants"] == ["", "emulate"]
+    assert desk["protocol"] == 1
 
 
 def test_the_mocks_v2_record_has_the_registrys_shape(mocked, tmp_path):
