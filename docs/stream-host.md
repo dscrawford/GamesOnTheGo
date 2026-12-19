@@ -176,7 +176,11 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
 - **Library and store.** One GOTG library flake on the PVC
   (`/nix/var/gotg/library`, from `templates/library`), and one Nix store that
   every pod writes without a daemon. A game one person built is there for the
-  next.
+  next. Builds run sandboxed: the wolf container is privileged and runs as root,
+  so Nix needs no build users. Unsandboxed, a builder that made
+  `/homeless-shelter` failed every build after it. A session removes a stray one
+  and logs it. The image seeds the ports' SDL (`pkgs/sdl3.nix`), which no cache
+  serves.
 
 ## Rollout
 

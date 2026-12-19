@@ -290,6 +290,9 @@ envs
         paths = [
           stream-host
           stream-session
+          # The ports' trimmed SDL (pkgs/sdl3.nix) is GOTG's own, in no cache: seeded,
+          # a first play of DK64 on node3 fetched its port instead of compiling SDL.
+          sdl3s.sdl2
           pkgs.nix
           pkgs.bashInteractive
           pkgs.coreutils

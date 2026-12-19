@@ -709,6 +709,47 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
   [ "$(states | head -1)" = '["claimed","waiting for the last n64/usa.zelda session'"'"'s saves"]' ]
 }
 
+# What node3's first DK64 play said before it failed.
+dk64_build() {
+  cat >"$T/build" <<'EOF'
+building '/nix/store/0aj3ylq9xg3vhhxl7a5kmw8xj2q3v9wq-dk64_tag_anywhere.zip.drv'...
+building '/nix/store/1ndh1f0bqw7ghm4j1y1m3jmz3fx6m5c4-sdl3-3.4.16.drv'...
+building '/nix/store/2q7bb0hm9y0g6ff1pph2j1w1jk8d4vcz-sdl2-compat-2.32.72.drv'...
+error: home directory "/homeless-shelter" exists; please remove it to assure purity of builds without sandboxing
+error: could not build n64.usa.donkey_kong_64 from /nix/var/gotg/library, and it has never been built here
+EOF
+}
+
+@test "a first play's builds are sandboxed, and a stray /homeless-shelter is removed first" {
+  STUB_REQUEST="$ZELDA" service
+  mkdir -p "$T/homeless/x"
+  GOTG_HOMELESS="$T/homeless" SESSION_RUNS_PICKER=1 host game
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/homeless" ]
+  grep -q "a build left $T/homeless" <<<"$stderr"
+  grep -qx "sandbox = true" "$GOTG_CALLS"
+}
+
+@test "a first play that cannot be built ends its request with the build's own error" {
+  dk64_build
+  STUB_REQUEST='{"id":"00000000000000aa","game":"n64/usa.donkey_kong_64","state":"claimed"}' service
+  PLAY_BUILD="$T/build" PLAY_BUILD_FAILS=1 SESSION_RUNS_PICKER=1 host game
+  wait_for DELETE /stream/sessions/
+  [ "$(states | tail -1)" = \
+    '["ended","cluster could not build n64/usa.donkey_kong_64: home directory \"/homeless-shelter\" exists; please remove it to assure purity of builds without sandboxing"]' ]
+}
+
+@test "a first play says which derivation it is building as it goes" {
+  dk64_build
+  STUB_REQUEST='{"id":"00000000000000aa","game":"n64/usa.donkey_kong_64","state":"claimed"}' service
+  head -3 "$T/build" >"$T/build3"
+  PLAY_BUILD="$T/build3" PLAY_BUILD_STEP=0.4 GOTG_STREAM_PROGRESS_EVERY=0.1 SESSION_RUNS_PICKER=1 host game
+  wait_for DELETE /stream/sessions/
+  states | grep -q '"building n64/usa.donkey_kong_64, a first play on this host: sdl3-3.4.16 (2 built or building)"'
+  states | grep -q '"building n64/usa.donkey_kong_64, a first play on this host: sdl2-compat-2.32.72 (3 built or building)"'
+  [ "$(states | tail -1)" = '["ended",""]' ]
+}
+
 @test "a game that fails ends its request with the reason" {
   STUB_REQUEST="$ZELDA" service
   SESSION_RUNS_PICKER=1 PLAY_EXIT=3 host game

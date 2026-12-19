@@ -138,9 +138,10 @@ session_start() {
   export NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG
 }experimental-features = nix-command flakes
 build-users-group =
-sandbox = false
+sandbox = true
 netrc-file = $SESSION_DIR/$SESSION_NAME.netrc"
   setsid -f "$self" "$@" "$$" "$SESSION_NAME" </dev/null >/dev/null 2>&1
+  homeless_shelter
   session_library
   session_catalog
   # danstick finds pads in sysfs and never retries one it failed to open
@@ -237,6 +238,17 @@ session_credentials() {
 # A game is built from the library, so its client and the killswitch beside it
 # are the library's GOTG: one locked once, behind the picker's (a cluster
 # session's game had no overlay that the picker had). Pinned to this image's.
+# The PVC's store has no daemon, so this container's root builds. Sandboxed
+# (privileged, root: Nix needs no build users), a builder's HOME is its own;
+# without, the first one to make /homeless-shelter failed every source build
+# after it (node3, DK64). One a fallback left is removed, and said.
+homeless_shelter() {
+  local home="${GOTG_HOMELESS:-/homeless-shelter}"
+  [[ -e "$home" ]] || return 0
+  log "a build left $home (Nix refuses to build while it exists); removing it"
+  rm -rf "$home" || log "could not remove $home"
+}
+
 session_library() {
   local rev="${GOTG_STREAM_REV:-$GOTG_REV}" locked lock="$GOTG_LIBRARY/flake.lock"
   [[ -n "$rev" ]] || return 0
@@ -411,7 +423,7 @@ game_play() {
   [[ -z "${GOTG_STREAM_GAME_VARIANT:-}" ]] || args+=("$GOTG_STREAM_GAME_VARIANT")
   [[ -z "${GOTG_STREAM_GAME_VERSION:-}" ]] || args+=(--version "$GOTG_STREAM_GAME_VERSION")
   root="$HOME/.local/state/gotg/games/${key/\//.}${GOTG_STREAM_GAME_VARIANT:+.$GOTG_STREAM_GAME_VARIANT}"
-  # A first play here builds the game's environment for a minute or so: the
+  # A first play here builds the game's environment, minutes of it: the
   # stream says so instead of staying black, and so does the request.
   if [[ ! -e "$root/bin" ]]; then
     request_state "$GOTG_STREAM_REQUEST" claimed "building $key, a first play on this host" >/dev/null || true
@@ -419,14 +431,46 @@ game_play() {
     notice=$!
   fi
   game_started "$root" "$notice" &
+  local said="$GOTG_STREAM_GAME_STATUS.log"
+  [[ -z "$notice" ]] || build_progress "$key" "$root" "$said" &
   gpu_witness &
   glx_check &
-  gotg play "${args[@]}" || status=$?
+  gotg play "${args[@]}" 2> >(tee -a "$said" >&2) || status=$?
+  if ((status != 0)) && [[ -n "$notice" && ! -e "$root/bin" ]]; then
+    build_failed "$key" "$said" >"$GOTG_STREAM_GAME_STATUS.reason"
+  fi
   printf '%s\n' "$status" >"$GOTG_STREAM_GAME_STATUS"
   local helpers
   mapfile -t helpers < <(jobs -p)
   ((${#helpers[@]} == 0)) || kill "${helpers[@]}" 2>/dev/null || true
   exit "$status"
+}
+
+# The request says which derivation a first play is building, as it changes,
+# so minutes of it are visibly alive.
+build_progress() {
+  local key="$1" root="$2" said="$3" now last="" steps
+  until [[ -e "$root/bin" ]]; do
+    sleep "${GOTG_STREAM_PROGRESS_EVERY:-10}"
+    now="$(grep -o "building '/nix/store/[^']*'" "$said" 2>/dev/null | tail -1)" || now=""
+    now="${now#*/nix/store/*-}"
+    now="${now%\'}"
+    now="${now%.drv}"
+    [[ -n "$now" && "$now" != "$last" ]] || continue
+    last="$now"
+    steps="$(grep -c "building '/nix/store/" "$said" 2>/dev/null)" || steps=0
+    request_state "$GOTG_STREAM_REQUEST" claimed \
+      "$(jq -nr --arg t "building $key, a first play on this host: $now ($steps built or building)" '$t[:200]')" \
+      >/dev/null || true
+  done
+}
+
+# The build's own first error, as the owner reads it.
+build_failed() {
+  local key="$1" said="$2" error
+  error="$(grep -m1 '^error:' "$said" 2>/dev/null | sed 's/^error: *//')" || error=""
+  jq -nr --arg t "${GOTG_STREAM_HOST_NAME:-cluster} could not build $key${error:+: $error}" \
+    '$t | gsub("[^[:print:]]"; " ") | .[:200]'
 }
 
 game_title() {
@@ -558,7 +602,10 @@ game_after() {
       fi
       ;;
     0) reason="" ;;
-    *) reason="the game exited with status $status" ;;
+    *)
+      reason="$(cat "$dir/$name.status.reason" 2>/dev/null)" || reason=""
+      [[ -n "$reason" ]] || reason="the game exited with status $status"
+      ;;
   esac
   request_state "$id" ended "$reason" >/dev/null || log "request $id: could not say it ended"
   rm -f "$(busy_file "$name")"

@@ -8,11 +8,16 @@ let
     [ -z "''${SESSION_RUNS_PICKER:-}" ] || exec "$GOTG_PICKER"
   '';
   # `gotg refresh` as the session runs it: a catalog where the client keeps one.
-  # `play` and `saves` say what they got, and play exits with PLAY_EXIT.
+  # `play` and `saves` say what they got, and play exits with PLAY_EXIT; PLAY_BUILD is
+  # what its build says first, a line each PLAY_BUILD_STEP seconds, failing with PLAY_BUILD_FAILS.
   gotg = pkgs.writeShellScriptBin "gotg" ''
     echo "$* HOME=$HOME NIX_CONFIG=$NIX_CONFIG" >>"$GOTG_CALLS"
     case "$1" in
-      play) mkdir -p "$HOME/.local/state/gotg/games/$(echo "$2" | tr / .)''${3:+.$3}/bin"
+      play) if [ -n "''${PLAY_BUILD:-}" ]; then
+          while IFS= read -r line; do echo "$line" >&2; sleep "''${PLAY_BUILD_STEP:-0}"; done <"$PLAY_BUILD"
+          [ -z "''${PLAY_BUILD_FAILS:-}" ] || exit 1
+        fi
+        mkdir -p "$HOME/.local/state/gotg/games/$(echo "$2" | tr / .)''${3:+.$3}/bin"
         [ -z "''${PLAY_SLEEP:-}" ] || sleep "$PLAY_SLEEP"; exit "''${PLAY_EXIT:-0}" ;;
       saves) echo "saves $* config=$(tr -d " \n" <"$GOTG_CONFIG_DIR/api.json")" >>"$GOTG_CALLS"; exit 0 ;;
     esac
