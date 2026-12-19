@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -697,10 +698,14 @@ def test_paired_answers_with_its_exit_code(paired, code):
 
 
 class SessionsWolf(BaseHTTPRequestHandler):
-    """Wolf's sessions API: a stop drops the session from the list, as Wolf's StopStreamEvent does."""
+    """Wolf's sessions API and event stream. A stop drops the session from the list at once,
+    as Wolf's StopStreamEvent does; its app exits, its socket goes and a second stop follows later."""
 
     sessions: list = []
     stopped: list = []
+    events: list = []
+    runtime: Path = Path()
+    exit_after = 0.3
 
     def log_message(self, *args):
         pass
@@ -716,13 +721,37 @@ class SessionsWolf(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):  # noqa: N802
-        self._json({"success": True, "sessions": SessionsWolf.sessions})
+        if self.path != "/api/v1/events":
+            self._json({"success": True, "sessions": SessionsWolf.sessions})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        sent = len(SessionsWolf.events)
+        try:
+            while True:
+                for event in SessionsWolf.events[sent:]:
+                    self.wfile.write(event)
+                    sent += 1
+                self.wfile.flush()
+                time.sleep(0.02)
+        except OSError:
+            return
 
     def do_POST(self):  # noqa: N802
         sid = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["session_id"]
         SessionsWolf.stopped.append(sid)
         FakeBridge.seen.append(("WOLF", f"stop {sid}", None, ""))
         SessionsWolf.sessions = [s for s in SessionsWolf.sessions if s["client_id"] != sid]
+        stop = f'event: wolf::core::events::StopStreamEvent\ndata: {{"session_id": {sid}}}\n\n'.encode()
+        SessionsWolf.events.append(stop)
+
+        def app_exits():
+            (SessionsWolf.runtime / f"wayland-{sid}").unlink(missing_ok=True)
+            FakeBridge.seen.append(("WOLF", f"exited {sid}", None, ""))
+            SessionsWolf.events.append(stop)
+
+        threading.Timer(SessionsWolf.exit_after, app_exits).start()
         self._json({"success": True})
 
 
@@ -732,6 +761,8 @@ DECK = {"client_id": "77", "client_ip": "192.168.0.50", "app_id": "42"}
 
 
 def mine(user, app):
+    """One of the bridge's sessions, its compositor's socket made."""
+    (SessionsWolf.runtime / f"wayland-{WOLF_IDS[user]}").touch()
     return {"client_id": WOLF_IDS[user], "client_ip": "127.0.0.1", "app_id": app}
 
 
@@ -745,6 +776,7 @@ class WolfBridge(FakeBridge):
         app = sdp.split("x-moonlight-app-id:")[1].split("\r")[0]
         if not any(s["client_id"] == WOLF_IDS[user] for s in SessionsWolf.sessions):
             SessionsWolf.sessions = [*SessionsWolf.sessions, mine(user, app)]
+            (SessionsWolf.runtime / f"wayland-{WOLF_IDS[user]}").touch()
         self._answer(201, b"v=0 answer", "application/sdp", {"Location": f"/api/host/stream/webrtc/{len(self.seen)}"})
 
 
@@ -753,9 +785,10 @@ def cluster(tmp_path, people, monkeypatch):
     """The cluster's gate, its bridge on Wolf, and Wolf's sessions API."""
     import socketserver
 
-    monkeypatch.setattr(bridge, "SESSION_SETTLE", 0)
+    monkeypatch.setenv("GOTG_BRIDGE_SETTLE", "0")
     WolfBridge.seen = FakeBridge.seen = []
-    SessionsWolf.sessions, SessionsWolf.stopped = [], []
+    SessionsWolf.sessions, SessionsWolf.stopped, SessionsWolf.events = [], [], []
+    SessionsWolf.runtime = tmp_path
     tokens, minted = people
     hosts = HostStore(db=tmp_path / "hosts.db")
     path = str(tmp_path / "wolf.sock")
@@ -792,6 +825,10 @@ def test_a_game_after_the_picker_launches_on_a_client_of_its_own(cluster):
     assert SessionsWolf.stopped == [WOLF_IDS["gotg"]]
     assert DECK in SessionsWolf.sessions
     assert json.loads((state / "identities.json").read_text())["ids"] == {"gotg-game-1": "101"}
+    # Launched only once the picker's app has exited and its socket is gone.
+    order = [p for m, p, _, _ in WolfBridge.seen if m in ("WOLF", "POST")]
+    assert order == [f"stop {WOLF_IDS['gotg']}", f"exited {WOLF_IDS['gotg']}", "/api/host/stream/webrtc"]
+    assert not (state / f"wayland-{WOLF_IDS['gotg']}").exists()
 
 
 def test_one_game_after_another_takes_the_next_client(cluster):
@@ -816,7 +853,7 @@ def test_with_every_game_client_busy_the_oldest_is_ended_and_waited_for(cluster)
     assert offer(svc, deck, body=GAME_OFFER)[0] == 201
     assert launches() == [("gotg-game-2", "43")]
     order = [p for m, p, _, _ in WolfBridge.seen if m in ("WOLF", "POST")]
-    assert order[-1] == "/api/host/stream/webrtc" and "stop 102" in order[:-1]
+    assert order[-1] == "/api/host/stream/webrtc" and {"stop 102", "exited 102"} <= set(order[:-1])
 
 
 def test_the_picker_comes_back_to_its_own_session(cluster):
@@ -849,3 +886,16 @@ def test_a_game_takes_a_free_client_least_recently_used(live, used, chosen):
 
 def test_a_wolf_that_does_not_answer_lets_the_launch_go_on(tmp_path):
     assert bridge.own_sessions(str(tmp_path / "absent.sock")) == {}
+    started = time.monotonic()
+    bridge.end_sessions(str(tmp_path / "absent.sock"), {"1": "42"}, wait=0.3, settle=0)
+    assert time.monotonic() - started < 3
+
+
+def test_the_wait_is_logged_step_by_step(cluster, capsys):
+    svc, deck, _ = cluster
+    SessionsWolf.sessions = [mine("gotg", "42")]
+    assert offer(svc, deck, body=GAME_OFFER)[0] == 201
+    said = [line.split("s ", 1)[1] for line in capsys.readouterr().err.splitlines() if " +" in line]
+    assert said[0] == f"asked Wolf to end session {WOLF_IDS['gotg']} (app 42)"
+    assert said[-1] == "settled 0s; launching"
+    assert any(line.startswith("app exited") for line in said) and any("socket gone" in line for line in said)

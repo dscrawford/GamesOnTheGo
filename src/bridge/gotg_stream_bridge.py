@@ -455,13 +455,13 @@ def enter_pin_in_wolf(socket_path: str, pin: str, tries: int = 50, wait: float =
 
 
 # Wolf answers a launch from a client that still has a session by resuming it,
-# whatever app was asked for (rest/endpoints.hpp, launch), and a session it ends
-# goes on holding its client's id for a while: its runner's exit fires another
-# StopStreamEvent for that id, and its producer's interpipesink is named by it
-# (sessions/moonlight.cpp, streaming.cpp). A game launched on the picker's
-# client within that time got no video (node3, #98: not-negotiated).
-SESSION_GONE = 10.0
-SESSION_SETTLE = 2.0
+# whatever app was asked for (rest/endpoints.hpp, launch). And a session it ends
+# is not gone at once: on node3 a game whose compositor came up 93 ms after the
+# picker's app was killed got no video (not-negotiated), on a client of its own.
+# So a launch waits till the old session is off Wolf's list, its Wayland socket
+# is gone and its app has exited (the runner's own StopStreamEvent), then settles.
+SESSION_GONE = 15.0
+SESSION_SETTLE = 3.0
 
 
 def own_sessions(socket_path: str) -> dict[str, str]:
@@ -478,32 +478,91 @@ def own_sessions(socket_path: str) -> dict[str, str]:
     }
 
 
-def end_sessions(
-    socket_path: str,
-    ending: dict[str, str],
-    wait_for: set[str],
-    wait: float = SESSION_GONE,
-    settle: float = SESSION_SETTLE,
-) -> None:
-    """Stop these sessions; for those in `wait_for`, whose id is about to be launched on, wait till Wolf drops them."""
-    for sid, app in ending.items():
-        print(f"gotg-stream-bridge: ending Wolf session {sid} (app {app})", file=sys.stderr)
+def wayland_sockets(runtime: Path) -> set[str]:
+    return {p.name for p in runtime.glob("wayland-*") if not p.name.endswith(".lock")}
+
+
+class WolfStops:
+    """Wolf's StopStreamEvents, counted per session id, from its event stream."""
+
+    def __init__(self, socket_path: str):
+        self.counts: dict[str, int] = {}
+        self.ready = threading.Event()
+        self.conn = UnixHTTPConnection(socket_path, timeout=SESSION_GONE + 30)
+        threading.Thread(target=self._follow, daemon=True).start()
+        self.ready.wait(2)
+
+    def _follow(self) -> None:
         try:
-            wolf_api(socket_path, "POST", "/api/v1/sessions/stop", {"session_id": sid})
-        except (OSError, ValueError) as error:
-            print(f"gotg-stream-bridge: Wolf would not end session {sid} ({error})", file=sys.stderr)
-    left = set(wait_for) & set(ending)
-    deadline = time.monotonic() + wait
-    while left and time.monotonic() < deadline:
-        left &= set(own_sessions(socket_path))
-        if left:
-            time.sleep(0.2)
-    if left:
-        print(
-            f"gotg-stream-bridge: Wolf still lists session {', '.join(sorted(left))} after {wait:g}s", file=sys.stderr
-        )
-    if wait_for & set(ending):
-        time.sleep(settle)
+            self.conn.request("GET", "/api/v1/events")
+            response = self.conn.getresponse()
+            self.ready.set()
+            event = ""
+            for raw in response:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line.startswith("event: "):
+                    event = line[7:]
+                elif line.startswith("data: ") and event.endswith("StopStreamEvent"):
+                    found = re.search(r'"session_id":\s*"?([0-9]{1,20})', line)
+                    if found:
+                        self.counts[found.group(1)] = self.counts.get(found.group(1), 0) + 1
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.ready.set()
+
+    def close(self) -> None:
+        try:
+            self.conn.sock and self.conn.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.conn.close()
+
+
+def end_sessions(
+    socket_path: str, ending: dict[str, str], wait: float = SESSION_GONE, settle: float | None = None
+) -> None:
+    """Stop these sessions, then wait till each is off Wolf's list, its socket gone and its app exited; then settle."""
+    if not ending:
+        return
+    settle = float(os.environ.get("GOTG_BRIDGE_SETTLE", SESSION_SETTLE)) if settle is None else settle
+    runtime = Path(socket_path).parent
+    sockets = wayland_sockets(runtime)
+    start = time.monotonic()
+
+    def say(text: str) -> None:
+        stamp = time.strftime("%H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}"
+        print(f"gotg-stream-bridge: {stamp} +{time.monotonic() - start:.3f}s {text}", file=sys.stderr)
+
+    stops = WolfStops(socket_path)
+    try:
+        for sid, app in ending.items():
+            try:
+                wolf_api(socket_path, "POST", "/api/v1/sessions/stop", {"session_id": sid})
+                say(f"asked Wolf to end session {sid} (app {app})")
+            except (OSError, ValueError) as error:
+                say(f"Wolf would not end session {sid} ({error})")
+        checks = {
+            "off Wolf's session list": lambda: not set(ending) & set(own_sessions(socket_path)),
+            f"Wayland socket gone (had {' '.join(sorted(sockets)) or 'none'})": lambda: (
+                len(wayland_sockets(runtime)) <= len(sockets) - len(ending)
+            ),
+            "app exited (Wolf's second stop)": lambda: all(stops.counts.get(sid, 0) >= 2 for sid in ending),
+        }
+        deadline = start + wait
+        while checks:
+            for what in [w for w, done in checks.items() if done()]:
+                say(what)
+                del checks[what]
+            if not checks or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+        for what in checks:
+            say(f"not seen after {wait:g}s: {what}")
+    finally:
+        stops.close()
+    time.sleep(settle)
+    say(f"settled {settle:g}s; launching")
 
 
 def choose_identity(users: list[str], ids: dict, used: dict, live: set[str]) -> tuple[str, bool]:
@@ -527,15 +586,10 @@ class Launch:
         ids = self.identities
         if ids is None:
             return
-        known = ids.ids
-        if self.pool:
-            # Every other session of ours goes; this client's own only if it has one, and then waited for.
-            mine = known.get(self.bridge.user)
-            end_sessions(ids.wolf, self.before, {mine} if mine in self.before else set())
-            return
-        games = {known.get(u) for u in GAME_USERS}
-        ending = {sid: app for sid, app in self.before.items() if self.game or app != str(app_id)}
-        end_sessions(ids.wolf, ending, set(ending) - games)
+        # A game ends every session of ours; the picker another app's, and comes back to its own.
+        end_sessions(
+            ids.wolf, {sid: app for sid, app in self.before.items() if self.pool or self.game or app != str(app_id)}
+        )
 
     def done(self, stream: str) -> None:
         ids = self.identities

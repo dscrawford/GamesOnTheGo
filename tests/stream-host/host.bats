@@ -353,6 +353,17 @@ EOF
   ! grep -q "registered" "$T/beat.log"
 }
 
+@test "a missed heartbeat is tried again in seconds, not a minute later" {
+  STUB_REFUSE=1 service
+  export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60 GOTG_STREAM_RETRY=0.3
+  stub serverinfo 52989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for POST /stream/hosts
+  sleep 1.5
+  [ "$(requests POST /stream/hosts | wc -l)" -ge 3 ]
+}
+
 @test "inputs makes no node, even for what Wolf names: it only says what Wolf said" {
   local dir="$T/input" events="$T/events"
   mkdir -p "$dir"

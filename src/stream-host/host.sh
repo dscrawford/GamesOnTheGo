@@ -579,7 +579,8 @@ beat() {
       inbox "$name" &
       inbox_pid=$!
     fi
-    sleep "${GOTG_STREAM_HEARTBEAT:-60}" &
+    # A missed beat is tried again soon, not a minute later (node3: a page found no host).
+    if [[ -n "$registered" ]]; then sleep "${GOTG_STREAM_HEARTBEAT:-60}" & else sleep "${GOTG_STREAM_RETRY:-5}" & fi
     wait $!
   done
 }
