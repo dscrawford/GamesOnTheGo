@@ -383,57 +383,19 @@ def test_no_offer_no_row():
         assert filters.Filters.opened(words).rows[0] == filters.UPDATE, words
 
 
-# --- streaming: where to point Moonlight, and who is here ------------------------
+# --- who is seated here -----------------------------------------------------------
 
 
-def hosts_row():
-    from pathlib import Path
-
-    from gotg_ui.streaming import StreamRow, parse
-
-    fixture = (Path(__file__).parent / "fixtures" / "stream-hosts.json").read_text()
-    return StreamRow().heard(parse(fixture))
-
-
-def test_hosts_and_seats_are_the_bottom_rows_and_only_when_there_are_any():
-    from gotg_ui.streaming import StreamRow
-
-    assert filters.Filters.opened(None, StreamRow(), "").rows == filters.ROWS
-    panel = filters.Filters.opened(None, hosts_row(), "P1 Xbox 360 Controller")
-    assert panel.rows == (*filters.ROWS, filters.STREAM, filters.CONNECTED)
-    rows = filters.rows_for(browser(), panel)
-    assert rows[-2][:2] == ("Stream to…", "desk  192.168.0.10:47989")
-    assert rows[-1][:2] == ("Connected", "P1 Xbox 360 Controller")
-
-
-def test_the_stream_row_opens_the_host_list_and_a_pick_is_where_moonlight_points():
-    ours = browser()
-    panel = filters.Filters.opened(None, hosts_row(), "")
-    panel.move(-1)
-    assert panel.row == filters.STREAM
-    assert panel.press(ours) is None
-    assert panel.choice.options[2] == "node2-gpu · shared · wolf · 4 sessions"
-    assert panel.choice.index == 0
-    panel.choice.move(-1)
-    panel.choose(ours)
-    assert not panel.open and panel.stream.selected.name == "node2-gpu"
-    assert filters.rows_for(ours, panel)[-1][1] == "node2-gpu  192.168.0.12:47989"
-    # Nothing in the library moved.
-    assert filters.value_of(ours, filters.PLATFORM) == ALL
-
-
-def test_left_and_right_walk_the_hosts_without_wrapping():
-    panel = filters.Filters.opened(None, hosts_row(), "")
-    panel.move(-1)
-    panel.adjust(browser(), -1)
-    assert panel.stream.selected.name == "desk"
-    panel.adjust(browser(), 1)
-    assert panel.stream.selected.name == "living-room"
+def test_seats_are_the_bottom_row_and_only_when_there_are_any():
+    assert filters.Filters.opened(None, "").rows == filters.ROWS
+    panel = filters.Filters.opened(None, "P1 Xbox 360 Controller")
+    assert panel.rows == (*filters.ROWS, filters.CONNECTED)
+    assert filters.rows_for(browser(), panel)[-1][:2] == ("Connected", "P1 Xbox 360 Controller")
 
 
 def test_the_connected_row_only_reads():
     ours = browser()
-    panel = filters.Filters.opened(None, None, "P1 Keyboard")
+    panel = filters.Filters.opened(None, "P1 Keyboard")
     panel.move(-1)
     assert panel.row == filters.CONNECTED
     assert panel.press(ours) is None and not panel.open

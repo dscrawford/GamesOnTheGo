@@ -24,7 +24,6 @@ from . import updates
 from .browser import ALL as PRESENCE_ALL
 from .browser import INSTALLED as PRESENCE_INSTALLED
 from .browser import MISSING as PRESENCE_MISSING
-from .streaming import StreamRow, label
 
 PLATFORM = "platform"
 REGION = "region"
@@ -33,7 +32,6 @@ SEARCH = "search"
 CLEAR = "clear"
 VIEW = "view"
 UPDATE = "update"
-STREAM = "stream"
 CONNECTED = "connected"
 
 # In the order somebody reaches for them: what console, then where it is from,
@@ -49,7 +47,6 @@ LABELS = {
     CLEAR: "Clear all",
     VIEW: "View",
     UPDATE: "Update GOTG",
-    STREAM: "Stream to…",
     CONNECTED: "Connected",
 }
 
@@ -101,23 +98,19 @@ class Filters:
     choice: Choice | None = None
     # The chip's words when it offers an update: the row a pad reaches it by.
     offer: str | None = None
-    stream: StreamRow = field(default_factory=StreamRow)
     connected: str = ""
 
     @classmethod
-    def opened(cls, chip_words: str | None, stream: StreamRow | None = None, connected: str = "") -> Filters:
-        """The panel as Start opens it: an update on offer is the top row; the
-        hosts to stream to and who is seated here are at the bottom, when
-        there are any."""
-        stream = stream or StreamRow()
+    def opened(cls, chip_words: str | None, connected: str = "") -> Filters:
+        """The panel as Start opens it: an update on offer is the top row, who
+        is seated here the bottom one, when there are any."""
         offer = chip_words if chip_words in OFFERS else None
         rows = (
             *((UPDATE,) if offer else ()),
             *ROWS,
-            *((STREAM,) if stream.visible else ()),
             *((CONNECTED,) if connected else ()),
         )
-        return cls(rows=rows, offer=offer, stream=stream, connected=connected)
+        return cls(rows=rows, offer=offer, connected=connected)
 
     @property
     def row(self) -> str:
@@ -135,9 +128,7 @@ class Filters:
         what lets the whole panel be driven by a d-pad and nothing else.
         """
         row = self.row
-        if row == STREAM:
-            self.stream = self.stream.move(delta)
-        elif row == PLATFORM:
+        if row == PLATFORM:
             browser.cycle_platform(delta)
         elif row == REGION:
             browser.cycle_region(delta)
@@ -164,9 +155,6 @@ class Filters:
         if row == CLEAR:
             clear(browser)
             return None
-        if row == STREAM:
-            self.choice = Choice(row=STREAM, options=tuple(map(label, self.stream.hosts)), index=self.stream.cursor)
-            return None
         options = options_for(browser, row)
         if not options:
             return None
@@ -183,12 +171,9 @@ class Filters:
         """A on an open list: take the highlighted option and close."""
         if self.choice is None:
             return
-        row, value, index = self.choice.row, self.choice.value, self.choice.index
+        row, value = self.choice.row, self.choice.value
         self.choice = None
-        if row == STREAM:
-            self.stream = self.stream.move(index - self.stream.cursor)
-        else:
-            set_value(browser, row, value)
+        set_value(browser, row, value)
 
     def close(self) -> None:
         """B on an open list. Closes the list, not the panel -- one press, one
@@ -268,10 +253,6 @@ def rows_for(browser, panel: Filters, typing: str | None = None) -> list[tuple[s
             return f"{typing}_"
         if row == UPDATE:
             return panel.offer or ""
-        if row == STREAM:
-            host = panel.stream.selected
-            # Where Moonlight is pointed: the one thing the registry is for.
-            return f"{host.name}  {host.target}" if host else ""
         if row == CONNECTED:
             return panel.connected
         return value_of(browser, row)

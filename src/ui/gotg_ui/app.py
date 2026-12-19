@@ -217,9 +217,9 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     if told:
         chip = chip.tell(told, time.monotonic())
     restart: Restart | None = None
-    # The hosts for "Stream to…" (streaming.py): asked on a worker, since the
-    # client asks the service, at start and again whenever the panel opens.
-    stream = streaming.StreamRow()
+    # Whether a game menu offers Stream (streaming.others): the hosts, asked on
+    # a worker since the client asks the service, at start and on each menu.
+    stream_hosts: tuple[streaming.Host, ...] = ()
     stream_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-hosts")
     stream_asking: Future | None = stream_asker.submit(streaming.ask)
     # The machines for the game whose Stream was chosen, asked on open.
@@ -260,7 +260,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         offer = Offer.after_update(heard) if offer is None else offer.heard(heard)
 
     def land_stream() -> None:
-        nonlocal stream, stream_asking
+        nonlocal stream_hosts, stream_asking
         if stream_asking is None or not stream_asking.done():
             return
         try:
@@ -269,7 +269,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             trace.say("stream-hosts-failed", why=str(error))
             heard = None
         stream_asking = None
-        stream = stream.heard(heard)
+        stream_hosts = stream_hosts if heard is None else heard
 
     def ask_chooser() -> None:
         """Stream was just chosen: ask which machines run this game."""
@@ -293,12 +293,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             menu.heard(streaming.Chooser(game).heard(heard))
 
     def open_panel() -> Filters:
-        nonlocal stream_asking
-        if stream_asking is None:
-            stream_asking = stream_asker.submit(streaming.ask)
         return Filters.opened(
             chip.words(learned.report, updates.self_root(), time.monotonic()),
-            stream.live(time.time()),
             streaming.who(danstick.players),
         )
 
@@ -486,6 +482,9 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         checking = saves_asker.submit(check_saves, game, variant)
 
     def menu_for(game: Game) -> Menu:
+        nonlocal stream_asking
+        if stream_asking is None:
+            stream_asking = stream_asker.submit(streaming.ask)
         variants = variants_for(game)
         return Menu(
             game,
@@ -497,7 +496,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             installing=installs.running(game.key),
             saves=frozenset(v for v in (None, *variants) if has_own_saves(game, v)),
             outdated=game.key in browser.outdated,
-            streamable=streaming.others(stream.hosts),
+            streamable=streaming.others(stream_hosts),
         )
 
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
@@ -702,7 +701,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         # cursor does not move behind it. An open list owns up, down, A and B;
         # the panel underneath owns them when there is none. One step back per
         # press of B: the list first, then the panel.
-        nonlocal panel, typing, typing_from, stream
+        nonlocal panel, typing, typing_from
         said, pressed = _heard(event)
         if said == BACK:
             if panel.open:
@@ -730,9 +729,6 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         elif pressed == pads.START:
             # Start closes it the way Start opened it.
             panel = None
-        if panel is not None:
-            # The host picked stays picked the next time the panel opens.
-            stream = panel.stream
 
     def press_key(board: Keyboard) -> None:
         nonlocal typing
