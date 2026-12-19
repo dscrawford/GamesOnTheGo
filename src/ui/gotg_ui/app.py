@@ -41,6 +41,7 @@ from . import (
     pads,
     plans,
     remembered,
+    stream_install,
     streaming,
     syncing,
     trace,
@@ -51,7 +52,7 @@ from .badges import Asker, Badges, land
 from .browser import INSTALLED, SHELF, Browser
 from .buttons import B, step_for
 from .catalog import Game, Library
-from .chip import ChipState
+from .chip import TOLD_SECONDS, ChipState
 from .danstick import DaemonWatch, Danstick, ensure_daemon
 from .decode import PENDING, Decoder
 from .draw_grid import draw, draw_leaving, draw_menu, draw_shelf, hovering, menu_rects, view_rects
@@ -68,7 +69,7 @@ from .keyboard import Keyboard
 from .keys import KeyHold
 from .leaving import Leaving
 from .machines import Offer
-from .menu import STREAM, Menu
+from .menu import INSTALL_ON, STREAM, Menu
 from .nav import Nav
 from .prepare import Preparer, is_ready
 from .restart import Restart, usable
@@ -225,6 +226,13 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     # The machines for the game whose Stream was chosen, asked on open.
     chooser_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-chooser")
     chooser_asking: tuple[str, Future] | None = None
+    # A game another machine installs for us (stream_install.py): posted and
+    # polled on a worker, said on the chip; the picker carries on meanwhile.
+    host_install: stream_install.HostInstall | None = None
+    host_install_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="host-install")
+    host_install_asking: Future | None = None
+    host_install_polled = 0.0
+    host_install_said = ""
 
     # Your other machines, offered after an update here (machines.py); the
     # list is the service's, so it is asked on a worker.
@@ -290,7 +298,56 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             trace.say("stream-chooser-failed", why=str(error))
             heard = None
         if menu is not None:
-            menu.heard(streaming.Chooser(game).heard(heard))
+            menu.heard(streaming.Chooser(game).heard(heard, installing=installing_for(game)))
+
+    def installing_for(game: str) -> dict[str, str]:
+        if host_install is None or not host_install.running or host_install.game != game:
+            return {}
+        return {host_install.host: host_install.progress}
+
+    def begin_host_install(game: Game, host: str, variant: str | None) -> None:
+        nonlocal host_install, host_install_asking
+        if host_install is not None and host_install.running:
+            return
+        host_install = stream_install.HostInstall(host, f"{game.platform}/{game.id}", game.title)
+        host_install_asking = host_install_asker.submit(stream_install.post, host, host_install.game, variant)
+
+    def land_host_install() -> None:
+        nonlocal host_install, host_install_asking, host_install_polled, host_install_said, chip
+        if host_install is None:
+            return
+        now = time.monotonic()
+        if host_install_asking is not None and host_install_asking.done():
+            try:
+                answer = host_install_asking.result()
+            except Exception as error:  # noqa: BLE001 - another machine's install must never stop the grid
+                trace.say("host-install-failed", why=str(error))
+                answer = None
+            host_install_asking = None
+            if host_install.id is None:
+                host_install = host_install.posted(answer, now)
+            else:
+                host_install = host_install.heard(answer, now)
+        going = host_install.running and not host_install.stale(now)
+        if going and host_install_asking is None and now - host_install_polled >= stream_install.POLL_SECONDS:
+            host_install_polled = now
+            host_install_asking = host_install_asker.submit(stream_install.read, host_install.id)
+        words = host_install.words(now)
+        if words != host_install_said:
+            host_install_said = words
+            chip = chip.tell(words, now, stream_install.QUIET_SECONDS if going else TOLD_SECONDS)
+        game = host_install.game
+        open_here = menu is not None and menu.expanded == STREAM and menu.chooser is not None
+        open_here = open_here and menu.chooser.game == game
+        if going:
+            if open_here:
+                menu.chooser = menu.chooser.installing(installing_for(game))
+            return
+        # Over: an open chooser asks again, so the machine reads ready (or not) now.
+        host_install = None
+        if open_here:
+            menu.chooser = streaming.Chooser(game)
+            ask_chooser()
 
     def open_panel() -> Filters:
         return Filters.opened(
@@ -532,6 +589,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             preparer = installs.take(game.key)
         elif plan.action == plans.START:
             start(game, verb, variant, version)
+        elif plan.action == plans.HOST_INSTALL:
+            begin_host_install(game, verb.removeprefix(INSTALL_ON), plan.variant)
 
     # `screen_of` says which owns the input (screens.py); each handler below is
     # that screen's.
@@ -1085,6 +1144,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             apply_badges()
             land_stream()
             land_chooser()
+            land_host_install()
             land_machines()
             if machines_sync is not None and machines_sync.done():
                 machines_sync = None
@@ -1208,6 +1268,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         asker.shutdown()
         stream_asker.shutdown(wait=False, cancel_futures=True)
         chooser_asker.shutdown(wait=False, cancel_futures=True)
+        host_install_asker.shutdown(wait=False, cancel_futures=True)
         # danstick goes on listening for a hold. It used to be told to stop
         # here, on the theory that a game has its own idea of what a button
         # does -- but the daemon seats only pads that hold no seat, so a

@@ -69,11 +69,39 @@ def test_a_platform_the_host_does_not_run_is_greyed():
     assert (said.state, said.able) == ("does not run ps2", False)
 
 
-def test_a_game_not_installed_is_greyed_unless_the_host_builds_it_on_play():
+def test_a_game_not_installed_installs_first_on_request_or_on_play():
     desktop = replace(machines()[0], installed=False)
-    assert (choice(desktop, "n64").state, choice(desktop, "n64").able) == ("not installed", False)
-    desktop = replace(desktop, builds_on_play=True)
-    assert (choice(desktop, "n64").state, choice(desktop, "n64").able) == ("installs first", True)
+    said = choice(desktop, "n64")
+    assert (said.state, said.able, said.install) == ("installs first", True, True)
+    said = choice(replace(desktop, builds_on_play=True), "n64")
+    assert (said.state, said.able, said.install) == ("installs first", True, False)
+
+
+def test_a_machine_installing_it_for_us_says_how_far_and_is_greyed():
+    desktop = replace(machines()[0], installed=False)
+    said = choice(desktop, "n64", installing={"desktop": "downloading 45%"})
+    assert (said.state, said.able) == ("installing · downloading 45%", False)
+    assert choice(desktop, "n64", installing={"desktop": ""}).state == "installing"
+    # Installed by now: the registry's word wins.
+    assert choice(machines()[0], "n64", installing={"desktop": ""}).state == "ready"
+
+
+def test_installs_first_on_request_is_its_own_verb():
+    desktop = replace(machines()[0], installed=False)
+    m = open_chooser()
+    m.heard(Chooser(KEY).heard((desktop,)))
+    assert m.actions[m.selected] == ("desktop · installs first", "install-on:desktop")
+    assert m.confirm() == "install-on:desktop"
+
+
+def test_the_chooser_relabels_a_machine_as_its_install_goes():
+    desktop = replace(machines()[0], installed=False)
+    chooser = Chooser(KEY).heard((desktop,))
+    assert chooser.installing({"desktop": "building the emulator · 3 of 12"}).choices[0].state == (
+        "installing · building the emulator · 3 of 12"
+    )
+    assert chooser.installing({}).choices[0].state == "installs first"
+    assert Chooser(KEY).installing({"desktop": ""}).asking
 
 
 def test_a_host_on_a_newer_protocol_asks_for_an_update_here():

@@ -58,6 +58,8 @@ BACK = "back"
 # the game, so the machine is chosen in a list that says what each is doing.
 STREAM = "stream"
 STREAM_ROW: tuple[str, str] = ("Stream", STREAM)
+# A machine that installs the game first: asked to, from the picker, which stays.
+INSTALL_ON = "install-on:"
 ASKING = "asking"
 
 # What the plain game is called in a list of mods. Not "none": the row is a
@@ -127,7 +129,9 @@ class Menu:
                 return rows + [("Asking…", ASKING)]
             if not self.chooser.choices:
                 return rows + [("No machine can stream this", ASKING)]
-            return rows + [(c.label, f"stream:{c.machine.name}") for c in self.chooser.choices]
+            return rows + [
+                (c.label, f"{INSTALL_ON if c.install else 'stream:'}{c.machine.name}") for c in self.chooser.choices
+            ]
 
         if self.installed:
             own = [SAVES] if self.variant in self.saves else []
@@ -218,7 +222,7 @@ class Menu:
             return None
         if verb == ASKING:
             return None
-        if verb.startswith("stream:"):
+        if verb.startswith(("stream:", INSTALL_ON)):
             picked = self.choice(self.selected)
             return verb if picked is not None and picked.able else None
         if verb in (MODS, VERSIONS):

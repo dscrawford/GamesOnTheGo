@@ -8,7 +8,9 @@ a missing client or garbage is "no hosts", never a crash.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 from . import client
 
@@ -86,6 +88,7 @@ def who(players: list[dict]) -> str:
 GAME_VERSION = 2
 # The per-game protocol this picker's client speaks (stream-client.sh).
 PROTOCOL = 1
+NONE_INSTALLING: Mapping[str, str] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -108,6 +111,8 @@ class Choice:
     machine: Machine
     state: str
     able: bool
+    # Choosing it asks the host to install the game rather than stream it.
+    install: bool = False
 
     @property
     def label(self) -> str:
@@ -152,10 +157,16 @@ def parse_game(text: str | None) -> tuple[Machine, ...] | None:
     return tuple(m for m in map(_machine, items) if m is not None and not m.is_self)
 
 
-def choice(machine: Machine, platform: str, behind: frozenset[str] = frozenset()) -> Choice:
+def choice(
+    machine: Machine,
+    platform: str,
+    behind: frozenset[str] = frozenset(),
+    installing: Mapping[str, str] = NONE_INSTALLING,
+) -> Choice:
     """What the chooser says about one machine for a game on `platform`, in
     the order `gotg stream play` refuses (stream_host_refusal). `behind` names
-    the machines whose GOTG is older but still streams the game."""
+    the machines whose GOTG is older but still streams the game; `installing`
+    maps a machine installing it for this picker to how far it has got."""
     if machine.protocol < PROTOCOL:
         return Choice(machine, "older GOTG", False)
     if machine.protocol > PROTOCOL:
@@ -166,10 +177,12 @@ def choice(machine: Machine, platform: str, behind: frozenset[str] = frozenset()
         return Choice(machine, f"busy: {machine.busy}", False)
     if not machine.runnable:
         return Choice(machine, f"does not run {platform}", False)
+    if not machine.installed and machine.name in installing:
+        return Choice(machine, " · ".join(filter(None, ("installing", installing[machine.name]))), False)
     if not machine.installed and machine.builds_on_play:
         return Choice(machine, "installs first", True)
     if not machine.installed:
-        return Choice(machine, "not installed", False)
+        return Choice(machine, "installs first", True, install=True)
     if machine.name in behind:
         return Choice(machine, "older GOTG", True)
     return Choice(machine, "ready", True)
@@ -181,11 +194,27 @@ class Chooser:
 
     game: str
     choices: tuple[Choice, ...] | None = None
+    machines: tuple[Machine, ...] = ()
+    behind: frozenset[str] = frozenset()
 
-    def heard(self, machines: tuple[Machine, ...] | None, behind: frozenset[str] = frozenset()) -> Chooser:
+    def heard(
+        self,
+        machines: tuple[Machine, ...] | None,
+        behind: frozenset[str] = frozenset(),
+        installing: Mapping[str, str] = NONE_INSTALLING,
+    ) -> Chooser:
         """No answer at all reads as no machines, so the list never asks forever."""
         platform = self.game.partition("/")[0]
-        return replace(self, choices=tuple(choice(m, platform, behind) for m in machines or ()))
+        return replace(
+            self,
+            choices=tuple(choice(m, platform, behind, installing) for m in machines or ()),
+            machines=machines or (),
+            behind=behind,
+        )
+
+    def installing(self, progress: Mapping[str, str]) -> Chooser:
+        """The same answer, with the machines installing this game for us said so."""
+        return self if self.asking else self.heard(self.machines, self.behind, progress)
 
     @property
     def asking(self) -> bool:

@@ -27,6 +27,7 @@ INSTALL = "install"
 UPDATE = "update"
 CANCEL_INSTALL = "cancel-install"
 ADOPT = "adopt"
+HOST_INSTALL = "host-install"
 START = "start"
 
 
@@ -86,6 +87,9 @@ def plan_pick(
         # with them, mods included. Passing one would read as "remove just
         # this mod", which is not what would happen.
         return Pick(PREPARE, ("uninstall",), after="uninstall", sets_after=True)
+    # Installed on the host for a later stream; the picker stays where it is.
+    if verb.startswith("install-on:"):
+        return Pick(HOST_INSTALL, variant=variant)
     # A stream runs the game on the host: nothing to build or adopt here.
     if verb.startswith("stream:"):
         return Pick(START, variant=variant, version=version, after=verb, sets_after=True)
