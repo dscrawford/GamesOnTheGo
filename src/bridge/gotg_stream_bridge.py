@@ -279,10 +279,9 @@ class Gate(BaseHTTPRequestHandler):
             self._plain(409, f"{self.name} has no {title!r} app yet: it streams its GOTG picker only")
             return
         if self.wolf:
-            # A game is a new request and ends every session of ours; the picker another app's,
-            # and comes back to its own.
-            game = title == GAME_TITLE
-            end_sessions(self.wolf, {sid: app for sid, app in before.items() if game or app != str(app_id)})
+            # Every launch starts afresh. Wolf resumed a picker whose stream had closed with
+            # no app and pipelines that ended at once: every second picker had no picture (node3).
+            end_sessions(self.wolf, before)
         attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
         sdp = body.decode("utf-8", "replace")
         sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))

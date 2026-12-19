@@ -837,12 +837,14 @@ def test_one_game_after_another_ends_the_one_before(cluster):
     assert order() == ["/api/host/stream/webrtc", f"stop {OURS}", f"exited {OURS}", "/api/host/stream/webrtc"]
 
 
-def test_the_picker_comes_back_to_its_own_session(cluster):
+def test_the_picker_starts_afresh_rather_than_resume_its_last_session(cluster):
+    # A resumed picker on node3 started no app and its pipelines ended at once.
     svc, deck, _ = cluster
     SessionsWolf.sessions = [mine("42")]
     assert offer(svc, deck)[0] == 201
     assert launches() == ["42"]
-    assert SessionsWolf.stopped == []
+    assert SessionsWolf.stopped == [OURS]
+    assert order() == [f"stop {OURS}", f"exited {OURS}", "/api/host/stream/webrtc"]
 
 
 def test_the_picker_after_a_game_ends_the_game(cluster):
