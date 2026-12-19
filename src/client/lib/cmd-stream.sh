@@ -31,13 +31,15 @@ usage: gotg stream <command>
   stop                        undo `host`: units, GOTG's Sunshine, the registry entry
   beat [--loop]               post this host once (or every 60 s); what the unit runs
   run                         start GOTG's Sunshine on this session's display; what the unit runs
-  request <host> <platform>/<id> [variant] [--version <v>] [--follow]
+  request <host> <platform>/<id> [variant] [--version <v>] [--install] [--follow]
                               ask <host> for one game; then start "GOTG game"
-                              on it from Moonlight within 60 s
+                              on it from Moonlight within 60 s; --install has
+                              <host> install it instead
+  request --state <id>        one request's record, as JSON
   game                        what Sunshine runs as "GOTG game": the requested
                               game in gamescope on this host's own display
   picker                      what Sunshine runs as "GOTG": the picker, the same way
-  inbox [--wait <s>]          pair the PINs and answer the installs sent here once
+  inbox [--wait <s>]          pair the PINs and start the installs sent here, once
   prep [--game] | undo        what Sunshine runs as an app starts and ends
 
   client                      build GOTG's Moonlight from the library

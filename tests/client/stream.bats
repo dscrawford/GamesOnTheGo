@@ -1486,15 +1486,108 @@ EOF
   [ ! -s "$TEST_TMP/api.log" ]
 }
 
-@test "an install sent to the inbox is refused until this host installs on request" {
+# `gotg install` as the host's worker runs it: progress lines, then the game's
+# root, unless INSTALL_RC says it fails; it waits while $HOLD exists.
+fake_installer() {
+  make_stub "$GOTG_APP_ROOT/bin/gotg" 't="'"$TEST_TMP"'"' \
+    '[ "$1" = install ] || exit 64' \
+    'echo "$* GOTG_PROGRESS_LINES=$GOTG_PROGRESS_LINES GOTG_API_FILE=${GOTG_API_FILE:-}" >>"$t/install.log"' \
+    'printf "stage\tbuild\t3\t12\tthe emulator\n" >&2' \
+    'while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' \
+    'printf "progress\t50\t100\t10\tthe game\n" >&2' \
+    'if [ -n "${INSTALL_RC:-}" ]; then echo "error: no such game in the catalog" >&2; exit "$INSTALL_RC"; fi' \
+    'g="${2%%/*}.${2#*/}"; mkdir -p "$GOTG_STATE_DIR/games/$g${3:+.$3}"'
+}
+
+ask_install() {
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
+    -d "{\"host\": \"desk\", \"game\": \"$1\", \"client\": \"deck\", \"install\": true}" | jq -r .id
+}
+
+request_says() { [ "$(request_record "$1" | jq -r '"\(.state) \(.reason)"')" = "$2" ]; }
+
+metroid_on_desk() {
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" \
+    "$GOTG_SERVICE_URL/stream/hosts?game=gba/usa.metroid_fusion" | jq -c '.hosts[0].game'
+}
+
+@test "an install sent to the inbox is installed as the desk's login, and the games go up before it says so" {
   game_host
-  run curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
-    -d "{\"host\": \"desk\", \"game\": \"gba/usa.metroid_fusion\", \"client\": \"deck\", \"install\": true}"
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0 HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  [ "$(metroid_on_desk)" = '{"installed":false,"runnable":true}' ]
   local id
-  id="$(jq -r .id <<<"$output")"
+  id="$(ask_install gba/usa.metroid_fusion)"
   gotg stream inbox
   [ "$status" -eq 0 ]
-  [ "$(request_record "$id" | jq -r '"\(.state) \(.reason)"')" = "refused desk does not install on request yet" ]
+  wait_for 10 request_says "$id" "claimed building the emulator · 3 of 12"
+  rm "$HOLD"
+  wait_for 10 request_is "$id" ended
+  request_says "$id" "ended installed on desk"
+  [ "$(metroid_on_desk)" = '{"installed":true,"runnable":true}' ]
+  # The desk's own login installs, not the owner's file the inbox reads with.
+  grep -qx 'install gba/usa.metroid_fusion GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
+  [ ! -e "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.pid" ]
+}
+
+@test "a second request for a game installing joins it, and both hear the end" {
+  game_host
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0 HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  local one two
+  one="$(ask_install gba/usa.metroid_fusion)"
+  gotg stream inbox
+  two="$(ask_install gba/usa.metroid_fusion)"
+  gotg stream inbox
+  [[ "$stderr" == *"joins the install"* ]]
+  rm "$HOLD"
+  wait_for 10 request_is "$one" ended
+  wait_for 10 request_is "$two" ended
+  [ "$(wc -l <"$TEST_TMP/install.log")" = 1 ]
+}
+
+@test "a failed install is refused with what the installer said last" {
+  game_host
+  fake_installer
+  export INSTALL_RC=1
+  local id
+  id="$(ask_install gba/usa.metroid_fusion)"
+  gotg stream inbox
+  wait_for 10 request_is "$id" refused
+  request_says "$id" "refused did not install gba/usa.metroid_fusion: error: no such game in the catalog"
+  [ "$(metroid_on_desk)" = '{"installed":false,"runnable":true}' ]
+}
+
+@test "installs of two games run one after the other" {
+  game_host
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0 HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  local one two
+  one="$(ask_install gba/usa.metroid_fusion)"
+  two="$(ask_install gba/usa.golden_sun)"
+  gotg stream inbox
+  wait_for 10 request_says "$two" "claimed waiting for another install on desk to finish"
+  [ "$(wc -l <"$TEST_TMP/install.log")" = 1 ]
+  rm "$HOLD"
+  wait_for 10 request_is "$one" ended
+  wait_for 10 request_is "$two" ended
+  [ "$(wc -l <"$TEST_TMP/install.log")" = 2 ]
+}
+
+@test "stream request --install asks for an install, and --state reads the request back" {
+  game_host
+  gotg stream request desk gba/usa.metroid_fusion --install
+  [ "$status" -eq 0 ]
+  local id="$output"
+  [[ "$stderr" == *"asked desk to install gba/usa.metroid_fusion"* ]]
+  gotg stream request --state "$id"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '"\(.state) \(.install) \(.game)"' <<<"$output")" = "pending true gba/usa.metroid_fusion" ]
+  gotg stream request --state nonsense
+  [ "$status" -ne 0 ]
 }
 
 @test "stream request --follow prints the request's states until it ends" {
