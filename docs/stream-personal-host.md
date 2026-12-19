@@ -143,11 +143,18 @@ gate is TCP 48100; WebRTC uses UDP 48110-48119. A bridge unit made by hand
 at the same path is overwritten, and its pairing (`~/.local/state/gotg/bridge`)
 is kept.
 
-The bridge offers browsers every interface's address, the tailnet's included.
-`--address 192.168.0.59,100.122.87.62` narrows it to that list: the first is
-what the registry and Moonlight get, and the bridge offers them all
-(`serve --address <list>`, kept in `stream-host.json`). One `--address`
-registers it and leaves the bridge on every interface.
+Without `--address`, `host` registers the default route's address and,
+when Tailscale is up (`tailscale ip -4`, else the address on `tailscale0`),
+has the bridge offer browsers both (`serve --address <lan>,<tailnet>`).
+Left to pick for itself, the bridge skipped `tailscale0`, and with no STUN a
+tailnet browser off the LAN found no candidate pair. Off the tailnet the bridge
+offers every interface it finds. `gotg update` brings a list `host` picked up
+to date and restarts the bridge if no stream runs; `gotg stream status` shows
+the list on its `offers` row and where it came from.
+`--address 192.168.0.59,100.122.87.62` gives the list yourself: the first is
+what the registry and Moonlight get, the bridge offers them all, and neither
+a re-run nor `gotg update` changes it (`stream-host.json`, `browser_auto:
+false`). One `--address` registers it and leaves the bridge on every interface.
 
 `host` then pairs the bridge with GOTG's Sunshine when `gotg-stream-bridge
 paired` says it is not: it runs `gotg-stream-bridge pair --json`, which

@@ -266,7 +266,7 @@ browser ──HTTPS──▶ GOTG service ──HTTP, LAN──▶ gate :48100 �
   (docs/stream-host.md). No STUN or TURN: LAN and tailnet only. A tailnet
   browser off the LAN works when the host offers its tailnet IP too (`--address
   <lan>,<tailnet>` on the bridge; `GOTG_STREAM_EXTRA_ADDRESSES` on the cluster,
-  `gotg stream host --address` on a desktop). A browser elsewhere would need a
+  on a desktop `gotg stream host` by itself, or `--address`). A browser elsewhere would need a
   TURN server the bridge and the page both name.
   `gotg-stream-bridge check` asks the service whether it reaches the gate.
 - **Failures read as sentences.** The page asks `GET <host>/reach` before it
