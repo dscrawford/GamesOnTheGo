@@ -208,6 +208,7 @@ class Gate(BaseHTTPRequestHandler):
     service: str
     token: str
     bridge: Bridge
+    wolf: str = ""
 
     def log_message(self, format, *args):  # noqa: A002
         sys.stderr.write(f"gate: {self.address_string()} {format % args}\n")
@@ -254,35 +255,49 @@ class Gate(BaseHTTPRequestHandler):
         if SDP_TYPES[self.command]:
             headers["Content-Type"] = SDP_TYPES[self.command]
         if self.command == "POST":
-            sdp = body.decode("utf-8", "replace")
-            title = APPS.get(asked_app(sdp))
+            asked = asked_app(body.decode("utf-8", "replace"))
+            title = APPS.get(asked)
             if title is None:
-                self._plain(400, f"the offer asks for an app this bridge does not start ({asked_app(sdp)!r})")
+                self._plain(400, f"the offer asks for an app this bridge does not start ({asked!r})")
                 return
-            host_id = self.bridge.paired_host()
-            if host_id is None:
-                self._plain(409, f"{self.name} is not paired with its bridge yet: run `gotg-stream-bridge pair` there")
-                return
-            app_id = self.bridge.app_for(host_id, title)
-            if app_id is None:
-                self._plain(409, f"{self.name} has no {title!r} app yet: it streams its GOTG picker only")
-                return
-            attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
-            sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))
-            body = with_session_attrs(sdp, attrs).encode()
+            # One launch at a time: each ends what is in its way first.
+            with LAUNCHING:
+                self._offer(title, body, headers)
+            return
+        status, payload, answer = self.bridge.call("DELETE", "/host/stream" + path, None, headers)
+        self._relay(status, payload, answer)
+
+    def _offer(self, title: str, body: bytes, headers: dict) -> None:
+        bridge = self.bridge
+        before = own_sessions(self.wolf) if self.wolf else {}
+        host_id = bridge.paired_host()
+        if host_id is None:
+            self._plain(409, f"{self.name} is not paired with its bridge yet: run `gotg-stream-bridge pair` there")
+            return
+        app_id = bridge.app_for(host_id, title)
+        if app_id is None:
+            self._plain(409, f"{self.name} has no {title!r} app yet: it streams its GOTG picker only")
+            return
+        if self.wolf:
+            # A game is a new request and ends every session of ours; the picker another app's,
+            # and comes back to its own.
+            game = title == GAME_TITLE
+            end_sessions(self.wolf, {sid: app for sid, app in before.items() if game or app != str(app_id)})
+        attrs = {"x-moonlight-host-id": str(host_id), "x-moonlight-app-id": str(app_id)}
+        sdp = body.decode("utf-8", "replace")
+        sdp = "\n".join(line for line in sdp.split("\n") if not line.startswith(f"a={APP_ATTR}:"))
         started = time.time()
-        status, payload, answer = self.bridge.call(
-            self.command,
-            "/host/stream" + path,
-            body if self.command != "DELETE" else None,
-            headers,
-            timeout=BRIDGE_TIMEOUT,
+        status, payload, answer = bridge.call(
+            "POST", "/host/stream/webrtc", with_session_attrs(sdp, attrs).encode(), headers, timeout=BRIDGE_TIMEOUT
         )
         # Sunshine fails a launch its prep refused, and the bridge says only 500.
-        refused = host_refusal(started) if self.command == "POST" and status >= 400 else ""
+        refused = host_refusal(started) if status >= 400 else ""
         if refused:
             self._plain(409, refused)
             return
+        self._relay(status, payload, answer)
+
+    def _relay(self, status: int, payload: bytes, answer) -> None:
         self.send_response(status)
         location = answer.get("Location", "") if answer else ""
         if status == 201 and location:
@@ -348,6 +363,7 @@ def serve(args) -> None:
     child = subprocess.Popen([web_server], cwd=state)
     Gate.name, Gate.service, Gate.token, Gate.udp = name, url, token, args.udp
     Gate.bridge = Bridge(args.bridge_port)
+    Gate.wolf = args.wolf or ""
     server = ThreadingHTTPServer(("", args.port), Gate)
     print(f"gotg-stream-bridge: {name} is ready for the browser on TCP {args.port}", file=sys.stderr)
     threading.Thread(target=lambda: _outlive(child), daemon=True).start()
@@ -423,6 +439,118 @@ def enter_pin_in_wolf(socket_path: str, pin: str, tries: int = 50, wait: float =
             return
         time.sleep(wait)
     raise OSError("Wolf never showed the bridge's pairing request")
+
+
+# Wolf answers a launch from a client that still has a session by resuming it,
+# whatever app was asked for (rest/endpoints.hpp, launch). And a session it ends
+# is not gone at once: on node3 a game whose compositor came up 93 ms after the
+# picker's app was killed is a race worth not running. So a launch waits till
+# the old session is off Wolf's list, its Wayland socket is gone and its app has
+# exited (the runner's own StopStreamEvent), then settles.
+SESSION_GONE = 15.0
+SESSION_SETTLE = 3.0
+LAUNCHING = threading.Lock()
+
+
+def own_sessions(socket_path: str) -> dict[str, str]:
+    """The bridge's own sessions in Wolf (its clients are on loopback): client id to app id."""
+    try:
+        sessions = wolf_api(socket_path, "GET", "/api/v1/sessions").get("sessions", [])
+    except (OSError, ValueError) as error:
+        print(f"gotg-stream-bridge: could not ask Wolf for its sessions ({error})", file=sys.stderr)
+        return {}
+    return {
+        str(s["client_id"]): str(s.get("app_id"))
+        for s in sessions
+        if s.get("client_ip") in LOOPBACK and s.get("client_id")
+    }
+
+
+def wayland_sockets(runtime: Path) -> set[str]:
+    return {p.name for p in runtime.glob("wayland-*") if not p.name.endswith(".lock")}
+
+
+class WolfStops:
+    """Wolf's StopStreamEvents, counted per session id, from its event stream."""
+
+    def __init__(self, socket_path: str):
+        self.counts: dict[str, int] = {}
+        self.ready = threading.Event()
+        self.conn = UnixHTTPConnection(socket_path, timeout=SESSION_GONE + 30)
+        threading.Thread(target=self._follow, daemon=True).start()
+        self.ready.wait(2)
+
+    def _follow(self) -> None:
+        try:
+            self.conn.request("GET", "/api/v1/events")
+            response = self.conn.getresponse()
+            self.ready.set()
+            event = ""
+            for raw in response:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line.startswith("event: "):
+                    event = line[7:]
+                elif line.startswith("data: ") and event.endswith("StopStreamEvent"):
+                    found = re.search(r'"session_id":\s*"?([0-9]{1,20})', line)
+                    if found:
+                        self.counts[found.group(1)] = self.counts.get(found.group(1), 0) + 1
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.ready.set()
+
+    def close(self) -> None:
+        try:
+            self.conn.sock and self.conn.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.conn.close()
+
+
+def end_sessions(
+    socket_path: str, ending: dict[str, str], wait: float = SESSION_GONE, settle: float | None = None
+) -> None:
+    """Stop these sessions, then wait till each is off Wolf's list, its socket gone and its app exited; then settle."""
+    if not ending:
+        return
+    settle = float(os.environ.get("GOTG_BRIDGE_SETTLE", SESSION_SETTLE)) if settle is None else settle
+    runtime = Path(socket_path).parent
+    sockets = wayland_sockets(runtime)
+    start = time.monotonic()
+
+    def say(text: str) -> None:
+        stamp = time.strftime("%H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}"
+        print(f"gotg-stream-bridge: {stamp} +{time.monotonic() - start:.3f}s {text}", file=sys.stderr)
+
+    stops = WolfStops(socket_path)
+    try:
+        for sid, app in ending.items():
+            try:
+                wolf_api(socket_path, "POST", "/api/v1/sessions/stop", {"session_id": sid})
+                say(f"asked Wolf to end session {sid} (app {app})")
+            except (OSError, ValueError) as error:
+                say(f"Wolf would not end session {sid} ({error})")
+        checks = {
+            "off Wolf's session list": lambda: not set(ending) & set(own_sessions(socket_path)),
+            f"Wayland socket gone (had {' '.join(sorted(sockets)) or 'none'})": lambda: (
+                len(wayland_sockets(runtime)) <= len(sockets) - len(ending)
+            ),
+            "app exited (Wolf's second stop)": lambda: all(stops.counts.get(sid, 0) >= 2 for sid in ending),
+        }
+        deadline = start + wait
+        while checks:
+            for what in [w for w, done in checks.items() if done()]:
+                say(what)
+                del checks[what]
+            if not checks or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+        for what in checks:
+            say(f"not seen after {wait:g}s: {what}")
+    finally:
+        stops.close()
+    time.sleep(settle)
+    say(f"settled {settle:g}s; launching")
 
 
 # `pair` and `paired` exit with this when moonlight-web-stream does not answer,

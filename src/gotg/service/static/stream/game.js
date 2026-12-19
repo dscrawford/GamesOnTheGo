@@ -39,3 +39,16 @@ export const waiting = (record) => !!record && (record.state === "pending" || re
 
 /** Whether a request is over, so the page stops asking after it. */
 export const finished = (record) => !!record && (record.state === "ended" || record.state === "refused");
+
+/** How long a connected stream may go with no video before it counts as having none. */
+export const PICTURE_MS = 8000;
+
+/**
+ * A connected stream's picture: "ok" once video packets came, "wait" for a while, then
+ * "retry" once and "give up" after that (node3: a launch now and then sends none at all).
+ */
+export function pictureCheck(packets, waitedMs, retried, limitMs = PICTURE_MS) {
+  if (packets > 0) return "ok";
+  if (waitedMs < limitMs) return "wait";
+  return retried ? "give up" : "retry";
+}

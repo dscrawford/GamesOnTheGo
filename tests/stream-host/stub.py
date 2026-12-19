@@ -23,6 +23,12 @@ BEATS: list[int] = []
 DEFAULT_CLIENTS = '[{"client_id": "42", "app_state_folder": "1", "settings": {"controllers_override": []}}]'
 
 
+def busy_fits(body: bytes) -> bool:
+    """The registry's rule for a heartbeat's busy (src/gotg/hosts.py)."""
+    busy = json.loads(body or b"{}").get("busy", "")
+    return isinstance(busy, str) and len(busy) <= 64 and busy.isprintable()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -47,6 +53,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.body = body
         self._record(body)
         getattr(self, f"_{KIND}")()
 
@@ -67,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(200, json.loads(request))
             else:
                 self._answer(404, {"error": "no request for this host"})
+        elif self.path == "/stream/hosts" and self.command == "POST" and not busy_fits(self.body):
+            self._answer(400, {"error": "busy is printable text up to 64 characters, empty when idle"})
         elif self.path == "/stream/hosts" and self.command == "POST" and os.environ.get("STUB_GAMES"):
             # The registry's copy of the games is stale once, then current.
             BEATS.append(1)

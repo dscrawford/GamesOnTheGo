@@ -48,6 +48,11 @@ wolf_run() {
   if [[ -n "${GOTG_STREAM_ADDRESS:-}" ]]; then
     export WOLF_INTERNAL_IP="$GOTG_STREAM_ADDRESS"
   fi
+  # Zero copy hands each session Wolf's cached CUDA context, which this image's
+  # gst-wayland-display (016b4fc) releases once too often: about every second
+  # launch on node3 had no video (not-negotiated). wolf#501, gst-wayland-display#69.
+  # Wolf's image sets it TRUE itself, so it is set here, not defaulted.
+  export WOLF_USE_ZERO_COPY="${GOTG_WOLF_ZERO_COPY:-FALSE}"
   # Without nvrtc GStreamer has no cudaconvertscale, and Wolf encodes on the CPU.
   if [[ -z "${GST_CUDA_NVRTC_LIBNAME:-}" && -e "$NVRTC_LIB" ]]; then
     export GST_CUDA_NVRTC_LIBNAME="$NVRTC_LIB"

@@ -259,3 +259,19 @@ def test_the_mock_serves_the_play_page(mocked):
     assert status == 200 and b"-/app.js" in body
     status, _, body = send(f"{mocked}/stream/play/-/game.js", token=None)
     assert status == 200 and b"export function wanted" in body
+
+
+@node
+@pytest.mark.parametrize(
+    ("packets", "waited", "retried", "verdict"),
+    [
+        (120, 2000, False, "ok"),
+        (0, 3000, False, "wait"),
+        (0, 8000, False, "retry"),
+        (0, 8000, True, "give up"),
+        (5, 9000, True, "ok"),
+    ],
+)
+def test_a_stream_with_no_picture_is_started_once_more_then_said(packets, waited, retried, verdict):
+    # node3: a launch now and then sent no video, under a page that said "Playing".
+    assert js(STATIC / "stream" / "game.js", f"m.pictureCheck({packets}, {waited}, {str(retried).lower()})") == verdict
