@@ -1,0 +1,8 @@
+$ gotg stream run        # in Plasma, on the Deck
+  sunshine.conf: capture = portal
+  sunshine.conf: (no output_name)
+  registry platforms: []
+
+$ gotg stream prep --game   # Sunshine, a 1280x800 client connecting
+  (nothing made: Sunshine captures what the portal picks, the Deck's panel)
+  game refused?: deck has no display for a game (sway's headless output)

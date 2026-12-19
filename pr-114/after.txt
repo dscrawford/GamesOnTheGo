@@ -1,0 +1,9 @@
+$ gotg stream run        # in Plasma, on the Deck
+  the stream's own display is Virtual-gotg, made by KWin while a session runs
+  sunshine.conf: capture = kwin
+  sunshine.conf: output_name = Virtual-gotg
+  registry platforms: ["gamecube","gba","n64"]
+
+$ gotg stream prep --game   # Sunshine, a 1280x800 client connecting
+  holder: ready Virtual-gotg
+  game refused?: not installed on deck
