@@ -2,11 +2,17 @@ import * as api from "../api.js";
 import { h } from "../dom.js";
 import * as model from "../model.js";
 
+// The picker's tile: the cover alone, or the title and platform when there is none.
 export function tile(g) {
-  const art = h("div", { class: "art" }, g.title.slice(0, 1).toUpperCase());
-  api.art(g.platform, g.id).then((url) => url && art.replaceChildren(h("img", { src: url, alt: "", loading: "lazy" })));
-  return h("a", { class: "tile", href: `#/game/${encodeURIComponent(g.platform)}/${encodeURIComponent(g.id)}` },
-    art, h("div", { class: "t" }, g.title, h("small", {}, `${g.platform} · ${model.regionOf(g)}`)));
+  const link = h("a", { class: "tile", href: `#/game/${encodeURIComponent(g.platform)}/${encodeURIComponent(g.id)}`,
+    "aria-label": g.title, "data-title": g.title },
+    h("div", { class: "t" }, g.title, h("small", {}, `${g.platform} · ${model.regionOf(g)}`)));
+  api.art(g.platform, g.id).then((url) => {
+    if (!url) return;
+    link.prepend(h("img", { src: url, alt: "", loading: "lazy" }));
+    link.classList.add("has-art");
+  });
+  return link;
 }
 
 export async function browse(root, ctx) {
@@ -21,9 +27,10 @@ export async function browse(root, ctx) {
   const search = h("input", { type: "search", placeholder: "Search titles", value: state.search, "aria-label": "search",
     oninput: (e) => { state.search = e.target.value; pageNo = 0; draw(); } });
   const results = h("div");
-  root.replaceChildren(h("h1", {}, "Games"),
-    h("div", { class: "bar" }, select("platform", "platform", model.platforms(games)),
-      select("region", "region", model.regions(games)), search), results);
+  root.replaceChildren(
+    h("div", { class: "bar" }, h("h1", {}, "Games"), select("platform", "platform", model.platforms(games)),
+      select("region", "region", model.regions(games)), search),
+    results);
 
   function draw() {
     const found = model.filter(games, state);
@@ -31,13 +38,14 @@ export async function browse(root, ctx) {
     pageNo = Math.min(pageNo, last);
     const go = (n) => () => { pageNo = n; draw(); };
     results.replaceChildren(
-      h("p", { class: "dim", id: "count" }, `${found.length} game${found.length === 1 ? "" : "s"}`),
       h("div", { class: "grid" }, model.page(found, pageNo).map(tile)),
-      // Native replaceChildren would print a bare `false`; h() skips it.
-      ...(found.length > model.PER_PAGE ? [h("div", { class: "pager" },
-        h("button", { disabled: pageNo === 0, onclick: go(pageNo - 1) }, "Previous"),
-        `Page ${pageNo + 1} of ${last + 1}`,
-        h("button", { disabled: pageNo >= last, onclick: go(pageNo + 1) }, "Next"))] : []));
+      // The picker's corner line; native replaceChildren would print a bare `false`, h() skips it.
+      h("div", { class: "status" },
+        ...(found.length > model.PER_PAGE ? [h("div", { class: "pager" },
+          h("button", { disabled: pageNo === 0, onclick: go(pageNo - 1), "aria-label": "Previous" }, "‹"),
+          `Page ${pageNo + 1} of ${last + 1}`,
+          h("button", { disabled: pageNo >= last, onclick: go(pageNo + 1), "aria-label": "Next" }, "›")), "·"] : []),
+        h("p", { id: "count" }, `${found.length} game${found.length === 1 ? "" : "s"}`)));
   }
   draw();
 }
