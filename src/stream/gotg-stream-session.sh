@@ -30,6 +30,8 @@ Environment:
 EOF
 }
 
+log() { printf 'gotg-stream-session: %s\n' "$*" >&2; }
+
 die() {
   printf 'gotg-stream-session: %s\n' "$*" >&2
   exit 1
@@ -70,7 +72,9 @@ sweep_dead() {
   local f
   for f in "$stream_dir"/*/session.json; do
     [[ -f "$f" ]] || continue
-    kill -0 "$(jq -r .pid "$f")" 2>/dev/null || rm -rf "$(dirname "$f")"
+    kill -0 "$(jq -r .pid "$f")" 2>/dev/null && continue
+    # A mount a dead session left (a document portal's FUSE) is not this session's to fail on.
+    rm -rf "$(dirname "$f")" 2>/dev/null || log "could not clear $(dirname "$f"); leaving it"
   done
 }
 

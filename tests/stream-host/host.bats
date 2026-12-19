@@ -168,6 +168,38 @@ wait_for() {
   [[ "$stderr" == *"GLX: no X display in this session"* ]]
 }
 
+@test "inside gamescope nothing autolaunches a session bus: the pod has none" {
+  service
+  SESSION_RUNS_PICKER=1 host session
+  [ "$status" -eq 0 ]
+  grep -qx "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null" "$PICKER_OUT"
+  grep -qx "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null" "$GAMESCOPE_OUT"
+}
+
+@test "what outlived a session is ended and its mounts let go, and nothing else" {
+  # node3, #109: an autolaunched dbus-daemon and its portals outlived the picker,
+  # held Wolf's pipe to the app and a FUSE mount the next session could not clear.
+  service
+  local p="$T/fakeproc" rt="$XDG_RUNTIME_DIR/gotg-stream/000000/runtime"
+  mkdir -p "$p/201" "$p/202" "$p/203"
+  printf 'HOME=/x\0XDG_RUNTIME_DIR=%s\0' "$rt" >"$p/201/environ"
+  printf 'XDG_RUNTIME_DIR=%s\0' "$rt" >"$p/202/environ"
+  printf 'XDG_RUNTIME_DIR=%s\0' "${rt}x" >"$p/203/environ"
+  echo dbus-daemon >"$p/201/comm"
+  echo xdg-document-portal >"$p/202/comm"
+  printf '#!%s\necho "$*" >>"%s/kills"\n' "$BASH" "$T" >"$T/kill"
+  printf '#!%s\necho "$*" >>"%s/umounts"\n' "$BASH" "$T" >"$T/umount"
+  chmod +x "$T/kill" "$T/umount"
+  printf '99 1 0:4 / %s rw - tmpfs tmpfs rw\n120 99 0:50 / %s/doc rw - fuse.portal portal rw\n121 99 0:51 / %sx/doc rw - fuse.portal portal rw\n' \
+    "$T" "$rt" "$rt" >"$T/mountinfo"
+  sleep 0.3 &
+  GOTG_STREAM_PROC="$p" GOTG_STREAM_KILL="$T/kill" GOTG_STREAM_UMOUNT="$T/umount" GOTG_STREAM_REAP_GRACE=0 \
+    host revoke-after $! alice-stream-000000
+  [ "$(cat "$T/kills")" = $'-TERM 201 202\n-KILL 201 202' ]
+  [ "$(cat "$T/umounts")" = "-l $rt/doc" ]
+  [[ "$stderr" == *"alice-stream-000000 left dbus-daemon(201) xdg-document-portal(202); ending them"* ]]
+}
+
 @test "a session waits for Wolf's display, and gives up on one that never comes" {
   service
   rm "$XDG_RUNTIME_DIR/wayland-1"

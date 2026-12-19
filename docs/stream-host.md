@@ -109,7 +109,14 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
   `GOTG_OVERLAY_DISPLAY` went with it (card 10). The picker still asks for
   SDL's software renderer on an X server without GLX (`gotg_ui/glx.py`):
   with no glamor (`gpu` says when), gamescope's Xwayland has none, and an
-  accelerated renderer there segfaulted. In a stream session the killswitch
+  accelerated renderer there segfaulted. With gamescope's `DISPLAY` and no
+  session bus, libdbus autolaunched one: a forked `dbus-daemon` and the
+  portals it activated outlived the session, held Wolf's pipe to the app (Wolf
+  calls an app ended only at EOF), so the next launch started nothing, and left a
+  document portal's FUSE mount that failed the sweep after it (node3, #109).
+  `game-run` now names a bus that is not there (`unix:path=/dev/null`), and
+  each session's watcher ends whatever still has its runtime dir and unmounts
+  what is mounted under it. In a stream session the killswitch
   says, even with `--quiet`, when a painter starts and exits, where its
   window is, when the menu goes down and up, and what danstick says about
   seats (`danstick: <pad> (<node>) is holding to join …`, `… took seat N`,

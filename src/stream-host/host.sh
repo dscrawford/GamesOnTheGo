@@ -252,10 +252,38 @@ revoke_after() {
   local pid="$1" name="$2" dir
   dir="$(session_dir)"
   while kill -0 "$pid" 2>/dev/null; do
-    sleep 5
+    sleep "${GOTG_STREAM_WATCH:-1}"
   done
+  session_reap "$name"
   rm -rf "$dir/$name".*
   revoke "$name"
+}
+
+# What outlived the session's group, found by its runtime dir (gotg-stream-session's).
+# Wolf reads the app's output until EOF before it calls the app ended, and a
+# portal left holding it kept the next launch from starting (node3, #109).
+session_reap() {
+  local runtime proc="${GOTG_STREAM_PROC:-/proc}" env pid pids=() names="" mount
+  runtime="${GOTG_STREAM_DIR:-${XDG_RUNTIME_DIR:-/run/user/wolf}/gotg-stream}/${1##*-stream-}/runtime"
+  for env in "$proc"/[0-9]*/environ; do
+    pid="${env%/environ}"
+    pid="${pid##*/}"
+    [[ "$pid" != "$$" && "$pid" != "$BASHPID" ]] || continue
+    tr '\0' '\n' <"$env" 2>/dev/null | grep -qxF "XDG_RUNTIME_DIR=$runtime" || continue
+    pids+=("$pid")
+    names+=" $(cat "$proc/$pid/comm" 2>/dev/null)($pid)"
+  done
+  if ((${#pids[@]})); then
+    log "$1 left${names}; ending them"
+    "${GOTG_STREAM_KILL:-kill}" -TERM "${pids[@]}" 2>/dev/null || true
+    sleep "${GOTG_STREAM_REAP_GRACE:-1}"
+    "${GOTG_STREAM_KILL:-kill}" -KILL "${pids[@]}" 2>/dev/null || true
+  fi
+  # A document portal's FUSE mount: rm cannot clear it, and the next session's sweep failed on it.
+  while read -r mount; do
+    "${GOTG_STREAM_UMOUNT:-umount}" -l "$mount" 2>/dev/null || log "could not unmount $mount"
+  done < <(awk -v r="$runtime" '$5 == r || index($5, r "/") == 1 { print $5 }' \
+    "${GOTG_STREAM_MOUNTINFO:-/proc/self/mountinfo}" 2>/dev/null | sort -r)
 }
 
 # "GOTG game": the oldest request for this host, streamed as one game in
@@ -388,6 +416,9 @@ game_run() {
   local w="${GAMESCOPE_WIDTH:-1280}" h="${GAMESCOPE_HEIGHT:-720}" r="${GAMESCOPE_REFRESH:-60}"
   local env="${GOTG_GPU_DIR:-/run/gotg/gpu}/env" key value
   unset DISPLAY
+  # With gamescope's DISPLAY and no bus, libdbus autolaunches one: a forked
+  # dbus-daemon and its portals outlived the session (node3, #109). The pod has none.
+  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/dev/null}"
   # What gpu found missing from /run/opengl-driver, and where it put it instead.
   if [[ -r "$env" ]]; then
     while IFS='=' read -r key value; do
@@ -553,8 +584,9 @@ game_after() {
   local id="$1" key="$2" variant="$3" pid="$4" name="$5" dir status reason
   dir="$(session_dir)"
   while kill -0 "$pid" 2>/dev/null; do
-    sleep "${GOTG_STREAM_WATCH:-5}"
+    sleep "${GOTG_STREAM_WATCH:-1}"
   done
+  session_reap "$name"
   # No run file: the app gave up before the game (and said why).
   if [[ ! -e "$dir/$name.run" ]]; then
     rm -rf "$dir/$name".*
