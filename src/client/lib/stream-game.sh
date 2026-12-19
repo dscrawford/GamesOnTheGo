@@ -488,8 +488,9 @@ stream_game_close() {
   if [[ -n "$ks" ]]; then
     argv="$(tr '\0' ' ' 2>/dev/null <"${GOTG_PROC:-/proc}/$ks/cmdline")"
     watched="$(stream_killswitch_game "$ks")"
-    # Read before the Exit: the kill switch may be gone after it.
+    # Read and placed before the Exit, which may take the kill switch and the game at once.
     own="$(stream_game_own_pid "$ks")"
+    [[ -z "$own" ]] || stream_pid_under "$own" "$STREAM_GAME_CHILD" || own=""
   fi
   if [[ -n "$ks" ]] && kill -USR1 "$ks" 2>/dev/null; then
     log "$STREAM_GAME_ID: the stream closed; asked the kill switch (pid $ks) to exit the game (pid ${watched:-unknown})"
@@ -501,7 +502,6 @@ stream_game_close() {
     log "$STREAM_GAME_ID: pid $watched is not under this session's gamescope; asking all under it instead"
     watched=""
   fi
-  [[ -z "$own" ]] || stream_pid_under "$own" "$STREAM_GAME_CHILD" || own=""
   # The emulator is asked itself, so it quits while gamescope's display is up.
   leaves="$(stream_game_leaves "${watched:-$STREAM_GAME_CHILD}")"
   if [[ -n "$leaves" ]]; then
@@ -511,13 +511,18 @@ stream_game_close() {
     log "$STREAM_GAME_ID: asked the game to quit: $(tr '\n' ' ' <<<"$leaves" | sed 's/ $//')"
   fi
   # The game's own process: the wrapper and danstick above it wait on helpers.
-  local until="${own:-${watched:-$STREAM_GAME_CHILD}}"
-  while ((t < tenths)) && kill -0 "$until" 2>/dev/null; do
+  local root="$watched"
+  if [[ -n "$own" ]]; then
+    log "$STREAM_GAME_ID: waiting on the game's own pid $own"
+  elif [[ -n "$watched" ]]; then
+    log "$STREAM_GAME_ID: no game.pid from the kill switch; waiting until only the launcher's plumbing is left"
+  fi
+  while ((t < tenths)) && stream_game_running "$own" "$root"; do
     sleep 0.1
     t=$((t + 1))
   done
   local wait=3
-  if kill -0 "$until" 2>/dev/null; then
+  if stream_game_running "$own" "$root"; then
     log "$STREAM_GAME_ID: still running after ${STREAM_GAME_GRACE}s; stopping gamescope (left: $(stream_game_leaves "$STREAM_GAME_CHILD" | tr '\n' ' ' | sed 's/ $//'))"
   else
     log "$STREAM_GAME_ID: the game exited $((t / 10)).$((t % 10)) s after being asked"
@@ -577,6 +582,21 @@ stream_game_leaves() {
     esac
     printf '%s:%s\n' "$pid" "$comm"
   done
+}
+
+# What a launch leaves beside the game, by comm: never the game itself.
+STREAM_PLUMBING_RE='[.]?danstick.*|gotg|tee|xdg-screensaver|xprop|sleep'
+
+# <own pid> <launcher pid>: the game is running, by its pid when known, else
+# as a leaf under the launcher that is not its plumbing, else while gamescope is.
+stream_game_running() {
+  if [[ -n "$1" ]]; then
+    kill -0 "$1" 2>/dev/null
+  elif [[ -n "$2" ]]; then
+    kill -0 "$2" 2>/dev/null && stream_game_leaves "$2" | cut -d: -f2 | grep -qvxE "$STREAM_PLUMBING_RE"
+  else
+    kill -0 "$STREAM_GAME_CHILD" 2>/dev/null
+  fi
 }
 
 # The game's own pid, as gotg-play wrote it for the overlay beside it.

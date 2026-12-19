@@ -369,7 +369,7 @@ stop_watcher() {
 @test "a client back within the grace keeps the session; an abrupt close counts too" {
   fake_sunshine_api
   gotg stream host --name desk --end-after 2
-  live_session s1
+  live_session s1 game
   start_watcher
   sunshine_says "CLIENT CONNECTED"
   sunshine_says "CLIENT DISCONNECTED"
@@ -382,10 +382,39 @@ stop_watcher() {
   sunshine_says "192.168.0.50: Ping Timeout"
   wait_for 3 grep -q '"end_at": "[0-9]' "$GOTG_STATE_DIR/stream-clients.json"
   gotg stream status
-  [[ "$output" == *"app        s1, the picker, no client for "*"s; ends in "*"s"* ]]
+  [[ "$output" == *"app        s1, the picker, playing a game, no client for "*"s; ends in "*"s"* ]]
   wait_for 10 gone "$SESSION_PID"
-  grep -q "POST https://127.0.0.1:47990/api/apps/close" "$TEST_TMP/api.log"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
   stop_watcher
+}
+
+@test "a picker playing nothing ends as its client leaves, so the owner's next launch is not refused" {
+  # 2026-12-18: closing the picker stream left the desktop "busy: streaming"
+  # and Sunshine running the app; a game chosen within 30 s could not start.
+  fake_sunshine_api
+  gotg stream host --name desk
+  live_session s1
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 5 gone "$SESSION_PID"
+  grep -q "POST https://127.0.0.1:47990/api/apps/close" "$TEST_TMP/api.log"
+  [[ "$(cat "$TEST_TMP/watch.err")" == *"the client left: ending the session"* ]]
+  stop_watcher
+}
+
+@test "undo tells the registry at once that the host is free" {
+  gotg stream host --name desk
+  admin_busy() { curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/hosts?version=2" | jq -r '.hosts[0].busy'; }
+  live_session s1
+  gotg stream beat
+  [ "$(admin_busy)" = "streaming the picker" ]
+  kill "$SESSION_PID"
+  rm -f "$GOTG_STATE_DIR/stream-beat.json"
+  gotg stream undo
+  [ "$status" -eq 0 ]
+  wait_for 10 test -s "$GOTG_STATE_DIR/stream-beat.json"
+  [ "$(admin_busy)" = "" ]
 }
 
 @test "--end-after never keeps Sunshine's own way, and says so" {
@@ -1789,37 +1818,56 @@ fake_killswitch() {
   kill "$ks" 2>/dev/null || true
 }
 
-@test "a closed game ends the session once its own process is gone, not the launcher's helpers" {
-  game_host
+# A launch as on the desktop, closed: the wrapper the kill switch watches and a
+# helper (named xdg-screensaver) are deaf to SIGTERM; the emulator is not, and
+# the kill switch's Exit stops it itself. <session dir or "">: where gotg-play
+# wrote game.pid, as the kill switch's environment says.
+deaf_launch_closed() {
+  local session="$1"
   gotg stream request desk "$GAME"
-  local id="$output"
-  # 2026-12-18: the emulator quit when asked, then the session waited the
-  # whole grace on danstick, the gotg shells, tee and xdg-screensaver.
+  CLOSED_ID="$output"
   export GOTG_PROC=/proc GOTG_STREAM_GAME_GRACE=8 SESSION="$TEST_TMP/play-session"
-  mkdir -p "$SESSION"
-  # The wrapper the kill switch watches, deaf to SIGTERM, waiting on the
-  # emulator and a helper that is deaf too.
+  mkdir -p "$SESSION" "$TEST_TMP/helpers"
+  ln -sf "$(command -v bash)" "$TEST_TMP/helpers/xdg-screensaver"
   make_stub "$BACKEND/bin/gamescope" \
-    'bash -c '"'"'trap "" TERM; python3 -c "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_DFL); time.sleep(300)" & echo $! >"$SESSION/game.pid"; bash -c "trap \"\" TERM; while :; do sleep 0.1; done" & wait'"'"' &' \
+    'bash -c '"'"'trap "" TERM; python3 -c "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_DFL); time.sleep(300)" & echo $! >"$SESSION/game.pid"; "'"$TEST_TMP"'/helpers/xdg-screensaver" -c "trap \"\" TERM; while :; do sleep 0.1; done" & wait'"'"' &' \
     'echo $! >"'"$TEST_TMP"'/wrapper.pid"' \
     'wait'
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 10 request_is "$CLOSED_ID" playing
   wait_for 5 test -s "$SESSION/game.pid"
   wait_for 5 test -s "$TEST_TMP/wrapper.pid"
   local wrapper emu
   wrapper="$(cat "$TEST_TMP/wrapper.pid")" emu="$(cat "$SESSION/game.pid")"
-  GOTG_STREAM_SESSION="g$id" GOTG_SESSION_DIR="$SESSION" \
-    bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$wrapper" &
+  GOTG_STREAM_SESSION="g$CLOSED_ID" GOTG_SESSION_DIR="$session" \
+    bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"kill $2; exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1" "$2"' _ "$wrapper" "$emu" &
   local ks=$!
   sleep 0.5
   kill -TERM "$game_pid"
-  wait_for 15 gone "$game_pid"
+  wait_for 20 gone "$game_pid"
+  kill "$ks" 2>/dev/null || true
+}
+
+@test "a closed game ends the session once its own process is gone, not the launcher's helpers" {
+  game_host
+  # 2026-12-18: the emulator quit when asked, then the session waited the
+  # whole grace on danstick, the gotg shells, tee and xdg-screensaver.
+  deaf_launch_closed "$TEST_TMP/play-session"
+  local id="$CLOSED_ID"
+  grep -q "g$id: waiting on the game's own pid" "$TEST_TMP/game.err"
   # Timing is the load's; that the grace was not waited out is the log's.
   grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "still running after" "$TEST_TMP/game.err"
   run request_record "$id"
   [[ "$(jq -r '"\(.state) \(.reason)"' <<<"$output")" == "ended the stream was closed; saves "* ]]
-  kill "$ks" 2>/dev/null || true
+}
+
+@test "without a game.pid, the game has exited once only the launcher's plumbing is left" {
+  game_host
+  deaf_launch_closed ""
+  local id="$CLOSED_ID"
+  grep -q "g$id: no game.pid from the kill switch" "$TEST_TMP/game.err"
+  grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
+  ! grep -q "still running after" "$TEST_TMP/game.err"
 }

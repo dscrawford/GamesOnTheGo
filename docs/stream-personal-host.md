@@ -178,6 +178,11 @@ sound and a danstick for somebody who has left, so GOTG ends it instead, once
 nobody has watched for `--end-after` seconds (30 by default; `0` ends it at
 once, `never` keeps Sunshine's behaviour). A quick reconnect or a network
 blip inside that window cancels it, and Moonlight resumes the same session.
+A picker with no game in it ends as soon as its client leaves: a resume would
+only get a fresh picker, and while the app runs Sunshine refuses the next
+launch ("An app is already running"), so a game picked on the website right
+after would not start. `undo` posts a beat as the app ends, so the
+registry says the host is free straight away.
 
 Moonlight's Quit closes the app at once. `gotg stream undo` then stops whatever the session left running; every way of leaving is in `docs/stream-leaving.md`.
 
