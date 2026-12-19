@@ -59,3 +59,11 @@ def test_a_click_lands_on_the_drawn_chip_and_nowhere_else():
     assert chip.hit((100, 10)) and chip.hit((149, 29))
     assert not chip.hit((150, 10)) and not chip.hit((99, 10)) and not chip.hit((100, 30))
     assert not chip.drawn(None).hit((100, 10))
+
+
+def test_how_a_stream_ended_is_told_for_a_while_and_a_click_on_it_is_not_an_update():
+    chip = ChipState().tell("desktop is locked", 100.0)
+    assert chip.words(report(), None, 101.0) == "desktop is locked"
+    assert chip.telling(101.0) and not chip.updating(101.0)
+    assert chip.words(report(), None, 100.0 + 12.0) == updates.UPDATE_AVAILABLE
+    assert ChipState().tell("x", 0.0).say("failed", 1.0).words(report(), None, 2.0) == updates.UPDATE_FAILED

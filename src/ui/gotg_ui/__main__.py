@@ -101,13 +101,15 @@ def main(argv: list[str] | None = None) -> int:
 
     # A game played from the grid comes back to it, unless the overlay's Exit
     # GOTG (or the session ending) said otherwise.
+    told = None
     while True:
-        chosen = run(library, installed_only=args.installed)
+        chosen = run(library, installed_only=args.installed, told=told)
         if chosen is None:
             return 0
         if isinstance(chosen, Restart):
             return _restart(chosen)
-        if _play_and_wait(*chosen) == EXIT:
+        word, told = _play_and_wait(*chosen)
+        if word == EXIT:
             return 0
 
 
@@ -125,16 +127,19 @@ def _restart(restart) -> int:
     return 0  # unreachable: exec_restart() replaced this process
 
 
-def _play_and_wait(game, verb: str = "play", variant: str | None = None, version: str | None = None) -> str:
-    """Play from the grid and wait; back to the grid when the client could not start."""
-    from .launch import LaunchError, play_and_wait
+def _play_and_wait(
+    game, verb: str = "play", variant: str | None = None, version: str | None = None
+) -> tuple[str, str | None]:
+    """Play from the grid and wait; back to the grid when the client could not
+    start. Also what a stream said last, for the chip."""
+    from .launch import LaunchError, run_and_wait
     from .leaving import BACK
 
     try:
-        return play_and_wait(game, verb, variant, version)
+        return run_and_wait(game, verb, variant, version)
     except LaunchError as error:
         print(f"error: {error}", file=sys.stderr)
-        return BACK
+        return BACK, str(error) if verb.startswith("stream:") else None
 
 
 def _play(game, verb: str = "play", variant: str | None = None, version: str | None = None) -> int:

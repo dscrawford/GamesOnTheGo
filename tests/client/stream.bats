@@ -681,6 +681,7 @@ session_process() {
   [ "$(cut -f1-5 <<<"$output")" = "$(printf 'desk\tsunshine\t192.168.0.42:47989\tyours\t1 session\ngpu-node\twolf\tnode3.lan:47989\tshared\t4 sessions')" ]
   gotg stream hosts --json
   [ "$(jq -r .heartbeat <<<"$output")" = 60 ]
+  [ "$(jq -c '[.hosts[].self]' <<<"$output")" = '[true,false]' ]
 }
 
 @test "stream hosts with nothing registered says how to add one" {
@@ -1282,6 +1283,19 @@ request_is() { [ "$(request_record "$1" | jq -r .state)" = "$2" ]; }
   [ "$(jq -r '.platforms | index("gba") != null' <<<"$output")" = true ]
   [ "$(jq -r .busy <<<"$output")" = "" ]
   [ "$(jq -c .game <<<"$output")" = '{"installed":true,"runnable":true}' ]
+}
+
+@test "stream hosts --game answers v2 for that game and marks this machine's own host" {
+  game_host
+  curl -fsS -X POST -H "Authorization: Bearer stream-token" "$GOTG_SERVICE_URL/stream/hosts" \
+    -d '{"name": "desk", "backend": "wolf", "address": "node3.lan", "port": 47989, "gpu": "", "capacity": 4}'
+  gotg stream hosts --game "$GAME"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .version <<<"$output")" = 2 ]
+  [ "$(jq -c '[.hosts[] | [.name, .shared, .self, .game.installed]]' <<<"$output")" = \
+    '[["desk",false,true,true],["desk",true,false,false]]' ]
+  gotg stream hosts --game nonsense
+  [ "$status" -ne 0 ]
 }
 
 @test "without its headless output a host streams no games" {

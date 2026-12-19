@@ -48,7 +48,9 @@ def command_for(
     takes it there for every verb: play, configure, steam add and uninstall all
     read `<id> [variant]`.
     """
-    command = [gotg_bin(), verb, f"{game.platform}/{game.id}"]
+    host = stream_host(verb)
+    head = ["stream", "play", host] if host is not None else [verb]
+    command = [gotg_bin(), *head, f"{game.platform}/{game.id}"]
     if variant:
         command.append(variant)
     # A flag rather than a position: the variant is the environment's name and
@@ -57,6 +59,14 @@ def command_for(
     if version:
         command += ["--version", version]
     return command
+
+
+STREAM_PREFIX = "stream:"
+
+
+def stream_host(verb: str) -> str | None:
+    """The host a `stream:<host>` verb streams from; None for any other verb."""
+    return verb.removeprefix(STREAM_PREFIX) if verb.startswith(STREAM_PREFIX) else None
 
 
 def play(game: Game, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
@@ -76,24 +86,52 @@ def play_and_wait(
     game: Game, verb: str = "play", variant: str | None = None, version: str | None = None
 ) -> str:
     """Run the client's verb and wait for it; say `back` or `exit` (leaving.py)."""
+    return run_and_wait(game, verb, variant, version)[0]
+
+
+def run_and_wait(
+    game: Game, verb: str = "play", variant: str | None = None, version: str | None = None
+) -> tuple[str, str | None]:
+    """Run the client's verb and wait for it: `back` or `exit` (leaving.py),
+    and for a stream, the last line `gotg stream play` said (its result)."""
     command = command_for(game, verb, variant, version)
+    streams = stream_host(verb) is not None
     where = leaving.leave_dir()
     word_file = os.path.join(where, "leave")
+    said_file = os.path.join(where, "said")
     try:
         try:
             # A group of its own, as the game led one when it was exec'd: the
             # overlay's last resort is a kill of the game's group, and this
             # process must not be in it.
-            child = subprocess.Popen(command, env={**os.environ, "GOTG_LEAVE": word_file}, process_group=0)
+            said = open(said_file, "w") if streams else None  # noqa: SIM115 - the child holds it
+            try:
+                child = subprocess.Popen(
+                    command, env={**os.environ, "GOTG_LEAVE": word_file}, process_group=0, stdout=said
+                )
+            finally:
+                if said is not None:
+                    said.close()
         except OSError as error:
             raise LaunchError(f"could not start {command[0]}: {error}") from error
         stopped = _wait(child)
+        result = last_line(said_file) if streams else None
         if stopped:
             # Asked to go ourselves -- a session ending -- is out, whatever the overlay said.
-            return leaving.EXIT
-        return leaving.after(leaving.read_word(word_file))
+            return leaving.EXIT, result
+        return leaving.after(leaving.read_word(word_file)), result
     finally:
         shutil.rmtree(where, ignore_errors=True)
+
+
+def last_line(path: str) -> str | None:
+    """The last line of a file with something on it, printable; None for none."""
+    try:
+        with open(path, errors="replace") as text:
+            lines = [line.strip() for line in text if line.strip()]
+    except OSError:
+        return None
+    return "".join(c for c in lines[-1] if c.isprintable())[:120] if lines else None
 
 
 def _wait(child: subprocess.Popen) -> bool:

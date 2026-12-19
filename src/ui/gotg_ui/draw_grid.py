@@ -16,7 +16,7 @@ from .gridview import GridView, row_under_text, status_line
 from .layout import corner, grid, mark, shelf, shelf_at, tile_at
 from .menu import Menu
 from .recent import Recent
-from .theme import ATTENTION, BACKGROUND, TEXT, TEXT_DIM, TILE, TILE_SELECTED
+from .theme import ATTENTION, BACKGROUND, TEXT, TEXT_DIM, TEXT_GREYED, TILE, TILE_SELECTED
 
 
 def _fit(font_at, text: str, width: int, size: int):
@@ -425,7 +425,12 @@ def draw_menu(screen, menu: Menu, tiles, font_at) -> None:
         rx, ry, rw, rh = rows[index]
         if index == menu.selected:
             pygame.draw.rect(screen, TILE_SELECTED, (rx + 4, ry, rw - 8, rh - 4), border_radius=6)
-        text = font_at(22).render(label, True, TEXT if index == menu.selected else TEXT_DIM)
+        machine = menu.choice(index)
+        if machine is not None and not machine.able:
+            colour = TEXT_GREYED
+        else:
+            colour = TEXT if index == menu.selected else TEXT_DIM
+        text = font_at(22).render(label, True, colour)
         screen.blit(text, (rx + 16, ry + (rh - text.get_height()) // 2 - 2))
 
 

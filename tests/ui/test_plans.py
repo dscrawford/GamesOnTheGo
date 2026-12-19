@@ -216,3 +216,8 @@ def test_no_answer_at_all_launches_too():
 def test_an_answer_for_a_launch_that_was_cancelled_is_dropped():
     assert plans.plan_saves_answer(SimpleNamespace(conflict=True), False) == plans.DROP
     assert plans.plan_saves_answer(None, False) == plans.DROP
+
+
+def test_a_stream_starts_at_once_with_its_variant_and_version():
+    p = pick("stream:desktop", "mod", "v1", installing=True, ready=never_asked)
+    assert (p.action, p.variant, p.version, p.after) == (plans.START, "mod", "v1", "stream:desktop")
