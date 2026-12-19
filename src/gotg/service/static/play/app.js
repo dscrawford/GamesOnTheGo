@@ -200,6 +200,8 @@
     // agent (iPads say Mac) or a tap on its Start button, which EJS_startOnLoaded
     // skips. Any touch screen gets them; the player's menu still turns them off.
     if (window.matchMedia("(pointer: coarse)").matches) window.EJS_defaultOptions["virtual-gamepad"] = "enabled";
+    // Before the loader, so EmulatorJS's pad loop only ever sees the wrapped getGamepads.
+    if (plan.stick_dpad && window.GotgStick) window.GotgStick.install(navigator);
     window.EJS_ready = () => {
       status("loading core");
       window.EJS_emulator.on("saveSaveFiles", (bytes) => {

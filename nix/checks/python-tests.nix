@@ -6,7 +6,13 @@ let
   # deps.all rather than deps.default: the dev group is where pytest is.
   venv = py.set.mkVirtualEnv "gotg-test-env" py.workspace.deps.all;
 in
-pkgs.runCommand "check-python-tests" { nativeBuildInputs = [ venv ]; } ''
+# node runs the browser player's stick.js (test_play).
+pkgs.runCommand "check-python-tests" {
+  nativeBuildInputs = [
+    venv
+    pkgs.nodejs
+  ];
+} ''
   mkdir repo && cd repo
   cp -r ${../../tests} tests
   # The contract drift-guards read the shell client's patterns and the
