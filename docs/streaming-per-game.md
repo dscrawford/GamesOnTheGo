@@ -371,7 +371,11 @@ change below may take "GOTG" away, even for a while.
 It moves onto the per-game session's display machinery. On a personal host
 the picker runs in gamescope on `HEADLESS-1` and execs the game there as it
 does at home, so it is never on the desktop's monitors either, and
-`--output`/focus juggling retires (card 7). On the cluster the pod keeps
+`--output`/focus juggling retires (card 7). Built: Sunshine's "GOTG" runs
+`gotg stream picker`, gamescope placed by pid with the desk's
+`WAYLAND_DISPLAY` removed from what it runs, so the picker and its games are
+X clients of the nested gamescope; a host without the headless output runs
+the bare session as before. On the cluster the pod keeps
 today's "GOTG" (picker in cage) while card 8 adds "GOTG game" beside it; card
 10 then moves the picker into gamescope, on the GPU, and only then does cage
 retire.

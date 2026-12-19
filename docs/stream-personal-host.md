@@ -11,7 +11,7 @@ GOTG #39's last comment.
 ## What a person runs
 
 ```
-gotg stream host [--output <name>] [--name <n>] [--port <p>] [--keep-awake]
+gotg stream host [--name <n>] [--port <p>] [--keep-awake]
                  [--end-after <seconds>|never]
 gotg stream pair <pin> [--client <name>]   # after Moonlight shows a PIN
 gotg stream status                          # one screen: backend, encoder, screen, clients, app, bridge, registry
@@ -108,7 +108,7 @@ compositor, picks Sunshine's capture, and execs Sunshine on GOTG's conf:
 
 | Desktop | Capture | How the picker reaches the chosen screen |
 |---|---|---|
-| sway / wlroots | `wlr`, `output_name = <name>` | the app's `prep-cmd` (`gotg stream prep`) runs `swaymsg focus output <name>` first; its undo gives the focus back |
+| sway / wlroots | `wlr`, `output_name = HEADLESS-N` (made by `run`) | `gotg stream picker` runs it in gamescope on that output, placed by pid; the desk's focus never moves |
 | KDE Plasma (SteamOS desktop) | `portal` (one permission prompt, then its restore token) | where KWin opens it; KDE is one screen on a Deck |
 | gamescope (SteamOS game mode) | `x11` on gamescope's Xwayland | gamescope has one output |
 
@@ -117,10 +117,9 @@ session target; `status` says when the target is not active, and this doc
 carries the two lines a sway config needs. KDE and gamescope start it
 themselves.
 
-**Which screen.** `--output DP-2` names it; without it, `host` records the
-output focused when it ran, so the choice does not move with focus after a
-reboot. Sunshine matches `output_name` by name on wlroots. The same name goes
-to the app's `prep-cmd`, so capture and picker agree.
+**Which screen.** On sway, only the headless output `run` makes
+(`docs/streaming-per-game.md`, §1); `--output` is gone, and a backend still
+capturing a monitor is refused at `prep`.
 
 **Pairing from a terminal.** Moonlight shows a PIN; `gotg stream pair 1234`
 asks the local Sunshine `GET /api/pin` for pending requests, and with one
@@ -169,8 +168,8 @@ default route disagrees).
 
 **Leftovers.** The GOTG app's `undo` is `gotg stream undo`: it runs
 `gotg-stream-session --sweep`, which removes session directories whose pid is
-gone (the launcher's existing `sweep_dead`, made a flag), and gives sway's
-focus back to the output that had it before the app started.
+gone (the launcher's existing `sweep_dead`, made a flag), and disables the
+headless output.
 
 **Closing Moonlight ends the session.** Sunshine keeps an app running when
 its client goes, so that Moonlight can resume it, and only Moonlight's Quit

@@ -64,18 +64,6 @@ stream_headless_make() {
   log "the stream's own display is $name, disabled until a session starts"
 }
 
-# The output Sunshine is to capture: the headless one when sway has it, else
-# the screen `host` was given.
-stream_screen() {
-  local hl
-  hl="$(stream_headless)"
-  if [[ -n "$hl" ]]; then
-    printf '%s' "$hl"
-  else
-    stream_local output 2>/dev/null || true
-  fi
-}
-
 stream_client_mode() {
   local w="${SUNSHINE_CLIENT_WIDTH:-1920}" h="${SUNSHINE_CLIENT_HEIGHT:-1080}" r="${SUNSHINE_CLIENT_FPS:-60}"
   [[ "$w" =~ ^[0-9]{3,5}$ ]] || w=1920
@@ -110,6 +98,9 @@ stream_screen_ready() {
   name="$(sed -n 's/^output_name = //p' "$conf" | first_line)"
   host="$(jq -r .name "$(stream_file)" 2>/dev/null || echo "this host")"
   [[ -n "$name" ]] || stream_refuse "$host cannot stream: it names no screen of its own, and Sunshine would take a monitor"
+  # A backend started before --output retired may still name a monitor.
+  [[ "$name" == "$(first_line 2>/dev/null <"$(stream_headless_file)")" ]] ||
+    stream_refuse "$host cannot stream: its Sunshine captures $name, not a screen of its own; run: systemctl --user restart gotg-stream-backend"
   hl="$(stream_headless)"
   if [[ "$name" == "$hl" ]]; then
     read -r w h r <<<"$(stream_client_mode)"
