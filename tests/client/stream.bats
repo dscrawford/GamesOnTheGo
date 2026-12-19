@@ -1323,7 +1323,7 @@ request_is() { [ "$(request_record "$1" | jq -r .state)" = "$2" ]; }
   [ "$(jq -r .protocol <<<"$output")" = 1 ]
   [ "$(jq -r '.platforms | index("gba") != null' <<<"$output")" = true ]
   [ "$(jq -r .busy <<<"$output")" = "" ]
-  [ "$(jq -c .game <<<"$output")" = '{"installed":true,"runnable":true}' ]
+  [ "$(jq -c .game <<<"$output")" = '{"installed":true,"runnable":true,"variant":"","installed_variants":[""]}' ]
 }
 
 @test "stream hosts --game answers v2 for that game and marks this machine's own host" {
@@ -1466,6 +1466,61 @@ EOF
   [ "$(hosts_v2 | jq -r .busy)" = "" ]
 }
 
+# A game built here only as its mods (GTA VI's larp and vodka on the desktop).
+mods_only_host() {
+  game_host
+  rm -rf "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country"
+  mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country."{larp,vodka}
+  touch "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country.vodka.by"
+  gotg stream beat
+  [ "$status" -eq 0 ]
+}
+
+on_desk() {
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" \
+    "$GOTG_SERVICE_URL/stream/hosts?game=$GAME${1:+&variant=$1}" | jq -c '.hosts[0].game | [.installed, .installed_variants]'
+}
+
+@test "a game built only as its mods is advertised per build, never as the plain game" {
+  mods_only_host
+  [ "$(on_desk)" = '[false,["larp","vodka"]]' ]
+  [ "$(on_desk vodka)" = '[true,["larp","vodka"]]' ]
+  gotg stream hosts --game "$GAME" --variant larp
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.hosts[0].game.installed' <<<"$output")" = true ]
+  gotg stream hosts --variant larp
+  [ "$status" -ne 0 ]
+}
+
+@test "a mod-only game: a no-variant request is refused as advertised, the mod's request plays it" {
+  mods_only_host
+  # The website before this: "desk will not play ...: not installed on desk", though it said installed.
+  gotg stream request desk "$GAME"
+  local id="$output"
+  sway_run stream prep --game
+  [ "$status" -ne 0 ]
+  request_says "$id" "refused not installed on desk; built there: larp, vodka"
+  gotg stream request desk "$GAME" vodka
+  id="$output"
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == *"/gotg play $GAME vodka" ]]
+  request_is "$id" ended
+}
+
+@test "a mod-only game: the plain game is installs first, and the install builds that build" {
+  mods_only_host
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0
+  local id
+  id="$(ask_install "$GAME")"
+  gotg stream inbox
+  [ "$status" -eq 0 ]
+  wait_for 10 request_is "$id" ended
+  grep -qx "install $GAME GOTG_PROGRESS_LINES=1 GOTG_API_FILE=" "$TEST_TMP/install.log"
+  [ "$(on_desk)" = '[true,["","larp","vodka"]]' ]
+}
+
 @test "a game not installed here, or a desk that is playing or locked, is refused with the reason" {
   game_host
   gotg stream request desk gba/usa.metroid_fusion
@@ -1549,7 +1604,7 @@ request_says() { [ "$(request_record "$1" | jq -r '"\(.state) \(.reason)"')" = "
 
 metroid_on_desk() {
   curl -fsS -H "Authorization: Bearer $DAN_TOKEN" \
-    "$GOTG_SERVICE_URL/stream/hosts?game=gba/usa.metroid_fusion" | jq -c '.hosts[0].game'
+    "$GOTG_SERVICE_URL/stream/hosts?game=gba/usa.metroid_fusion" | jq -c '.hosts[0].game | {installed, runnable}'
 }
 
 @test "an install sent to the inbox is installed as the desk's login, and the games go up before it says so" {
@@ -1671,7 +1726,7 @@ harkinian_game() {
 
 mm_on_desk() {
   curl -fsS -H "Authorization: Bearer $DAN_TOKEN" \
-    "$GOTG_SERVICE_URL/stream/hosts?game=n64/usa.legend_of_zelda_majoras_mask" | jq -c '.hosts[0].game'
+    "$GOTG_SERVICE_URL/stream/hosts?game=n64/usa.legend_of_zelda_majoras_mask" | jq -c '.hosts[0].game | {installed, runnable}'
 }
 
 @test "a game whose assets wait on a first-run dialog is not offered, and a request for it is refused" {
@@ -2168,7 +2223,7 @@ kwin_place_run() {
   kde_game_host
   run curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$GOTG_SERVICE_URL/stream/hosts?game=$GAME"
   [ "$(jq -r '.hosts[0].platforms | index("gba") != null' <<<"$output")" = true ]
-  [ "$(jq -c '.hosts[0].game' <<<"$output")" = '{"installed":true,"runnable":true}' ]
+  [ "$(jq -c '.hosts[0].game | {installed, runnable}' <<<"$output")" = '{"installed":true,"runnable":true}' ]
   gotg stream request deck "$GAME"
   local id="$output"
   SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 kde_run stream game

@@ -170,17 +170,26 @@ stream_needs_first_run() {
   [[ "$have" != "$want" ]]
 }
 
-# Installed games as catalog keys, platform/region.name, from the roots
-# under games/ (a variant's root is the same game); one that needs its first
-# run at the machine is not offered.
+# Installed builds as platform/region.name[.variant], one per root under games/:
+# a mod says nothing of the plain game. One needing a first run here is left out.
 stream_installed_keys() {
-  local attr platform rest
+  local attr
   while IFS= read -r attr; do
     stream_needs_first_run "$attr" && continue
-    platform="${attr%%.*}"
-    rest="${attr#*.}"
-    printf '%s/%s.%s\n' "$platform" "${rest%%.*}" "$(cut -d. -f2 <<<"$rest")"
+    printf '%s/%s\n' "${attr%%.*}" "${attr#*.}"
   done < <(library_root_attrs) | LC_ALL=C sort -u
+}
+
+# <platform.region.name>: the variants built here, comma-separated ("plain" for the game itself).
+stream_built_variants() {
+  local attr
+  while IFS= read -r attr; do
+    if [[ "$attr" == "$1" ]]; then
+      echo plain
+    elif [[ "$attr" == "$1".* ]]; then
+      echo "${attr#"$1".}"
+    fi
+  done < <(library_root_attrs) | LC_ALL=C sort | paste -sd, | sed 's/,/, /g'
 }
 
 stream_games_hash() { stream_installed_keys | sha256sum | cut -d' ' -f1; }
@@ -299,7 +308,9 @@ stream_game_refusal() {
   elif stream_locked; then
     echo "$name is locked"
   elif [[ ! -e "$(library_games_dir)/$platform.$id${variant:+.$variant}" ]]; then
-    echo "not installed on $name"
+    local built
+    built="$(stream_built_variants "$platform.$id")"
+    echo "${variant:+its $variant build is }not installed on $name${built:+; built there: $built}"
   elif stream_needs_first_run "$platform.$id${variant:+.$variant}"; then
     echo "needs a first run at $name: play it there once to extract its assets"
   fi

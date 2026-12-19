@@ -655,8 +655,8 @@ PY
   wait_for DELETE /stream/sessions/alice-stream-000000
   # A first play here: the build is said, on the request and on the stream.
   [ "$(states | paste -sd" ")" = '["claimed","starting"] ["claimed","building n64/usa.zelda, a first play on this host"] ["playing",""] ["ended",""]' ]
-  # And afterwards the registry can be told the pod has it.
-  [ "$(cat "$T/shared/gotg-stream-host/games")" = "n64/usa.zelda" ]
+  # And afterwards the registry can be told the pod has that build: hd, not the plain game.
+  [ "$(cat "$T/shared/gotg-stream-host/games")" = "n64/usa.zelda.hd" ]
   # gotg play pushed its own saves on the way out.
   ! grep -q "^saves" "$GOTG_CALLS"
 }
@@ -1076,18 +1076,18 @@ clientless() {
   mkdir -p "$GOTG_STREAM_HOME/.local/state/gotg/games/"{n64.usa.zelda.hd,n64.usa.dk64}/bin
   "$GOTG_STREAM_HOST_BIN" games-list
   [ "$(cat "$T/shared/gotg-stream-host/games")" = "n64/usa.dk64
-n64/usa.zelda" ]
+n64/usa.zelda.hd" ]
   STUB_GAMES=stale service
   export GOTG_STREAM_SLOT=8 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
   stub serverinfo 55989
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
   wait_for PUT /stream/hosts/cluster/games
-  [ "$(requests PUT /stream/hosts/cluster/games | head -1 | jq -c '.body | fromjson')" = '{"games":["n64/usa.dk64","n64/usa.zelda"]}' ]
+  [ "$(requests PUT /stream/hosts/cluster/games | head -1 | jq -c '.body | fromjson')" = '{"games":["n64/usa.dk64","n64/usa.zelda.hd"]}' ]
   sleep 1
   [ "$(requests PUT /stream/hosts/cluster/games | wc -l)" -eq 1 ]
   [ "$(requests POST /stream/hosts | head -1 | jq -r '.body | fromjson | .games_hash')" = \
-    "$(printf 'n64/usa.dk64\nn64/usa.zelda\n' | sha256sum | cut -d' ' -f1)" ]
+    "$(printf 'n64/usa.dk64\nn64/usa.zelda.hd\n' | sha256sum | cut -d' ' -f1)" ]
 }
 
 @test "the witness says which of the session's programs draw on NVIDIA and which in software" {

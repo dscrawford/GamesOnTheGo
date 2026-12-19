@@ -128,13 +128,60 @@ def test_asking_about_a_game_says_installed_and_runnable_per_host(svc, tok):
     _, listed = call(svc, "GET", f"/stream/hosts?game={ZELDA}", tok["alice-deck"])
     assert listed["version"] == 2
     assert {h["name"]: h["game"] for h in listed["hosts"]} == {
-        "desk": {"installed": True, "runnable": True},
-        "old": {"installed": False, "runnable": False},
-        "gpu-node": {"installed": False, "runnable": True},
+        "desk": {"installed": True, "runnable": True, "variant": "", "installed_variants": [""]},
+        "old": {"installed": False, "runnable": False, "variant": "", "installed_variants": []},
+        "gpu-node": {"installed": False, "runnable": True, "variant": "", "installed_variants": []},
     }
     _, listed = call(svc, "GET", "/stream/hosts?game=switch/usa.zelda_botw", tok["alice-deck"])
     assert {h["name"]: h["game"]["runnable"] for h in listed["hosts"]}["desk"] is False
     assert call(svc, "GET", "/stream/hosts?game=zelda", tok["alice-deck"])[0] == 400
+
+
+GTA = "xboxseries/world.grand_theft_auto_vi"
+
+
+def test_a_mod_only_install_is_not_the_plain_game(svc, tok):
+    beat(svc, tok["alice-pc"], {**DESK2, "platforms": ["xboxseries"]})
+    builds = [f"{GTA}.larp", f"{GTA}.vodka", "xboxseries/world.grand_theft_auto_v"]
+    assert call(svc, "PUT", "/stream/hosts/desk/games", tok["alice-pc"], {"games": builds})[0] == 200
+    _, plain = call(svc, "GET", f"/stream/hosts?game={GTA}", tok["alice-deck"])
+    assert plain["hosts"][0]["game"] == {
+        "installed": False, "runnable": True, "variant": "", "installed_variants": ["larp", "vodka"],
+    }  # fmt: skip
+    _, vodka = call(svc, "GET", f"/stream/hosts?game={GTA}&variant=vodka", tok["alice-deck"])
+    assert vodka["hosts"][0]["game"]["installed"] is True
+    _, other = call(svc, "GET", f"/stream/hosts?game={GTA}&variant=hd", tok["alice-deck"])
+    assert other["hosts"][0]["game"]["installed"] is False
+    # GTA V is not one of GTA VI's builds, nor GTA VI one of its.
+    _, five = call(svc, "GET", "/stream/hosts?game=xboxseries/world.grand_theft_auto_v", tok["alice-deck"])
+    assert five["hosts"][0]["game"]["installed_variants"] == [""]
+
+
+@pytest.mark.parametrize("query", [f"game={GTA}&variant=Vodka", f"game={GTA}&variant=a.b", "variant=vodka"])
+def test_a_bad_variant_question_is_a_400(svc, tok, query):
+    beat(svc, tok["alice-pc"])
+    assert call(svc, "GET", f"/stream/hosts?{query}", tok["alice-deck"])[0] == 400
+
+
+def test_a_request_carries_its_variant_and_an_empty_one_is_none(svc, tok):
+    beat(svc, tok["alice-pc"], {**DESK2, "platforms": ["xboxseries"]})
+    _, made = call(
+        svc,
+        "POST",
+        "/stream/requests",
+        tok["alice-deck"],
+        {"host": "desk", "game": GTA, "client": "web", "variant": "vodka"},
+    )
+    assert made["variant"] == "vodka"
+    call(svc, "POST", "/stream/requests/claim", tok["alice-pc"], {"host": "desk"})
+    _, made = call(
+        svc,
+        "POST",
+        "/stream/requests",
+        tok["alice-deck"],
+        {"host": "desk", "game": GTA, "client": "web", "variant": ""},
+    )
+    assert made["variant"] is None
 
 
 def test_games_are_only_your_own_live_hosts_and_go_with_them(svc, tok, clock):
@@ -150,7 +197,16 @@ def test_games_are_only_your_own_live_hosts_and_go_with_them(svc, tok, clock):
 
 @pytest.mark.parametrize(
     "body",
-    [{"games": "n64/x"}, {"games": ["zelda"]}, {"games": [1]}, [], {"games": ["N64/usa.x"]}],
+    [
+        {"games": "n64/x"},
+        {"games": ["zelda"]},
+        {"games": [1]},
+        [],
+        {"games": ["N64/usa.x"]},
+        {"games": ["n64/usa.x.Hd"]},
+        {"games": ["n64/usa.x.hd.more"]},
+        {"games": ["n64/usa.x."]},
+    ],
 )
 def test_a_bad_games_list_is_a_400(svc, tok, body):
     beat(svc, tok["alice-pc"])
@@ -201,7 +257,7 @@ def test_a_host_whose_first_play_builds_streams_a_game_it_lacks(svc, tok):
     assert beat(svc, tok["alice-pc"], {**DESK2, "builds_on_play": True})[0] == 200
     _, listed = call(svc, "GET", f"/stream/hosts?game={ZELDA}", tok["alice-deck"])
     (desk,) = listed["hosts"]
-    assert desk["builds_on_play"] is True and desk["game"] == {"installed": False, "runnable": True}
+    assert desk["builds_on_play"] is True and desk["game"]["installed"] is False and desk["game"]["runnable"] is True
     status, made = ask(svc, tok["alice-deck"])
     assert status == 200 and made["install"] is False
     status, claimed = call(svc, "POST", "/stream/requests/claim", tok["alice-pc"], {"host": "desk"})
