@@ -2,10 +2,11 @@
 
     stub.py <log> service <port>     /stream/sessions and /stream/hosts
     stub.py <log> serverinfo <port>  Wolf's HTTP port answering /serverinfo
-    stub.py <log> wolf <socket>      Wolf's API: pair/pending, pair/client, clients, events
+    stub.py <log> wolf <socket>      Wolf's API: pair/pending, pair/client, clients, sessions, events
 
 Every request is a JSON line in <log>. STUB_PENDING is the pending pairs as
-JSON, STUB_SESSIONS the live session names; STUB_REFUSE=1 answers every service request 403; STUB_EVENTS is a file
+JSON, STUB_SESSIONS the live session names, STUB_WOLF_SESSIONS Wolf's sessions;
+STUB_REFUSE=1 answers every service request 403; STUB_EVENTS is a file
 streamed as /api/v1/events; STUB_CLIENTS the paired clients. STUB_REQUEST is what a
 claim answers (a 404 unset); STUB_INBOX a file the inbox answers once; STUB_GAMES
 makes the first beat's answer say the games are stale.
@@ -104,6 +105,8 @@ class Handler(BaseHTTPRequestHandler):
             self._answer(200, {"requests": json.loads(os.environ.get("STUB_PENDING", "[]"))})
         elif self.path == "/api/v1/clients":
             self._answer(200, {"success": True, "clients": json.loads(os.environ.get("STUB_CLIENTS", DEFAULT_CLIENTS))})
+        elif self.path == "/api/v1/sessions" and self.command == "GET":
+            self._answer(200, {"success": True, "sessions": json.loads(os.environ.get("STUB_WOLF_SESSIONS", "[]"))})
         elif self.path == "/api/v1/events":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")

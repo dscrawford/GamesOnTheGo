@@ -288,8 +288,9 @@ game() {
   [[ "$version" =~ ^[A-Za-z0-9._+-]*$ ]] || die "not a version: $version"
   log "request $id: $key${variant:+ ($variant)}${version:+ version $version}"
 
+  saves_settled "$id" "$key"
   session_start game-after "$id" "$key" "$variant"
-  busy_text streaming "$key" "" >"$(shared_file busy)"
+  busy_says streaming "$key" "" >"$(busy_file "$SESSION_NAME")"
   ON_DIE=""
   request_state "$id" claimed "starting" >/dev/null || log "request $id: could not say it is starting"
 
@@ -318,6 +319,55 @@ busy_text() {
   jq -nr --arg verb "$1 " --arg key "$2" --arg after "$3" --argjson max "$BUSY_MAX" \
     '($max - ($verb + $after | length)) as $room
      | $verb + (if ($key | length) > $room then $key[:$room - 1] + "…" else $key end) + $after'
+}
+
+# A session's busy file: its busy text, then its game for saves_settled.
+busy_says() { busy_text "$@" && printf '%s\n' "$2"; }
+
+busy_file() {
+  local dir
+  dir="$(shared_file busy.d)"
+  mkdir -p "$dir"
+  printf '%s/%s' "$dir" "$1"
+}
+
+# The newest session's busy text, or none while every session in Wolf has lost
+# its client: the owner's next launch ends those (the bridge's hand-over), so
+# a closed game's grace does not make his own host busy to him.
+busy_now() {
+  local newest
+  newest="$(find "$(busy_file "")" -maxdepth 1 -type f -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1)"
+  [[ -n "$newest" ]] || return 0
+  ! clients_gone || return 0
+  head -1 "${newest#* }"
+}
+
+clients_gone() {
+  local away live sid
+  away="$(shared_file clientless)"
+  [[ -n "$(find "$away" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ]] || return 1
+  live="$(wolf_api GET /api/v1/sessions 2>/dev/null | jq -r '.sessions[]?.client_id // empty | tostring')" || return 1
+  [[ -n "$live" ]] || return 1
+  while IFS= read -r sid; do
+    [[ "$sid" =~ ^[0-9]{1,20}$ && -e "$away/$sid" ]] || return 1
+  done <<<"$live"
+}
+
+# A game's saves, while the session before still pushes them, would be pulled stale.
+saves_settled() {
+  local id="$1" key="$2" waited=0 limit="${GOTG_STREAM_SAVES_WAIT:-120}"
+  while awk 'FNR == 2' "$(busy_file "")"/* 2>/dev/null | grep -qxF -- "$key"; do
+    if ((waited == 0)); then
+      log "request $id: waiting for the last $key session to end and push its saves"
+      request_state "$id" claimed "waiting for the last $key session's saves" >/dev/null || true
+    fi
+    if ((waited >= limit)); then
+      log "request $id: still waiting after ${limit}s; starting anyway"
+      return 0
+    fi
+    sleep "${GOTG_STREAM_SAVES_POLL:-1}"
+    waited=$((waited + 1))
+  done
 }
 
 # What beat reads from the wolf container: busy while a game streams (one at a
@@ -490,7 +540,7 @@ game_after() {
   # No run file: the app gave up before the game (and said why).
   if [[ ! -e "$dir/$name.run" ]]; then
     rm -rf "$dir/$name".*
-    rm -f "$(shared_file busy)"
+    rm -f "$(busy_file "$name")"
     revoke "$name"
     return 0
   fi
@@ -498,7 +548,7 @@ game_after() {
   case "$status" in
     "")
       reason="the stream closed"
-      busy_text closing "$key" ": saving" >"$(shared_file busy)"
+      busy_says closing "$key" ": saving" >"$(busy_file "$name")"
       request_state "$id" playing "closing: the stream closed, saving" >/dev/null || true
       if GOTG_CONFIG_DIR="$dir/$name.config" gotg saves push "$key" ${variant:+"$variant"} >&2; then
         log "request $id: pushed $key's saves after the stream closed"
@@ -511,7 +561,7 @@ game_after() {
     *) reason="the game exited with status $status" ;;
   esac
   request_state "$id" ended "$reason" >/dev/null || log "request $id: could not say it ended"
-  rm -f "$(shared_file busy)"
+  rm -f "$(busy_file "$name")"
   games_list || log "could not list this pod's games"
   rm -rf "$dir/$name".*
   revoke "$name"
@@ -547,7 +597,7 @@ until_busy_changes() {
   for ((i = 0; i < rounds; i++)); do
     sleep "$tick" &
     wait $!
-    [[ "$(head -1 "$(shared_file busy)" 2>/dev/null)" == "$2" ]] || return 0
+    [[ "$(busy_now)" == "$2" ]] || return 0
   done
 }
 
@@ -564,7 +614,7 @@ beat() {
   # Logged on a change only: once registered, and again after any gap.
   local registered="" waiting=""
   while :; do
-    seen="$(head -1 "$(shared_file busy)" 2>/dev/null)" || seen=""
+    seen="$(busy_now)" || seen=""
     busy="$(jq -Rr --argjson max "$BUSY_MAX" '.[:$max]' <<<"$seen")"
     # The games this pod has built, as the wolf container last listed them.
     games="$(jq -nRc '[inputs | select(. != "")]' 2>/dev/null <"$(shared_file games)")" || games=""

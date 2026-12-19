@@ -634,12 +634,12 @@ PY
   SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" game 2>/dev/null &
   local pid=$!
   for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
-  [ "$(cat "$T/shared/gotg-stream-host/busy")" = "streaming n64/usa.zelda" ]
+  [ "$(head -1 "$T/shared/gotg-stream-host/busy.d/alice-stream-000000")" = "streaming n64/usa.zelda" ]
   kill -KILL -- "-$pid"
   wait_for DELETE /stream/sessions/alice-stream-000000
   grep -Eq '^saves saves push n64/usa.zelda hd config=\{"url":"http://127.0.0.1:[0-9]+","token":"gotg_session-token"\}$' "$GOTG_CALLS"
   [ "$(states | tail -1)" = '["ended","the stream closed"]' ]
-  [ ! -e "$T/shared/gotg-stream-host/busy" ]
+  [ ! -e "$T/shared/gotg-stream-host/busy.d/alice-stream-000000" ]
   [ -z "$(find "$XDG_RUNTIME_DIR/gotg-stream-host" -name 'alice-stream-*')" ]
 }
 
@@ -651,7 +651,7 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
   SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" game 2>/dev/null &
   local pid=$!
   for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
-  [ "$(cat "$T/shared/gotg-stream-host/busy")" = "streaming 3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jum…" ]
+  [ "$(head -1 "$T/shared/gotg-stream-host/busy.d/alice-stream-000000")" = "streaming 3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jum…" ]
   export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
   stub serverinfo 52989
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
@@ -666,8 +666,8 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
 @test "a heartbeat refused for its busy text is sent again without it, and the host stays listed" {
   service
   export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60
-  mkdir -p "$T/shared/gotg-stream-host"
-  printf 'streaming\t%s\n' "$HORSES" >"$T/shared/gotg-stream-host/busy"
+  mkdir -p "$T/shared/gotg-stream-host/busy.d"
+  printf 'streaming\t%s\n' "$HORSES" >"$T/shared/gotg-stream-host/busy.d/s1"
   stub serverinfo 52989
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
@@ -681,15 +681,32 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
 @test "busy text past 64 characters is cut before it is sent" {
   service
   export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60
-  mkdir -p "$T/shared/gotg-stream-host"
+  mkdir -p "$T/shared/gotg-stream-host/busy.d"
   local line="closing $HORSES: saving"
-  echo "$line" >"$T/shared/gotg-stream-host/busy"
+  echo "$line" >"$T/shared/gotg-stream-host/busy.d/s1"
   stub serverinfo 52989
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
   wait_for POST /stream/hosts
   [ "$(requests POST /stream/hosts | jq -r '.body | fromjson | .busy')" = "${line:0:64}" ]
   ! grep -q "refused" "$T/beat.log"
+}
+
+@test "the same game waits for the session before it to push its saves" {
+  STUB_REQUEST="$ZELDA" service
+  mkdir -p "$T/shared/gotg-stream-host/busy.d"
+  printf 'closing n64/usa.zelda: saving\nn64/usa.zelda\n' >"$T/shared/gotg-stream-host/busy.d/alice-stream-0000ff"
+  SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 GOTG_STREAM_SAVES_POLL=0.1 setsid "$GOTG_STREAM_HOST_BIN" game 2>"$T/game.err" &
+  local pid=$!
+  sleep 1
+  ! grep -q "^play" "$GOTG_CALLS" 2>/dev/null
+  grep -q "waiting for the last n64/usa.zelda session to end and push its saves" "$T/game.err"
+  rm "$T/shared/gotg-stream-host/busy.d/alice-stream-0000ff"
+  for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
+  grep -q "^play n64/usa.zelda" "$GOTG_CALLS"
+  kill -KILL -- "-$pid"
+  wait_for DELETE /stream/sessions/alice-stream-000000
+  [ "$(states | head -1)" = '["claimed","waiting for the last n64/usa.zelda session'"'"'s saves"]' ]
 }
 
 @test "a game that fails ends its request with the reason" {
@@ -720,8 +737,8 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
 @test "the heartbeat says what this host streams while a game plays" {
   service
   export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2 GOTG_STREAM_PLATFORMS="n64  gamecube"
-  mkdir -p "$T/shared/gotg-stream-host"
-  echo "streaming n64/usa.zelda" >"$T/shared/gotg-stream-host/busy"
+  mkdir -p "$T/shared/gotg-stream-host/busy.d"
+  echo "streaming n64/usa.zelda" >"$T/shared/gotg-stream-host/busy.d/s1"
   stub serverinfo 52989
   "$GOTG_STREAM_HOST_BIN" beat 2>/dev/null &
   PIDS+=($!)
@@ -737,9 +754,10 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
   wait_for POST /stream/hosts
-  echo "streaming n64/usa.zelda" >"$T/shared/gotg-stream-host/busy"
+  mkdir -p "$T/shared/gotg-stream-host/busy.d"
+  echo "streaming n64/usa.zelda" >"$T/shared/gotg-stream-host/busy.d/s1"
   for _ in $(seq 30); do [ "$(requests POST /stream/hosts | wc -l)" -ge 2 ] && break; sleep 0.1; done
-  rm "$T/shared/gotg-stream-host/busy"
+  rm "$T/shared/gotg-stream-host/busy.d/s1"
   for _ in $(seq 30); do [ "$(requests POST /stream/hosts | wc -l)" -ge 3 ] && break; sleep 0.1; done
   [ "$(requests POST /stream/hosts | jq -r '.body | fromjson | .busy' | paste -sd,)" = ",streaming n64/usa.zelda," ]
   # Nothing about a games list the wolf container has not written yet.
@@ -910,6 +928,45 @@ nvidia_tree() {
   sleep 2
   grep -q "session 8: its client came back" "$T/inputs.log"
   [ -z "$(requests POST /api/v1/sessions/stop)" ]
+}
+
+# clientless <wolf sessions>: a game streaming, Wolf's session 8 paused (its client left), and the beat.
+clientless() {
+  service
+  printf 'event: wolf::core::events::PauseStreamEvent\ndata: {"session_id":8}\n\n' >"$T/events"
+  STUB_EVENTS="$T/events" STUB_WOLF_SESSIONS="$1" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  mkdir -p "$T/shared/gotg-stream-host/busy.d"
+  printf 'streaming n64/usa.zelda\nn64/usa.zelda\n' >"$T/shared/gotg-stream-host/busy.d/alice-stream-000000"
+  GOTG_STREAM_END_AFTER=60 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>/dev/null &
+  PIDS+=($!)
+  export GOTG_STREAM_SLOT=5 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60 GOTG_STREAM_BUSY_POLL=0.1
+  stub serverinfo 52989
+  "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
+  PIDS+=($!)
+  wait_for POST /stream/hosts
+  sleep 1.5
+}
+
+@test "a game whose client left does not make the host busy to its owner during the grace" {
+  # node3: the owner's next game was refused "cluster is busy" for the 30 s grace.
+  clientless '[{"client_id":"8","client_ip":"127.0.0.1","app_id":"2"}]'
+  [ -e "$T/shared/gotg-stream-host/clientless/8" ]
+  [ "$(requests POST /stream/hosts | tail -1 | jq -r '.body | fromjson | .busy')" = "" ]
+}
+
+@test "the host stays busy while another session still has its client" {
+  clientless '[{"client_id":"8","client_ip":"127.0.0.1","app_id":"2"},{"client_id":"9","client_ip":"192.168.0.50","app_id":"2"}]'
+  [ "$(requests POST /stream/hosts | jq -r '.body | fromjson | .busy' | sort -u)" = "streaming n64/usa.zelda" ]
+}
+
+@test "a client that comes back takes the session off the clientless list" {
+  printf 'event: wolf::core::events::PauseStreamEvent\ndata: {"session_id":8}\n\nevent: wolf::core::events::ResumeStreamEvent\ndata: {"session_id":8}\n\n' \
+    >"$T/events"
+  STUB_EVENTS="$T/events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
+  GOTG_STREAM_END_AFTER=60 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  PIDS+=($!)
+  for _ in $(seq 30); do grep -q "came back" "$T/inputs.log" && break; sleep 0.1; done
+  [ -d "$T/shared/gotg-stream-host/clientless" ] && [ ! -e "$T/shared/gotg-stream-host/clientless/8" ]
 }
 
 @test "a rolled pod is registered as soon as Wolf answers, not a heartbeat later" {

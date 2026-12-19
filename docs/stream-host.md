@@ -162,6 +162,13 @@ PVC gotg-stream:  nix/ (one store and library for everyone), wolf/<user>/, home/
 - **Registry.** The pod registers **as its user**, not as the shared `stream`
   principal: a per-user pod is that person's host, and the registry shows a
   user's hosts to that user alone. The route is unchanged.
+- **Busy.** Each game session has a file in `gotg-stream-host/busy.d`, and the beat
+  sends the newest one's text. It sends no text while every Wolf session has lost
+  its client (the 30 s grace). The owner's next launch ends those sessions, because
+  the bridge hands over before it launches, so a closed game does not make his own
+  host busy to him. A game waits for an earlier session of the same game to push
+  its saves before it plays. The beat runs whenever busy changes, not only every
+  60 s.
 - **Pairing.** Wolf's PIN prompt is a log line with a secret in it, so nobody
   without log or pod access can pair. Pair from the pod:
   `kubectl exec deploy/gotg-stream-<user> -c inputs -- gotg-stream-host pair <PIN>`.
