@@ -162,6 +162,16 @@ class Menu:
             current = self.version
         self.selected = names.index(current) + 1 if current in names else 1
 
+    def hosts_heard(self, streamable: bool) -> None:
+        """The host list landed while this menu is open: the Stream row comes
+        or goes, and the cursor stays on the row it was on."""
+        if streamable == self.streamable:
+            return
+        row = self.actions[self.selected] if self.expanded is None else None
+        self.streamable = streamable
+        if row is not None:
+            self.selected = next((i for i, r in enumerate(self.actions) if r == row), 0)
+
     def heard(self, chooser: Chooser) -> None:
         """The machines for this game arrived; the cursor goes to the first that can be chosen."""
         if self.chooser is None or chooser.game != self.chooser.game:

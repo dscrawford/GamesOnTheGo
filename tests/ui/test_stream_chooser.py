@@ -160,3 +160,15 @@ def test_no_answer_says_no_machine_rather_than_asking_forever():
     m.heard(Chooser(KEY).heard(None))
     assert [label for label, _ in m.actions] == ["Back", "No machine can stream this"]
     assert m.confirm() is None
+
+
+def test_a_host_list_landing_while_the_menu_is_open_brings_the_stream_row_and_keeps_the_cursor():
+    m = Menu(game(), 0, installed=True)
+    m.select(len(m.actions) - 1)
+    row = m.actions[m.selected]
+    m.hosts_heard(True)
+    assert STREAM in [v for _, v in m.actions]
+    assert m.actions[m.selected] == row
+    m.hosts_heard(False)
+    assert STREAM not in [v for _, v in m.actions]
+    assert m.actions[m.selected] == row

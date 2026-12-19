@@ -29,6 +29,25 @@ class HostInstall:
     reason: str = ""
     heard_at: float = 0.0
 
+    @classmethod
+    def begun(cls, host: str, game: str, title: str, now: float) -> HostInstall:
+        """Asked for at `now`, the quiet clock's start (a monotonic clock is far from 0)."""
+        return cls(host, game, title, heard_at=now)
+
+    def landed(self, answer: object, now: float) -> HostInstall:
+        """What the worker came back with: the post's id first, then each read."""
+        if self.id is None:
+            return self.posted(answer if isinstance(answer, str) else None, now)
+        return self.heard(answer if isinstance(answer, dict) else None, now)
+
+    def going(self, now: float) -> bool:
+        """Still worth following: running and not gone quiet."""
+        return self.running and not self.stale(now)
+
+    def due(self, now: float, polled_at: float) -> bool:
+        """Whether to read the request again: posted, going, and a poll's while since the last."""
+        return self.id is not None and self.going(now) and now - polled_at >= POLL_SECONDS
+
     def posted(self, request_id: str | None, now: float) -> HostInstall:
         """The request's id, or None when the client could not post it."""
         if not request_id:

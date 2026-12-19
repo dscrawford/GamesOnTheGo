@@ -278,6 +278,9 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             heard = None
         stream_asking = None
         stream_hosts = stream_hosts if heard is None else heard
+        # Asked as the menu opened: a machine that came online since gets its row now.
+        if menu is not None:
+            menu.hosts_heard(streaming.others(stream_hosts))
 
     def ask_chooser() -> None:
         """Stream was just chosen: ask which machines run this game."""
@@ -306,10 +309,13 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         return {host_install.host: host_install.progress}
 
     def begin_host_install(game: Game, host: str, variant: str | None) -> None:
-        nonlocal host_install, host_install_asking
+        nonlocal host_install, host_install_asking, host_install_said
         if host_install is not None and host_install.running:
             return
-        host_install = stream_install.HostInstall(host, f"{game.platform}/{game.id}", game.title)
+        host_install_said = ""
+        host_install = stream_install.HostInstall.begun(
+            host, f"{game.platform}/{game.id}", game.title, time.monotonic()
+        )
         host_install_asking = host_install_asker.submit(stream_install.post, host, host_install.game, variant)
 
     def land_host_install() -> None:
@@ -324,12 +330,9 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                 trace.say("host-install-failed", why=str(error))
                 answer = None
             host_install_asking = None
-            if host_install.id is None:
-                host_install = host_install.posted(answer, now)
-            else:
-                host_install = host_install.heard(answer, now)
-        going = host_install.running and not host_install.stale(now)
-        if going and host_install_asking is None and now - host_install_polled >= stream_install.POLL_SECONDS:
+            host_install = host_install.landed(answer, now)
+        going = host_install.going(now)
+        if host_install_asking is None and host_install.due(now, host_install_polled):
             host_install_polled = now
             host_install_asking = host_install_asker.submit(stream_install.read, host_install.id)
         words = host_install.words(now)

@@ -68,3 +68,27 @@ def test_a_client_that_says_nothing_or_garbage_is_no_answer(monkeypatch):
     monkeypatch.setattr(stream_install.client, "ask", lambda argv, timeout: "garbage")
     assert stream_install.post("desktop", "n64/usa.zelda", None) is None
     assert stream_install.read(ID) is None
+
+
+def test_begun_on_a_machine_up_for_hours_is_asking_not_stale_and_follows_to_ready():
+    now = 10_000.0
+    one = HostInstall.begun("desktop", "n64/usa.snowboard_kids", "Snowboard Kids", now)
+    # The post still in flight: nothing polled yet, nothing over.
+    assert one.going(now + 1) and not one.stale(now + 1)
+    assert not one.due(now + 5, 0.0)
+    assert one.words(now + 1) == "desktop: asking to install Snowboard Kids"
+    two = one.landed(ID, now + 1)
+    assert two.due(now + 3, 0.0) and not two.due(now + 2, now + 1.5)
+    three = two.landed({"state": "claimed", "reason": "downloading 0% · 0 B of 4.6 MB"}, now + 3)
+    assert three.words(now + 3) == "desktop: installing Snowboard Kids · downloading 0% · 0 B of 4.6 MB"
+    four = three.landed({"state": "ended", "reason": "installed on desktop"}, now + 6)
+    assert not four.going(now + 6)
+    assert four.words(now + 6) == "Snowboard Kids is ready on desktop"
+
+
+def test_a_failed_read_or_post_lands_as_nothing_heard_or_refused():
+    now = 10_000.0
+    one = HostInstall.begun("desktop", "n64/usa.snowboard_kids", "Snowboard Kids", now)
+    assert one.landed(None, now + 1).state == "refused"
+    two = one.landed(ID, now + 1)
+    assert two.landed(None, now + 2) is two
