@@ -1,0 +1,5 @@
+0.7	streaming n64/usa.zelda
+2.2	streaming n64/usa.zelda
+3.6	streaming n64/usa.zelda
+5.2	streaming n64/usa.zelda
+6.7	streaming n64/usa.zelda
