@@ -13,6 +13,7 @@ TILE = config.colour("theme.colours.tile", (38, 38, 44))
 TILE_SELECTED = config.colour("theme.colours.tile_selected", (58, 104, 148))
 TEXT = config.colour("theme.colours.text", (232, 232, 236))
 TEXT_DIM = config.colour("theme.colours.text_dim", (150, 150, 158))
+TEXT_GREYED = config.colour("theme.colours.text_greyed", (88, 88, 96))
 ATTENTION = config.colour("theme.colours.attention", (232, 176, 64))
 # The menu's list, a shade off the background.
 PANEL = config.colour("theme.colours.panel", (26, 26, 30))

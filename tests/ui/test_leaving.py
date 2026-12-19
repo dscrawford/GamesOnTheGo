@@ -15,7 +15,7 @@ import pytest
 
 from gotg_ui import leaving
 from gotg_ui.catalog import Game
-from gotg_ui.launch import LaunchError, play_and_wait
+from gotg_ui.launch import LaunchError, play_and_wait, run_and_wait
 from gotg_ui.leaving import BACK, EXIT, HOLD_SECONDS, SAID_SECONDS, Leaving, after, read_word
 
 SRC_UI = Path(__file__).resolve().parents[2] / "src" / "ui"
@@ -160,3 +160,22 @@ def test_the_word_file_is_somewhere_private(tmp_path, monkeypatch):
     where = leaving.leave_dir()
     assert Path(where).parent == tmp_path
     assert os.stat(where).st_mode & 0o077 == 0
+
+
+# --- a stream, spawned the same way ------------------------------------------
+
+
+def test_a_stream_runs_stream_play_from_the_host_and_brings_back_its_last_line(tmp_path, monkeypatch):
+    marker = tmp_path / "argv"
+    body = f'printf "%s\\n" "$@" > {marker}\necho "pairing"\necho\necho "played n64/usa.zelda on desktop"\nexit 0'
+    monkeypatch.setenv("GOTG_BIN", stand_in(tmp_path, body))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    assert run_and_wait(game(), "stream:desktop", "hack", "1.1") == (BACK, "played n64/usa.zelda on desktop")
+    assert marker.read_text().split() == ["stream", "play", "desktop", "n64/usa.zelda", "hack", "--version", "1.1"]
+
+
+def test_a_stream_that_says_nothing_brings_back_nothing_and_a_play_never_does(tmp_path, monkeypatch):
+    monkeypatch.setenv("GOTG_BIN", stand_in(tmp_path, "exit 6"))
+    assert run_and_wait(game(), "stream:desktop") == (BACK, None)
+    monkeypatch.setenv("GOTG_BIN", stand_in(tmp_path, "echo hello"))
+    assert run_and_wait(game()) == (BACK, None)

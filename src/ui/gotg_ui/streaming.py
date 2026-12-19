@@ -14,6 +14,8 @@ from dataclasses import dataclass, replace
 from . import client
 
 ASK_TIMEOUT = 3
+# The chooser waits on screen with "Asking…", so it can wait longer than a poll.
+ASK_TIMEOUT_GAME = 10
 VERSION = 1
 BACKENDS = ("wolf", "sunshine")
 
@@ -29,6 +31,7 @@ class Host:
     owner: str
     shared: bool
     expires_at: int
+    is_self: bool = False
 
     @property
     def target(self) -> str:
@@ -48,7 +51,7 @@ def _host(item: object) -> Host | None:
         return None
     if text["backend"] not in BACKENDS or not isinstance(item.get("shared"), bool):
         return None
-    return Host(**text, **numbers, shared=item["shared"])
+    return Host(**text, **numbers, shared=item["shared"], is_self=item.get("self") is True)
 
 
 def parse(text: str | None) -> tuple[Host, ...] | None:
@@ -131,11 +134,10 @@ def who(players: list[dict]) -> str:
 
 
 # "Stream" on a game: the owner's machines that could run it, each with its
-# state, from registry v2 (`gotg stream hosts --json --game <platform>/<id>`).
+# state, from registry v2 (`gotg stream hosts --game <platform>/<id>`).
 GAME_VERSION = 2
+# The per-game protocol this picker's client speaks (stream-client.sh).
 PROTOCOL = 1
-# Card 9 turns a host without the game from greyed into "installs first".
-INSTALL_FIRST = False
 
 
 @dataclass(frozen=True)
@@ -144,9 +146,10 @@ class Machine:
     owner: str
     shared: bool
     protocol: int
-    platforms: tuple[str, ...]
     busy: str
     installed: bool
+    runnable: bool
+    builds_on_play: bool = False
     is_self: bool = False
 
 
@@ -159,10 +162,6 @@ class Choice:
     able: bool
 
     @property
-    def key(self) -> str:
-        return f"{self.machine.owner}/{self.machine.name}"
-
-    @property
     def label(self) -> str:
         return f"{self.machine.name} · {self.state}"
 
@@ -170,20 +169,23 @@ class Choice:
 def _machine(item: object) -> Machine | None:
     if not isinstance(item, dict):
         return None
-    name, owner, busy = item.get("name"), item.get("owner"), item.get("busy", "")
-    platforms, game = item.get("platforms", []), item.get("game")
+    name, owner, busy, game = item.get("name"), item.get("owner"), item.get("busy", ""), item.get("game")
     if not (isinstance(name, str) and name and isinstance(owner, str) and isinstance(busy, str)):
         return None
     if type(item.get("protocol", 0)) is not int or not isinstance(item.get("shared"), bool):
         return None
-    if not isinstance(platforms, list) or not all(isinstance(p, str) for p in platforms):
+    if not isinstance(game, dict) or not all(isinstance(game.get(k), bool) for k in ("installed", "runnable")):
         return None
-    if not isinstance(game, dict) or not isinstance(game.get("installed"), bool):
-        return None
-    is_self = item.get("self", False)
     return Machine(
-        name, owner, item["shared"], item.get("protocol", 0), tuple(platforms), busy, game["installed"],
-        is_self is True,
+        name,
+        owner,
+        item["shared"],
+        item.get("protocol", 0),
+        busy,
+        game["installed"],
+        game["runnable"],
+        item.get("builds_on_play") is True,
+        item.get("self") is True,
     )
 
 
@@ -203,19 +205,23 @@ def parse_game(text: str | None) -> tuple[Machine, ...] | None:
 
 
 def choice(machine: Machine, platform: str, behind: frozenset[str] = frozenset()) -> Choice:
-    """What the chooser says about one machine for a game on `platform`.
-    `behind` names the machines card 0's record says run an older GOTG."""
+    """What the chooser says about one machine for a game on `platform`, in
+    the order `gotg stream play` refuses (stream_host_refusal). `behind` names
+    the machines whose GOTG is older but still streams the game."""
     if machine.protocol < PROTOCOL:
         return Choice(machine, "older GOTG", False)
-    if platform not in machine.platforms:
-        words = "streams no games" if not machine.platforms else f"does not run {platform}"
-        return Choice(machine, words, False)
+    if machine.protocol > PROTOCOL:
+        return Choice(machine, "newer GOTG: update here", False)
     if machine.busy == "locked":
         return Choice(machine, "locked", False)
     if machine.busy:
         return Choice(machine, f"busy: {machine.busy}", False)
+    if not machine.runnable:
+        return Choice(machine, f"does not run {platform}", False)
+    if not machine.installed and machine.builds_on_play:
+        return Choice(machine, "installs first", True)
     if not machine.installed:
-        return Choice(machine, "installs first", True) if INSTALL_FIRST else Choice(machine, "not installed", False)
+        return Choice(machine, "not installed", False)
     if machine.name in behind:
         return Choice(machine, "older GOTG", True)
     return Choice(machine, "ready", True)
@@ -228,9 +234,7 @@ class Chooser:
     game: str
     choices: tuple[Choice, ...] | None = None
 
-    def heard(
-        self, machines: tuple[Machine, ...] | None, behind: frozenset[str] = frozenset()
-    ) -> Chooser:
+    def heard(self, machines: tuple[Machine, ...] | None, behind: frozenset[str] = frozenset()) -> Chooser:
         """No answer at all reads as no machines, so the list never asks forever."""
         platform = self.game.partition("/")[0]
         return replace(self, choices=tuple(choice(m, platform, behind) for m in machines or ()))
@@ -246,6 +250,11 @@ class Chooser:
 
 
 def ask_game(game: str) -> tuple[Machine, ...] | None:
-    """`gotg stream hosts --json --game <platform>/<id>` (card 4)."""
-    out = client.ask(["stream", "hosts", "--json", "--game", game], timeout=ASK_TIMEOUT)
+    """`gotg stream hosts --game <platform>/<id>`; None as for ask()."""
+    out = client.ask(["stream", "hosts", "--game", game], timeout=ASK_TIMEOUT_GAME)
     return None if out is None else parse_game(out)
+
+
+def others(hosts: tuple[Host, ...]) -> bool:
+    """Whether there is a machine to stream from besides this one: the Stream row."""
+    return any(not h.is_self for h in hosts)

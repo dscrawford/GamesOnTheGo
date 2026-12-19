@@ -6,7 +6,10 @@ stream_usage() {
   cat <<'EOF'
 usage: gotg stream <command>
 
-  hosts [--json]              the hosts this account can stream from
+  hosts [--json] [--game <platform>/<id>]
+                              the hosts this account can stream from; with
+                              --game, whether each can run it now (JSON v2);
+                              this machine's own host is marked "self"
   host [--backend sunshine|wolf] [--name <n>] [--address <a>] [--port <p>]
        [--gpu <g>] [--capacity <c>] [--encoder nvidia|default]
        [--keep-awake|--no-keep-awake] [--end-after <seconds>|never]
@@ -116,21 +119,44 @@ stream_need_host() {
 stream_local() { jq -r --arg k "$1" '.[$k] // empty' "$(stream_local_file)"; }
 
 stream_hosts() {
-  local json=0
-  case "${1:-}" in
-    --json) json=1 ;;
-    "") ;;
-    *) die "usage: gotg stream hosts [--json]" ;;
-  esac
+  local json=0 game="" usage="usage: gotg stream hosts [--json] [--game <platform>/<id>]"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1 ;;
+      --game)
+        [[ $# -ge 2 && "$2" == */* ]] || die "$usage"
+        game="$2"
+        shift
+        ;;
+      *) die "$usage" ;;
+    esac
+    shift
+  done
+  [[ -z "$game" ]] || json=1
   stream_need_service
-  local out
+  local out http self=""
   out="$(mktemp)"
-  stream_fetch_hosts "$out" || {
-    rm -f "$out"
-    exit 1
-  }
+  if [[ -n "$game" ]]; then
+    http="$(stream_fetch_hosts_for "$out" "$game")"
+    [[ "$http" == 200 ]] || {
+      if [[ "$http" == 000 ]]; then
+        warn "could not reach the GOTG service at $(service_url)"
+      else
+        warn "the GOTG service answered HTTP $http asking which hosts run $game"
+      fi
+      rm -f "$out"
+      exit 1
+    }
+  else
+    stream_fetch_hosts "$out" || {
+      rm -f "$out"
+      exit 1
+    }
+  fi
+  # The picker on a host must not offer to stream from itself.
+  [[ ! -f "$(stream_file)" ]] || self="$(jq -r '.name // empty' "$(stream_file)" 2>/dev/null || true)"
   if ((json)); then
-    jq . "$out"
+    jq --arg self "$self" '.hosts |= map(. + {self: ($self != "" and .name == $self and (.shared | not))})' "$out"
   elif [[ "$(jq '.hosts | length' "$out")" == 0 ]]; then
     log "no stream hosts; make this machine one with: gotg stream host"
   else

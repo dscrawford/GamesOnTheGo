@@ -86,6 +86,9 @@ def plan_pick(
         # with them, mods included. Passing one would read as "remove just
         # this mod", which is not what would happen.
         return Pick(PREPARE, ("uninstall",), after="uninstall", sets_after=True)
+    # A stream runs the game on the host: nothing to build or adopt here.
+    if verb.startswith("stream:"):
+        return Pick(START, variant=variant, version=version, after=verb, sets_after=True)
     # A game already on its way: the loader adopts that install rather than
     # starting a second one to queue behind the client's lock.
     if verb == "play" and installing:

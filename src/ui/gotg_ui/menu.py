@@ -127,7 +127,7 @@ class Menu:
                 return rows + [("Asking…", ASKING)]
             if not self.chooser.choices:
                 return rows + [("No machine can stream this", ASKING)]
-            return rows + [(c.label, f"stream:{c.key}") for c in self.chooser.choices]
+            return rows + [(c.label, f"stream:{c.machine.name}") for c in self.chooser.choices]
 
         if self.installed:
             own = [SAVES] if self.variant in self.saves else []

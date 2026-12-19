@@ -10,6 +10,8 @@ colours:
   panel: [26, 26, 30]
   text: [232, 232, 236]
   text_dim: [150, 150, 158]
+  # A row that cannot be chosen now, like a machine that is busy.
+  text_greyed: [88, 88, 96]
 
   # The grid.
   tile: [38, 38, 44]

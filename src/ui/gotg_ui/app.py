@@ -68,7 +68,7 @@ from .keyboard import Keyboard
 from .keys import KeyHold
 from .leaving import Leaving
 from .machines import Offer
-from .menu import Menu
+from .menu import STREAM, Menu
 from .nav import Nav
 from .prepare import Preparer, is_ready
 from .restart import Restart, usable
@@ -144,14 +144,15 @@ def _steered(steer: Nav, event, now: float) -> Nav:
     return steer
 
 
-def run(library: Library, installed_only: bool = False) -> tuple | Restart | None:
+def run(library: Library, installed_only: bool = False, told: str | None = None) -> tuple | Restart | None:
     """Run the picker until somebody chooses an action or quits, and say which.
 
     Returns (game, verb) -- play or configure -- which the caller runs and
     waits on, coming back here after (leaving.py); or a Restart, after `gotg
     update self`, which the caller execs: this pid into the new picker
     (restart.py); or None for a quit.
-    `installed_only` shows only what is on disk.
+    `installed_only` shows only what is on disk; `told` is how the last
+    stream ended, for the chip.
 
     The game is *returned* rather than launched here: it has to start after
     pygame has given the display back, or the emulator shares a window and a
@@ -213,12 +214,17 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
     # The chip: what the report says, or the loop's own word for a while
     # after a press (chip.py). It also remembers where it was drawn, for a click.
     chip = ChipState()
+    if told:
+        chip = chip.tell(told, time.monotonic())
     restart: Restart | None = None
     # The hosts for "Stream to…" (streaming.py): asked on a worker, since the
     # client asks the service, at start and again whenever the panel opens.
     stream = streaming.StreamRow()
     stream_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-hosts")
     stream_asking: Future | None = stream_asker.submit(streaming.ask)
+    # The machines for the game whose Stream was chosen, asked on open.
+    chooser_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-chooser")
+    chooser_asking: tuple[str, Future] | None = None
 
     # Your other machines, offered after an update here (machines.py); the
     # list is the service's, so it is asked on a worker.
@@ -264,6 +270,27 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             heard = None
         stream_asking = None
         stream = stream.heard(heard)
+
+    def ask_chooser() -> None:
+        """Stream was just chosen: ask which machines run this game."""
+        nonlocal chooser_asking
+        if menu is not None and menu.expanded == STREAM and menu.chooser is not None and menu.chooser.asking:
+            game = menu.chooser.game
+            chooser_asking = (game, chooser_asker.submit(streaming.ask_game, game))
+
+    def land_chooser() -> None:
+        nonlocal chooser_asking
+        if chooser_asking is None or not chooser_asking[1].done():
+            return
+        game, future = chooser_asking
+        chooser_asking = None
+        try:
+            heard = future.result()
+        except Exception as error:  # noqa: BLE001 - a host list must never stop the grid
+            trace.say("stream-chooser-failed", why=str(error))
+            heard = None
+        if menu is not None:
+            menu.heard(streaming.Chooser(game).heard(heard))
 
     def open_panel() -> Filters:
         nonlocal stream_asking
@@ -470,6 +497,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             installing=installs.running(game.key),
             saves=frozenset(v for v in (None, *variants) if has_own_saves(game, v)),
             outdated=game.key in browser.outdated,
+            streamable=streaming.others(stream.hosts),
         )
 
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
@@ -635,6 +663,8 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
         if verb is not None:
             picked, menu = menu, None
             pick(picked.game, verb, picked.variant, picked.version)
+        else:
+            ask_chooser()
 
     def menu_rows_at(pos) -> list[int]:
         rows = menu_rects(menu, view_rects(browser, screen.get_size()), font_at, screen.get_size())
@@ -823,7 +853,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
                     trace.say("hover", tile=over, was=state.selected, pos=list(event.pos))
                 state.select(over)
         elif event.type == pygame.MOUSEBUTTONDOWN:
-            if event.button == 1 and chip.hit(event.pos):
+            if event.button == 1 and chip.hit(event.pos) and not chip.telling(time.monotonic()):
                 self_update()
             elif event.button == 1:
                 over = hovering(browser, event.pos, screen.get_size())
@@ -1058,6 +1088,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
                 sync_cadence = sync_cadence.ran(now)
             apply_badges()
             land_stream()
+            land_chooser()
             land_machines()
             if machines_sync is not None and machines_sync.done():
                 machines_sync = None
@@ -1180,6 +1211,7 @@ def run(library: Library, installed_only: bool = False) -> tuple | Restart | Non
             saves_sync.stop(syncing.LAUNCH_WAITS_FOR_SYNC_SECONDS if chosen is not None else 0.0)
         asker.shutdown()
         stream_asker.shutdown(wait=False, cancel_futures=True)
+        chooser_asker.shutdown(wait=False, cancel_futures=True)
         # danstick goes on listening for a hold. It used to be told to stop
         # here, on the theory that a game has its own idea of what a button
         # does -- but the daemon seats only pads that hold no seat, so a

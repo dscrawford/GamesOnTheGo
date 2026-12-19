@@ -2,25 +2,153 @@
   "version": 2,
   "heartbeat": 60,
   "hosts": [
-    {"name": "deck", "backend": "sunshine", "address": "192.168.0.80", "port": 47989, "gpu": "", "capacity": 1,
-     "owner": "alice", "shared": false, "registered_at": 1765800000, "last_seen": 1765800000, "expires_at": 1765800180,
-     "platforms": ["n64"], "games_hash": "", "protocol": 1, "busy": "", "self": true,
-     "game": {"installed": true, "runnable": true}},
-    {"name": "desktop", "backend": "sunshine", "address": "192.168.0.10", "port": 47989, "gpu": "NVIDIA GeForce RTX 4080",
-     "capacity": 1, "owner": "alice", "shared": false, "registered_at": 1765800000, "last_seen": 1765800000,
-     "expires_at": 1765800180, "platforms": ["n64", "gamecube", "switch"], "games_hash": "ab", "protocol": 1, "busy": "",
-     "game": {"installed": true, "runnable": true}},
-    {"name": "study", "backend": "sunshine", "address": "study.lan", "port": 47989, "gpu": "", "capacity": 1,
-     "owner": "alice", "shared": false, "registered_at": 1765800000, "last_seen": 1765800000, "expires_at": 1765800180,
-     "platforms": ["n64"], "games_hash": "cd", "protocol": 1, "busy": "locked",
-     "game": {"installed": true, "runnable": true}},
-    {"name": "old-box", "backend": "sunshine", "address": "old.lan", "port": 47989, "gpu": "", "capacity": 1,
-     "owner": "alice", "shared": false, "registered_at": 1765800000, "last_seen": 1765800000, "expires_at": 1765800180,
-     "platforms": [], "games_hash": "", "protocol": 0, "busy": "",
-     "game": {"installed": false, "runnable": false}},
-    {"name": "gotg-cluster", "backend": "wolf", "address": "stream.example", "port": 47989, "gpu": "GTX 1080 Ti",
-     "capacity": 4, "owner": "dscrawford", "shared": true, "registered_at": 1765800000, "last_seen": 1765800000,
-     "expires_at": 1765800180, "platforms": ["n64", "3ds"], "games_hash": "ef", "protocol": 1,
-     "busy": "streaming n64/usa.mario", "game": {"installed": true, "runnable": true}}
+    {
+      "name": "deck",
+      "backend": "sunshine",
+      "address": "192.168.0.80",
+      "port": 47989,
+      "gpu": "",
+      "capacity": 1,
+      "owner": "alice",
+      "shared": false,
+      "registered_at": 1765800000,
+      "last_seen": 1765800000,
+      "expires_at": 1765800180,
+      "platforms": [
+        "n64"
+      ],
+      "games_hash": "",
+      "protocol": 1,
+      "busy": "",
+      "self": true,
+      "game": {
+        "installed": true,
+        "runnable": true
+      },
+      "builds_on_play": false
+    },
+    {
+      "name": "desktop",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "NVIDIA GeForce RTX 4080",
+      "capacity": 1,
+      "owner": "alice",
+      "shared": false,
+      "registered_at": 1765800000,
+      "last_seen": 1765800000,
+      "expires_at": 1765800180,
+      "platforms": [
+        "n64",
+        "gamecube",
+        "switch"
+      ],
+      "games_hash": "ab",
+      "protocol": 1,
+      "busy": "",
+      "game": {
+        "installed": true,
+        "runnable": true
+      },
+      "builds_on_play": false
+    },
+    {
+      "name": "study",
+      "backend": "sunshine",
+      "address": "study.lan",
+      "port": 47989,
+      "gpu": "",
+      "capacity": 1,
+      "owner": "alice",
+      "shared": false,
+      "registered_at": 1765800000,
+      "last_seen": 1765800000,
+      "expires_at": 1765800180,
+      "platforms": [
+        "n64"
+      ],
+      "games_hash": "cd",
+      "protocol": 1,
+      "busy": "locked",
+      "game": {
+        "installed": true,
+        "runnable": true
+      },
+      "builds_on_play": false
+    },
+    {
+      "name": "old-box",
+      "backend": "sunshine",
+      "address": "old.lan",
+      "port": 47989,
+      "gpu": "",
+      "capacity": 1,
+      "owner": "alice",
+      "shared": false,
+      "registered_at": 1765800000,
+      "last_seen": 1765800000,
+      "expires_at": 1765800180,
+      "platforms": [],
+      "games_hash": "",
+      "protocol": 0,
+      "busy": "",
+      "game": {
+        "installed": false,
+        "runnable": false
+      },
+      "builds_on_play": false
+    },
+    {
+      "name": "attic",
+      "backend": "sunshine",
+      "address": "attic.lan",
+      "port": 47989,
+      "gpu": "",
+      "capacity": 1,
+      "owner": "alice",
+      "shared": false,
+      "registered_at": 1765800000,
+      "last_seen": 1765800000,
+      "expires_at": 1765800180,
+      "platforms": [
+        "n64",
+        "gamecube",
+        "switch"
+      ],
+      "games_hash": "12",
+      "protocol": 1,
+      "busy": "",
+      "game": {
+        "installed": false,
+        "runnable": true
+      },
+      "builds_on_play": true
+    },
+    {
+      "name": "gotg-cluster",
+      "backend": "wolf",
+      "address": "stream.example",
+      "port": 47989,
+      "gpu": "GTX 1080 Ti",
+      "capacity": 4,
+      "owner": "dscrawford",
+      "shared": true,
+      "registered_at": 1765800000,
+      "last_seen": 1765800000,
+      "expires_at": 1765800180,
+      "platforms": [
+        "n64",
+        "3ds"
+      ],
+      "games_hash": "ef",
+      "protocol": 1,
+      "busy": "streaming n64/usa.mario",
+      "game": {
+        "installed": true,
+        "runnable": true
+      },
+      "builds_on_play": false
+    }
   ]
 }
