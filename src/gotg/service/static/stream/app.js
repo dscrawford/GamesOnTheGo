@@ -5,7 +5,7 @@
 import {
   IDLE, arrival, controllerState, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
 } from "./pads.js";
-import { asGame, finished, requestText, wanted } from "./game.js";
+import { asGame, finished, requestText, waiting, wanted } from "./game.js";
 import { offering, problemText } from "./problem.js";
 
 const $ = (id) => document.getElementById(id);
@@ -35,6 +35,12 @@ let requestTimer = null;
 $("host").textContent = want ? `${want.game} from ${host}` : host;
 document.title = want ? `GOTG: ${want.game} from ${host}` : document.title;
 const say = (text) => { $("status").textContent = text; };
+// Over the video while the host builds or starts the game, rather than a black picture.
+const cover = (text) => {
+  $("cover").hidden = !text;
+  $("cover").textContent = text || "";
+};
+const told = () => requestText(host, request, want?.builds);
 
 function mode() {
   const scale = Math.min(window.devicePixelRatio || 1, 2);
@@ -102,7 +108,7 @@ async function start() {
   };
   pc.onconnectionstatechange = () => {
     const state = pc?.connectionState;
-    if (state === "connected") say("Playing");
+    if (state === "connected") say(waiting(request) ? told() : "Playing");
     if (state === "failed") {
       const ports = udp ? `UDP ${udp}` : "the bridge's UDP ports";
       stop(`The connection to ${host} failed: ${ports} has to be open on it, from this network.`);
@@ -157,6 +163,7 @@ async function ask() {
     return false;
   }
   request = await response.json();
+  cover(told());
   watch();
   return true;
 }
@@ -175,8 +182,14 @@ async function watch() {
     stop(requestText(host, request));
     return;
   }
-  // Once the picture arrives it is the game, whether or not the host has said "playing" yet.
-  if (pc.connectionState !== "connected") say(requestText(host, request));
+  // The picture is the game once the host says "playing"; until then it is the cover's.
+  if (waiting(request)) {
+    say(told());
+    cover(told());
+  } else {
+    cover("");
+    if (pc.connectionState === "connected") say("Playing");
+  }
   requestTimer = setTimeout(watch, REQUEST_MS);
 }
 
@@ -192,6 +205,7 @@ function letGo() {
     }).catch(() => {});
   }
   request = null;
+  cover("");
 }
 
 function stop(reason) {

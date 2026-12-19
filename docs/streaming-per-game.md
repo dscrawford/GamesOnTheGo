@@ -180,6 +180,13 @@ heartbeat loop, §3), the picker's chip shows the host's progress from the
 request's `state`, and the entry becomes plain **desktop: ready** when it is
 done. Until card 9, the entry is greyed: "not installed on desktop".
 
+A host whose first play builds the game by itself, with nobody there (the
+cluster pod: `gotg play` builds it, about 50 s), says so with `builds_on_play`
+(§3). For it, **installs first** is choosable now and says "builds it first,
+about a minute". Choosing it posts a plain stream request (`install` false: the
+host's claim takes it, and the cluster refuses inbox installs); the client
+covers the picture with the request's state until the host says `playing`.
+
 ### 3. What a host advertises: platforms, installed games, protocol
 
 The registry's wire format goes to **v2**. A v1 reader keeps working: v2 only
@@ -194,6 +201,7 @@ with no v2 fields is a v1 host: `protocol` 0, no `platforms`.
 | `games_hash` | a hash of the installed `platform/id` keys. |
 | `protocol` | the per-game request protocol it speaks, `1`. A client offers only hosts whose `protocol` it speaks. |
 | `busy` | `""`, or what it is doing: `"streaming n64/zelda"`, `"playing locally"`, `"locked"`. |
+| `builds_on_play` | `true` when a stream request for a game it lacks builds the game itself on first play (the cluster pod); default `false`. A host that says so should keep the request `claimed`, with a reason, until the game is on screen. |
 
 `PUT /stream/hosts/<name>/games {games: [...]}` sends the installed list, only
 when `games_hash` changed (an answer to a beat says `"games": "stale"`), so a

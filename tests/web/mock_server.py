@@ -91,9 +91,16 @@ def host(owner, name, backend, address, gpu="", capacity=1, port=47989, seen=10)
     }
 
 
-def v2(platforms=(), protocol=0, busy="", games=()):
+def v2(platforms=(), protocol=0, busy="", games=(), builds=False):
     """A host's registry v2 fields (docs/streaming-per-game.md §3), and its installed games."""
-    return {"platforms": list(platforms), "games_hash": "", "protocol": protocol, "busy": busy, "games": set(games)}
+    return {
+        "platforms": list(platforms),
+        "games_hash": "",
+        "protocol": protocol,
+        "busy": busy,
+        "builds_on_play": builds,
+        "games": set(games),
+    }
 
 
 # Every state the website's machine chooser shows, for admin and n64/usa.game_00.
@@ -105,6 +112,8 @@ V2 = {
     "den": v2(N64, 1, "locked", ("n64/usa.game_00",)),
     "laptop": v2(N64, 1, "streaming snes/jpn.mario", ("n64/usa.game_00",)),
     "node2": v2(N64, 1),
+    # The person's cluster pod: it has installed nothing, and its first play builds the game.
+    "cluster": v2(N64, 1, builds=True),
 }
 # What GET /stream/play/<host>/reach answers for each: htpc's bridge predates "GOTG game".
 REACH = {
@@ -117,6 +126,7 @@ REACH = {
         "error": "the bridge on attic (192.168.0.40:48100) did not answer",
     },
     "den": {"reachable": True, "udp": "48110-48119", "game": True, "error": ""},
+    "cluster": {"reachable": True, "udp": "51290-51299", "game": True, "error": ""},
     "laptop": {"reachable": True, "udp": "48110-48119", "game": True, "error": ""},
 }
 # GET /machines: htpc and laptop run an older GOTG.
@@ -168,6 +178,7 @@ class State:
             host("admin", "attic", "sunshine", "192.168.0.40"),
             host("admin", "den", "sunshine", "192.168.0.41"),
             host("admin", "laptop", "sunshine", "192.168.0.42"),
+            host("admin", "cluster", "wolf", "192.168.0.6", "GTX 1080 Ti", 2, 50989),
             host("bob", "bobs-laptop", "sunshine", "192.168.0.31"),
             host("stream", "node2", "wolf", "gotg-stream.dcraw.net", "RTX 3090", capacity=4),
         ]

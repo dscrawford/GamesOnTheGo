@@ -117,7 +117,7 @@ async function chooser(game, where) {
 function machineRow(row, key) {
   const chip = h("span", { class: `chip ${row.state}` }, row.label);
   const name = row.can
-    ? h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key) }, row.name)
+    ? h("a", { class: "button primary machine", href: api.streamGameUrl(row.name, key, row.builds) }, row.name)
     : h("button", { class: "machine", disabled: true, title: row.reason }, row.name);
   return h("li", { "data-host": row.name, "data-state": row.state, class: row.can ? "" : "off" },
     name, " ", chip,

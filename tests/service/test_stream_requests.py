@@ -173,6 +173,7 @@ def test_a_long_games_list_fits(svc, tok):
         ({"protocol": True}, "protocol"),
         ({"busy": "x" * 65}, "busy"),
         ({"busy": "a\nb"}, "busy"),
+        ({"builds_on_play": 1}, "builds_on_play"),
     ],
 )
 def test_a_bad_v2_field_is_a_400_naming_it(svc, tok, change, says):
@@ -192,7 +193,22 @@ def test_a_v1_registry_gains_the_v2_columns(tmp_path):
     old.commit()
     old.close()
     (host,) = HostStore(db=db).visible("alice", v2=True)
-    assert (host["platforms"], host["protocol"]) == ([], 0)
+    assert (host["platforms"], host["protocol"], host["builds_on_play"]) == ([], 0, False)
+
+
+def test_a_host_whose_first_play_builds_streams_a_game_it_lacks(svc, tok):
+    # The cluster pod: nothing installed, `builds_on_play`; the chooser posts a stream, not an install.
+    assert beat(svc, tok["alice-pc"], {**DESK2, "builds_on_play": True})[0] == 200
+    _, listed = call(svc, "GET", f"/stream/hosts?game={ZELDA}", tok["alice-deck"])
+    (desk,) = listed["hosts"]
+    assert desk["builds_on_play"] is True and desk["game"] == {"installed": False, "runnable": True}
+    status, made = ask(svc, tok["alice-deck"])
+    assert status == 200 and made["install"] is False
+    status, claimed = call(svc, "POST", "/stream/requests/claim", tok["alice-pc"], {"host": "desk"})
+    assert status == 200 and claimed["id"] == made["id"]
+    beat(svc, tok["alice-pc"], DESK2)
+    _, listed = call(svc, "GET", "/stream/hosts?version=2", tok["alice-pc"])
+    assert listed["hosts"][0]["builds_on_play"] is False
 
 
 # Requests

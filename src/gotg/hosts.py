@@ -43,7 +43,9 @@ GATE_PORT = 48100
 
 # v2's fields, all optional in a beat: a v1 host reads back as one that streams
 # no games (protocol 0, no platforms).
-V2_FIELDS = ("platforms", "games_hash", "protocol", "busy")
+# `builds_on_play`: a game it lacks is built by its first play, with nobody there
+# (the cluster pod), so a client may ask to stream it rather than to install it.
+V2_FIELDS = ("platforms", "games_hash", "protocol", "busy", "builds_on_play")
 MAX_PLATFORMS = 64
 MAX_PROTOCOL = 999
 MAX_BUSY = 64
@@ -81,6 +83,7 @@ _LATER_COLUMNS = {
     "games_hash": "TEXT NOT NULL DEFAULT ''",
     "protocol": "INTEGER NOT NULL DEFAULT 0",
     "busy": "TEXT NOT NULL DEFAULT ''",
+    "builds_on_play": "INTEGER NOT NULL DEFAULT 0",
     # The hash of what the last PUT sent, computed here, so a beat can be told "stale".
     "games_held": "TEXT NOT NULL DEFAULT ''",
 }
@@ -167,11 +170,15 @@ def _parse_v2(asked: dict) -> dict:
         raise ValueError("games_hash is a sha256 in lowercase hex, or empty")
     if not isinstance(busy, str) or len(busy) > MAX_BUSY or not busy.isprintable():
         raise ValueError(f"busy is printable text up to {MAX_BUSY} characters, empty when idle")
+    builds = asked.get("builds_on_play", False)
+    if not isinstance(builds, bool):
+        raise ValueError("builds_on_play is true or false")
     return {
         "platforms": list(dict.fromkeys(platforms)),
         "games_hash": digest,
         "protocol": _int(asked.get("protocol", 0), "protocol", 0, MAX_PROTOCOL),
         "busy": busy,
+        "builds_on_play": builds,
     }
 
 
@@ -188,6 +195,7 @@ def _record(row: sqlite3.Row, v2: bool = False) -> dict:
         out["games_hash"] = row["games_hash"]
         out["protocol"] = row["protocol"]
         out["busy"] = row["busy"]
+        out["builds_on_play"] = bool(row["builds_on_play"])
     return out
 
 

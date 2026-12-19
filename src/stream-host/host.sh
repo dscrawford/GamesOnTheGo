@@ -527,7 +527,8 @@ ready() { curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$(stream_port)/s
 
 # Registered as the user, not the shared `stream` principal: this pod is one
 # person's, and the registry shows a user's hosts to that user alone.
-# A v2 beat (§3): `protocol` and `platforms` let a client ask for one game here.
+# A v2 beat (§3): `protocol` and `platforms` let a client ask for one game here;
+# `builds_on_play`, since `gotg play` here builds a game it lacks, unattended.
 beat() {
   local name="${GOTG_STREAM_HOST_NAME:-cluster}" body busy games hash answer inbox_pid=""
   [[ -n "${GOTG_STREAM_ADDRESS:-}" ]] || die "no GOTG_STREAM_ADDRESS: the node's address for Moonlight"
@@ -548,7 +549,8 @@ beat() {
       --argjson port "$WOLF_HTTP_PORT" --arg gpu "${GOTG_STREAM_GPU:-}" \
       --argjson capacity "${GOTG_STREAM_CAPACITY:-2}" --argjson gate "$GOTG_BRIDGE_GATE_PORT" \
       --argjson platforms "$platforms" --arg busy "$busy" --arg games_hash "$hash" \
-      '{$name, $backend, $address, $port, $gpu, $capacity, $gate, protocol: 1, $platforms, $busy, $games_hash}')"
+      '{$name, $backend, $address, $port, $gpu, $capacity, $gate, protocol: 1, $platforms, $busy, $games_hash,
+        builds_on_play: true}')"
     # Polled until Wolf answers, so a rolled pod is listed within seconds.
     if ! ready; then
       [[ -n "$waiting" ]] || log "Wolf is not answering on $(stream_port); not registering"

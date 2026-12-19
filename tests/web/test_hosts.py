@@ -44,6 +44,7 @@ def test_the_mock_shows_your_hosts_then_the_shared_ones_and_nobody_elses(mocked)
     assert listed["version"] == 1 and listed["heartbeat"] == 60
     assert [(x["owner"], x["name"]) for x in listed["hosts"]] == [
         ("admin", "attic"),
+        ("admin", "cluster"),
         ("admin", "den"),
         ("admin", "desk"),
         ("admin", "htpc"),
