@@ -196,6 +196,12 @@ button, input { font: inherit; padding: .4rem .7rem; }
 #game { width: 100%; max-width: 960px; aspect-ratio: 4 / 3; margin: 0 auto; }
 /* EmulatorJS sets the on-screen buttons' display inline; a pad in hand outranks it. */
 body.pad-in-hand .ejs_virtualGamepad_parent { display: none !important; }
+/* EmulatorJS's menu button is 24 px at half opacity in a corner a notch can cover. */
+#game .ejs_virtualGamepad_open {
+  width: 24px; height: 24px; padding: 10px; box-sizing: content-box; border-radius: 50%;
+  background: rgba(0, 0, 0, .45); opacity: .85;
+  top: max(6px, env(safe-area-inset-top)); right: max(6px, env(safe-area-inset-right));
+}
 /* A phone turned sideways: the game is the whole screen, even where the
    browser has no element fullscreen (iPhone Safari). */
 @media (orientation: landscape) and (pointer: coarse) {

@@ -343,3 +343,53 @@ def test_the_stick_presses_the_dpad_with_a_little_hysteresis(tmp_path):
         "unknown layout untouched": [],
         "null kept": None,
     }
+
+
+def test_a_swipe_up_from_the_bottom_edge_brings_the_menu_bar_back():
+    script = (Path(play_page.__file__).parent / "static/play/app.js").read_text()
+    assert "followMenuSwipes();" in script
+    # EmulatorJS 4.2.3's own menu API; the bar's hidden class is how it is read.
+    assert "emu.menu.open()" in script and "emu.menu.close()" in script
+    assert '"ejs_menu_bar_hidden"' in script
+    # Swipes that start on the on-screen buttons stay theirs.
+    assert ".ejs_virtualGamepad_parent" in script
+
+
+def test_the_menu_button_is_a_full_tap_target_clear_of_the_notch():
+    style = play_page.STYLE
+    assert "#game .ejs_virtualGamepad_open {" in style
+    assert "env(safe-area-inset-top)" in style and "env(safe-area-inset-right)" in style
+    assert "padding: 10px; box-sizing: content-box" in style
+
+
+SWIPE_DRIVER = """
+const src = require("fs").readFileSync(process.argv[2], "utf8");
+const verdict = new Function(src.match(/const EDGE_PX[\\s\\S]*?\\n  }\\n/)[0] + "return swipeVerdict;")();
+const swipe = (x0, y0, x1, y1, open) => verdict({ x: x0, y: y0 }, { x: x1, y: y1 }, 400, open);
+console.log(JSON.stringify({
+  "up from the edge": swipe(100, 390, 105, 300, false),
+  "up from mid-screen": swipe(100, 300, 100, 200, false),
+  "up with the bar open": swipe(100, 390, 100, 300, true),
+  "too short": swipe(100, 390, 100, 370, false),
+  "sideways": swipe(100, 390, 220, 340, false),
+  "down with the bar open": swipe(100, 200, 100, 300, true),
+  "down with the bar hidden": swipe(100, 200, 100, 300, false),
+}));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node (the python-tests check has it)")
+def test_only_a_swipe_up_from_the_bottom_edge_opens_and_a_swipe_down_closes(tmp_path):
+    driver = tmp_path / "driver.js"
+    driver.write_text(SWIPE_DRIVER)
+    script = Path(play_page.__file__).parent / "static/play/app.js"
+    run = subprocess.run(["node", str(driver), str(script)], capture_output=True, text=True, check=True)
+    assert json.loads(run.stdout) == {
+        "up from the edge": "open",
+        "up from mid-screen": None,
+        "up with the bar open": None,
+        "too short": None,
+        "sideways": None,
+        "down with the bar open": "close",
+        "down with the bar hidden": None,
+    }

@@ -297,6 +297,57 @@
     fit();
   }
 
+  // --- The menu bar on a touch screen -----------------------------------------------
+  // EmulatorJS hides its bar after 3 s. The edge strip sits below the on-screen
+  // buttons, which EmulatorJS places 50 px up.
+  const EDGE_PX = 48;
+  const SWIPE_PX = 40;
+  // A swipe down on the bar itself closes it, so the bar is not excluded.
+  const NOT_THE_GAME = ".ejs_virtualGamepad_parent, .ejs_virtualGamepad_open, .ejs_popup_container";
+
+  function swipeVerdict(start, end, bottom, menuOpen) {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    if (Math.abs(dy) < SWIPE_PX || Math.abs(dx) > Math.abs(dy)) return null;
+    if (dy < 0 && !menuOpen && start.y >= bottom - EDGE_PX) return "open";
+    if (dy > 0 && menuOpen) return "close";
+    return null;
+  }
+
+  function followMenuSwipes() {
+    let start = null;
+    const menuOpen = () => {
+      const bar = document.querySelector("#game .ejs_menu_bar");
+      return !!bar && !bar.classList.contains("ejs_menu_bar_hidden");
+    };
+    $("game").addEventListener("touchstart", (e) => {
+      const touch = e.touches[0];
+      start = e.touches.length === 1 && !e.target.closest(NOT_THE_GAME) ? { x: touch.clientX, y: touch.clientY } : null;
+    }, { capture: true, passive: true });
+    $("game").addEventListener("touchend", (e) => {
+      const emu = window.EJS_emulator;
+      if (!start || !emu || !emu.started || !emu.menu) return;
+      const touch = e.changedTouches[0];
+      const verdict = swipeVerdict(start, { x: touch.clientX, y: touch.clientY },
+        $("game").getBoundingClientRect().bottom, menuOpen());
+      start = null;
+      if (verdict === "open") emu.menu.open();
+      else if (verdict === "close") emu.menu.close();
+    }, { capture: true, passive: true });
+
+    // EmulatorJS toggles on all five of a tap's events and then ignores the button
+    // for 2 s, so a second tap did nothing; one toggle per tap, handled here.
+    const onMenuButton = (e) => {
+      if (!e.target.closest || !e.target.closest(".ejs_virtualGamepad_open")) return;
+      e.stopPropagation();
+      if (e.type === "touchend") e.preventDefault(); // no click after it
+      if ((e.type === "touchend" || e.type === "click") && window.EJS_emulator) window.EJS_emulator.menu.toggle();
+    };
+    for (const type of ["touchstart", "touchend", "mousedown", "mouseup", "click"]) {
+      document.addEventListener(type, onMenuButton, { capture: true, passive: false });
+    }
+  }
+
   // Tab hidden (switching away, phone locking): the core is still alive, so ask
   // it to write the battery file now; its saveSaveFiles event queues the bytes.
   function pushOnExit() {
@@ -358,5 +409,6 @@
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") pushOnExit(); });
   window.addEventListener("pagehide", pushOnExit);
   followPads();
+  followMenuSwipes();
   run();
 })();
