@@ -9,9 +9,10 @@ export const PROTOCOL = 1;
  *  hosts:    GET /stream/hosts?game=<platform>/<id> (v2; a v1 answer reads as protocol 0)
  *  reaches:  Map name -> GET /stream/play/<name>/reach, or an Error when it could not be asked
  *  machines: GET /machines' list, or [] when the service keeps none
- * Ready machines first, then those that build it first. Each row is {name, state, label, reason, can, picker,
- * builds}: `can` is whether choosing it streams the game, `picker` whether that machine streams its GOTG
- * picker instead, `builds` whether its first play builds the game.
+ * Ready machines first, then those that install it first. Each row is {name, state, label, reason, can, picker,
+ * builds, install}: `can` is whether choosing it streams the game, `picker` whether that machine streams its GOTG
+ * picker instead, `builds` whether its first play builds the game, `install` whether choosing it asks that machine
+ * to install the game before it can stream.
  */
 export function choices(hosts, reaches, machines, game, now = Date.now() / 1000) {
   const platform = game.split("/")[0];
@@ -19,15 +20,15 @@ export function choices(hosts, reaches, machines, game, now = Date.now() / 1000)
     const machine = machines.find((m) => m.name === x.name && m.owner === x.owner);
     return { name: x.name, ...verdict(x, reaches.get(x.name), machine, platform) };
   });
-  // Ready, then builds first, then the rest; otherwise the registry's order (by name).
-  const rank = (r) => (r.can ? (r.builds ? 1 : 0) : 2);
+  // Ready, then installs first, then the rest; otherwise the registry's order (by name).
+  const rank = (r) => (r.can ? (r.builds || r.install ? 1 : 0) : 2);
   return [0, 1, 2].flatMap((n) => rows.filter((r) => rank(r) === n));
 }
 
 function verdict(host, reach, machine, platform) {
   const older = machine ? machine.current === false : false;
-  const row = (state, label, reason, can = false, picker = false, builds = false) =>
-    ({ state, label, reason, can, picker, builds });
+  const row = (state, label, reason, can = false, picker = false, builds = false, install = false) =>
+    ({ state, label, reason, can, picker, builds, install });
   if (reach === undefined) return row("asking", "asking…", "");
   if (reach instanceof Error || !reach.reachable) {
     const why = reach instanceof Error ? reach.message : reach.error;
@@ -46,10 +47,10 @@ function verdict(host, reach, machine, platform) {
   const has = host.game || {};
   if (!has.runnable) return row("cannot", "cannot run it", `${host.name} does not run ${platform}`);
   if (!has.installed) {
-    // A host whose first play builds it (the cluster) streams it as it is; one that has to be
-    // asked to install waits for install-then-stream (card 9).
+    // The cluster builds it on first play; a personal host is asked to install it.
     if (host.builds_on_play) return row("install", "installs first", "builds it first, about a minute", true, false, true);
-    return row("install", "installs first", `not installed on ${host.name} yet`);
+    return row("install", "installs first", `not installed on ${host.name} yet: choose it to install, then stream`,
+      true, false, false, true);
   }
   if (older) return row("ready", "ready · older GOTG", `${host.name} runs an older GOTG; it can still stream this`, true);
   return row("ready", "ready", "", true);

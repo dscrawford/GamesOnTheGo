@@ -147,6 +147,17 @@ REACH = {
     "cluster": {"reachable": True, "udp": "51290-51299", "game": True, "error": ""},
     "laptop": {"reachable": True, "udp": "48110-48119", "game": True, "error": ""},
 }
+# An install request's word on each read, as a host running `gotg install` posts it (#118).
+INSTALL_STEPS = [
+    ("pending", ""),
+    ("claimed", "{host} is starting the install"),
+    ("claimed", "downloading 45% · 1.2 GB of 2.6 GB"),
+    ("claimed", "building the emulator · 3 of 12"),
+    ("ended", "installed on {host}"),
+]
+# A game whose install the host refuses, with the installer's last line.
+REFUSED = "n64/usa.game_03"
+REFUSAL = "error: no space left on device"
 # GET /machines: htpc and laptop run an older GOTG.
 MACHINES = [
     {"name": n, "owner": "admin", "rev": "a" * 40, "current": n not in ("htpc", "laptop"), "busy": "", "managed": False}
@@ -201,6 +212,8 @@ class State:
             host("stream", "node2", "wolf", "gotg-stream.dcraw.net", "RTX 3090", capacity=4),
         ]
         self.requests = {}
+        self.steps = {}
+        self.installed = {name: set(extra["games"]) for name, extra in V2.items()}
         self.invites = [{"name": "friend", "user": "guest", "created_at": 1700000000, "expires_at": 1900000000}]
 
 
@@ -299,7 +312,8 @@ class Handler(BaseHTTPRequestHandler):
             record = {**x, **{k: v for k, v in extra.items() if k != "games"}}
             if game is not None:
                 runnable = extra["protocol"] >= 1 and game.partition("/")[0] in extra["platforms"]
-                record["game"] = {"installed": game in extra["games"], "runnable": runnable}
+                installed = game in self.state.installed.get(x["name"], ())
+                record["game"] = {"installed": installed, "runnable": runnable}
             out.append(record)
         return self._json(200, {"version": 2, "heartbeat": 60, "hosts": out})
 
@@ -314,7 +328,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": f"no live host of yours named {asked.get('host')!r}"})
             if extra["protocol"] < 1:
                 return self._json(409, {"error": f"{target['name']} takes no per-game requests"})
-            if extra["busy"]:
+            install = asked.get("install", False) is True
+            if extra["busy"] and not install:
                 return self._json(409, {"error": f"{target['name']} is busy: {extra['busy']}"})
             now = int(time.time())
             record = {
@@ -325,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
                 "variant": asked.get("variant", ""),
                 "version": asked.get("version", ""),
                 "client": asked.get("client", ""),
-                "install": False,
+                "install": install,
                 "state": "pending",
                 "reason": "",
                 "created_at": now,
@@ -337,10 +352,25 @@ class Handler(BaseHTTPRequestHandler):
         record = self.state.requests.get(rest)
         if record is None or record["user"] != who:
             return self._json(404, {"error": "no such request"})
+        if record["install"] and self.command == "GET":
+            self._install_step(record)
         if self.command == "POST":
             asked = json.loads(body or b"null")
             record.update(state=asked["state"], reason=asked.get("reason", ""), updated_at=int(time.time()))
         return self._json(200, record)
+
+    def _install_step(self, record):
+        """The host's next word on an install: each read moves it one step, as if the host had posted it."""
+        if record["state"] in ("ended", "refused"):
+            return
+        step = self.state.steps.get(record["id"], 0) + 1
+        self.state.steps[record["id"]] = step
+        state, reason = INSTALL_STEPS[min(step, len(INSTALL_STEPS) - 1)]
+        if record["game"] == REFUSED and state == "ended":
+            state, reason = "refused", REFUSAL
+        if state == "ended":
+            self.state.installed.setdefault(record["host"], set()).add(record["game"])
+        record.update(state=state, reason=reason.format(host=record["host"]), updated_at=int(time.time()))
 
     def _play(self, who, name, what, body):
         if self._own(who, name) is None:

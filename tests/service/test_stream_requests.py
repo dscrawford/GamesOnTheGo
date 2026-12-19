@@ -350,6 +350,46 @@ def test_an_install_comes_through_the_inbox_and_not_a_claim(svc, tok):
     assert call(svc, "GET", path, tok["alice-deck"])[1]["reason"] == "installing 40%"
 
 
+def by_cookie(svc, method, path, token, body=None, origin=None):
+    """A call from the website: the session cookie is the credential, no bearer."""
+    headers = {"Cookie": f"gotg_session={token}", "Content-Type": "application/json"}
+    if origin:
+        headers["Origin"] = origin
+    raw = None if body is None else json.dumps(body).encode()
+    status, _, out = send(f"{svc.url}{path}", method=method, token=None, body=raw, headers=headers)
+    return status, json.loads(out) if out else None
+
+
+def test_the_website_asks_its_own_host_to_install_and_reads_how_it_goes(svc, tok):
+    beat(svc, tok["alice-pc"])
+    asked = {"host": "desk", "game": ZELDA, "client": "browser", "install": True}
+    status, made = by_cookie(svc, "POST", "/stream/requests", tok["alice-deck"], asked, origin=svc.url)
+    assert status == 200 and (made["user"], made["install"], made["client"]) == ("alice", True, "browser")
+    (got,) = call(svc, "GET", "/stream/hosts/desk/inbox?wait=0", tok["alice-pc"])[1]["install"]
+    assert got["id"] == made["id"]
+    path = f"/stream/requests/{made['id']}"
+    call(svc, "POST", path, tok["alice-pc"], {"state": "claimed", "reason": "downloading 45% · 1.2 GB of 2.6 GB"})
+    status, seen = by_cookie(svc, "GET", path, tok["alice-deck"])
+    assert (status, seen["state"], seen["reason"]) == (200, "claimed", "downloading 45% · 1.2 GB of 2.6 GB")
+    call(svc, "POST", path, tok["alice-pc"], {"state": "ended", "reason": "installed on desk"})
+    assert by_cookie(svc, "GET", path, tok["alice-deck"])[1]["state"] == "ended"
+
+
+def test_a_website_install_reaches_only_the_sessions_own_hosts_and_requests(svc, tok):
+    beat(svc, tok["alice-pc"])
+    asked = {"host": "desk", "game": ZELDA, "client": "browser", "install": True}
+    # Bob's session cannot ask alice's desk, nor read alice's request.
+    status, said = by_cookie(svc, "POST", "/stream/requests", tok["bob-pc"], asked)
+    assert status == 404 and "no live host of yours" in said["error"]
+    made = by_cookie(svc, "POST", "/stream/requests", tok["alice-deck"], asked)[1]
+    assert by_cookie(svc, "GET", f"/stream/requests/{made['id']}", tok["bob-pc"])[0] == 404
+    # A session without the stream grant asks nothing; a page on another origin is refused.
+    assert by_cookie(svc, "POST", "/stream/requests", tok["carol-pc"], asked)[0] == 403
+    status, _ = by_cookie(svc, "POST", "/stream/requests", tok["alice-deck"], asked, origin="https://evil.test")
+    assert status == 403
+    assert len(call(svc, "GET", "/stream/hosts/desk/inbox?wait=0", tok["alice-pc"])[1]["install"]) == 1
+
+
 def test_the_inbox_waits_and_wakes_when_something_arrives(svc, tok):
     beat(svc, tok["alice-pc"])
     answer = {}

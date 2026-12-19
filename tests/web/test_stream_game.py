@@ -75,11 +75,12 @@ def test_every_machine_is_listed_with_what_it_can_do_and_why_not(mocked):
 
 
 @node
-def test_a_game_the_machine_lacks_says_installs_first_and_is_not_offered(mocked):
+def test_a_game_the_machine_lacks_says_installs_first_and_is_offered_as_an_install(mocked):
     hosts = as_admin(mocked, "/stream/hosts?game=n64/usa.game_02")[1]["hosts"]
     desk = next(r for r in chooser(hosts, REACH, MACHINES, "n64/usa.game_02") if r["name"] == "desk")
-    assert (desk["state"], desk["label"], desk["can"]) == ("install", "installs first", False)
-    assert desk["reason"] == "not installed on desk yet"
+    assert (desk["state"], desk["label"], desk["can"]) == ("install", "installs first", True)
+    assert (desk["install"], desk["builds"]) == (True, False)
+    assert desk["reason"] == "not installed on desk yet: choose it to install, then stream"
 
 
 @node
@@ -90,15 +91,15 @@ def test_a_machine_whose_first_play_builds_the_game_is_offered_and_says_so(mocke
     assert cluster["game"] == {"installed": False, "runnable": True} and cluster["builds_on_play"] is True
     row = next(r for r in chooser(hosts, REACH, MACHINES) if r["name"] == "cluster")
     assert (row["state"], row["label"], row["can"], row["builds"]) == ("install", "installs first", True, True)
-    assert row["reason"] == "builds it first, about a minute"
+    assert row["reason"] == "builds it first, about a minute" and row["install"] is False
 
 
 @node
-def test_a_host_that_never_says_builds_on_play_lacks_the_game_as_before():
+def test_a_host_that_never_says_builds_on_play_is_asked_to_install_not_to_build():
     host = {"name": "desk", "owner": "admin", "shared": False, "expires_at": 4e9, "protocol": 1, "busy": ""}
     host["game"] = {"installed": False, "runnable": True}
     [row] = chooser([host], {"desk": {"reachable": True, "game": True}}, [])
-    assert (row["state"], row["can"], row["reason"]) == ("install", False, "not installed on desk yet")
+    assert (row["state"], row["can"], row["install"], row["builds"]) == ("install", True, True, False)
 
 
 @node

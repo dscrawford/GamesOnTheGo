@@ -169,6 +169,54 @@ with sync_playwright() as p:
     expect(page.locator("#chooser li[data-host=htpc] a")).to_have_attribute("href", "/stream/play/htpc")
     page.screenshot(path=out / "7-stream-chooser.png")
 
+    # A machine without the game: choosing it asks it to install (#118), then the row turns ready.
+    page.goto(f"{base}/ui/#/game/n64/usa.game_04")
+    page.locator("#stream").click()
+    desk = page.locator("#chooser li[data-host=desk]")
+    expect(desk).to_have_attribute("data-state", "install")
+    expect(desk.locator("button.machine")).to_be_enabled()
+    expect(page.locator("#chooser li[data-host=cluster]")).to_have_attribute("data-state", "install")
+    page.screenshot(path=out / "12-chooser-installs-first.png")
+    desk.locator("button.machine").click()
+    said = "desk: installing USA Game 04 · downloading 45%"
+    expect(desk.locator(".install-progress")).to_contain_text(said, timeout=15000)
+    expect(desk.locator(".install-progress")).to_have_attribute("data-state", "installing")
+    page.screenshot(path=out / "13-chooser-installing.png")
+    expect(desk).to_have_attribute("data-state", "ready", timeout=15000)
+    expect(desk.locator("a.machine")).to_have_attribute("href", "/stream/play/desk?game=n64%2Fusa.game_04")
+    expect(desk.locator(".install-progress")).to_have_text("USA Game 04 is ready on desk")
+    page.screenshot(path=out / "14-chooser-ready.png")
+
+    # Install on <host> from the game's menu, for later play at the desk.
+    page.goto(f"{base}/ui/#/game/n64/usa.game_02")
+    rows = page.locator(".installs > div")
+    expect(rows).to_have_count(4)
+    expect(page.locator(".installs [data-host=desk] button")).to_have_text("⬇ Install on desk")
+    expect(page.locator(".installs [data-host=cluster]")).to_have_count(0)
+    page.screenshot(path=out / "15-detail-install-on.png")
+    page.locator(".installs [data-host=desk] button").click()
+    expect(page.locator(".installs [data-host=desk] .install-progress")).to_contain_text("desk: asking to install")
+    expect(page.locator(".installs [data-host=desk] button")).to_be_disabled()
+    installing = page.locator(".installs [data-host=desk] .install-progress")
+    expect(installing).to_contain_text("building the emulator", timeout=15000)
+    page.screenshot(path=out / "16-detail-installing.png")
+    expect(page.locator(".installs [data-host=desk] .install-progress")).to_have_text(
+        "USA Game 02 is ready on desk", timeout=15000
+    )
+    expect(page.locator(".installs [data-host=desk] button")).to_have_count(0)
+    page.locator("#stream").click()
+    expect(page.locator("#chooser li[data-host=desk]")).to_have_attribute("data-state", "ready")
+    page.screenshot(path=out / "17-detail-ready-then-stream.png")
+
+    # The host refuses: the installer's last line is the reason, and Install on stays to try again.
+    page.goto(f"{base}/ui/#/game/n64/usa.game_03")
+    page.locator(".installs [data-host=desk] button").click()
+    expect(page.locator(".installs [data-host=desk] .install-progress")).to_have_text(
+        "desk did not install USA Game 03: error: no space left on device", timeout=15000
+    )
+    expect(page.locator(".installs [data-host=desk] button")).to_be_enabled()
+    page.screenshot(path=out / "18-detail-refused.png")
+
     # A pad all the way from the library to a stream: game -> Stream -> machine -> Play.
     pad = browser.new_page(viewport={"width": 1100, "height": 800})
     pad.add_init_script(FAKE_PAD)

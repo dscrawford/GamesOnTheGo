@@ -95,6 +95,16 @@ code { background:var(--panel); padding:.1rem .35rem; border-radius:4px; word-br
 .machines .reason { font-size:.85rem; margin-top:.2rem; }
 .chip.ready { color:var(--bg); background:var(--ok); }
 .chip.busy, .chip.locked, .chip.unreachable, .chip.cannot { color:var(--bg); background:var(--bad); }
+/* An install asked of one of the person's machines: the chip carries the whole sentence. */
+.install-progress { margin-top:.35rem; }
+.install-progress .chip { display:inline-block; white-space:normal; line-height:1.35; }
+.chip.asking, .chip.installing { color:var(--bg); background:var(--attention); }
+.chip.failed { color:var(--bg); background:var(--bad); }
+.installs > div { padding:0 0 .2rem; }
+.installs .install-progress { padding:0 1rem .4rem; }
+.menu .installs button { display:block; width:100%; text-align:left; background:none; color:var(--dim); border:0; border-radius:6px; padding:.55rem 1rem; font-size:1.05rem; font-weight:600; }
+.menu .installs button:hover:not(:disabled), .menu .installs button:focus { background:var(--selected); color:var(--fg); outline:none; }
+.menu .installs button:disabled { color:var(--greyed); cursor:default; }
 
 /* A pad's focus is the picker's selection ring. */
 .pad :focus { outline:3px solid var(--fg); outline-offset:2px; }
