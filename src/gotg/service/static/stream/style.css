@@ -19,3 +19,4 @@ button#stop { background: #8a2b2b; }
 button#full { background: #333; }
 #stage:fullscreen #bar { opacity: 0; transition: opacity .3s; }
 #stage:fullscreen #bar:hover { opacity: 1; }
+.pad button:focus { outline: 3px solid #5aa9ff; outline-offset: 2px; }

@@ -116,6 +116,16 @@ export function maskOf(seats) {
   return mask;
 }
 
+// A pad that was pressing something when the stream started (Play, pressed
+// with it) reads as idle to the host until it has let go of every button.
+export function heldBack(latched, padIndex, state) {
+  if (!latched.has(padIndex)) return { latched, state };
+  if (state.buttons || state.lt || state.rt) return { latched, state: IDLE };
+  const next = new Set(latched);
+  next.delete(padIndex);
+  return { latched: next, state };
+}
+
 // The session-level a= lines this page asks for (the bridge fills in the host and app).
 export function withOfferAttrs(sdp, { width, height, fps, bitrate }) {
   const nl = sdp.includes("\r\n") ? "\r\n" : "\n";
