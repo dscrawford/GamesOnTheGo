@@ -17,7 +17,7 @@ def test_posted_then_claimed_with_progress_then_ready():
     assert one.words(0) == "desktop: asking to install Zelda"
     two = one.heard({"state": "claimed", "reason": "downloading 45% · 1.2 GB of 2.6 GB"}, 5)
     assert two.words(5) == "desktop: installing Zelda · downloading 45% · 1.2 GB of 2.6 GB"
-    assert two.progress == "downloading 45% · 1.2 GB of 2.6 GB"
+    assert two.progress == "downloading 45%"
     three = two.heard({"state": "ended", "reason": "installed on desktop"}, 9)
     assert (three.running, three.words(9)) == (False, "Zelda is ready on desktop")
 

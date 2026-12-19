@@ -55,8 +55,8 @@ class HostInstall:
 
     @property
     def progress(self) -> str:
-        """How far it has got, for the chooser's row."""
-        return self.reason if self.state == "claimed" else ""
+        """How far it has got, short enough for the chooser's row: `downloading 45%`."""
+        return self.reason.split(" · ")[0] if self.state == "claimed" else ""
 
     def words(self, now: float) -> str:
         """The chip's sentence."""
