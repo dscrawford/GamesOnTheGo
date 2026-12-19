@@ -336,9 +336,8 @@ $("sound").addEventListener("click", () => {
   $("sound").hidden = true;
 });
 window.addEventListener("pagehide", () => stop());
-// Before a stream the pad drives this bar; once one starts the pad is the host's.
-// B goes back to the game's page on the site, where the stream was chosen.
-// The site's /ui/ is served from its own image, so a page that cannot load it still plays.
+// The pad drives this bar until a stream starts. /ui/ ships in another image,
+// so the page still plays when it cannot load the module.
 import("../../../ui/js/gamepad.js").then(({ padNav }) => padNav({
   root: $("bar"),
   active: () => !pc,
