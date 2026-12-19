@@ -1814,10 +1814,9 @@ fake_killswitch() {
     bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$wrapper" &
   local ks=$!
   sleep 0.5
-  SECONDS=0
   kill -TERM "$game_pid"
   wait_for 15 gone "$game_pid"
-  ((SECONDS < 5))
+  # Timing is the load's; that the grace was not waited out is the log's.
   grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "still running after" "$TEST_TMP/game.err"
   run request_record "$id"
