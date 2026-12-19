@@ -90,7 +90,7 @@ def test_a_machine_whose_first_play_builds_the_game_is_offered_and_says_so(mocke
     assert cluster["game"] == {"installed": False, "runnable": True} and cluster["builds_on_play"] is True
     row = next(r for r in chooser(hosts, REACH, MACHINES) if r["name"] == "cluster")
     assert (row["state"], row["label"], row["can"], row["builds"]) == ("install", "installs first", True, True)
-    assert row["reason"] == "builds it first, about a minute"
+    assert row["reason"] == "builds it first, a few minutes"
 
 
 @node
@@ -204,7 +204,7 @@ def test_the_requests_state_is_said(record, said):
 @node
 def test_a_first_play_says_it_builds_until_the_host_says_more():
     said = js(STATIC / "stream" / "game.js", "m.requestText('cluster', {state: 'claimed'}, true)")
-    assert said == "cluster is building the game first; about a minute"
+    assert said == "cluster is building the game first; a few minutes the first time"
     said = js(
         STATIC / "stream" / "game.js", "m.requestText('cluster', {state: 'claimed', reason: 'building 40%'}, true)"
     )
