@@ -75,6 +75,9 @@ envs
     sunshine = pkgs.sunshine.override { cudaSupport = true; };
   };
 
+  # Moonlight for a device that streams a game from a host (docs/streaming-per-game.md §4).
+  stream-client = pkgs.callPackage ./stream-client.nix { };
+
   # A cluster host's pod, around the runner nix/wolf.nix pins: docs/stream-host.md.
   stream-host = pkgs.callPackage ../src/stream-host {
     inherit gotg gotgRev stream-session gotg-stream-bridge;

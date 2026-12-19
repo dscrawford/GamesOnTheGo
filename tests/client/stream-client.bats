@@ -1,0 +1,301 @@
+#!/usr/bin/env bats
+# `gotg stream play`: one game streamed from a host, through a stand-in Moonlight
+# that plays the host's part on the real service.
+
+bats_require_minimum_version 1.5.0
+
+load helper
+
+GAME=n64/usa.zelda
+
+setup() {
+  setup_env
+  start_saves_service
+  local code
+  code="$(GOTG_ADMIN_TOKEN=admin-token "$GOTG_BIN" admin invite dan-deck 2>/dev/null | grep -o 'gotgi_[A-Za-z0-9_-]*' | head -1)"
+  export DAN_TOKEN
+  DAN_TOKEN="$(curl -fsS -X POST "$GOTG_SERVICE_URL/claim" -d "{\"code\": \"$code\"}" | jq -r .token)"
+  write_api_config "$DAN_TOKEN"
+  GOTG_ADMIN_TOKEN=admin-token "$GOTG_BIN" admin stream grant dan >/dev/null 2>&1
+
+  # The game in the catalog, and its environment built here.
+  export GOTG_ENV_DIR="$TEST_TMP/env" GOTG_DATA="$TEST_TMP/data"
+  mkdir -p "$GOTG_ENV_DIR" "$GOTG_DATA"
+  : >"$GOTG_ENV_DIR/n64.nix"
+  echo '{}' >"$GOTG_DATA/overrides.json"
+  add_game n64 usa.zelda.z64 "rom" "Zelda"
+  fake_env env-n64 '["saves/**"]'
+
+  export GOTG_STREAM_SAVES_BIN="$TEST_TMP/saves" GOTG_MOONLIGHT="$TEST_TMP/moonlight"
+  export GOTG_STREAM_RESOLUTION=1280x800 GOTG_STREAM_PAIR_WAIT=10 GOTG_STREAM_SETTLE=5
+  export EVENTS="$TEST_TMP/events"
+  : >"$EVENTS"
+  make_stub "$GOTG_STREAM_SAVES_BIN" 'echo "$*" >>"$EVENTS"' \
+    'case "$2" in push) exit "${PUSH_RC:-0}" ;; pull) exit "${PULL_RC:-0}" ;; esac'
+  # What Moonlight writes once the host has its certificate.
+  cat >"$TEST_TMP/paired.conf" <<'EOF'
+[General]
+latestSupportedVersion-v1=6.1.0
+
+[hosts]
+1\hostname=desk
+1\manualaddress=192.168.0.42
+1\srvcert=@ByteArray(-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n)
+size=1
+EOF
+  fake_moonlight
+  beat desk
+}
+
+teardown() { stop_saves_service; }
+
+dan() { curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$@"; }
+
+# A v2 host of dan's, beating now: [busy] [platforms json] [protocol].
+beat() {
+  local name="$1" busy="${2:-}" platforms="${3:-[\"n64\"]}" protocol="${4:-1}"
+  jq -nc --arg n "$name" --arg b "$busy" --argjson p "$platforms" --argjson v "$protocol" \
+    '{name: $n, backend: "sunshine", address: "192.168.0.42", port: 47989, gpu: "", capacity: 1,
+      protocol: $v, platforms: $p, busy: $b, games_hash: ""}' |
+    dan -X POST -H 'Content-Type: application/json' --data-binary @- "$GOTG_SERVICE_URL/stream/hosts" >/dev/null
+  dan -X PUT -H 'Content-Type: application/json' -d "{\"games\": [\"$GAME\"]}" \
+    "$GOTG_SERVICE_URL/stream/hosts/$name/games" >/dev/null
+}
+
+conf() { printf '%s/stream/moonlight/Moonlight Game Streaming Project/Moonlight.conf' "$GOTG_CONFIG_DIR"; }
+
+paired_conf() {
+  mkdir -p "$(dirname "$(conf)")"
+  cp "$TEST_TMP/paired.conf" "$(conf)"
+}
+
+# Moonlight, and the host behind it. `pair` reads the host's inbox, as the
+# host's loop would, and holds the certificate once the PIN is there (never,
+# with PAIR_NEVER); then it waits on its success dialog until it is closed.
+# `stream` claims the request and plays it to $OUTCOME (ended, refused, none),
+# or says the host does not know it, once, with UNKNOWN_ONCE.
+fake_moonlight() {
+  make_stub "$GOTG_MOONLIGHT" 'echo "moonlight XDG_CONFIG_HOME=$XDG_CONFIG_HOME $*" >>"$EVENTS"' \
+    'auth="Authorization: Bearer $DAN_TOKEN"; url="$GOTG_SERVICE_URL"' \
+    'case "$1" in' \
+    '  pair)' \
+    '    trap "echo moonlight closed >>\"$EVENTS\"; exit 0" TERM' \
+    '    inbox="$(curl -fsS -H "$auth" "$url/stream/hosts/desk/inbox?wait=0")"' \
+    '    echo "inbox $(echo "$inbox" | jq -c .pair)" >>"$EVENTS"' \
+    '    if [ -z "${PAIR_NEVER:-}" ] && [ "$(echo "$inbox" | jq -r ".pair[0].pin")" = "$4" ]; then' \
+    '      conf="$XDG_CONFIG_HOME/Moonlight Game Streaming Project/Moonlight.conf"' \
+    '      mkdir -p "$(dirname "$conf")"; cp "$TEST_TMP/paired.conf" "$conf"' \
+    '    fi' \
+    '    while :; do sleep 0.1; done ;;' \
+    '  stream)' \
+    '    if [ -n "${UNKNOWN_ONCE:-}" ] && [ ! -e "$TEST_TMP/unknown-said" ]; then' \
+    '      : >"$TEST_TMP/unknown-said"; echo "Computer desk has not been paired. Please open Moonlight to pair before streaming."; exit 1; fi' \
+    '    [ "${OUTCOME:-ended}" != none ] || exit "${MOONLIGHT_RC:-0}"' \
+    '    trap "echo moonlight quit >>\"$EVENTS\"; exit 0" TERM' \
+    '    id="$(curl -fsS -H "$auth" -X POST -d "{\"host\": \"desk\"}" "$url/stream/requests/claim" | jq -r .id)"' \
+    '    echo "claimed $(curl -fsS -H "$auth" "$url/stream/requests/$id" | jq -r .game)" >>"$EVENTS"' \
+    '    if [ "${OUTCOME:-ended}" = refused ]; then' \
+    '      curl -fsS -H "$auth" -X POST -d "{\"state\": \"refused\", \"reason\": \"no N64 GPU support\"}" "$url/stream/requests/$id" >/dev/null; exit 0; fi' \
+    '    curl -fsS -H "$auth" -X POST -d "{\"state\": \"playing\"}" "$url/stream/requests/$id" >/dev/null' \
+    '    while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' \
+    '    curl -fsS -H "$auth" -X POST -d "{\"state\": \"ended\", \"reason\": \"the game exited; saves pushed\"}" "$url/stream/requests/$id" >/dev/null ;;' \
+    'esac'
+}
+
+last_line() { tail -n 1 <<<"$output"; }
+
+@test "play pushes the saves, pairs through the inbox with no PIN typed, streams, then pulls" {
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  [ "$(last_line)" = "played $GAME on desk: the game exited; saves pushed" ]
+  run cat "$EVENTS"
+  [ "${lines[0]}" = "saves push env-n64" ]
+  [[ "${lines[1]}" == "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight pair 192.168.0.42:47989 --pin "[0-9][0-9][0-9][0-9] ]]
+  [[ "${lines[2]}" == 'inbox [{"pin":"'*'","client":"'*'","user":"dan"'* ]]
+  [ "${lines[3]}" = "moonlight closed" ]
+  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --quit-after" ]
+  [ "${lines[5]}" = "claimed $GAME" ]
+  [ "${lines[6]}" = "saves pull env-n64" ]
+  [ "${#lines[@]}" -eq 7 ]
+}
+
+@test "a Moonlight that already holds the host's certificate is not paired again" {
+  paired_conf
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  ! grep -q ' pair ' "$EVENTS"
+}
+
+@test "a host that does not take the PIN is exit 8, and nothing is streamed" {
+  export PAIR_NEVER=1 GOTG_STREAM_PAIR_WAIT=1
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 8 ]
+  [ "$(last_line)" = "desk did not take the PIN: is it on, with its stream host running?" ]
+  grep -qx 'moonlight closed' "$EVENTS"
+  ! grep -q ' stream ' "$EVENTS"
+}
+
+@test "a second pairing within a minute of an unfinished one waits for it to lapse" {
+  mkdir -p "$GOTG_STATE_DIR"
+  date +%s >"$GOTG_STATE_DIR/stream-client-pairing"
+  GOTG_STREAM_PAIR_COOLDOWN=4 gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" =~ "waiting "[1-4]" s for the last pairing with desk to lapse" ]]
+}
+
+@test "a host that forgot this Moonlight is paired again, once, and the stream goes on" {
+  paired_conf
+  export UNKNOWN_ONCE=1
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c ' stream ' "$EVENTS")" -eq 2 ]
+  grep -q ' pair ' "$EVENTS"
+}
+
+@test "a busy host is exit 6 before anything is pushed or started" {
+  beat desk "streaming n64/mario"
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 6 ]
+  [ "$(last_line)" = "desk is busy: streaming n64/mario" ]
+  [ ! -s "$EVENTS" ]
+}
+
+@test "a locked host is exit 6 and says so" {
+  beat desk locked
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 6 ]
+  [ "$(last_line)" = "desk is locked" ]
+}
+
+@test "a host that is not on is exit 4" {
+  gotg stream play laptop "$GAME"
+  [ "$status" -eq 4 ]
+  [ "$(last_line)" = "laptop is not on: no machine of yours by that name is streaming" ]
+}
+
+@test "a host that cannot run the game is exit 5, with the reason" {
+  beat desk "" '["gba"]'
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 5 ]
+  [ "$(last_line)" = "desk does not run n64" ]
+  beat desk "" '["n64"]' 0
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 5 ]
+  [ "$(last_line)" = "desk runs an older GOTG: update desk" ]
+  beat desk "" '["n64"]' 2
+  gotg stream play desk "$GAME"
+  [ "$(last_line)" = "desk runs a newer GOTG: update this machine" ]
+}
+
+@test "a game the host has not installed is exit 5" {
+  dan -X PUT -H 'Content-Type: application/json' -d '{"games": []}' "$GOTG_SERVICE_URL/stream/hosts/desk/games" >/dev/null
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 5 ]
+  [ "$(last_line)" = "$GAME is not installed on desk" ]
+}
+
+@test "saves that did not go up are exit 7, and no request is made" {
+  export PUSH_RC=1
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 7 ]
+  [[ "$(last_line)" == "this machine's saves of $GAME did not go up"* ]]
+  ! grep -q moonlight "$EVENTS"
+}
+
+@test "a game not built here moves no saves" {
+  rm -rf "$GOTG_ROOTS_DIR/env-n64"
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  ! grep -q '^saves' "$EVENTS"
+}
+
+@test "a request the host refuses is exit 9 with the host's reason" {
+  export OUTCOME=refused
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 9 ]
+  [ "$(last_line)" = "desk refused $GAME: no N64 GPU support" ]
+}
+
+@test "a request the host never takes is exit 10, and is cancelled" {
+  export OUTCOME=none
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 10 ]
+  [ "$(last_line)" = "desk never started $GAME: its \"GOTG game\" did not take the request" ]
+  ! grep -q '^saves pull' "$EVENTS"
+  # Cancelled: the next one is claimed, not this one.
+  run dan -X POST -H 'Content-Type: application/json' -d '{"host": "desk"}' "$GOTG_SERVICE_URL/stream/requests/claim"
+  [ "$status" -ne 0 ]
+}
+
+@test "a Moonlight that fails before the host takes it is exit 11, with its last line" {
+  export OUTCOME=none MOONLIGHT_RC=1
+  paired_conf
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 11 ]
+  [[ "$(last_line)" == "Moonlight could not stream from desk ("* ]]
+}
+
+@test "saves that did not come back are exit 12" {
+  export PULL_RC=1
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 12 ]
+  [ "$(last_line)" = "played $GAME on desk, but its saves did not come back here: gotg saves pull $GAME" ]
+}
+
+@test "a picker that gives up closes Moonlight, which quits the host's app; the saves still come back" {
+  paired_conf
+  export HOLD="$TEST_TMP/hold"
+  : >"$HOLD"
+  "$GOTG_BIN" stream play desk "$GAME" >"$TEST_TMP/out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 10 grep -q '^claimed' "$EVENTS"
+  kill -TERM "$pid"
+  wait_for 5 grep -qx 'moonlight quit' "$EVENTS"
+  rm -f "$HOLD"
+  wait "$pid" || true
+  grep -qx "saves pull env-n64" "$EVENTS"
+}
+
+@test "the stream is the size of the external display when one is on, else the panel" {
+  unset GOTG_STREAM_RESOLUTION
+  export GOTG_SYS="$TEST_TMP/sys"
+  local drm="$GOTG_SYS/class/drm"
+  mkdir -p "$drm/card0-eDP-1" "$drm/card0-DP-1"
+  echo connected >"$drm/card0-eDP-1/status"
+  printf '800x1280\n' >"$drm/card0-eDP-1/modes"
+  echo disconnected >"$drm/card0-DP-1/status"
+  printf '1920x1080\n1280x720\n' >"$drm/card0-DP-1/modes"
+  paired_conf
+  gotg stream play desk "$GAME"
+  grep -q -- '--resolution 800x1280 ' "$EVENTS"
+  echo connected >"$drm/card0-DP-1/status"
+  gotg stream play desk "$GAME"
+  grep -q -- '--resolution 1920x1080 ' "$EVENTS"
+}
+
+@test "stream client builds the library's stream-client, and gotg update moves it" {
+  export GOTG_LIBRARY="$TEST_TMP/library-flake" GOTG_NIX="$TEST_TMP/bin/nix"
+  mkdir -p "$GOTG_LIBRARY" "$TEST_TMP/client/bin" "$TEST_TMP/client/share/gotg"
+  make_stub "$TEST_TMP/client/bin/gotg-moonlight" true
+  make_stub "$GOTG_NIX" 'echo "$*" >>"'"$TEST_TMP"'/nix.log"' \
+    'while [ $# -gt 0 ]; do [ "$1" = -o ] && ln -sfn "'"$TEST_TMP"'/client" "$2"; shift; done'
+  gotg stream client
+  [ "$status" -eq 0 ]
+  grep -qx "build $GOTG_LIBRARY#stream-client -o $GOTG_STATE_DIR/stream-client --max-jobs 2 --cores 4" "$TEST_TMP/nix.log"
+  [ "$(readlink "$GOTG_STATE_DIR/stream-client")" = "$TEST_TMP/client" ]
+  : >"$TEST_TMP/nix.log"
+  load_client_libs
+  stream_client_update_root "$GOTG_LIBRARY"
+  grep -q "build $GOTG_LIBRARY#stream-client -o $GOTG_STATE_DIR/stream-client" "$TEST_TMP/nix.log"
+}
+
+@test "play builds Moonlight first when this machine has none" {
+  unset GOTG_MOONLIGHT
+  export GOTG_LIBRARY="$TEST_TMP/library-flake" GOTG_NIX="$TEST_TMP/bin/nix"
+  mkdir -p "$GOTG_LIBRARY"
+  make_stub "$GOTG_NIX" 'echo "$*" >>"'"$TEST_TMP"'/nix.log"; exit 1'
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 11 ]
+  grep -q "#stream-client" "$TEST_TMP/nix.log"
+  ! grep -q '^saves' "$EVENTS"
+}

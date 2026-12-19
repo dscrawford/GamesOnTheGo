@@ -36,6 +36,16 @@ usage: gotg stream <command>
   picker                      what Sunshine runs as "GOTG": the picker, the same way
   inbox [--wait <s>]          pair the PINs and answer the installs sent here once
   prep [--game] | undo        what Sunshine runs as an app starts and ends
+
+  client                      build GOTG's Moonlight from the library
+  play <host> <platform>/<id> [variant] [--version <v>] [--resolution WxH] [--fps <n>]
+                              stream one game from <host>: saves pushed, paired
+                              through the service if need be, Moonlight until the
+                              game ends, saves pulled. The last line is a sentence;
+                              the status: 0 played, 3 service unreachable, 4 no
+                              such host on, 5 host cannot run it, 6 busy or locked,
+                              7 saves not pushed, 8 not paired, 9 refused, 10 never
+                              started, 11 Moonlight failed, 12 saves not pulled
 EOF
 }
 
@@ -56,6 +66,8 @@ cmd_stream() {
     game) stream_game "$@" ;;
     picker) stream_picker "$@" ;;
     request) stream_request "$@" ;;
+    client) stream_client "$@" ;;
+    play) stream_play "$@" ;;
     inbox) stream_use_owner && stream_inbox "$@" ;;
     help | -h | --help | "") stream_usage ;;
     *)
