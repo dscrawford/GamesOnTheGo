@@ -92,3 +92,14 @@ fps: 30/60/90/120 up to the refresh rate. bitrate: Moonlight's default, or 5/10/
   reconnect.
 - Menu screenshots: the killswitch over cage/headless sway with `grim`, fed a fake
   stream directory (handheld and docked).
+
+## Decisions (owner, 2026-12-20)
+
+- Live stats: **patch Moonlight** (`nix/patches/`) to log
+  `net latency: N ms | packet loss: P%` every 2 s from the stats its overlay
+  already computes. The Deck builds moonlight-qt once per pin.
+- Host hold: **through the service**. An optional `hold_until` on
+  `POST /stream/requests/<id>`, capped at 30 s, read by `stream_watch`. It needs a
+  gotg-proxy pin.
+- Resolution: **v1 as designed**. A step up mid-game says "sharper from the next
+  stream"; the saved choice makes the next launch render at it.
