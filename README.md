@@ -230,7 +230,7 @@ nix run gotg#n64.usa.legend_of_zelda_four_swords_adventures.2p
 A variant is a file, `src/client/env/games/<platform>/<id>.<variant>.nix`;
 one whose version range matches nothing installed is hidden. Native ports
 (Ship of Harkinian, 2S2H, the recomps, BattleShip, Open Nectar, sm64coopdx,
-PaperBoat, ACGC, melee-pc) replace the emulator, and `.emulate` puts a
+PaperBoat, Nookery, melee-pc) replace the emulator, and `.emulate` puts a
 whole-game port back on it. The **Update available** chip, the **!** badge,
 `gotg update`, mods placed on the server by hand, and the Deck profile the
 Switch variants get (`GOTG_MACHINE`, `GOTG_EXTERNAL_DISPLAY`):

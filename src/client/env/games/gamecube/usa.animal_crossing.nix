@@ -1,164 +1,77 @@
-# Animal Crossing — the PC port built on ACreTeam's ac-decomp, which is a
-# complete decompilation. The game's own C code compiled for x86, with a
-# translation layer putting the GameCube's GX calls onto OpenGL 3.3. Not
-# Dolphin, and not a recompilation either.
-#
-# Like Paper Mario ReCut, which Paper Mario ran on before PaperBoat, it is
-# **published for Windows only**, so this runs it under Wine. Unlike ReCut it is a 32-bit build — checked, not
-# assumed: both PE files in the release are "PE32 ... Intel i386". That
-# decides the Wine attribute. winePackages.stagingFull is a pure i386 build
-# and is in the binary cache; wineWowPackages is not cached and would compile
-# Wine from source for no gain, since there is no 64-bit half to serve.
-#
-# What it gives over emulating the disc: it is the game running natively, and
-# upstream's own playtest notes fold in Cuyler36's Deluxe mod — outdoor
-# camera control, D-pad tool shortcuts, shake trees while holding a net.
-# Keybindings are a plain ini beside the executable and SDL2 pads hotplug.
-#
-# The disc is read whole at startup rather than extracted, which is the
-# pleasant part: no 640MB unpacking step like Pikmin has, and nothing stale
-# to invalidate. The cost is the format. The port reads ISO, GCM and CISO;
-# gotg stores GameCube games as RVZ, so the first launch converts once with
-# dolphin-tool — the same converter Pikmin uses, out of the dolphin-emu
-# package this platform already has. That conversion is where the disc's real
-# size shows up: a 17MB RVZ becomes about 1.4GB of ISO, which is why it lives
-# in the game's state and is excluded from anything that syncs.
-#
-# Only the USA disc works: upstream supports GAFE01_00 Rev 0 and nothing
-# else, which is the entry this file is named for.
+# Animal Crossing on Nookery 1.0 (native, reads the RVZ). 1.0 writes a GCI
+# 0.9.3 misreads, so its data lives in nookery/, copied once from acgc/save,
+# which stays as the 0.9.3 copy; a 0.9.3 machine refuses the new bundle.
 {
   pkgs,
-  lib,
+  gotgPkgs,
   ...
 }:
 let
-  version = "0.9.3";
-
-  release = pkgs.fetchurl {
-    url =
-      "https://github.com/flyngmt/ACGC-PC-Port/releases/download/"
-      + "v${version}-playtest/ACGC-PC-Port${version}.zip";
-    hash = "sha256-T+EHYyOFltjx8nhGHPPz5Jx+mZA7n7ThJx6E5y5Hl2o=";
-  };
-
-  # i386 only. See the note at the top.
-  wine = pkgs.winePackages.stagingFull;
-
-  # And a 32-bit process needs a 32-bit GL stack. env/foreign-gl.nix points
-  # the usual variables at nixpkgs' mesa when the host has none, which is the
-  # SteamOS case -- but that mesa is x86-64, and handing a 32-bit libEGL a
-  # 64-bit vendor library leaves it with no extensions at all:
-  #
-  #     err:wgl:egl_init Failed to find required extension
-  #                      EGL_KHR_client_get_all_proc_addresses
-  #
-  # and the game draws nothing for as long as you let it run. These two are
-  # the same libraries built for i686, and the launcher points the same
-  # variables at them instead.
-  mesa32 = pkgs.pkgsi686Linux.mesa;
-  glvnd32 = pkgs.pkgsi686Linux.libglvnd;
-
-  launcher = pkgs.writeShellApplication {
-    name = "gotg-animal-crossing";
-    runtimeInputs = [ wine ];
-    text = ''
-      state="''${1:?state directory required}"
-      app="$state/acgc"
-
-      export WINEPREFIX="$state/prefix"
-      # Never the interactive ones: this is launched from Steam, where a
-      # dialog nobody can see is indistinguishable from a hang.
-      export WINEDLLOVERRIDES="mscoree,mshtml="
-      export WINEDEBUG="-all"
-
-      # The 32-bit GL stack. See the note in this file about the extension
-      # a 64-bit vendor library cannot provide. NixOS keeps its own beside
-      # the 64-bit one and that is the better answer where it exists, since
-      # it is the machine's real driver rather than a generic mesa.
-      if [ -e /run/opengl-driver-32 ]; then
-        export LD_LIBRARY_PATH="/run/opengl-driver-32/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        export LIBGL_DRIVERS_PATH="/run/opengl-driver-32/lib/dri"
-      else
-        export LD_LIBRARY_PATH="${glvnd32}/lib:${mesa32}/lib"
-        export LIBGL_DRIVERS_PATH="${mesa32}/lib/dri"
-        export __EGL_VENDOR_LIBRARY_FILENAMES="${mesa32}/share/glvnd/egl_vendor.d/50_mesa.json"
-      fi
-
-      # It reads the disc, its shaders and its saves relative to here.
-      cd "$app"
-      exec wine AnimalCrossing.exe "$@"
-    '';
-  };
+  port = gotgPkgs.nookery;
 in
 {
-  emulator = launcher;
-  bin = "gotg-animal-crossing";
-  # Not the platform emulator: a native port. `gotg play <id> emulate`
-  # is the way back to ares/dolphin when this one misbehaves.
+  emulator = port;
+  bin = "nookery";
+  # `gotg play <id> emulate` is the way back to Dolphin.
   nativePort = true;
-  # Settings are the keybindings ini and the in-game menus; there is no
-  # separate configuration program to open.
+  # Settings are the in-game menus; there is no separate program to open.
   configurable = false;
   isolate = true;
-  args = [ "{state}" ];
-
-  path = [
-    pkgs.unzip
-    pkgs.dolphin-emu
-    wine
+  # Never the prelaunch menu: --disc goes straight to the game.
+  args = [
+    "--user-dir"
+    "{state}/nookery"
+    "--disc"
+    "{target}"
   ];
 
+  path = [ pkgs.jq ];
+
   preLaunch = ''
-    app="$state/acgc"
+    data="$state/nookery"
+    old="$state/acgc"
+    mkdir -p "$data"
 
-    if [ ! -f "$app/AnimalCrossing.exe" ]; then
-      echo "first run: unpacking the Animal Crossing PC port ${version}" >&2
-      # Unpacked over rather than replaced. The obvious `rm -rf "$app"` first
-      # is what ReCut did and it is wrong here, because rom/ lives inside
-      # this directory: a QA run that had been handed a converted disc threw
-      # it away and spent itself converting another one.
-      mkdir -p "$app"
-      unzip -q -o ${release} -d "$app"
-      chmod -R u+w "$app"
-    fi
-
-    # The prefix is per-environment, so a wedged one is `rm -rf` on this
-    # directory rather than anything shared.
-    if [ ! -d "$state/prefix/drive_c" ]; then
-      echo "first run: preparing the Wine prefix — a minute, once" >&2
-      WINEPREFIX="$state/prefix" WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all \
-        wineboot --init >/dev/null 2>&1 || true
-    fi
-
-    # The disc, in the format the port can read. See the note at the top.
-    if [ ! -f "$app/rom/animal_crossing.iso" ]; then
-      echo "first run: converting the disc to ISO — about 1.4GB, once" >&2
-      mkdir -p "$app/rom"
-      # -u keeps dolphin-tool's scratch inside the game's state instead of in
-      # the player's home, where a Dolphin configuration already lives.
-      if ! dolphin-tool convert \
-        -u "$state/.dolphin-tool" \
-        -i "$target" \
-        -o "$app/rom/animal_crossing.iso" \
-        -f iso; then
-        rm -f "$app/rom/animal_crossing.iso"
-        echo "could not convert $target to an ISO the port can read" >&2
-        exit 1
+    # Once, while 1.0 has no town: copied, never over what 1.0 wrote.
+    if [ -d "$old/save" ] && [ -z "$(find "$data/save/card_a" -name "*.gci" -print -quit 2>/dev/null)" ]; then
+      echo "first 1.0 run: copying the 0.9.3 saves to nookery/save; acgc/save is kept as it was" >&2
+      mkdir -p "$data/save"
+      cp -rn "$old/save/." "$data/save/"
+      # 1.0 imports these once, while it has no input.json or config.json.
+      for f in keybindings.ini settings.ini; do
+        [ ! -f "$old/$f" ] || cp -n "$old/$f" "$data/$f"
+      done
+      if [ -d "$old/texture_pack" ] && [ ! -e "$data/texture_pack" ]; then
+        mv "$old/texture_pack" "$data/texture_pack"
       fi
-      rm -rf "$state/.dolphin-tool"
+    fi
+
+    # 0.9.3's 1.4GB ISO and its Wine prefix; nothing 1.0 reads.
+    rm -rf "$old/rom" "$state/prefix"
+
+    # Full screen follows the launch; the rest of config.json is the player's.
+    config="$data/config.json"
+    mode="$([ -n "''${gotg_fullscreen:-}" ] && echo 1 || echo 0)"
+    if [ -f "$config" ] && jq -e 'type == "object"' "$config" >/dev/null 2>&1; then
+      jq --argjson m "$mode" '.["video.windowMode"] = $m' "$config" >"$config.gotg" &&
+        mv "$config.gotg" "$config"
+    elif [ ! -e "$config" ]; then
+      printf '{"video.windowMode": %s}\n' "$mode" >"$config"
     fi
   '';
 
-  # The two memory cards and the keybindings, which are a choice worth
-  # keeping in step across machines.
+  # acgc/save: the 0.9.3 copy, so a bundle pushed before 1.0 still extracts.
   saves = [
+    "nookery/save/**"
     "acgc/save/**"
+  ];
+  saveSettings = [
+    "nookery/input.json"
     "acgc/keybindings.ini"
   ];
-  # The converted disc is 1.4GB that any machine can make again from the RVZ
-  # it already has, and the NES roms inside the game are part of the disc,
-  # not part of a save.
   saveExcludes = [
+    "nookery/texture_pack/**"
+    "nookery/nes_roms/**"
     "acgc/rom/**"
     "acgc/nes_roms/**"
     "acgc/texture_pack/**"
