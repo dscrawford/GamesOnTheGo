@@ -25,11 +25,8 @@
     }:
     let
       split = gotgPkgs.splitscreen;
-      # Dolphin from master rather than the platform's 2609, and only here:
-      # master plays each GBA as a stream of its own, which is what lets the
-      # split screen hear the players apart and play a sound they all hear
-      # once instead of four times as loud. See pkgs/dolphin-gba-audio. The
-      # platform's settings (`base.preLaunch`, `base.bin`) still apply.
+      # Dolphin master, not the platform's 2609: it plays each GBA as its own
+      # stream, so a sound every player hears plays once (pkgs/dolphin-gba-audio).
       #
       # Wrapped, and this is the whole reason the wrapper exists: the
       # session runs outside danstick's sandbox (ownsSession, below) because a

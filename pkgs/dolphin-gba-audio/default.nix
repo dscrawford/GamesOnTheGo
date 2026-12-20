@@ -1,10 +1,6 @@
-# Dolphin from master, for the Four Swords Adventures split screen only.
-#
-# Four GBAs in one Dolphin were mixed into one stream, so a sound all four
-# players heard came out four times as loud. Master can play each GBA on its
-# own output ("Integrated GBA Audio Routing", 0e6e00b, 2026-09-20), which is
-# what lets SplitScreenWrapper hear the players apart and play a shared sound
-# once. 2609 predates it; drop this once nixpkgs' dolphin-emu has it.
+# Dolphin master for the FSA split only: it plays each GBA as its own stream
+# (GBA audio routing, 2026-09-20), so SplitScreenWrapper can play a sound all
+# the players hear once. Drop once nixpkgs' dolphin-emu is past 2609.
 { dolphin-emu, fetchFromGitHub }:
 
 let
