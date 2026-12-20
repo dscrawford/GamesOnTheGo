@@ -1,0 +1,2 @@
+$ gotg stream hosts
+no stream hosts; make this machine one with: gotg stream host

@@ -1,0 +1,2 @@
+$ gotg stream hosts
+desktop	sunshine	100.122.87.62:47989	yours	1 session	-	seen 1s ago
