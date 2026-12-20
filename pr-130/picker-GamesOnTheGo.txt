@@ -1,0 +1,12 @@
+$ picker ▸ Grand Theft Auto VI
+  Mods: vodka
+  Play Game
+  Stream
+  Configure
+  Storage
+  Add to Steam
+  Uninstall
+$ ▸ Mods:
+  Back
+  larp
+> vodka
