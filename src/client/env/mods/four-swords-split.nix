@@ -25,11 +25,13 @@
     }:
     let
       split = gotgPkgs.splitscreen;
-      # The same Dolphin the platform would have used. Named from the base
-      # rather than reached for again, so the split launch and the plain one
-      # can never end up on different emulators.
+      # Dolphin from master rather than the platform's 2609, and only here:
+      # master plays each GBA as a stream of its own, which is what lets the
+      # split screen hear the players apart and play a sound they all hear
+      # once instead of four times as loud. See pkgs/dolphin-gba-audio. The
+      # platform's settings (`base.preLaunch`, `base.bin`) still apply.
       #
-      # Wrapped, though, and this is the whole reason the wrapper exists: the
+      # Wrapped, and this is the whole reason the wrapper exists: the
       # session runs outside danstick's sandbox (ownsSession, below) because a
       # nested compositor cannot start Xwayland inside one, and that left the
       # game seeing every raw pad on the machine beside danstick's. The other
@@ -107,7 +109,7 @@
         export DISABLE_GAMESCOPE_WSI=1
         export PATH=${popupWitness}/bin:$PATH
         exec ${gotgPkgs.danstick-rs}/bin/danstick-rs exec -- \
-          ${base.emulator}/bin/${base.bin} -C Dolphin.Interface.UsePanicHandlers=False "$@"
+          ${gotgPkgs.dolphin-gba-audio}/bin/${base.bin} -C Dolphin.Interface.UsePanicHandlers=False "$@"
       '';
     in
     {

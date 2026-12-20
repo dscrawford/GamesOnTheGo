@@ -161,7 +161,7 @@ in
           done
 
           ${pkgs.jq}/bin/jq -n --argjson instances "$gotg_instances" \
-            '{ layout: { name: "grid" }, instances: $instances }' \
+            '{ layout: { name: "grid" }, audio: { merge: true }, instances: $instances }' \
             >"$state/splitscreen/session.json"
         '';
     };

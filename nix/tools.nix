@@ -49,6 +49,8 @@ in
     # Only the Four Swords Adventures split-screen variants name this, so only
     # they build it -- sway, gamescope and bwrap are not the client's problem.
     splitscreen = pkgs.callPackage ../pkgs/splitscreen { };
+    # Dolphin master, whose GBAs each play on their own output; FSA split only.
+    dolphin-gba-audio = pkgs.callPackage ../pkgs/dolphin-gba-audio { };
     # Ship of Harkinian a release ahead of nixpkgs; see the package.
     shipwright = pkgs.callPackage ../pkgs/shipwright { };
     # The relay Ship of Harkinian's co-op talks through, run locally so four

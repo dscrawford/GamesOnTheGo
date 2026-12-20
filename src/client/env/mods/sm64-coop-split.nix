@@ -195,7 +195,7 @@ in
           # and this machine's controllers, and a stale one would point four
           # copies of the game at a socket nobody is holding.
           ${pkgs.jq}/bin/jq -n --argjson instances "$gotg_instances" \
-            '{ layout: { name: "grid" }, instances: $instances }' \
+            '{ layout: { name: "grid" }, audio: { merge: true }, instances: $instances }' \
             >"$state/splitscreen/session.json"
         '';
     };
