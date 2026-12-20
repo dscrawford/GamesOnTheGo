@@ -32,7 +32,24 @@ display() {
 
 @test "an external display wins over the panel" {
   display eDP-1 connected 800x1280
-  display HDMI-A-1 connected 3840x2160
+  display HDMI-A-1 connected 1920x1080
+  [ "$(stream_screen)" = 1920x1080 ]
+}
+
+@test "a 4K television streams at 1080p, the client scales it up" {
+  display eDP-1 connected 800x1280
+  display DP-3 connected 3840x2160
+  [ "$(stream_screen)" = 1920x1080 ]
+}
+
+@test "the cap keeps a wide display's shape" {
+  display DP-1 connected 3440x1440
+  [ "$(stream_screen)" = 2580x1080 ]
+}
+
+@test "GOTG_STREAM_MAX_HEIGHT raises the cap" {
+  display DP-3 connected 3840x2160
+  GOTG_STREAM_MAX_HEIGHT=2160
   [ "$(stream_screen)" = 3840x2160 ]
 }
 
