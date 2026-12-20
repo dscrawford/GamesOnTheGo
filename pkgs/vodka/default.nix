@@ -14,13 +14,13 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "vodka";
-  version = "0.7.7";
+  version = "0.8.1";
 
   src = fetchzip {
     url =
       "https://github.com/skuza-oss/vodka/releases/download/"
       + "v${finalAttrs.version}/vodka-win64.zip";
-    hash = "sha256-4mhdzBgCc8DapnB0h3RsJd8I5vDxMAgvO59AB1TZ0yY=";
+    hash = "sha256-xv1Me8NEw8DrWiqz9vH//8cHf+ywLa+ztxhZAOEr56Q=";
     stripRoot = false;
   };
 
