@@ -212,6 +212,39 @@ mod tests {
     }
 
     #[test]
+    fn a_stick_on_the_drawing_is_walked_every_way() {
+        // The PS2 drawing had both sticks while its layout walked neither.
+        for console in CONSOLES {
+            let svg = String::from_utf8_lossy(ARTWORK[console.artwork]);
+            for side in ["left", "right"] {
+                let ways = ["up", "down", "left", "right"].map(|way| format!("{side}stick_{way}"));
+                let drawn = ways.iter().any(|id| svg.contains(&format!("id=\"anchor-{id}\"")));
+                let walked = ways.iter().filter(|id| console.control(id).is_some()).count();
+                if drawn || walked > 0 {
+                    assert_eq!(
+                        walked, 4,
+                        "{}: {side} stick walks {walked} of 4 ways",
+                        console.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_ps2_pad_walks_and_draws_both_sticks_and_their_presses() {
+        let ps2 = named("ps2");
+        assert_eq!(CONSOLES[for_platform("ps2")].name, "ps2");
+        assert_eq!(ps2.controls.len(), 24);
+        assert!(
+            ps2.controls.iter().all(|c| c.anchor.is_some()),
+            "{:?}",
+            ps2.controls
+        );
+        assert!(ps2.control("leftstick").is_some() && ps2.control("rightstick").is_some());
+    }
+
+    #[test]
     fn the_xbox_series_pad_walks_and_draws_every_control_it_has() {
         let series = named("xboxseries");
         assert_eq!(CONSOLES[for_platform("xboxseries")].name, "xboxseries");
