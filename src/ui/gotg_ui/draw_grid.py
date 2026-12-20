@@ -438,18 +438,17 @@ def draw_menu(screen, menu: Menu, tiles, font_at) -> None:
         screen.blit(text, (rx + 16, ry + (rh - text.get_height()) // 2 - 2))
         if menu.waiting(index):
             behind = TILE_SELECTED if index == menu.selected else TILE
-            size = font_at(22).get_height() * 0.6
             centre = (rx + 16 + text.get_width() + spinner_room(font_at) // 2, ry + (rh - 4) // 2)
-            draw_spinner(screen, centre, size / 2, behind, colour, time.monotonic())
+            draw_spinner(screen, centre, font_at(22).get_height() * 0.5, behind, colour, time.monotonic())
 
 
 def spinner_room(font_at) -> int:
-    return font_at(22).get_height()
+    return font_at(22).get_height() + 8
 
 
 def draw_spinner(screen, centre, radius: float, behind, colour, now: float) -> None:
     """The ring of dots from spinner.py, faded towards the panel behind it."""
-    dot = max(1.5, radius / 4)
+    dot = max(1.5, radius / 3)
     for x, y, weight in spinner.dots(now):
         at = (centre[0] + x * (radius - dot), centre[1] + y * (radius - dot))
         pygame.draw.circle(screen, spinner.blend(behind, colour, 0.15 + 0.85 * weight), at, dot)
