@@ -70,14 +70,14 @@ Measured in an 8-vCPU Scooter sandbox at the desktop's caps
 busy (load ~16). Treat them as ratios: the desktop's cores are faster. Each
 "after" starts with the dependencies already built, either locally or in
 Attic, which is the normal state once one build or CI run has happened.
-Raw timings: `pr-visuals` branch, `pr-172/results.tsv`.
+Raw timings: [`pr-visuals`, `pr-172/results.tsv`](https://github.com/dscrawford/GamesOnTheGo/blob/1801ec336564d5e6f543ea800e5088a90881667d/pr-172/results.tsv).
 
 | Scenario | Before | After |
 |---|---|---|
 | (1) one-line change to gotg-killswitch: `nix build .#gotg-killswitch` | 232 s | **68 s** |
 | (1) the same: `checks.rust` (fmt, clippy, tests) | 181 s | **42 s** |
-| (2) danstick pin bump (one line in danstick-core): `danstick-rs` | 667 s | **123 s** |
-| (2) the same, CI having built it into Attic | 667 s | **0.6 s** (substituted) |
+| (2) danstick pin bump (one line in danstick-core): `danstick-rs` | 666 s | **123 s** |
+| (2) the same, CI having built it into Attic | 666 s | **0.6 s** (substituted) |
 | (3) CI on a docs-only PR, wall clock | 2 m 15 s | _see PR comment_ |
 
 - (1): "after" compiles gotg-killswitch alone. The rest of the 68 s is
