@@ -129,10 +129,30 @@ def test_install_targets_are_own_live_hosts_that_run_it_lack_it_and_are_not_the_
 
 
 @node
+def test_install_targets_lack_the_build_chosen_not_just_the_plain_game(mocked):
+    hosts = as_admin(mocked, f"/stream/hosts?game={GAME}")[1]["hosts"]
+    plain = [x["name"] for x in js(INSTALL, f"m.targets({json.dumps(hosts)})")]
+    modded = [x["name"] for x in js(INSTALL, f"m.targets({json.dumps(hosts)}, 'emulate')")]
+    # desk has both builds; the rest have only the plain game, so they install the mod.
+    assert plain == []
+    assert modded == ["attic", "den", "laptop"]
+
+
+@node
+def test_a_game_the_flake_has_only_as_mods_starts_on_its_first_mod():
+    stream = STATIC / "js" / "stream.js"
+    gta = [{"variant": "larp"}, {"variant": "vodka"}]
+    assert js(stream, f"m.preferred({json.dumps(gta)})") == "larp"
+    # A game with a plain entry, or none at all, starts on the plain game.
+    assert js(stream, f"m.preferred({json.dumps([{'variant': ''}, {'variant': 'emulate'}])})") == ""
+    assert js(stream, "m.preferred(null)") == ""
+
+
+@node
 def test_a_host_gone_quiet_is_no_target():
     host = {"name": "desk", "shared": False, "expires_at": 100, "protocol": 1}
     host["game"] = {"installed": False, "runnable": True}
-    assert js(INSTALL, f"m.targets([{json.dumps(host)}], 200)") == []
+    assert js(INSTALL, f"m.targets([{json.dumps(host)}], '', 200)") == []
 
 
 # --- the page's wiring -------------------------------------------------------------
@@ -142,7 +162,10 @@ def test_the_page_posts_an_install_request_with_the_variant_slot():
     api = (STATIC / "js" / "api.js").read_text()
     assert 'body: { host, game, client: "browser", install: true, ...(variant ? { variant } : {}) }' in api
     detail = (STATIC / "js" / "views" / "detail.js").read_text()
-    assert "`+ Install on ${x.name}`" in detail
+    assert '`+ Install ${variant ? `${variant} ` : ""}on ${x.name}`' in detail
+    # One "Mods:" choice in the game's menu names the build for Stream and Install on alike.
+    assert "installRows(game, installs, pick.variant, changed)" in detail
+    assert "targets(hosts, variant)" in detail
     assert "install(row.name, key, game.title, variant, changed);" in detail
     # The chooser's row installs the build its Mods: choice names.
     assert "machineRow(row, game, variant, changed)" in detail

@@ -104,6 +104,13 @@ with sync_playwright() as p:
     assert zipped.value.url == f"{base}/games/xboxseries/world.grand_theft_auto_vi"
     assert zipped.value.suggested_filename == "world.grand_theft_auto_vi.zip"
     page.screenshot(path=out / "2a-many-files.png")
+    # A mod-only game starts on a mod: desk has only the plain build, so it installs larp.
+    expect(page.locator("#mod")).to_have_value("larp")
+    expect(page.locator(".installs [data-host=desk] button")).to_have_text("+ Install larp on desk")
+    page.locator("#stream").click()
+    expect(page.locator("#chooser strong")).to_have_text("Stream Grand Theft Auto VI (larp) from…")
+    expect(page.locator("#chooser li[data-host=desk]")).to_have_attribute("data-state", "install")
+    page.screenshot(path=out / "2c-mod-only.png")
 
     page.goto(f"{base}/ui/#/game/n64/usa.game_00")
     expect(page.locator(".detail img")).to_be_visible()
@@ -218,6 +225,29 @@ with sync_playwright() as p:
     )
     expect(page.locator(".installs [data-host=desk] button")).to_be_enabled()
     page.screenshot(path=out / "18-detail-refused.png")
+
+    # Mods: in the game's menu names one build for Stream and Install on alike.
+    page.goto(f"{base}/ui/#/game/n64/usa.game_00")
+    expect(page.locator(".installs > div")).to_have_count(0)
+    page.locator("#mod").select_option("emulate")
+    expect(page.locator(".installs [data-host=attic] button")).to_have_text("+ Install emulate on attic")
+    expect(page.locator(".installs [data-host=desk]")).to_have_count(0)
+    page.locator("#stream").click()
+    expect(page.locator("#chooser strong")).to_have_text("Stream USA Game 00 (emulate) from…")
+    expect(page.locator("#chooser li[data-host=desk] a.machine")).to_have_attribute(
+        "href", "/stream/play/desk?game=n64%2Fusa.game_00&variant=emulate"
+    )
+    page.screenshot(path=out / "19-detail-mods.png")
+    # attic's bridge is unreachable, so it cannot stream, but its inbox still takes the install.
+    page.locator(".installs [data-host=attic] button").click()
+    attic = page.locator(".installs [data-host=attic] .install-progress")
+    expect(attic).to_contain_text("attic: asking to install USA Game 00")
+    expect(attic).to_have_text("USA Game 00 is ready on attic", timeout=15000)
+    expect(page.locator(".installs [data-host=attic] button")).to_have_count(0)
+    page.locator("#mod").select_option("")
+    expect(page.locator("#chooser strong")).to_have_text("Stream USA Game 00 from…")
+    expect(page.locator(".installs > div")).to_have_count(0)
+    page.screenshot(path=out / "20-detail-mods-installed.png")
 
     # A pad all the way from the library to a stream: game -> Stream -> machine -> Play.
     pad = browser.new_page(viewport={"width": 1100, "height": 800})

@@ -362,8 +362,10 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
 - **A mod is its own build, in both choosers.** The picker's chooser asks
   about the build its **Mods:** row names (`gotg stream hosts --game …
   --variant <v>`), and installs first or streams that build. The website's
-  **Stream** offers the same choice: the plain game (*vanilla*), then each
-  variant `GET /ports/<platform>/<id>` lists. Each machine is **ready** or
+  game menu has the same **Mods:** row: the plain game (*vanilla*), then each
+  variant `GET /ports/<platform>/<id>` lists. Both **Stream** and the
+  **Install on <host>** rows use it: a host with only the plain game is
+  offered "Install vodka on desk". In Stream, each machine is **ready** or
   **installs first** for that build, from `installed_variants`, and the play
   page sends the variant in `POST /stream/requests`. A machine with only GTA
   VI's `vodka` built is ready for vodka and installs first for the plain game.

@@ -2,7 +2,7 @@ import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf } from "../model.js";
 import { going, targets } from "../install.js";
-import { builds, choices, PLAIN } from "../stream.js";
+import { builds, choices, PLAIN, preferred } from "../stream.js";
 import { install, progress, runFor } from "./installing.js";
 
 export async function detail(root, ctx) {
@@ -33,20 +33,28 @@ export async function detail(root, ctx) {
   const stream = h("div");
   const machinesAt = h("div", { class: "stream" });
   const installs = h("div", { class: "installs" });
-  // An install that ended changes what its host has: both lists read the hosts again.
+  // The picker's "Mods:" row: the build both Stream and Install on <host> mean; "" is the plain game.
+  const pick = { variant: "" };
+  const mods = h("div", { class: "mods" });
+  // An install ending or another build chosen: both lists read the hosts again.
   const changed = () => {
-    installRows(game, installs, changed);
+    installRows(game, installs, pick.variant, changed);
     machinesAt.querySelector(".chooser")?.refresh();
   };
-  api.streamHosts().then((data) => {
-    if (!data) return;
-    stream.replaceChildren(streamButton(game, machinesAt, changed));
-    installRows(game, installs, changed);
-  }).catch(() => { /* the page still works without it */ });
   // The flake's native ports and variants of this game, filled in when the service answers.
   const ports = h("div", { class: "ports" });
-  api.ports(platform, id).then((list) => {
+  const offers = api.ports(platform, id).then((list) => {
     if (list && list.length) ports.replaceChildren(...portsSection(game, list));
+    const offered = builds(list);
+    if (offered.length < 2) return;
+    pick.variant = preferred(list);
+    mods.replaceChildren(modsRow(offered, pick, () => changed()));
+  }).catch(() => { /* the page still works without it */ });
+  // Wait for the starting build: a mod-only game must not offer its plain one.
+  Promise.all([api.streamHosts(), offers]).then(([data]) => {
+    if (!data) return;
+    stream.replaceChildren(streamButton(game, machinesAt, pick, changed));
+    installRows(game, installs, pick.variant, changed);
   }).catch(() => { /* the page still works without it */ });
   root.replaceChildren(
     h("p", {}, h("a", { href: "#/" }, "← All games")),
@@ -56,6 +64,7 @@ export async function detail(root, ctx) {
       // The picker's per-game menu: one row per thing to do with this game.
       h("div", { class: "menu" },
         play,
+        mods,
         stream,
         installs,
         game.files.length ? downloadButton(game, total) : null,
@@ -94,30 +103,37 @@ export function downloadButton(game, total) {
   return button;
 }
 
-function streamButton(game, where, changed) {
+/** "Mods: <build>", one choice for the whole menu as in the picker. */
+function modsRow(offered, pick, chose) {
+  const select = h("select", { id: "mod", "aria-label": "Mods" },
+    offered.map((v) => h("option", { value: v, selected: v === pick.variant }, v || PLAIN)));
+  select.onchange = () => { pick.variant = select.value; chose(); };
+  return h("label", {}, "Mods: ", select);
+}
+
+function streamButton(game, where, pick, changed) {
   const button = h("button", { class: "primary", id: "stream" }, "⇶ Stream");
   button.onclick = () => {
     button.disabled = true;
-    chooser(game, where, changed).finally(() => { button.disabled = false; });
+    chooser(game, where, pick, changed).finally(() => { button.disabled = false; });
   };
   return button;
 }
 
-/** "Install on <host>" for each of the person's machines that runs this game but lacks it, and the
- * progress of any install asked for here; read again whenever one ends. */
-async function installRows(game, where, changed) {
+/** "Install on <host>" for each of the person's machines that runs this game but lacks the chosen build, and the
+ * progress of any install of that build asked for here; read again whenever one ends or another build is chosen. */
+async function installRows(game, where, variant, changed) {
   const key = `${game.platform}/${game.id}`;
-  const variant = ""; // the plain game; a mod is installed from the Stream chooser, under its Mods: choice
   let hosts;
   try {
     hosts = await api.streamHostsFor(key);
   } catch {
     return; // the page still works without it
   }
-  const lacking = new Set(targets(hosts).map((x) => x.name));
+  const lacking = new Set(targets(hosts, variant).map((x) => x.name));
   const rows = hosts.filter((x) => !x.shared && (lacking.has(x.name) || runFor(x.name, key, variant))).map((x) => {
     const run = runFor(x.name, key, variant);
-    const button = h("button", { class: "install-on" }, `+ Install on ${x.name}`);
+    const button = h("button", { class: "install-on" }, `+ Install ${variant ? `${variant} ` : ""}on ${x.name}`);
     button.disabled = Boolean(run && going(run.state, Date.now()));
     button.onclick = () => {
       button.disabled = true;
@@ -131,32 +147,30 @@ async function installRows(game, where, changed) {
 
 /** The person's machines that could stream this game, each with what it can do today.
  * Shown even when only one can: choosing the machine is the person's step.
- * A game with mods gets the picker's "Mods:" choice above them; each machine then says whether that build is there,
- * and choosing one that lacks it installs that build. */
-async function chooser(game, where, changed) {
+ * Each machine says whether the build the menu's "Mods:" names is there, and choosing one that lacks it installs it. */
+async function chooser(game, where, pick, changed) {
   const key = `${game.platform}/${game.id}`;
   where.querySelector(".chooser")?.remove();
   const list = h("ul", { class: "machines" }, h("li", { class: "dim" }, "Asking your machines…"));
-  const mods = h("div", { class: "mods" });
   const close = h("button", { class: "close", "aria-label": "Close" }, "✕");
   const panel = h("div", { class: "card chooser", id: "chooser" },
-    h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), mods, list);
+    h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), list);
   close.onclick = () => panel.remove();
   where.append(panel);
   let hosts;
   let machines;
-  let ports;
   try {
-    [hosts, machines, ports] = await Promise.all([
-      api.streamHostsFor(key), api.machines(), api.ports(game.platform, game.id).catch(() => null)]);
+    [hosts, machines] = await Promise.all([api.streamHostsFor(key), api.machines()]);
   } catch (e) {
     if (e.login) location.href = api.loginUrl();
     list.replaceChildren(h("li", { class: "bad" }, `Could not ask the service: ${e.message}`));
     return;
   }
   const reaches = new Map();
-  let variant = "";
   const draw = () => {
+    const { variant } = pick;
+    const head = panel.querySelector("strong");
+    head.textContent = `Stream ${game.title}${variant ? ` (${variant})` : ""} from…`;
     const rows = choices(hosts, reaches, machines, key, { variant });
     list.replaceChildren(...(rows.length ? rows.map((row) => machineRow(row, game, variant, changed)) : [h("li", { class: "dim", id: "no-machines" },
       "None of your machines is streaming. On one, run ", h("code", {}, "gotg stream host"), ".")]));
@@ -165,13 +179,6 @@ async function chooser(game, where, changed) {
     hosts = await api.streamHostsFor(key).catch(() => hosts);
     if (panel.isConnected) draw();
   };
-  const offered = builds(ports);
-  if (offered.length > 1) {
-    const select = h("select", { id: "mod", "aria-label": "Mods" },
-      offered.map((v) => h("option", { value: v }, v || PLAIN)));
-    select.onchange = () => { variant = select.value; draw(); };
-    mods.replaceChildren(h("label", {}, "Mods: ", select));
-  }
   draw();
   await Promise.all(hosts.filter((x) => !x.shared).map((x) => api.streamReach(x.name)
     .catch((e) => e)

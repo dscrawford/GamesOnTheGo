@@ -10,6 +10,13 @@ export const PLAIN = "vanilla";
 /** The builds to offer for a game: the plain one ("") first, then each variant /ports lists. */
 export const builds = (ports) => ["", ...new Set((ports || []).map((p) => p.variant).filter((v) => v))];
 
+/** The build a game's menu starts on: the plain game, unless the flake has the game only as mods (no plain
+ * entry in /ports, as GTA VI: the platform's emulator cannot run it), when it is the first mod. */
+export function preferred(ports) {
+  const list = ports || [];
+  return list.length && !list.some((p) => !p.variant) ? list[0].variant : "";
+}
+
 /** Whether a host's `game` answer has `variant`'s build; a registry without installed_variants knows only the plain one. */
 export function built(has, variant = "") {
   if (Array.isArray(has.installed_variants)) return has.installed_variants.includes(variant);
