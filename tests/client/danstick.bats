@@ -900,3 +900,13 @@ EOF
   GOTG_UDEV_CONTROL="$TEST_TMP/udev-control" danstick_clear_steam_env
   [ "$SDL_JOYSTICK_DISABLE_UDEV" = 0 ]
 }
+
+# --- input while another window has focus ------------------------------------
+
+@test "a game hears its pads without keyboard focus" {
+  # SDL drops presses while its window is unfocused. Open Nectar 0.9.2 on a
+  # Deck, launched from the picker, opened all four clones and heard nothing.
+  export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=0
+  danstick_clear_steam_env
+  [ "$SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS" = 1 ]
+}

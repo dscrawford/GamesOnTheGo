@@ -198,6 +198,10 @@ danstick_keeper_start() {
 danstick_clear_steam_env() {
   unset SDL_GAMECONTROLLER_IGNORE_DEVICES SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT
   export SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_DISABLE_UDEV=0
+  # SDL drops a press made while its window lacks keyboard focus, and under
+  # the picker in Game Mode the game may never get it: Open Nectar 0.9.2 opened
+  # all four clones and heard nothing. As a variable it outranks SDL_SetHint.
+  export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
   # With no udevd (a pod) SDL's udev discovery never hears of a pad made after
   # start, which is every clone of a pad seated mid-game.
   [[ -e "${GOTG_UDEV_CONTROL:-/run/udev/control}" ]] || SDL_JOYSTICK_DISABLE_UDEV=1

@@ -104,3 +104,33 @@ INI
   pads_dolphin_ini_set "$TEST_TMP/Dolphin.ini" Core SIDevice0 6
   diff "$TEST_TMP/once" "$TEST_TMP/Dolphin.ini"
 }
+
+# --- a native port of a GameCube game ----------------------------------------
+
+dolphin_pads_env() {
+  mkdir -p "$TEST_TMP/bin" "$GOTG_ROOTS_DIR/$1/share/gotg"
+  export GOTG_PADS="$TEST_TMP/bin/gotg-pads"
+  make_stub "$GOTG_PADS" "printf '%s' '[{\"name\": \"Xbox 360 Controller\", \"identity\": \"030003f05e0400008e02000010010000\", \"slot\": 0, \"gamepad\": true, \"map\": {}}]'"
+  echo '{"emulator": "dolphin", "isolate": true}' >"$GOTG_ROOTS_DIR/$1/share/gotg/pads.json"
+}
+
+@test "Dolphin's ports are bound for a game Dolphin runs" {
+  dolphin_pads_env env-gamecube-usa_game
+  run pads_configure env-gamecube-usa_game
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"player 1: Xbox 360 Controller -> GameCube port 1"* ]]
+  grep -q "Device = SDL/0/Xbox 360 Controller" \
+    "$(env_state_dir env-gamecube-usa_game)/config/dolphin-emu/GCPadNew.ini"
+}
+
+@test "a native port binds no Dolphin ports, though its platform's pads.json says dolphin" {
+  # Pikmin on Open Nectar logged four GameCube ports bound, and danstick's
+  # Dolphin profiles written, for a game that never runs Dolphin.
+  dolphin_pads_env env-gamecube-usa_pikmin_rev1
+  touch "$GOTG_ROOTS_DIR/env-gamecube-usa_pikmin_rev1/share/gotg/native-port"
+  run pads_configure env-gamecube-usa_pikmin_rev1
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"GameCube port"* ]]
+  [[ "$output" != *"dolphin bindings"* ]]
+  [ ! -e "$(env_state_dir env-gamecube-usa_pikmin_rev1)/config/dolphin-emu" ]
+}

@@ -387,6 +387,9 @@ pads_configure() {
 
   manifest="$(env_pads_manifest "$attr")"
   [[ -f "$manifest" ]] || return 0
+  # A native port inherits its platform's emulator in pads.json but runs none:
+  # Pikmin logged Dolphin ports bound for a game Dolphin never ran.
+  [[ ! -e "$(env_root "$attr")/share/gotg/native-port" ]] || return 0
   emulator="$(jq -r '.emulator // "ares"' "$manifest")"
 
   case "$emulator" in
