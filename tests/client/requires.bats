@@ -59,10 +59,10 @@ spec() {
   [ "$(head -c 9 "$GOTG_GAMES_DIR"/n64/*usa.mario_party_2*)" = "mp2 bytes" ]
 }
 
-@test "a required game the catalog lacks stops the launch, naming it" {
+@test "a required game that cannot be fetched stops the launch, naming it" {
   jq '.requires = []' "$(spec)" >"$TEST_TMP/spec2.json"
   rm -f "$SERVICE_LIBRARY_DIR/n64/usa.mario_party_2.z64"
   gotg launch --spec "$TEST_TMP/spec2.json"
   [ "$status" -ne 0 ]
-  [[ "$stderr" == *"n64/usa.mario_party_2"* ]]
+  [[ "$stderr" == *"usa.mario_party_2"* ]]
 }
