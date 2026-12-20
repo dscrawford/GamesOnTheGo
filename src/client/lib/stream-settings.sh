@@ -74,6 +74,11 @@ stream_settings_save() {
 # Moonlight's lines since <from>, as the overlay's stats.json: what the stream is now.
 stream_stats_from_log() {
   tail -n "+$(($1 + 1))" "$(stream_client_log)" 2>/dev/null | awk '
+    # <line> <name>: the "name: N ms" in it, or null.
+    function ms(line, name) {
+      if (!match(line, name ": [0-9.]+ ms")) return "null"
+      return substr(line, RSTART + length(name) + 2, RLENGTH - length(name) - 5) + 0
+    }
     function hex(s, i, n) {
       n = 0
       for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789abcdef", tolower(substr(s, i, 1))) - 1
@@ -88,14 +93,27 @@ stream_stats_from_log() {
     match($0, /Video bitrate: [0-9]+ kbps/) { bitrate = substr($0, RSTART + 15, RLENGTH - 20) + 0 }
     match($0, /net latency: [0-9]+ ms \| packet loss: [0-9.]+%/) {
       split(substr($0, RSTART, RLENGTH), m, /[: %|]+/); latency = m[3]; loss = m[7]; seen = 1
+      host = ms($0, "host"); decode = ms($0, "decode"); queue = ms($0, "queue"); render = ms($0, "render")
     }
     /IDR frame request sent/ { idr++ }
     END {
       printf "{\"resolution\": \"%s\", \"fps\": %d, \"bitrate\": %d, \"codec\": \"%s\", ", res, fps, bitrate, codec
       if (seen) printf "\"latency_ms\": %d, \"loss_pct\": %.2f, ", latency, loss
       else printf "\"latency_ms\": null, \"loss_pct\": null, "
+      if (!seen) host = decode = queue = render = "null"
+      printf "\"host_ms\": %s, \"decode_ms\": %s, \"queue_ms\": %s, \"render_ms\": %s, ", host, decode, queue, render
       printf "\"idr_requests\": %d}\n", idr
     }'
+}
+
+# <from>: where a stream's input lag went, as Moonlight last measured it, for the log.
+stream_latency_summary() {
+  local said
+  said="$(stream_stats_from_log "$1" | jq -r 'select(.latency_ms != null) |
+    "stream latency: network \(.latency_ms) ms round trip" +
+    ([["host", .host_ms], ["decode", .decode_ms], ["queue", .queue_ms], ["render", .render_ms]]
+      | map(select(.[1] != null) | ", \(.[0]) \(.[1]) ms") | join(""))' 2>/dev/null)" || said=""
+  [[ -z "$said" ]] || log "$said"
 }
 
 # <file> <json>: written whole, then put in place, so a reader never sees half.
