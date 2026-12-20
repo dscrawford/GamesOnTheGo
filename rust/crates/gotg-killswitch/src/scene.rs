@@ -1152,7 +1152,10 @@ pub fn stream_value(field: usize, choice: Choice, live: Option<&Live>) -> String
             Some(mode) => format!("{}  ·  {}", choice.preset.label(), mode.text()),
             None => choice.preset.label().to_owned(),
         },
-        1 if choice.fps == 0 => "The preset's".to_owned(),
+        1 if choice.fps == 0 => match live.map(|l| l.fps).filter(|&f| f > 0) {
+            Some(fps) => format!("The preset's ({fps} fps)"),
+            None => "The preset's".to_owned(),
+        },
         1 => format!("{} fps", choice.fps),
         _ if choice.bitrate != 0 => format!("at most {}", stream::mbps(choice.bitrate)),
         _ if preset_rate != 0 => format!("The preset's ({})", stream::mbps(preset_rate)),
@@ -2631,7 +2634,7 @@ mod tests {
             said.iter().any(|t| t == "‹   Balanced  ·  1920x1080   ›"),
             "the cursor's line: {said:?}"
         );
-        assert!(said.iter().any(|t| t == "The preset's"), "{said:?}");
+        assert!(said.iter().any(|t| t == "The preset's (60 fps)"), "{said:?}");
         assert!(said.iter().any(|t| t == "The preset's (20 Mbps)"), "{said:?}");
         assert!(said.iter().any(|t| t == STREAM_KEYS), "{said:?}");
     }
