@@ -1,0 +1,12 @@
+$ gotg admin art warm --rate 0 --limit 3 --verbose
+  1/3 n64/eur.2in1_pony_stable_3d_fruit_farm_3d: art
+  2/3 n64/jpn.ganbare_goemon_neo_momoyama_bakufu_dance: art
+  3/3 n64/usa.game_one: miss
+{"catalog": 5, "known": 0, "backlog": 5, "untried": 5, "retrying": 0, "art": 2, "misses": 1, "deferred": 0, "errors": 0}
+
+# the misses are 40 days old now (written during an outage, say)
+$ gotg admin art warm --rate 0 --verbose
+  1/3 n64/usa.game_two: miss
+  2/3 n64/usa.obscure_game: miss
+  3/3 n64/usa.game_one: miss
+{"catalog": 5, "known": 3, "backlog": 3, "untried": 2, "retrying": 1, "art": 0, "misses": 3, "deferred": 0, "errors": 0}
