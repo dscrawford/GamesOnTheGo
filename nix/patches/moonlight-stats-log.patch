@@ -1,0 +1,24 @@
+--- a/app/streaming/video/ffmpeg.cpp
++++ b/app/streaming/video/ffmpeg.cpp
+@@ -1765,6 +1765,21 @@
+             Session::get()->getOverlayManager().setOverlayTextUpdated(Overlay::OverlayDebug);
+         }
+ 
++        // GOTG reads this line from the log: its overlay shows it and steps the stream down on it.
++        static int gotgWindows = 0;
++        if (++gotgWindows % 2 == 0) {
++            VIDEO_STATS gotgStats = {};
++            addVideoStats(m_LastWndVideoStats, gotgStats);
++            addVideoStats(m_ActiveWndVideoStats, gotgStats);
++            if (gotgStats.totalFrames != 0) {
++                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
++                            "net latency: %u ms | packet loss: %.2f%% | fps: %.1f",
++                            gotgStats.lastRtt,
++                            (float)gotgStats.networkDroppedFrames / gotgStats.totalFrames * 100,
++                            gotgStats.renderedFps);
++            }
++        }
++
+         // Accumulate these values into the global stats
+         addVideoStats(m_ActiveWndVideoStats, m_GlobalVideoStats);
+ 

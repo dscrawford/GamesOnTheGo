@@ -40,6 +40,7 @@ pub mod shapes;
 pub mod states;
 pub mod steam_overlay;
 pub mod steam_overlay_x11;
+pub mod stream;
 pub mod text;
 pub mod views;
 

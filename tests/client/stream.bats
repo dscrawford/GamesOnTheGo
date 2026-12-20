@@ -422,6 +422,40 @@ stop_watcher() {
   stop_watcher
 }
 
+# A request of dan's for a game on desk, claimed and playing: its id.
+playing_request() {
+  local id auth="Authorization: Bearer $DAN_TOKEN"
+  jq -nc '{name: "desk", backend: "sunshine", address: "192.168.0.42", port: 47989, gpu: "", capacity: 1,
+    protocol: 1, platforms: ["n64"], busy: "", games_hash: ""}' |
+    curl -fsS -H "$auth" -X POST --data-binary @- "$GOTG_SERVICE_URL/stream/hosts" >/dev/null
+  curl -fsS -H "$auth" -X PUT -d '{"games": ["n64/usa.zelda"]}' "$GOTG_SERVICE_URL/stream/hosts/desk/games" >/dev/null
+  id="$(curl -fsS -H "$auth" -X POST -d '{"host": "desk", "game": "n64/usa.zelda", "client": "deck"}' \
+    "$GOTG_SERVICE_URL/stream/requests" | jq -r .id)"
+  curl -fsS -H "$auth" -X POST -d '{"host": "desk"}' "$GOTG_SERVICE_URL/stream/requests/claim" >/dev/null
+  curl -fsS -H "$auth" -X POST -d '{"state": "playing"}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
+  printf '%s' "$id"
+}
+
+@test "a client reconnecting with new settings keeps its game while the hold lasts, and no longer" {
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0
+  local id
+  id="$(playing_request)"
+  live_session s1 game
+  # The live session names its request, as stream_game_play writes it.
+  make_stub "$BACKEND/bin/gotg-stream-session" \
+    'case "$1" in --list) kill -0 '"$SESSION_PID"' 2>/dev/null && echo "{\"id\": \"s1\", \"pid\": '"$SESSION_PID"', \"request\": \"'"$id"'\"}" ;; esac; true'
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST -d '{"hold": 4}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
+  kill -0 "$SESSION_PID"
+  wait_for 10 gone "$SESSION_PID"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
 @test "a game that exits takes its clients with it, so a later client's leaving ends the session" {
   # 2026-12-19: two games exited on their own (no DISCONNECTED), the count
   # read 3, and a crashed client's game ran on past --end-after.

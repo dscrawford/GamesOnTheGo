@@ -24,6 +24,7 @@ use crate::loading::SaveLine;
 use crate::menu::{Browse, Listed};
 use crate::shapes::{Colour, Mesh};
 use crate::states::StateLine;
+use crate::stream::{self, Choice, Live, Stats};
 use crate::text;
 use crate::theme;
 
@@ -74,6 +75,10 @@ pub struct Scene<'a> {
     /// painter from the session, never carried in a frame.
     pub saves: &'a [SaveLine],
     pub states: &'a [StateLine],
+    /// The stream this machine plays and what it is now, read by the painter
+    /// from the client's files.
+    pub stream_live: Option<&'a Live>,
+    pub stream_stats: Option<&'a Stats>,
 }
 
 /// A controller's drawing, centred at (`cx`, `cy`) and `height` tall: shown
@@ -792,6 +797,16 @@ pub const NEWER_DANSTICK: &str = "Reset needs a newer danstick";
 pub const TESTING_KEYS: &str = "hold Select  stop trying";
 pub const EXIT_KEYS: &str = "hold A  exit      hold B  close";
 pub const BACK_KEYS: &str = "hold A  back to GOTG      hold B  close";
+pub const STREAM_ROW_KEYS: &str = "A  stream settings      hold B  close";
+pub const STREAM_KEYS: &str =
+    "up / down  choose      left / right  change      hold A  reconnect      B  back";
+
+/// The Stream row, and what its section says.
+pub const STREAM_ROW: &str = "Stream";
+pub const STREAM_TITLE: &str = "Stream settings";
+pub const STREAM_FIELDS: [&str; 3] = ["Preset", "Frame rate", "Bitrate"];
+pub const STREAM_RECONNECTING: &str = "Reconnecting…";
+pub const STREAM_HOLD: &str = "Holding A reconnects: a few seconds of black, and the game keeps running.";
 
 /// The way back to a picker waiting on the game, and the way out of it all.
 pub const BACK_ROW: &str = "Back to GOTG";
@@ -854,12 +869,26 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         .states_row
         .then_some(seats + 1 + usize::from(menu.saves.row));
     let back = menu.flags & crate::frame::FLAG_BACK != 0;
-    let back_row =
-        back.then_some(seats + 1 + usize::from(menu.saves.row) + usize::from(menu.saves.states_row));
-    let extra_rows = usize::from(menu.saves.row) + usize::from(menu.saves.states_row) + usize::from(back);
+    let stream_row = menu
+        .stream
+        .row
+        .then_some(seats + 1 + usize::from(menu.saves.row) + usize::from(menu.saves.states_row));
+    let back_row = back.then_some(
+        seats
+            + 1
+            + usize::from(menu.saves.row)
+            + usize::from(menu.saves.states_row)
+            + usize::from(menu.stream.row),
+    );
+    let extra_rows = usize::from(menu.saves.row)
+        + usize::from(menu.saves.states_row)
+        + usize::from(menu.stream.row)
+        + usize::from(back);
     let exit_row = seats + 1 + extra_rows;
     let browse = menu.saves.browse;
-    let on_tester = menu.focus as usize == tester_row && !menu.testing && browse.is_none();
+    let panel_open = menu.stream.panel;
+    let on_tester =
+        menu.focus as usize == tester_row && !menu.testing && browse.is_none() && panel_open.is_none();
     let hovered = usize::try_from(menu.hover)
         .ok()
         .filter(|_| on_tester)
@@ -870,6 +899,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         });
     let keys = if menu.testing {
         TESTING_KEYS.to_owned()
+    } else if panel_open.is_some() {
+        STREAM_KEYS.to_owned()
     } else if let Some(browse) = browse {
         (if browse.states {
             SLOTS_KEYS
@@ -885,6 +916,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         SAVES_ROW_KEYS.to_owned()
     } else if Some(menu.focus as usize) == states_row {
         STATES_ROW_KEYS.to_owned()
+    } else if Some(menu.focus as usize) == stream_row {
+        STREAM_ROW_KEYS.to_owned()
     } else if Some(menu.focus as usize) == back_row {
         BACK_KEYS.to_owned()
     } else if menu.focus as usize == exit_row {
@@ -911,7 +944,10 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     card(&mut drawing.under, cx, top, card_w, panel);
     let dim = Colour::rgb(theme::TEXT_DIM, 1.0);
     build_line(menu, (cx, top + panel * LINE_AT), slot, drawing);
-    if let Some(browse) = browse.filter(|b| !b.confirming) {
+    if let Some((field, choice)) = panel_open {
+        let area = (top + panel * band.0, top + panel * band.1);
+        build_stream_panel(scene, menu, (field, choice), area, (cx, card_w), drawing);
+    } else if let Some(browse) = browse.filter(|b| !b.confirming) {
         // The list stands where the tester was, over the same band. Not under
         // the prompt: words are drawn over every card, so they would show
         // through it.
@@ -959,6 +995,7 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         }
     }
     if browse.is_none()
+        && panel_open.is_none()
         && let Some(console) = CONSOLES.get(menu.console as usize)
     {
         build_tester(menu, console, &layout, marker, on_tester, drawing);
@@ -966,6 +1003,7 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     for (at, (row, label)) in [
         (saves_row, LOAD_ROW),
         (states_row, STATES_ROW),
+        (stream_row, STREAM_ROW),
         (back_row, BACK_ROW),
     ]
     .into_iter()
@@ -974,7 +1012,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     {
         let size = panel * 0.04;
         let y = top + panel * row_at(at);
-        let on = Some(menu.focus as usize) == row && !menu.testing && browse.is_none();
+        let on =
+            Some(menu.focus as usize) == row && !menu.testing && browse.is_none() && panel_open.is_none();
         if on {
             let (w, h) = (text::width(label, size) + size * 4.0, size * 1.8);
             drawing
@@ -1003,7 +1042,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         }
     }
     let exit_label = if back { EXIT_GOTG } else { EXIT_GAME };
-    let on_exit = menu.focus as usize == exit_row && !menu.testing && browse.is_none();
+    let on_exit =
+        menu.focus as usize == exit_row && !menu.testing && browse.is_none() && panel_open.is_none();
     let exit_size = panel * 0.045;
     let exit_y = top + panel * EXIT_AT;
     let exit_w = text::width(exit_label, exit_size);
@@ -1103,6 +1143,166 @@ const STATES_WORDS: ListWords = ListWords {
 
 /// A list's heading over `area`, and either a line on why there is nothing
 /// to show (None) or where its `count` rows go.
+/// What a choice's line says: the preset with its size here, the frame rate,
+/// the bitrate -- each 0 being the preset's own.
+pub fn stream_value(field: usize, choice: Choice, live: Option<&Live>) -> String {
+    let preset_rate = live.map_or(0, |l| l.presets[choice.preset.index()].1);
+    match field {
+        0 => match live.and_then(|l| l.presets[choice.preset.index()].0) {
+            Some(mode) => format!("{}  ·  {}", choice.preset.label(), mode.text()),
+            None => choice.preset.label().to_owned(),
+        },
+        1 if choice.fps == 0 => match live.map(|l| l.fps).filter(|&f| f > 0) {
+            Some(fps) => format!("The preset's ({fps} fps)"),
+            None => "The preset's".to_owned(),
+        },
+        1 => format!("{} fps", choice.fps),
+        _ if choice.bitrate != 0 => format!("at most {}", stream::mbps(choice.bitrate)),
+        _ if preset_rate != 0 => format!("The preset's ({})", stream::mbps(preset_rate)),
+        _ => "Moonlight's own".to_owned(),
+    }
+}
+
+/// The Stream section over `area`: what the stream is now, the three
+/// choices with the cursor's lit, and what a reconnect will and will not do.
+fn build_stream_panel(
+    scene: &Scene,
+    menu: &MenuFrame,
+    (field, choice): (usize, Choice),
+    area: (f32, f32),
+    (cx, card_w): (f32, f32),
+    drawing: &mut Drawing,
+) {
+    let panel = scene.panel_height;
+    let ink = Colour::rgb(theme::TEXT, 1.0);
+    let dim = Colour::rgb(theme::TEXT_DIM, 1.0);
+    let heading = panel * 0.045;
+    let small = panel * 0.03;
+    let mut y = area.0 + heading * 0.6;
+    let say =
+        |drawing: &mut Drawing, text: String, y: f32, size: f32, colour: Colour, x: f32, align: Align| {
+            drawing.labels.push(Label {
+                text,
+                x,
+                y,
+                size,
+                colour,
+                align,
+            });
+        };
+    say(
+        drawing,
+        STREAM_TITLE.to_owned(),
+        y,
+        heading,
+        ink,
+        cx,
+        Align::Centre,
+    );
+    y += heading * 1.3;
+    let live = scene.stream_live;
+    let now = if live.is_some_and(|l| l.reconnecting) {
+        STREAM_RECONNECTING.to_owned()
+    } else {
+        let line = scene
+            .stream_stats
+            .map_or_else(|| "Connecting…".to_owned(), Stats::line);
+        match live.map(|l| l.host.as_str()).filter(|h| !h.is_empty()) {
+            Some(host) => format!("From {host}:  {line}"),
+            None => line,
+        }
+    };
+    say(drawing, now, y, small, dim, cx, Align::Centre);
+    let row_w = (card_w * 0.8).min(scene.width as f32 * 0.9);
+    let left = cx - row_w / 2.0;
+    let row_h = (area.1 - y) / 5.0;
+    let tint = player_colour(menu.owner);
+    for (at, name) in STREAM_FIELDS.iter().enumerate() {
+        let top = y + row_h * 0.5 + row_h * at as f32;
+        let lit = at == field;
+        if lit {
+            drawing.under.rect(
+                left,
+                top + row_h * 0.08,
+                row_w,
+                row_h * 0.84,
+                tint.with_alpha(0.22),
+            );
+        }
+        let cy = top + row_h / 2.0;
+        let size = row_h * 0.36;
+        say(
+            drawing,
+            (*name).to_owned(),
+            cy,
+            size,
+            if lit { ink } else { dim },
+            left + size,
+            Align::Left,
+        );
+        let value = stream_value(at, choice, live);
+        let value = if lit {
+            format!("‹   {value}   ›")
+        } else {
+            value
+        };
+        say(drawing, value, cy, size, ink, left + row_w * 0.62, Align::Centre);
+    }
+    let below = y + row_h * 3.7;
+    let note = if let Some(preset) = menu.stream.suggested {
+        Some((
+            format!("The stream is struggling: {} is suggested.", preset.label()),
+            RED,
+        ))
+    } else if live.is_some_and(|l| l.sharper_later(choice.preset)) {
+        let started = live.and_then(|l| l.launched).map_or(String::new(), |m| m.text());
+        Some((
+            format!("Sharper from the next stream: this game was started at {started}."),
+            dim,
+        ))
+    } else {
+        None
+    };
+    if let Some((text, colour)) = note {
+        say(drawing, text, below, small, colour, cx, Align::Centre);
+    }
+    say(
+        drawing,
+        STREAM_HOLD.to_owned(),
+        below + small * 1.6,
+        small,
+        dim,
+        cx,
+        Align::Centre,
+    );
+    if menu.a_fill > 0.0 {
+        let size = heading;
+        fill_ring(
+            &mut drawing.over,
+            cx + text::width(STREAM_TITLE, size) / 2.0 + size,
+            area.0 + heading * 0.6,
+            size * 0.35,
+            menu.a_fill,
+            ink,
+        );
+    }
+}
+
+/// What the bar says when auto-balance has a word.
+pub fn stream_words(saying: Saying) -> Option<(String, String)> {
+    match saying {
+        Saying::StreamStepped(preset) => Some((
+            format!("Stream stepped down to {}", preset.label()),
+            "Frames were being lost; the game kept running.".to_owned(),
+        )),
+        Saying::StreamSlow(preset) => Some((
+            "The stream is struggling".to_owned(),
+            format!("L + R + Select, then Stream: {} is suggested", preset.label()),
+        )),
+        _ => None,
+    }
+}
+
 fn build_list_frame(
     scene: &Scene,
     browse: &Browse,
@@ -1603,6 +1803,10 @@ pub fn build(scene: &Scene, drawing: &mut Drawing) {
         build_words(scene, top, LOADING, None, drawing);
         return;
     }
+    if let Some((first, second)) = stream_words(scene.saying).filter(|_| scene.exit_progress <= 0.0) {
+        build_words(scene, top, &first, Some(&second), drawing);
+        return;
+    }
     if scene.nobody && count == 0 && scene.exit_progress <= 0.0 {
         build_nobody(scene, top, drawing);
         return;
@@ -2010,6 +2214,7 @@ mod tests {
                 hover: -1,
                 flags: 0,
                 paddles: 0,
+                stream: Default::default(),
                 saves: crate::frame::Saves::default(),
             }),
             ..down(0.0)
@@ -2346,6 +2551,135 @@ mod tests {
             !texts(&menu(0, 0.0)).iter().any(|t| t == LOAD_ROW),
             "and none without"
         );
+    }
+
+    fn stream_live() -> &'static Live {
+        Box::leak(Box::new(
+            Live::parse(
+                r#"{"pid": 4242, "host": "desk", "display": "docked", "preset": "balanced", "resolution": "1920x1080",
+                    "fps": 60, "bitrate": 20000, "launched": "1920x1080", "reconnecting": false,
+                    "presets": {"low": {"resolution": "1280x720", "bitrate": 10000},
+                                "balanced": {"resolution": "1920x1080", "bitrate": 20000},
+                                "sharp": {"resolution": "2560x1440", "bitrate": 40000},
+                                "auto": {"resolution": "1920x1080", "bitrate": 0}}}"#,
+            )
+            .expect("present"),
+        ))
+    }
+
+    fn stream_stats() -> &'static Stats {
+        Box::leak(Box::new(
+            Stats::parse(
+                r#"{"resolution": "1920x1080", "fps": 60, "bitrate": 20000, "codec": "HEVC", "latency_ms": 12, "loss_pct": 0.5, "idr_requests": 0}"#,
+            )
+            .expect("present"),
+        ))
+    }
+
+    /// Three seats: the tester is 3, Stream 4, Exit 5.
+    fn streaming(
+        focus: u32,
+        panel: Option<(usize, Choice)>,
+        suggested: Option<crate::stream::Preset>,
+    ) -> Scene<'static> {
+        let mut scene = menu(focus, 0.0);
+        if let Some(frame) = scene.menu.as_mut() {
+            frame.stream = crate::frame::StreamWords {
+                row: true,
+                panel,
+                suggested,
+                stamp: 1,
+            };
+        }
+        Scene {
+            stream_live: Some(stream_live()),
+            stream_stats: Some(stream_stats()),
+            ..scene
+        }
+    }
+
+    #[test]
+    fn a_streamed_game_has_a_stream_row_above_exit() {
+        let said = texts(&streaming(4, None, None));
+        assert!(said.iter().any(|t| t == STREAM_ROW), "{said:?}");
+        assert!(said.iter().any(|t| t == STREAM_ROW_KEYS), "{said:?}");
+        assert!(said.iter().any(|t| t == "Exit game"));
+        assert!(
+            !texts(&menu(0, 0.0)).iter().any(|t| t == STREAM_ROW),
+            "and none without"
+        );
+        let on_exit = texts(&streaming(5, None, None));
+        assert!(
+            on_exit.iter().any(|t| t == EXIT_KEYS),
+            "Exit is one row further down: {on_exit:?}"
+        );
+    }
+
+    #[test]
+    fn the_stream_section_says_what_is_in_effect_and_the_three_choices() {
+        use crate::stream::Preset;
+        let choice = Choice {
+            preset: Preset::Balanced,
+            fps: 0,
+            bitrate: 0,
+        };
+        let said = texts(&streaming(4, Some((0, choice)), None));
+        assert!(said.iter().any(|t| t == STREAM_TITLE), "{said:?}");
+        assert!(
+            said.iter()
+                .any(|t| t == "From desk:  1920x1080 @ 60 fps  ·  20 Mbps  ·  HEVC  ·  12 ms  ·  0.5% loss"),
+            "{said:?}"
+        );
+        assert!(
+            said.iter().any(|t| t == "‹   Balanced  ·  1920x1080   ›"),
+            "the cursor's line: {said:?}"
+        );
+        assert!(said.iter().any(|t| t == "The preset's (60 fps)"), "{said:?}");
+        assert!(said.iter().any(|t| t == "The preset's (20 Mbps)"), "{said:?}");
+        assert!(said.iter().any(|t| t == STREAM_KEYS), "{said:?}");
+    }
+
+    #[test]
+    fn going_sharper_than_the_game_started_says_it_waits_for_the_next_stream() {
+        use crate::stream::Preset;
+        let sharp = Choice {
+            preset: Preset::Sharp,
+            fps: 120,
+            bitrate: 40_000,
+        };
+        let said = texts(&streaming(4, Some((2, sharp)), None));
+        assert!(
+            said.iter()
+                .any(|t| t == "Sharper from the next stream: this game was started at 1920x1080."),
+            "{said:?}"
+        );
+        assert!(said.iter().any(|t| t == "120 fps"), "{said:?}");
+        assert!(said.iter().any(|t| t == "‹   at most 40 Mbps   ›"), "{said:?}");
+        let low = Choice {
+            preset: Preset::Low,
+            ..sharp
+        };
+        let said = texts(&streaming(4, Some((0, low)), Some(Preset::Low)));
+        assert!(
+            said.iter()
+                .any(|t| t == "The stream is struggling: Low latency is suggested."),
+            "{said:?}"
+        );
+    }
+
+    #[test]
+    fn the_bar_says_when_the_stream_was_stepped_down_or_struggles() {
+        use crate::stream::Preset;
+        for (saying, first) in [
+            (
+                Saying::StreamStepped(Preset::Low),
+                "Stream stepped down to Low latency",
+            ),
+            (Saying::StreamSlow(Preset::Balanced), "The stream is struggling"),
+        ] {
+            let said = texts(&Scene { saying, ..down(0.0) });
+            assert!(said.iter().any(|t| t == first), "{said:?}");
+        }
     }
 
     fn with_back(focus: u32, a_fill: f32) -> Scene<'static> {

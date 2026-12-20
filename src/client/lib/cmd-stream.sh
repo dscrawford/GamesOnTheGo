@@ -1034,7 +1034,7 @@ stream_unlist() {
 # a client went (docs/stream-personal-host.md, "Closing Moonlight").
 # Its "active sessions: N" is logged only as one starts, so the count is ours.
 stream_watch() {
-  local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0
+  local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0 held
   stream_clients_record 0 "" ""
   while kill -0 "$sunshine" 2>/dev/null; do
     rc=0
@@ -1078,6 +1078,11 @@ stream_watch() {
       break
     fi
     now="$(date +%s)"
+    if [[ -n "$deadline" ]] && ((now >= deadline)) && held="$(stream_session_held)" && ((held > now)); then
+      deadline=$((held < now + STREAM_HOLD_MAX ? held : now + STREAM_HOLD_MAX))
+      log "the client is reconnecting: the session is kept $((deadline - now)) s more"
+      stream_clients_record 0 "$since" "$deadline"
+    fi
     if [[ -n "$deadline" ]] && ((now >= deadline)); then
       # end_at stays, now past: status says it is ending.
       stream_clients_record 0 "$since" "$deadline"
@@ -1092,6 +1097,18 @@ stream_watch() {
       fi
     fi
   done < <(tail -n 0 -F "$(stream_log_file)" 2>/dev/null)
+}
+
+# A client changing its stream settings reconnects; it asks the service to hold the game.
+STREAM_HOLD_MAX=30
+
+# When the live session's request is held until (epoch seconds), or fails.
+stream_session_held() {
+  local id record
+  id="$(stream_live_sessions | jq -r '.request // empty' 2>/dev/null | first_line)"
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]] || return 1
+  record="$(service_curl -sS --max-time 5 "$(service_url)/stream/requests/$id" 2>/dev/null)" || return 1
+  jq -er '.hold_until | numbers' <<<"$record" 2>/dev/null
 }
 
 stream_end_after() {

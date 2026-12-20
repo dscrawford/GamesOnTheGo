@@ -339,9 +339,23 @@ stream_play() {
   done
   [[ -n "$host" && "$game" == */* ]] || die "$usage"
   mkdir -p "$GOTG_STATE_DIR"
-  [[ -n "$resolution" ]] || resolution="$(stream_screen)"
+  # What was chosen in the overlay for this display, unless asked otherwise.
+  local kind native preset saved_fps bitrate
+  kind="$(stream_display_kind)"
+  read -r preset saved_fps bitrate <<<"$(stream_settings_load "$kind")"
+  if [[ -n "$resolution" || -n "${GOTG_STREAM_RESOLUTION:-}" ]]; then
+    preset="" saved_fps=0 bitrate=0
+    [[ -n "$resolution" ]] || resolution="$(stream_screen)"
+    native="$resolution"
+  else
+    native="$(stream_native)"
+    resolution="$(stream_preset_mode "$preset" "$native")"
+  fi
   [[ "$resolution" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || die "--resolution is WxH, like 1280x800"
-  fps="${fps:-${GOTG_STREAM_FPS:-60}}"
+  local pick_fps="$saved_fps" pick_bitrate="$bitrate"
+  ((saved_fps)) || saved_fps=""
+  fps="${fps:-${saved_fps:-${GOTG_STREAM_FPS:-60}}}"
+  ((bitrate)) || bitrate="$(stream_preset_bitrate "$preset")"
   [[ "$fps" =~ ^[0-9]{2,3}$ ]] || die "--fps is a number, like 60"
   stream_need_service
 
@@ -408,7 +422,8 @@ stream_play() {
   local rc retried=0
   while :; do
     rc=0
-    stream_play_moonlight "$target" "$resolution" "$fps" || rc=$?
+    STREAM_LIVE=("$host" "$kind" "$native" "$preset" "$id" "$pick_fps" "$pick_bitrate")
+    stream_play_moonlight "$target" "$resolution" "$fps" "${bitrate:-0}" || rc=$?
     # A host whose pairing went (its Sunshine state wiped): pair again, once.
     ((rc == 2 && !retried)) || break
     retried=1
@@ -495,29 +510,84 @@ stream_hide_clones() {
     [[ -S "${XDG_RUNTIME_DIR:-/tmp}/danstick/danstick.sock" ]]
 }
 
-# <target> <WxH> <fps>: Moonlight's stream until it exits; 2 when the host does
-# not know this Moonlight. A SIGTERM to us (the picker giving up) is Moonlight's
-# close, which quits the host's app (--quit-after).
+# <target> <WxH> <fps> <kbps or 0>: Moonlight until it exits; 2 when the host does not
+# know it. A pick from the overlay restarts Moonlight, which resumes the host's app, so
+# there is no --quit-after: the app is quit on the way out (docs/stream-settings.md).
 stream_play_moonlight() {
-  local target="$1" resolution="$2" fps="$3" pid rc=0 from
+  local target="$1" resolution="$2" fps="$3" bitrate="${4:-0}" pid rc=0 from start picked
+  local host="${STREAM_LIVE[0]:-}" kind="${STREAM_LIVE[1]:-}" native="${STREAM_LIVE[2]:-$2}"
+  local preset="${STREAM_LIVE[3]:-}" id="${STREAM_LIVE[4]:-}" launched="$2" quitting=0 reconnecting=0 tick=0
+  local picks="${STREAM_LIVE[5]:-0} ${STREAM_LIVE[6]:-0}" save
   from=0
   [[ ! -f "$(stream_client_log)" ]] || from="$(wc -l <"$(stream_client_log)")"
   local -a pads
   mapfile -t pads < <(stream_moonlight_pad_flags)
   local hidden="${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-}"
   if [[ -z "$hidden" ]] && stream_hide_clones; then hidden=0x045e/0x028e; fi
-  STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
-    stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
-    --resolution "$resolution" --fps "$fps" --quit-after "${pads[@]}"
-  pid=$!
-  trap 'kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
+  trap 'quitting=1; kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
   while :; do
-    wait "$pid" && rc=0 || rc=$?
-    kill -0 "$pid" 2>/dev/null || break
+    start="$(wc -l 2>/dev/null <"$(stream_client_log)" || echo 0)"
+    [[ -z "$host" ]] || stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" "$reconnecting" "$picks"
+    local -a rate=()
+    ((bitrate == 0)) || rate=(--bitrate "$bitrate")
+    STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
+      stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
+      --resolution "$resolution" --fps "$fps" "${rate[@]}" "${pads[@]}"
+    pid=$!
+    picked=""
+    while kill -0 "$pid" 2>/dev/null; do
+      if [[ -n "$host" ]] && ((!quitting)) && picked="$(stream_live_take_apply)"; then
+        break
+      fi
+      if [[ -n "$host" ]] && ((tick++ % 4 == 0)); then
+        stream_live_put "$(stream_live_dir)/stats.json" "$(stream_stats_from_log "$start")"
+        # Back on screen: the host need not hold the game any more.
+        if ((reconnecting)) && grep -q 'Video stream is' < <(tail -n "+$((start + 1))" "$(stream_client_log)"); then
+          reconnecting=0
+          stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 0 "$picks"
+          stream_request_hold "$id" 0 || true
+        fi
+      fi
+      sleep 0.25
+    done
+    if [[ -z "$picked" ]]; then
+      wait "$pid" && rc=0 || rc=$?
+      break
+    fi
+    read -r preset fps bitrate save <<<"$picked"
+    picks="$fps $bitrate"
+    # An automatic step down is for this stream, not this display's choice.
+    [[ "$save" == false ]] || stream_settings_save "$kind" "$preset" "$fps" "$bitrate"
+    resolution="$(stream_preset_mode "$preset" "$native")"
+    ((fps)) || fps="${GOTG_STREAM_FPS:-60}"
+    ((bitrate)) || bitrate="$(stream_preset_bitrate "$preset")"
+    bitrate="${bitrate:-0}"
+    log "stream settings: $preset, ${resolution}@${fps}${bitrate:+, $bitrate kbps}; reconnecting"
+    reconnecting=1
+    stream_request_hold "$id" "$STREAM_RECONNECT_HOLD" || warn "could not ask $host to hold the game"
+    stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 1 "$picks"
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
   done
   trap - TERM INT HUP
+  [[ -z "$host" ]] || stream_live_clear
   if tail -n "+$((from + 1))" "$(stream_client_log)" 2>/dev/null | grep -q 'has not been paired'; then
     return 2
   fi
+  stream_quit_if_playing "$target" "$id"
   return $((rc ? 1 : 0))
+}
+
+# Moonlight gone with the host's app still on it (closed, or the picker gave up):
+# quit the app, as --quit-after did.
+stream_quit_if_playing() {
+  local target="$1" id="$2" state pid waited=0
+  [[ -n "$id" ]] || return 0
+  state="$(stream_request_get "$id" | jq -r '.state // empty' 2>/dev/null || true)"
+  [[ "$state" == claimed || "$state" == playing ]] || return 0
+  stream_run_moonlight quit "$target"
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && ((waited++ < 200)); do sleep 0.1; done
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
 }

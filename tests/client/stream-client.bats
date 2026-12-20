@@ -83,7 +83,9 @@ paired_conf() {
 # host's loop would, and holds the certificate once the PIN is there (never,
 # with PAIR_NEVER); then it waits on its success dialog until it is closed.
 # `stream` claims the request and plays it to $OUTCOME (ended, refused, none),
-# or says the host does not know it, once, with UNKNOWN_ONCE.
+# or says the host does not know it, once, with UNKNOWN_ONCE. A second
+# `stream` resumes the request the first claimed, as Moonlight resumes a
+# running app; OUTCOME=left leaves it playing, as a closed Moonlight does.
 fake_moonlight() {
   make_stub "$GOTG_MOONLIGHT" 'echo "moonlight XDG_CONFIG_HOME=$XDG_CONFIG_HOME $*" >>"$EVENTS"' \
     'auth="Authorization: Bearer $DAN_TOKEN"; url="$GOTG_SERVICE_URL"' \
@@ -104,13 +106,19 @@ fake_moonlight() {
     '      : >"$TEST_TMP/unknown-said"; echo "Computer desk has not been paired. Please open Moonlight to pair before streaming."; exit 1; fi' \
     '    [ "${OUTCOME:-ended}" != none ] || exit "${MOONLIGHT_RC:-0}"' \
     '    trap "echo moonlight quit >>\"$EVENTS\"; exit 0" TERM' \
+    '    if [ -s "$TEST_TMP/claimed-id" ]; then id="$(cat "$TEST_TMP/claimed-id")"; echo "resumed" >>"$EVENTS"; else' \
     '    id="$(curl -fsS -H "$auth" -X POST -d "{\"host\": \"desk\"}" "$url/stream/requests/claim" | jq -r .id)"' \
-    '    echo "claimed $(curl -fsS -H "$auth" "$url/stream/requests/$id" | jq -r .game)" >>"$EVENTS"' \
+    '    echo "$id" >"$TEST_TMP/claimed-id"' \
+    '    echo "claimed $(curl -fsS -H "$auth" "$url/stream/requests/$id" | jq -r .game)" >>"$EVENTS"; fi' \
+    '    shift 3; while [ $# -gt 0 ]; do case "$1" in --resolution) r="$2" ;; --fps) f="$2" ;; esac; shift; done' \
+    '    echo "00:00:01 - SDL Info (0): Video stream is ${r}x${f} (format 0x100)"' \
     '    if [ "${OUTCOME:-ended}" = refused ]; then' \
     '      curl -fsS -H "$auth" -X POST -d "{\"state\": \"refused\", \"reason\": \"no N64 GPU support\"}" "$url/stream/requests/$id" >/dev/null; exit 0; fi' \
     '    curl -fsS -H "$auth" -X POST -d "{\"state\": \"playing\"}" "$url/stream/requests/$id" >/dev/null' \
     '    while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' \
+    '    [ "${OUTCOME:-ended}" != left ] || exit 0' \
     '    curl -fsS -H "$auth" -X POST -d "{\"state\": \"ended\", \"reason\": \"the game exited; saves pushed\"}" "$url/stream/requests/$id" >/dev/null ;;' \
+    '  quit) echo "moonlight quit $2" >>"$EVENTS" ;;' \
     'esac'
 }
 
@@ -137,7 +145,7 @@ s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
   [[ "${lines[1]}" == "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight pair 192.168.0.42:47989 --pin "[0-9][0-9][0-9][0-9] ]]
   [[ "${lines[2]}" == 'inbox [{"pin":"'*'","client":"'*'","user":"dan"'* ]]
   [ "${lines[3]}" = "moonlight closed" ]
-  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --quit-after --multi-controller --no-swap-gamepad-buttons" ]
+  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --multi-controller --no-swap-gamepad-buttons" ]
   [ "${lines[5]}" = "moonlight hides nothing" ]
   [ "${lines[6]}" = "claimed $GAME" ]
   [ "${lines[7]}" = "saves pull env-n64" ]
@@ -436,4 +444,105 @@ deck_here() {
   [ "$status" -eq 0 ]
   [[ "$stderr" != *"did not answer"* ]]
   grep -q " stream 127.0.0.2:47989 GOTG game " "$EVENTS"
+}
+
+live() { printf '%s/gotg/stream' "$XDG_RUNTIME_DIR"; }
+hold_of() { dan "$GOTG_SERVICE_URL/stream/requests/$(cat "$TEST_TMP/claimed-id")" | jq -r .hold_until; }
+held_until() { [ "$(hold_of)" = "$1" ]; }
+# <stream|stats> <jq path> <value>: what the overlay would read there now.
+live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
+
+@test "a change from the overlay reconnects Moonlight at it, the host holding the game, and is kept for this display" {
+  paired_conf
+  export HOLD="$TEST_TMP/hold" GOTG_EXTERNAL_DISPLAY=0
+  : >"$HOLD"
+  "$GOTG_BIN" stream play desk "$GAME" >"$TEST_TMP/out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 10 grep -q '^claimed' "$EVENTS"
+  wait_for 5 live_says stats .resolution 1280x800
+  [ "$(jq -r '.presets.low.resolution' "$(live)/stream.json")" = 1152x720 ]
+  echo '{"preset": "low", "fps": 30, "bitrate": 0}' >"$(live)/apply.json"
+  wait_for 10 grep -q -- '--resolution 1152x720 --fps 30 --bitrate 10000 ' "$EVENTS"
+  grep -qx resumed "$EVENTS"
+  grep -qx 'moonlight quit' "$EVENTS"
+  # Back on screen, the host is let go of its hold.
+  wait_for 5 live_says stream .reconnecting false
+  wait_for 5 held_until 0
+  [ "$(jq -c .handheld "$GOTG_CONFIG_DIR/stream/client-settings.json")" = '{"preset":"low","fps":30,"bitrate":0}' ]
+  rm -f "$HOLD"
+  wait "$pid"
+  ! grep -q -- '--quit-after' "$EVENTS"
+  ! grep -q '^moonlight quit 192' "$EVENTS"
+  [ ! -e "$(live)" ]
+}
+
+@test "an automatic step down reconnects for this stream and is not kept for the display" {
+  paired_conf
+  export HOLD="$TEST_TMP/hold" GOTG_EXTERNAL_DISPLAY=0
+  : >"$HOLD"
+  "$GOTG_BIN" stream play desk "$GAME" >"$TEST_TMP/out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 10 grep -q '^claimed' "$EVENTS"
+  wait_for 5 test -s "$(live)/stream.json"
+  echo '{"preset": "low", "fps": 0, "bitrate": 0, "save": false}' >"$(live)/apply.json"
+  wait_for 10 grep -q -- '--resolution 1152x720 --fps 60 --bitrate 10000 ' "$EVENTS"
+  wait_for 5 live_says stream .preset low
+  [ ! -e "$GOTG_CONFIG_DIR/stream/client-settings.json" ]
+  rm -f "$HOLD"
+  wait "$pid"
+}
+
+@test "while Moonlight reconnects the host is asked to hold the game" {
+  paired_conf
+  export HOLD="$TEST_TMP/hold" GOTG_EXTERNAL_DISPLAY=0
+  : >"$HOLD"
+  # A Moonlight that never gets back on screen.
+  "$GOTG_BIN" stream play desk "$GAME" >"$TEST_TMP/out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 10 grep -q '^claimed' "$EVENTS"
+  wait_for 5 test -s "$(live)/stream.json"
+  sed -i 's/Video stream is/Video stream was/' "$GOTG_MOONLIGHT"
+  echo '{"preset": "balanced", "fps": 0, "bitrate": 0}' >"$(live)/apply.json"
+  wait_for 10 grep -qx resumed "$EVENTS"
+  wait_for 5 live_says stream .reconnecting true
+  (($(hold_of) > $(date +%s)))
+  rm -f "$HOLD"
+  wait "$pid"
+}
+
+@test "the next stream starts with what was kept for its display, the other display its own" {
+  paired_conf
+  unset GOTG_STREAM_RESOLUTION
+  export GOTG_SYS="$TEST_TMP/sys"
+  local drm="$GOTG_SYS/class/drm"
+  mkdir -p "$drm/card0-eDP-1" "$drm/card0-DP-1"
+  echo connected >"$drm/card0-eDP-1/status"
+  printf '800x1280\n' >"$drm/card0-eDP-1/modes"
+  echo connected >"$drm/card0-DP-1/status"
+  printf '3840x2160\n' >"$drm/card0-DP-1/modes"
+  mkdir -p "$GOTG_CONFIG_DIR/stream"
+  echo '{"docked": {"preset": "sharp", "fps": 120, "bitrate": 0}, "handheld": {"preset": "low", "fps": 0, "bitrate": 5000}}' \
+    >"$GOTG_CONFIG_DIR/stream/client-settings.json"
+  gotg stream play desk "$GAME"
+  grep -q -- '--resolution 2560x1440 --fps 120 --bitrate 40000 ' "$EVENTS"
+  rm -f "$TEST_TMP/claimed-id"
+  : >"$EVENTS"
+  echo disconnected >"$drm/card0-DP-1/status"
+  gotg stream play desk "$GAME"
+  grep -q -- '--resolution 1152x720 --fps 60 --bitrate 5000 ' "$EVENTS"
+  # --resolution still wins.
+  rm -f "$TEST_TMP/claimed-id"
+  : >"$EVENTS"
+  gotg stream play desk "$GAME" --resolution 1920x1080
+  grep -q -- '--resolution 1920x1080 --fps 60 --multi' "$EVENTS"
+}
+
+@test "a Moonlight closed with the game still on quits the host's app; one the game ended does not" {
+  paired_conf
+  OUTCOME=left gotg stream play desk "$GAME"
+  grep -qx 'moonlight quit 192.168.0.42:47989' "$EVENTS"
+  rm -f "$TEST_TMP/claimed-id"
+  : >"$EVENTS"
+  gotg stream play desk "$GAME"
+  ! grep -q '^moonlight quit' "$EVENTS"
 }

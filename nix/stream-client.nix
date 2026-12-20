@@ -8,6 +8,10 @@
   mesa,
 }:
 let
+  # A line of live stats in the log every 2 s, for the overlay's Stream section.
+  moonlight = moonlight-qt.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./patches/moonlight-stats-log.patch ];
+  });
   foreignGl = import ../src/client/env/foreign-gl.nix { inherit mesa; };
   launcher = writeShellScript "gotg-moonlight" ''
     ${foreignGl.guarded}
@@ -23,10 +27,10 @@ let
     if [ -n "$kept" ]; then export LD_PRELOAD="$kept"; else unset LD_PRELOAD; fi
     # SDL's pipewire output never wakes a Deck's suspended speaker sink: silence.
     export SDL_AUDIO_DRIVER=pulseaudio SDL_AUDIODRIVER=pulseaudio
-    exec ${lib.getExe moonlight-qt} "$@"
+    exec ${lib.getExe moonlight} "$@"
   '';
 in
-runCommand "gotg-stream-client-${moonlight-qt.version}" { passthru = { inherit moonlight-qt; }; } ''
+runCommand "gotg-stream-client-${moonlight.version}" { passthru.moonlight-qt = moonlight; } ''
   mkdir -p $out/bin $out/share/gotg
   ln -s ${launcher} $out/bin/gotg-moonlight
   echo ${foreignGl.path} >$out/share/gotg/foreign-gl

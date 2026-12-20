@@ -11,16 +11,26 @@
 //!
 //! Encoded field by field in native byte order: both ends are this binary.
 
-use crate::menu::{Browse, Listed};
+use crate::menu::{Browse, Listed, StreamPanel};
 use crate::pairing::{HOLDS_MAX, Hold, JOINED_MAX, Shown};
+use crate::stream::{self, Choice, Preset};
 
 /// "GOSV", so a torn or foreign read is refused.
 pub const MAGIC: u32 = 0x5653_4f47;
 
 /// Bytes on the pipe: seven words, the five arrays a word per entry, the
-/// rebind's thirteen words, the menu's, one for what the bar is saying, and
-/// two for back buttons (danstick#9), last so the words before them stay put.
-pub const SIZE: usize = 4 * (7 + HOLDS_MAX * 3 + JOINED_MAX * 2 + REBIND_WORDS + MENU_WORDS + 3);
+/// rebind's thirteen words, the menu's, one for what the bar is saying, two
+/// for back buttons (danstick#9), and the Stream section's, each added last so
+/// the words before them stay put.
+pub const SIZE: usize =
+    4 * (7 + HOLDS_MAX * 3 + JOINED_MAX * 2 + REBIND_WORDS + MENU_WORDS + 3 + STREAM_WORDS);
+
+// Past PIPE_BUF a write to the painter can be torn.
+const _: () = assert!(SIZE <= 4096);
+
+/// Flags, the preset, fps, bitrate, and a stamp of the client's files: the
+/// words themselves (the stats, each preset's size) the painter reads there.
+const STREAM_WORDS: usize = 5;
 
 /// Owner, rows, focus, carried, two fills, the icons, the off mask, the
 /// console, each seat's presses in two words and sticks in one, testing, the
@@ -71,6 +81,72 @@ pub struct MenuFrame {
     /// The owner's back buttons added as second inputs: [`crate::paddles::named_for`].
     pub paddles: u32,
     pub saves: Saves,
+    pub stream: StreamWords,
+}
+
+/// The Stream row and section as the bar draws them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StreamWords {
+    pub row: bool,
+    /// The section, while it is open.
+    pub panel: Option<(usize, Choice)>,
+    pub suggested: Option<Preset>,
+    /// Changes when the client's files do, so the painter reads them again.
+    pub stamp: u32,
+}
+
+const STREAM_ROW: u32 = 1;
+const STREAM_OPEN: u32 = 2;
+
+impl StreamWords {
+    pub fn new(row: bool, panel: Option<&StreamPanel>, stamp: u32) -> Self {
+        Self {
+            row,
+            panel: panel.map(|p| (p.field, p.choice)),
+            suggested: panel.and_then(|p| p.suggested),
+            stamp,
+        }
+    }
+
+    fn put(self, out: &mut Writer) {
+        let (field, choice) = self.panel.unwrap_or((
+            0,
+            Choice {
+                preset: Preset::Auto,
+                fps: 0,
+                bitrate: 0,
+            },
+        ));
+        let bit = |on: bool, mask: u32| if on { mask } else { 0 };
+        out.put_u32(
+            bit(self.row, STREAM_ROW)
+                | bit(self.panel.is_some(), STREAM_OPEN)
+                | (field as u32 & 0xf) << 4
+                | self.suggested.map_or(0, |p| p.index() as u32 + 1) << 8,
+        );
+        out.put_u32(choice.preset.index() as u32);
+        out.put_u32(choice.fps);
+        out.put_u32(choice.bitrate);
+        out.put_u32(self.stamp);
+    }
+
+    fn get(from: &mut Reader) -> Self {
+        let flags = from.get_u32();
+        let preset = stream::PRESETS[(from.get_u32() as usize).min(stream::PRESETS.len() - 1)];
+        let (fps, bitrate, stamp) = (from.get_u32(), from.get_u32(), from.get_u32());
+        let suggested = ((flags >> 8) & 0xf)
+            .checked_sub(1)
+            .and_then(|at| stream::PRESETS.get(at as usize).copied());
+        Self {
+            row: flags & STREAM_ROW != 0,
+            panel: (flags & STREAM_OPEN != 0).then_some((
+                ((flags >> 4) & 0xf).min(2) as usize,
+                Choice { preset, fps, bitrate },
+            )),
+            suggested,
+            stamp,
+        }
+    }
 }
 
 /// `flags` bit: danstick answers `forget`, so the hint offers X.
@@ -279,6 +355,10 @@ pub enum Saying {
     Saving,
     /// A save picked from the menu is being put back and the game started on it.
     Loading,
+    /// The stream struggled and was stepped down to this preset (Auto).
+    StreamStepped(Preset),
+    /// The stream struggles: this preset is suggested in the menu.
+    StreamSlow(Preset),
 }
 
 const REBIND_WORDS: usize = 13;
@@ -372,6 +452,12 @@ impl MenuFrame {
             states_row: false,
             browse: None,
         },
+        stream: StreamWords {
+            row: false,
+            panel: None,
+            suggested: None,
+            stamp: 0,
+        },
     };
 
     fn put(&self, out: &mut Writer) {
@@ -398,8 +484,8 @@ impl MenuFrame {
         Self {
             owner: from.get_i32(),
             rows: from.get_u32().min(ROWS_MAX as u32),
-            // A seat, the tester, the saves row, the states row, Back, or Exit.
-            focus: from.get_u32().min(ROWS_MAX as u32 + 4),
+            // A seat, the tester, the saves row, the states row, Stream, Back, or Exit.
+            focus: from.get_u32().min(ROWS_MAX as u32 + 5),
             carried: from.get_i32(),
             a_fill: from.get_f32_within(0.0, 1.0),
             b_fill: from.get_f32_within(0.0, 1.0),
@@ -415,6 +501,7 @@ impl MenuFrame {
             flags: from.get_u32() & (FLAG_RESET | FLAG_NOTICE | FLAG_BACK),
             paddles: 0,
             saves: Saves::get(from),
+            stream: StreamWords::default(),
         }
     }
 }
@@ -528,13 +615,19 @@ impl Frame {
         self.joined_icon.iter().for_each(|&value| out.put_u8(value));
         self.rebind.unwrap_or(Rebinding::NONE).put(&mut out);
         self.menu.unwrap_or(MenuFrame::NONE).put(&mut out);
-        out.put_u32(match self.saying {
-            Saying::Nothing => 0,
-            Saying::Saving => 1,
-            Saying::Loading => 2,
-        });
+        let (saying, preset) = match self.saying {
+            Saying::Nothing => (0, None),
+            Saying::Saving => (1, None),
+            Saying::Loading => (2, None),
+            Saying::StreamStepped(p) => (3, Some(p)),
+            Saying::StreamSlow(p) => (4, Some(p)),
+        };
+        out.put_u32(saying | preset.map_or(0, |p| p.index() as u32) << 8);
         out.put_u32(self.rebind.map_or(0, |rebind| rebind.source));
         out.put_u32(self.menu.map_or(0, |menu| menu.paddles));
+        self.menu
+            .map_or(StreamWords::default(), |menu| menu.stream)
+            .put(&mut out);
         out.finish()
     }
 
@@ -559,13 +652,18 @@ impl Frame {
         let joined_icon = std::array::from_fn(|_| from.get_u8());
         let mut rebind = Rebinding::get(&mut from);
         let mut menu = MenuFrame::get(&mut from);
-        let saying = match from.get_u32() {
+        let said = from.get_u32();
+        let preset = stream::PRESETS[((said >> 8) as usize).min(stream::PRESETS.len() - 1)];
+        let saying = match said & 0xff {
             1 => Saying::Saving,
             2 => Saying::Loading,
+            3 => Saying::StreamStepped(preset),
+            4 => Saying::StreamSlow(preset),
             _ => Saying::Nothing,
         };
         rebind.source = from.get_u32();
         menu.paddles = from.get_u32();
+        menu.stream = StreamWords::get(&mut from);
         from.finish();
         Some(Self {
             position,
@@ -630,6 +728,7 @@ mod tests {
             hover: 63,
             flags: FLAG_RESET | FLAG_NOTICE | FLAG_BACK,
             paddles: 0,
+            stream: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -688,7 +787,7 @@ mod tests {
             Frame::decode(&past.encode())
                 .and_then(|f| f.menu)
                 .map(|m| m.focus),
-            Some(ROWS_MAX as u32 + 4),
+            Some(ROWS_MAX as u32 + 5),
             "a cursor past Exit is drawn on Exit"
         );
     }
@@ -728,6 +827,7 @@ mod tests {
             hover: -1,
             flags: 0b11,
             paddles: 0,
+            stream: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -761,6 +861,8 @@ mod tests {
         0x00000006, 0x00000080, 0x00000007, 0x00000100, 0x7f408100, 0x7f408110, 0x7f408120, 0x7f408130,
         0x7f408140, 0x7f40814f, 0x7f40815f, 0x7f40816f, 0x00000001, 0xffffffff, 0x00000003, 0x00000303,
         0x00000007, 0x00000003, 0x00000001, 0x00000000, 0x00000000,
+        // The Stream section's, with none: flags, Auto, fps, bitrate, stamp.
+        0x00000000, 0x00000003, 0x00000000, 0x00000000, 0x00000000,
     ];
 
     #[test]
@@ -782,6 +884,52 @@ mod tests {
         assert_eq!(decoded.encode(), golden, "decoded and encoded again");
         assert_eq!(decoded.menu.map(|m| (m.owner, m.focus)), Some((2, 4)));
         assert_eq!(decoded.rebind.map(|r| r.pressed), Some(1 << 40 | 0b101));
+    }
+
+    #[test]
+    fn the_stream_section_and_its_sayings_cross_the_pipe() {
+        let base = golden_frame();
+        let mut menu = base.menu.expect("present");
+        for words in [
+            StreamWords::default(),
+            StreamWords {
+                row: true,
+                panel: None,
+                suggested: None,
+                stamp: 7,
+            },
+            StreamWords {
+                row: true,
+                panel: Some((
+                    2,
+                    Choice {
+                        preset: Preset::Low,
+                        fps: 120,
+                        bitrate: 80_000,
+                    },
+                )),
+                suggested: Some(Preset::Balanced),
+                stamp: u32::MAX,
+            },
+        ] {
+            menu.stream = words;
+            let frame = base.with_menu(Some(menu));
+            assert_eq!(
+                Frame::decode(&frame.encode())
+                    .expect("present")
+                    .menu
+                    .expect("present")
+                    .stream,
+                words
+            );
+        }
+        for saying in [
+            Saying::StreamStepped(Preset::Low),
+            Saying::StreamSlow(Preset::Sharp),
+        ] {
+            let frame = base.with_saying(saying);
+            assert_eq!(Frame::decode(&frame.encode()).expect("present").saying, saying);
+        }
     }
 
     #[test]
@@ -857,6 +1005,7 @@ mod tests {
             hover: 5,
             flags: FLAG_RESET,
             paddles: 0x0100_0003,
+            stream: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -984,8 +1133,8 @@ mod tests {
     fn a_saves_list_past_its_end_or_in_no_state_is_drawn_safely() {
         let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(menu_frame()));
         let mut bytes = frame.encode();
-        // Before the saying word and the two back-button words.
-        let at = 4 * (SIZE / 4 - 3 - SAVES_WORDS);
+        // Before the saying word, the two back-button words and the stream's.
+        let at = 4 * (SIZE / 4 - 3 - STREAM_WORDS - SAVES_WORDS);
         // Ready, five saves, the cursor on the ninth.
         bytes[at..at + 4].copy_from_slice(&(1u32 | 3 << 8).to_ne_bytes());
         bytes[at + 4..at + 8].copy_from_slice(&5u32.to_ne_bytes());
@@ -1018,6 +1167,7 @@ mod tests {
             hover: -1,
             flags: 0,
             paddles: 0,
+            stream: Default::default(),
             saves: Saves::default(),
         }
     }

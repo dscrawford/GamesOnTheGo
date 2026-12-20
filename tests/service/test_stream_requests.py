@@ -286,6 +286,42 @@ def test_a_request_is_claimed_played_and_ended(svc, tok):
     assert (seen["state"], seen["reason"]) == ("ended", "game quit")
 
 
+def test_a_reconnecting_client_asks_its_host_to_hold_the_game(svc, tok, clock):
+    beat(svc, tok["alice-pc"])
+    made = ask(svc, tok["alice-deck"])[1]
+    assert made["hold_until"] == 0
+    path = f"/stream/requests/{made['id']}"
+    assert call(svc, "POST", path, tok["alice-deck"], {"hold": 10})[0] == 409
+    call(svc, "POST", "/stream/requests/claim", tok["alice-pc"], {"host": "desk"})
+    call(svc, "POST", path, tok["alice-pc"], {"state": "playing"})
+    status, held = call(svc, "POST", path, tok["alice-deck"], {"hold": 20})
+    assert status == 200 and held["hold_until"] == int(clock.now) + 20 and held["state"] == "playing"
+    assert call(svc, "GET", path, tok["alice-pc"])[1]["hold_until"] == int(clock.now) + 20
+    assert call(svc, "POST", path, tok["alice-deck"], {"hold": 0})[1]["hold_until"] == 0
+    assert call(svc, "POST", path, tok["bob-pc"], {"hold": 5})[0] == 404
+
+
+@pytest.mark.parametrize("hold", [31, -1, "5", True, 2.5, None])
+def test_a_hold_is_whole_seconds_up_to_thirty(svc, tok, hold):
+    beat(svc, tok["alice-pc"])
+    path = f"/stream/requests/{ask(svc, tok['alice-deck'])[1]['id']}"
+    call(svc, "POST", "/stream/requests/claim", tok["alice-pc"], {"host": "desk"})
+    assert call(svc, "POST", path, tok["alice-deck"], {"hold": hold})[0] == 400
+
+
+def test_a_registry_from_before_holds_gains_the_column(tmp_path, clock):
+    db = tmp_path / "hosts.db"
+    with sqlite3.connect(db) as old:
+        old.execute(
+            "CREATE TABLE stream_requests (id TEXT PRIMARY KEY, user TEXT NOT NULL, host_owner TEXT NOT NULL,"
+            " host TEXT NOT NULL, game TEXT NOT NULL, variant TEXT, version TEXT, client TEXT NOT NULL,"
+            " install INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',"
+            " created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
+        )
+    store = HostStore(db=db, clock=clock)
+    assert store.requests.create("alice", "alice", "desk", ZELDA, "deck")["hold_until"] == 0
+
+
 def test_the_oldest_request_is_claimed_first(svc, tok, clock):
     beat(svc, tok["alice-pc"])
     first = ask(svc, tok["alice-deck"])[1]

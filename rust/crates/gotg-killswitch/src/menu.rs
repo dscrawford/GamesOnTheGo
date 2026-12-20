@@ -35,6 +35,10 @@
 //!   out, one level at a time.
 //! - **Save states**, for an emulator that has them: A lists the slots, A
 //!   held saves into the one chosen, Y held loads it; the menu closes after.
+//! - **Stream**, while this machine streams the game from a host: A opens
+//!   the choices -- a preset, fps, a bitrate cap -- up and down choose which,
+//!   left and right change it, and A held for half a second reconnects the
+//!   stream at them (stream.rs; the client does the reconnecting). B steps back.
 //! - **Back to GOTG**, for a game the picker started and is waiting on: A held
 //!   for half a second stops the game, pushes its saves, and the picker comes
 //!   back with everybody in their seats.
@@ -56,6 +60,7 @@
 use std::collections::BTreeSet;
 
 use crate::hover::{self, Hover, Target, Way};
+use crate::stream::{self, Choice, Preset};
 
 /// Held this long on a seated controller, A picks it up rather than rebinding.
 pub const GRAB_SECONDS: f64 = 0.5;
@@ -69,6 +74,8 @@ pub const EXIT_SECONDS: f64 = 0.5;
 pub const LOAD_SECONDS: f64 = 0.5;
 /// Held this long on a slot, A saves a state into it and Y loads it.
 pub const STATE_SECONDS: f64 = 0.5;
+/// Held this long in the Stream section, A reconnects at the choices.
+pub const STREAM_SECONDS: f64 = 0.5;
 /// Held this long anywhere, B closes the menu.
 pub const CLOSE_SECONDS: f64 = 0.5;
 /// Held this long while testing, Select gives the menu back.
@@ -126,6 +133,56 @@ pub enum Action {
         at: usize,
         save: bool,
     },
+    /// Reconnect the stream at this.
+    Stream(Choice),
+}
+
+/// The Stream section's choices: a preset, and fps and a bitrate cap as
+/// places among `fps` and `stream::BITRATES`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamOffer {
+    pub preset: Preset,
+    /// What the display can show (`stream::fps_choices`).
+    pub fps: Vec<u32>,
+    pub fps_at: usize,
+    pub bitrate_at: usize,
+    /// Auto-balance would step down to this.
+    pub suggested: Option<Preset>,
+}
+
+impl StreamOffer {
+    /// The choices as they are now: `fps` and `bitrate` 0 for the preset's own.
+    pub fn new(preset: Preset, fps: Vec<u32>, now_fps: u32, now_bitrate: u32) -> Self {
+        let fps_at = fps.iter().position(|&f| f == now_fps).unwrap_or(0);
+        let bitrate_at = stream::BITRATES
+            .iter()
+            .position(|&b| b == now_bitrate)
+            .unwrap_or(0);
+        Self {
+            preset,
+            fps,
+            fps_at,
+            bitrate_at,
+            suggested: None,
+        }
+    }
+
+    pub fn choice(&self) -> Choice {
+        Choice {
+            preset: self.preset,
+            fps: self.fps.get(self.fps_at).copied().unwrap_or(0),
+            bitrate: stream::BITRATES.get(self.bitrate_at).copied().unwrap_or(0),
+        }
+    }
+}
+
+/// The Stream section while it is open: which line the cursor is on
+/// (preset, fps, bitrate), and the choices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamPanel {
+    pub field: usize,
+    pub choice: Choice,
+    pub suggested: Option<Preset>,
 }
 
 /// The saves list -- or the save-state slots -- while it is open.
@@ -154,6 +211,7 @@ enum Stop {
     Tester,
     Saves,
     States,
+    Stream,
     Back,
     Exit,
 }
@@ -202,6 +260,10 @@ pub struct Menu {
     offer_states: bool,
     /// A picker is waiting on the game: Back to GOTG is a row.
     offer_back: bool,
+    /// This machine streams the game: the Stream row, and its choices.
+    stream: Option<StreamOffer>,
+    /// The Stream section is open, on this line.
+    stream_field: Option<usize>,
     /// A bit per listed slot that holds a state: what Y can load.
     loadable_slots: u64,
     browse: Option<Browse>,
@@ -234,6 +296,10 @@ pub struct View {
     pub saves_row: bool,
     /// And a save-states row, after it.
     pub states_row: bool,
+    /// And Stream, after those.
+    pub stream_row: bool,
+    /// The Stream section, while it is open.
+    pub stream: Option<StreamPanel>,
     /// And Back to GOTG, just above Exit.
     pub back_row: bool,
     /// The saves list or the slots, while one is open.
@@ -270,6 +336,8 @@ impl Menu {
             offer_saves: false,
             offer_states: false,
             offer_back: false,
+            stream: None,
+            stream_field: None,
             loadable_slots: 0,
             browse: None,
             targets: Vec::new(),
@@ -289,6 +357,19 @@ impl Menu {
     pub fn with_states(mut self) -> Self {
         self.offer_states = true;
         self
+    }
+
+    /// With a Stream row: this machine is streaming the game from a host.
+    pub fn with_stream(mut self, offer: StreamOffer) -> Self {
+        self.stream = Some(offer);
+        self
+    }
+
+    /// Auto-balance's word on the stream, while the menu is down.
+    pub fn stream_suggested(&mut self, suggested: Option<Preset>) {
+        if let Some(offer) = self.stream.as_mut() {
+            offer.suggested = suggested;
+        }
     }
 
     /// With Back to GOTG: a picker started the game and is waiting on it.
@@ -360,6 +441,7 @@ impl Menu {
             Stop::Line | Stop::Tester => self.tester_row(),
             Stop::Saves => self.saves_row(),
             Stop::States => self.states_row(),
+            Stop::Stream => self.stream_row(),
             Stop::Back => self.back_row(),
             Stop::Exit => self.exit_row(),
         }
@@ -381,6 +463,9 @@ impl Menu {
         }
         if self.offer_states {
             stops.push(Stop::States);
+        }
+        if self.stream.is_some() {
+            stops.push(Stop::Stream);
         }
         if self.offer_back {
             stops.push(Stop::Back);
@@ -409,8 +494,12 @@ impl Menu {
         }
     }
 
-    fn back_row(&self) -> usize {
+    fn stream_row(&self) -> usize {
         self.rows.len() + 1 + usize::from(self.offer_saves) + usize::from(self.offer_states)
+    }
+
+    fn back_row(&self) -> usize {
+        self.stream_row() + usize::from(self.stream.is_some())
     }
 
     fn exit_row(&self) -> usize {
@@ -443,6 +532,9 @@ impl Menu {
         }
         if self.browse.is_some() {
             return self.browse_tick(down, now);
+        }
+        if self.stream_field.is_some() {
+            return self.stream_tick(down, now);
         }
         let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
         let pressed = |names: &[&str], last: &BTreeSet<String>| {
@@ -600,6 +692,12 @@ impl Menu {
                         },
                     });
                 }
+                if !self.a_used && self.stop == Stop::Stream {
+                    self.a_since = None;
+                    self.b_since = None;
+                    self.stream_field = Some(0);
+                    return action;
+                }
                 if !self.a_used && matches!(self.stop, Stop::Saves | Stop::States) {
                     self.a_since = None;
                     self.b_since = None;
@@ -711,6 +809,60 @@ impl Menu {
         None
     }
 
+    /// The Stream section: up and down choose a line, left and right change
+    /// it, A held reconnects at the choices, B steps back. Like the saves
+    /// list, B's hold to close is not read here.
+    fn stream_tick(&mut self, down: &BTreeSet<String>, now: f64) -> Option<Action> {
+        let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
+        let pressed = |names: &[&str], last: &BTreeSet<String>| {
+            names
+                .iter()
+                .any(|name| live.iter().any(|c| c == name) && !last.contains(*name))
+        };
+        let (up, down_pressed) = (pressed(&UP, &self.last), pressed(&DOWN, &self.last));
+        let (left, right) = (pressed(&LEFT, &self.last), pressed(&RIGHT, &self.last));
+        let b = pressed(&["b"], &self.last);
+        let a_down = live.iter().any(|c| *c == "a");
+        self.last = down.clone();
+        let (Some(field), Some(offer)) = (self.stream_field, self.stream.as_mut()) else {
+            return None;
+        };
+        if b {
+            self.stream_field = None;
+            self.a_since = None;
+            return None;
+        }
+        if down_pressed || up {
+            self.stream_field = Some(if down_pressed {
+                (field + 1).min(2)
+            } else {
+                field.saturating_sub(1)
+            });
+            self.a_since = None;
+        }
+        let step: isize = if right {
+            1
+        } else if left {
+            -1
+        } else {
+            0
+        };
+        if step != 0 {
+            let moved = |at: usize, count: usize| at.saturating_add_signed(step).min(count.saturating_sub(1));
+            match field {
+                0 => offer.preset = stream::PRESETS[moved(offer.preset.index(), stream::PRESETS.len())],
+                1 => offer.fps_at = moved(offer.fps_at, offer.fps.len()),
+                _ => offer.bitrate_at = moved(offer.bitrate_at, stream::BITRATES.len()),
+            }
+            self.a_since = None;
+        }
+        if held_for(a_down, &mut self.a_since, now, STREAM_SECONDS) {
+            self.done = true;
+            return Some(Action::Stream(offer.choice()));
+        }
+        None
+    }
+
     /// The owner's buttons are theirs to try: nothing is read but Select,
     /// held to stop.
     fn start_test(&mut self, down: &BTreeSet<String>) {
@@ -751,6 +903,12 @@ impl Menu {
             };
             return self.view_with(a_fill, now);
         }
+        if self.stream_field.is_some() {
+            let a_fill = self.a_since.map_or(0.0, |since| {
+                ((now - since) / STREAM_SECONDS).clamp(0.0, 1.0) as f32
+            });
+            return self.view_with(a_fill, now);
+        }
         let a_fill = match self.a_since {
             Some(since) if !self.a_used => {
                 let span = if self.on_way_out() {
@@ -788,6 +946,16 @@ impl Menu {
             testing: self.testing,
             saves_row: self.offer_saves,
             states_row: self.offer_states,
+            stream_row: self.stream.is_some(),
+            stream: self
+                .stream
+                .as_ref()
+                .zip(self.stream_field)
+                .map(|(offer, field)| StreamPanel {
+                    field,
+                    choice: offer.choice(),
+                    suggested: offer.suggested,
+                }),
             back_row: self.offer_back,
             saves: self.browse,
             hover: self.hover.control(),
@@ -953,6 +1121,125 @@ mod tests {
         // The chord is let go.
         assert_eq!(menu.tick(&held(&[]), 0.0), None);
         menu
+    }
+
+    // --- the stream ------------------------------------------------------------
+
+    fn streaming(back: bool) -> Menu {
+        let offer = StreamOffer::new(Preset::Balanced, stream::fps_choices(Some(90)), 0, 20_000);
+        let mut menu =
+            Menu::open(1, room(2, 4), &held(&["a", "leftshoulder", "rightshoulder"])).with_stream(offer);
+        if back {
+            menu = menu.with_back();
+        }
+        assert_eq!(menu.tick(&held(&[]), 0.0), None);
+        menu
+    }
+
+    /// Down from the line: the tester, then Stream.
+    fn to_stream(menu: &mut Menu) {
+        tap(menu, "dpdown", 0.1);
+        tap(menu, "dpdown", 0.2);
+    }
+
+    #[test]
+    fn the_stream_row_is_offered_only_while_streaming_and_sits_above_back_and_exit() {
+        let mut menu = streaming(true);
+        to_stream(&mut menu);
+        let view = menu.view(0.3);
+        assert!(view.stream_row && view.back_row);
+        assert_eq!(view.focus, 3, "two seats, the tester, then Stream");
+        tap(&mut menu, "dpdown", 0.4);
+        assert_eq!(menu.view(0.5).focus, 4, "then Back");
+        let mut plain = opened(1);
+        to_stream(&mut plain);
+        assert!(!plain.view(0.3).stream_row);
+        assert_eq!(plain.view(0.3).focus, 3, "Exit, with no Stream row");
+    }
+
+    #[test]
+    fn a_opens_the_stream_choices_as_they_are_now() {
+        let mut menu = streaming(false);
+        to_stream(&mut menu);
+        assert_eq!(hold(&mut menu, &["a"], 0.3, 0.35), vec![]);
+        assert_eq!(menu.tick(&held(&[]), 0.4), None);
+        let panel = menu.view(0.4).stream.expect("open");
+        assert_eq!(panel.field, 0);
+        assert_eq!(
+            panel.choice,
+            Choice {
+                preset: Preset::Balanced,
+                fps: 0,
+                bitrate: 20_000
+            }
+        );
+    }
+
+    #[test]
+    fn left_and_right_change_the_line_the_cursor_is_on_and_stop_at_the_ends() {
+        let mut menu = streaming(false);
+        to_stream(&mut menu);
+        tap(&mut menu, "a", 0.3);
+        tap(&mut menu, "dpleft", 0.4);
+        tap(&mut menu, "dpleft", 0.5);
+        assert_eq!(menu.view(0.6).stream.expect("present").choice.preset, Preset::Low);
+        tap(&mut menu, "dpdown", 0.7);
+        for at in 0..6 {
+            tap(&mut menu, "dpright", 0.8 + 0.1 * f64::from(at));
+        }
+        let panel = menu.view(1.5).stream.expect("present");
+        assert_eq!((panel.field, panel.choice.fps), (1, 90), "90 Hz: no 120");
+        tap(&mut menu, "dpdown", 1.6);
+        tap(&mut menu, "dpdown", 1.7);
+        tap(&mut menu, "dpleft", 1.8);
+        let panel = menu.view(1.9).stream.expect("present");
+        assert_eq!((panel.field, panel.choice.bitrate), (2, 10_000));
+    }
+
+    #[test]
+    fn a_held_reconnects_at_the_choices_and_closes_the_menu() {
+        let mut menu = streaming(false);
+        to_stream(&mut menu);
+        tap(&mut menu, "a", 0.3);
+        tap(&mut menu, "dpleft", 0.4);
+        tap(&mut menu, "dpdown", 0.5);
+        tap(&mut menu, "dpright", 0.6);
+        assert_eq!(hold(&mut menu, &["a"], 0.7, 1.0), vec![]);
+        assert!(menu.view(1.0).a_fill > 0.5);
+        assert_eq!(
+            hold(&mut menu, &["a"], 1.05, 1.3),
+            vec![Action::Stream(Choice {
+                preset: Preset::Low,
+                fps: 30,
+                bitrate: 20_000
+            })]
+        );
+        assert_eq!(menu.tick(&held(&[]), 1.4), None, "done");
+    }
+
+    #[test]
+    fn b_steps_back_out_of_the_stream_choices_without_closing() {
+        let mut menu = streaming(false);
+        to_stream(&mut menu);
+        tap(&mut menu, "a", 0.3);
+        assert!(menu.view(0.4).stream.is_some());
+        tap(&mut menu, "b", 0.5);
+        let view = menu.view(0.6);
+        assert!(view.stream.is_none());
+        assert_eq!(view.focus, 3, "still on the Stream row");
+        assert_eq!(view.b_fill, 0.0);
+    }
+
+    #[test]
+    fn a_suggestion_shows_in_the_stream_choices() {
+        let mut menu = streaming(false);
+        menu.stream_suggested(Some(Preset::Low));
+        to_stream(&mut menu);
+        tap(&mut menu, "a", 0.3);
+        assert_eq!(
+            menu.view(0.4).stream.expect("present").suggested,
+            Some(Preset::Low)
+        );
     }
 
     // --- loading a save ------------------------------------------------------

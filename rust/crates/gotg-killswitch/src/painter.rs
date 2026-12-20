@@ -250,6 +250,8 @@ pub fn paint() -> i32 {
     let mut saves_for: Option<usize> = None;
     let mut states: Vec<StateLine> = Vec::new();
     let mut states_for: Option<usize> = None;
+    let stream_dir = crate::stream::Dir::from_env();
+    let (mut stream_live, mut stream_stats, mut stream_for) = (None, None, None);
     loop {
         // Asleep until the kill switch sends something new: it sends only
         // when the picture changed, so an unchanged bar costs no redraws.
@@ -280,10 +282,20 @@ pub fn paint() -> i32 {
             &mut states,
             || session.as_ref().map(Session::state_lines).unwrap_or_default(),
         );
+        // The stream's words, read again whenever the client's files changed.
+        if let Some(words) = frame.menu.map(|menu| menu.stream).filter(|w| w.row)
+            && stream_for != Some(words.stamp)
+        {
+            stream_for = Some(words.stamp);
+            stream_live = stream_dir.as_ref().and_then(crate::stream::Dir::live);
+            stream_stats = stream_dir.as_ref().and_then(crate::stream::Dir::stats);
+        }
         let (width, bar_height, panel_height) = overlay.size();
         let scene = Scene {
             saves: &saves,
             states: &states,
+            stream_live: stream_live.as_ref(),
+            stream_stats: stream_stats.as_ref(),
             panel_height,
             rebind: frame.rebind,
             menu: frame.menu,

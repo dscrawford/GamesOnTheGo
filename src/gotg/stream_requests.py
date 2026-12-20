@@ -31,6 +31,8 @@ INBOX_WAIT = 25
 RECHECK = 1.0
 MAX_TEXT = 64
 MAX_REASON = 200
+# A client reconnecting with new stream settings asks its host to keep the game this long at most.
+MAX_HOLD = 30
 
 STATES = ("pending", "claimed", "playing", "ended", "refused")
 # The host reports forward only; claimed and playing may repeat to change the reason
@@ -59,7 +61,8 @@ CREATE TABLE IF NOT EXISTS stream_requests (
     state TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    hold_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS stream_requests_by_host ON stream_requests (host, state, created_at);
 CREATE TABLE IF NOT EXISTS stream_pins (
@@ -101,6 +104,7 @@ def _record(row: sqlite3.Row) -> dict:
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "expires_at": row["created_at"] + UNCLAIMED,
+        "hold_until": row["hold_until"],
     }
 
 
@@ -119,6 +123,9 @@ class RequestStore:
         self._db = connect(Path(db))
         with self._lock, self._db:
             self._db.executescript(_SCHEMA)
+            columns = {r["name"] for r in self._db.execute("PRAGMA table_info(stream_requests)")}
+            if "hold_until" not in columns:
+                self._db.execute("ALTER TABLE stream_requests ADD COLUMN hold_until INTEGER NOT NULL DEFAULT 0")
 
     def _now(self) -> int:
         return int(self._clock())
@@ -199,6 +206,22 @@ class RequestStore:
             row = self._db.execute(
                 "UPDATE stream_requests SET state = ?, reason = ?, updated_at = ? WHERE id = ? RETURNING *",
                 (state, reason, now, request_id),
+            ).fetchone()
+        return _record(row)
+
+    def hold(self, request_id: str, seconds: int) -> dict:
+        """Ask the host to keep a live request's game <seconds> with no client watching; 0 lets go."""
+        now = self._now()
+        with self._lock, self._db:
+            self._prune(now)
+            row = self._db.execute("SELECT state FROM stream_requests WHERE id = ?", (request_id,)).fetchone()
+            if row is None:
+                raise LookupError(request_id)
+            if row["state"] not in ("claimed", "playing"):
+                raise ValueError(f"a request that is {row['state']} has no game to hold")
+            row = self._db.execute(
+                "UPDATE stream_requests SET hold_until = ? WHERE id = ? RETURNING *",
+                (now + seconds if seconds else 0, request_id),
             ).fetchone()
         return _record(row)
 

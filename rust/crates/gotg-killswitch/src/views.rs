@@ -73,6 +73,7 @@ pub fn menu_frame(
     held: &[Held; ROWS_MAX],
     reset: bool,
     paddles: u32,
+    stream_stamp: u32,
 ) -> MenuFrame {
     let mut icons = [EMPTY_SEAT; ROWS_MAX];
     let mut off = 0u32;
@@ -104,6 +105,7 @@ pub fn menu_frame(
             states_row: view.states_row,
             browse: view.saves,
         },
+        stream: frame::StreamWords::new(view.stream_row, view.stream.as_ref(), stream_stamp),
     }
 }
 
@@ -164,6 +166,8 @@ mod tests {
             testing: false,
             saves_row: true,
             states_row: false,
+            stream_row: false,
+            stream: None,
             back_row: false,
             saves: None,
             hover: None,
@@ -207,9 +211,9 @@ mod tests {
         let mut hovered = view(vec![]);
         hovered.hover = Some(3);
         hovered.notice = true;
-        let frame = menu_frame(&hovered, 0, console, &held, true, 0);
+        let frame = menu_frame(&hovered, 0, console, &held, true, 0, 0);
         assert_eq!((frame.hover, frame.flags), (3, 0b11));
-        let frame = menu_frame(&view(vec![]), 0, console, &held, false, 0);
+        let frame = menu_frame(&view(vec![]), 0, console, &held, false, 0, 0);
         assert_eq!((frame.hover, frame.flags), (-1, 0));
     }
 
@@ -286,7 +290,7 @@ mod tests {
             },
         ];
         let held: [Held; ROWS_MAX] = std::array::from_fn(|_| Held::default());
-        let frame = menu_frame(&view(rows), 3, console, &held, false, 0);
+        let frame = menu_frame(&view(rows), 3, console, &held, false, 0, 0);
         assert_eq!(frame.icons[..4], [4, EMPTY_SEAT, EMPTY_SEAT - 1, EMPTY_SEAT]);
         assert_eq!((frame.rows, frame.off, frame.console), (3, 0b10, 3));
         assert_eq!((frame.owner, frame.focus, frame.carried), (2, 1, 0));
@@ -304,7 +308,7 @@ mod tests {
             ROWS_MAX + 3
         ];
         let held: [Held; ROWS_MAX] = std::array::from_fn(|_| Held::default());
-        let frame = menu_frame(&view(rows), 0, console, &held, false, 0);
+        let frame = menu_frame(&view(rows), 0, console, &held, false, 0, 0);
         assert_eq!(
             (frame.rows as usize, frame.off),
             (ROWS_MAX, u32::MAX >> (32 - ROWS_MAX))
@@ -318,7 +322,7 @@ mod tests {
         let mut held: [Held; ROWS_MAX] = std::array::from_fn(|_| Held::default());
         held[2].controls.insert(first.to_string());
         held[2].sticks = [0.5, -0.5, 0.0, 1.0];
-        let frame = menu_frame(&view(vec![]), 0, console, &held, false, 0);
+        let frame = menu_frame(&view(vec![]), 0, console, &held, false, 0, 0);
         assert_eq!(frame.pressed[2], 1, "the first control is the lowest bit");
         assert_eq!((frame.pressed[0], frame.pressed[3]), (0, 0));
         assert_eq!(frame.sticks[2], [0.5, -0.5, 0.0, 1.0]);
