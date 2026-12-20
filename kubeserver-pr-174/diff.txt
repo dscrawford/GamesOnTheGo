@@ -1,0 +1,4 @@
+-          image: localhost:30500/gotg-web@sha256:900b71759f76d4926c2b815fe304b31f33a812989db5a1777a5f144956dff213
++          image: localhost:30500/gotg-web@sha256:ce4097ce223bc2218d09c77040e30baf40a40faefef5b3dacbff7edacff4c6c3
+-              image: localhost:30500/gotg-art-warm@sha256:3854be471891e4afa60fec6e0fa542492eed7c61ff390f272e0f32b6ab58c849
++              image: localhost:30500/gotg-art-warm@sha256:73020a3eb742468cb7fabf4f23c8f10ded09ef21727fdcdbb1d6f1c6f3acb63c
