@@ -1,0 +1,14 @@
+digraph G {
+  rankdir=LR; fontname="DejaVu Sans"; node [fontname="DejaVu Sans", shape=box, style="rounded,filled", fillcolor="#f1f3f4", color="#9aa0a6"]; edge [fontname="DejaVu Sans", fontsize=10, color="#5f6368"];
+  subgraph cluster_a { label="After: one cache, shared; big builds on the nodes"; fontsize=13; color="#dadce0";
+    a_ci [label="GitHub runners"]; a_attic [label="Attic\nnix-cache.dcraw.net/gotg\n(config/nix-cache)", fillcolor="#d2e3fc", color="#2a6fdb"];
+    a_desk [label="desktop"]; a_deck [label="Deck"]; a_nodes [label="node1-3\nremote builders"];
+    a_ci -> a_attic [label="push + pull\n(fallback = true)"]; a_attic -> a_deck [label="pull"]; a_desk -> a_attic [label="pull + watch-store push"];
+    a_desk -> a_nodes [label="ssh-ng builds"]; a_attic -> a_nodes [label="pull"];
+  }
+  subgraph cluster_b { label="Before: each machine builds GOTG's derivations itself"; fontsize=13; color="#dadce0";
+    b_ci [label="GitHub runners\n(one per job)"]; b_gh [label="GitHub Actions cache\n(magic-nix-cache)\n418 when throttled"];
+    b_desk [label="desktop\n--max-jobs 2 --cores 4"]; b_deck [label="Deck"]; b_nodes [label="node1-3\n(no Nix builds)", fillcolor="#ffffff"];
+    b_ci -> b_gh [label="push/pull, throttled"]; b_desk -> b_desk [label="builds all"]; b_deck -> b_deck [label="builds all"];
+  }
+}
