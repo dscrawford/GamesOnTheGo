@@ -1,0 +1,7 @@
+$ nix eval .#env-gba-jpn_mother_3-english.name   # master
+error: flake 'git+file:///tmp/m' does not provide attribute 'packages.x86_64-linux.env-gba-jpn_mothe
+r_3-english.name', 'legacyPackages.x86_64-linux.env-gba-jpn_mother_3-english.name' or 'env-gba-jpn_m
+other_3-english.name'
+
+$ ls src/client/env/games/gba/
+world.pokemon_emerald_version.rogue.nix

@@ -1,0 +1,10 @@
+$ nix eval .#env-gba-jpn_mother_3-english.name   # this PR
+"gotg-env-env-gba-jpn_mother_3-english"
+
+$ ls src/client/env/games/gba/
+jpn.mother_3.english.nix
+world.pokemon_emerald_version.rogue.nix
+
+$ gotg-play wrong-dump.gba      # a 32 MiB ROM that is not Mother 3 (Japan)
+Mother 3 English v1.3 needs the Japanese ROM (CRC32 42ac9cb9); /tmp/wrong-dump.gba is not it
+exit 1  (0 files in state/english)
