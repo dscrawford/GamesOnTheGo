@@ -139,16 +139,6 @@ def test_install_targets_lack_the_build_chosen_not_just_the_plain_game(mocked):
 
 
 @node
-def test_a_game_the_flake_has_only_as_mods_starts_on_its_first_mod():
-    stream = STATIC / "js" / "stream.js"
-    gta = [{"variant": "larp"}, {"variant": "vodka"}]
-    assert js(stream, f"m.preferred({json.dumps(gta)})") == "larp"
-    # A game with a plain entry, or none at all, starts on the plain game.
-    assert js(stream, f"m.preferred({json.dumps([{'variant': ''}, {'variant': 'emulate'}])})") == ""
-    assert js(stream, "m.preferred(null)") == ""
-
-
-@node
 def test_a_host_gone_quiet_is_no_target():
     host = {"name": "desk", "shared": False, "expires_at": 100, "protocol": 1}
     host["game"] = {"installed": False, "runnable": True}

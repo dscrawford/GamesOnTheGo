@@ -12,7 +12,7 @@ import json
 import pytest
 
 from gotg_ui.catalog import Game
-from gotg_ui.variants import disabled_for, env_dir, variants_for
+from gotg_ui.variants import disabled_for, env_dir, plain_and_default, variants_for
 
 
 def game(id="usa.zelda", platform="n64"):
@@ -187,3 +187,35 @@ def test_emulate_sits_beside_the_mods(env, tmp_path, monkeypatch):
     (env / "usa.zelda.60fps.nix").write_text("{}")
     (tmp_path / "n64.nix").write_text("{}")
     assert variants_for(game(), tmp_path) == ("60fps", "emulate")
+
+
+def test_a_game_with_no_json_runs_plain_and_starts_on_it(env):
+    assert plain_and_default(game(), ("hd", "rando")) == (True, None)
+
+
+def test_a_game_whose_plain_build_does_not_run_starts_on_its_default(env):
+    (env / "usa.zelda.json").write_text(json.dumps({"plain_runs": False, "default_variant": "rando"}))
+    assert plain_and_default(game(), ("hd", "rando")) == (False, "rando")
+
+
+def test_without_a_usable_default_it_starts_on_the_first_mod(env):
+    (env / "usa.zelda.json").write_text(json.dumps({"plain_runs": False, "default_variant": "gone"}))
+    assert plain_and_default(game(), ("hd", "rando")) == (False, "hd")
+
+
+def test_a_declared_default_is_chosen_even_where_plain_runs(env):
+    (env / "usa.zelda.json").write_text(json.dumps({"default_variant": "rando"}))
+    assert plain_and_default(game(), ("hd", "rando")) == (True, "rando")
+
+
+def test_with_no_mod_left_plain_is_all_there_is(env):
+    (env / "usa.zelda.json").write_text(json.dumps({"plain_runs": False}))
+    assert plain_and_default(game(), ()) == (True, None)
+
+
+def test_the_real_gta_vi_starts_on_vodka(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setenv("GOTG_UI_ENV", str(Path(__file__).resolve().parents[2] / "src" / "client" / "env"))
+    gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
+    assert plain_and_default(gta, ("larp", "vodka")) == (False, "vodka")

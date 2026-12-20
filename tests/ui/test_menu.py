@@ -308,3 +308,24 @@ def test_the_saves_row_follows_the_chosen_mod():
     assert "saves" not in [verb for _, verb in m.actions]
     m.choose("variant:rando")
     assert "saves" in [verb for _, verb in m.actions]
+
+
+def test_a_game_whose_plain_build_does_not_run_starts_on_its_default_and_offers_no_vanilla():
+    m = Menu(game(), 0, installed=True, variants=("larp", "vodka"), plain_runs=False, default_variant="vodka")
+    assert m.variant == "vodka"
+    assert m.actions[0] == ("Mods: vodka", MODS)
+    m.open_list(MODS)
+    assert m.actions == [("Back", "back"), ("larp", "variant:larp"), ("vodka", "variant:vodka")]
+    assert m.selected == 2
+
+
+def test_without_a_default_it_starts_on_the_first_mod():
+    m = Menu(game(), 0, variants=("larp", "vodka"), plain_runs=False)
+    assert m.variant == "larp"
+
+
+def test_a_game_whose_plain_build_runs_still_starts_on_vanilla():
+    m = Menu(game(), 0, variants=("hd", "rando"))
+    assert (m.variant, m.actions[0]) == (None, (f"Mods: {PLAIN}", MODS))
+    m.open_list(MODS)
+    assert (PLAIN, "variant:") in m.actions

@@ -193,6 +193,39 @@ def test_the_mods_offered_are_the_plain_game_then_the_ports_variants(mocked):
     assert desk["state"] == "ready"
 
 
+def first_build(offered, **kw):
+    return js(STATIC / "js" / "stream.js", f"m.firstBuild({json.dumps(offered)}, {json.dumps(kw)})")
+
+
+@node
+def test_a_game_whose_plain_build_does_not_run_offers_its_mods_and_starts_on_the_default(mocked):
+    said = as_admin(mocked, "/ports/xboxseries/world.grand_theft_auto_vi")[1]
+    offered = js(
+        STATIC / "js" / "stream.js", f"m.builds({json.dumps(said['available'])}, {json.dumps(said['plain_runs'])})"
+    )
+    assert offered == ["larp", "vodka"]
+    assert first_build(offered, plainRuns=False, defaultVariant=said["default_variant"]) == "vodka"
+
+
+@node
+def test_without_a_default_a_game_whose_plain_build_does_not_run_starts_on_its_first_mod():
+    assert first_build(["larp", "vodka"], plainRuns=False) == "larp"
+
+
+@node
+def test_a_game_whose_plain_build_runs_starts_on_it_unless_a_default_is_declared():
+    assert first_build(["", "hd"]) == ""
+    assert first_build(["", "hd"], defaultVariant="hd") == "hd"
+    assert first_build(["", "hd"], defaultVariant="gone") == ""
+    assert js(STATIC / "js" / "stream.js", "m.builds([], false)") == [""]
+
+
+def test_the_game_menu_starts_on_that_build():
+    detail = (STATIC / "js" / "views" / "detail.js").read_text()
+    assert 'pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "" });' in detail
+    assert "preferred" not in detail
+
+
 def test_the_chooser_links_to_the_play_page_for_that_build():
     api = (STATIC / "js" / "api.js").read_text()
     assert 'export const streamGameUrl = (name, game, builds = false, variant = "") =>' in api

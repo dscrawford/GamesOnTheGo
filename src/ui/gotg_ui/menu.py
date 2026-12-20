@@ -87,6 +87,8 @@ class Menu:
         saves: frozenset[str | None] = frozenset(),
         outdated: bool = False,
         streamable: bool = False,
+        plain_runs: bool = True,
+        default_variant: str | None = None,
     ):
         self.game = game
         self.tile_index = tile_index
@@ -102,8 +104,12 @@ class Menu:
         # Newest first, as the client lists them — a version list reads like a
         # changelog, and the one somebody wants is usually at the top.
         self.versions = tuple(versions)
+        # Whether vanilla is offered: GTA VI's plain build exits on its own.
+        self.plain_runs = plain_runs or not self.variants
         # Which variant the verbs act on; None is vanilla.
-        self.variant: str | None = None
+        self.variant: str | None = default_variant if default_variant in self.variants else None
+        if not self.plain_runs and self.variant is None:
+            self.variant = self.variants[0]
         # Which version; None leaves the choice to the client, which knows
         # what a mod can take.
         self.version: str | None = None
@@ -118,7 +124,7 @@ class Menu:
     def actions(self) -> list[tuple[str, str]]:
         """The rows as they stand: the verbs, or whichever list is open."""
         if self.expanded == MODS:
-            rows = [("Back", BACK), (PLAIN, "variant:")]
+            rows = [("Back", BACK)] + ([(PLAIN, "variant:")] if self.plain_runs else [])
             return rows + [(name, f"variant:{name}") for name in self.variants]
         if self.expanded == VERSIONS:
             rows = [("Back", BACK), (AUTOMATIC, "version:")]
@@ -155,7 +161,7 @@ class Menu:
         # On whichever is current, so a second visit starts where the first
         # left off rather than at the top.
         if which == MODS:
-            names = [None, *self.variants]
+            names = [None, *self.variants] if self.plain_runs else list(self.variants)
             current = self.variant
         else:
             names = [None, *self.versions]
