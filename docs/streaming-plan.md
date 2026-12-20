@@ -1,5 +1,7 @@
 # Streaming a desktop (plan)
 
+> **Setting a device up to stream?** Start at [streaming-onboarding.md](streaming-onboarding.md).
+
 > **Superseded in direction (2026-12-18):** GOTG now streams one game, picked
 > in the picker on the device you hold ("Stream from <machine>"). The design is
 > `docs/streaming-per-game.md`; it says which parts of this plan are kept,

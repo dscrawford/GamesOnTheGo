@@ -264,6 +264,22 @@ push against a newer server copy is refused (409) unless `--force`. Local
 history: `~/.local/state/gotg/saves/local/`, last 3 (`GOTG_SAVES_KEEP`).
 Wii U saves are not synced yet. PS4: see [docs/ps4.md](docs/ps4.md).
 
+## Streaming
+
+Pick a game on a Deck, a phone or a browser, and it plays on your desktop.
+The whole path, with what every command prints:
+[docs/streaming-onboarding.md](docs/streaming-onboarding.md).
+
+```bash
+gotg admin invite <user>-<device> --user <user>   # admin: every device of one person, one user
+gotg login --claim <url>                          # on each device
+gotg admin stream grant <user>                    # admin: off until granted
+gotg stream host --as ~/.config/gotg/stream-api.json --address <tailnet-ip>,<lan-ip>   # the desktop
+gotg stream status                                # the desktop: registry "listed"
+```
+
+Then on the Deck: a game, its mod, **Stream**, the desktop.
+
 ## QA
 
 ```console
