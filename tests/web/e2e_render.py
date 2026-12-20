@@ -315,6 +315,44 @@ with sync_playwright() as p:
     expect(pad.locator("#status")).to_contain_text("the mock")
     pad.close()
 
+    # A phone with a pad: mid-stream the bar takes no key, hides, and a tap brings it back.
+    phone = browser.new_page(viewport={"width": 844, "height": 390}, has_touch=True, is_mobile=True)
+    phone.add_init_script(FAKE_PAD)
+    phone.on("pageerror", lambda e: errors.append(str(e)))
+    phone.goto(f"{base}/auth/login?as=admin&next=/ui/")
+    # The bridge's answer never comes, so the stream stays started ("Connecting…").
+    phone.route("**/stream/play/laptop/webrtc", lambda route: None)
+    phone.goto(f"{base}/stream/play/laptop")
+    expect(phone.locator("#go")).to_be_enabled()
+    reveal(phone)
+    expect(phone.locator("#go")).to_be_focused()
+    phone.screenshot(path=out / "21-phone-play.png")
+    phone.locator("#go").tap()
+    expect(phone.locator("#status")).to_have_text("Connecting…")
+    expect(phone.locator("#full")).to_have_text("Exit fullscreen")
+    expect(phone.locator("#bar")).not_to_have_class("away")
+    assert phone.evaluate("document.activeElement === document.body")
+    expect(phone.locator("#full")).to_have_attribute("tabindex", "-1")
+    phone.screenshot(path=out / "22-phone-streaming.png")
+    phone.evaluate(
+        "() => { window.fullClicks = 0; document.getElementById('full').onclick = () => window.fullClicks++; }"
+    )
+    phone.locator("#full").focus()
+    for key in ["ArrowLeft", "Enter", " "]:
+        phone.keyboard.press(key)
+    tap(phone, A)
+    tap(phone, RIGHT)
+    assert phone.evaluate("window.fullClicks") == 0
+    expect(phone.locator("#status")).to_have_text("Connecting…")
+    expect(phone.locator("#bar")).to_have_class("away", timeout=5000)
+    phone.screenshot(path=out / "23-phone-bar-away.png")
+    phone.locator("#screen").tap()
+    expect(phone.locator("#bar")).not_to_have_class("away")
+    phone.evaluate("document.getElementById('full').onclick = null")
+    phone.locator("#full").tap()
+    expect(phone.locator("#full")).to_have_text("Fullscreen")
+    phone.close()
+
     # A non-admin session sees no Admin tab and is refused the screen.
     page.goto(f"{base}/auth/login?as=bob&next=/ui/")
     expect(page.locator("#who")).to_have_text("bob")

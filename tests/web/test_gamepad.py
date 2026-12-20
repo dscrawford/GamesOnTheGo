@@ -107,5 +107,29 @@ def test_the_press_that_started_a_stream_never_reaches_the_host():
 
 
 def test_the_scripts_parse():
-    for name in ("js/gamepad.js", "js/main.js", "stream/app.js"):
+    for name in ("js/gamepad.js", "js/main.js", "stream/app.js", "stream/bar.js"):
         subprocess.run(["node", "--check", str(STATIC / name)], check=True)
+
+
+def bar(body: str):
+    script = f"import * as b from {json.dumps(str(STATIC / 'stream/bar.js'))};console.log(JSON.stringify({body}));"
+    run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def test_a_running_stream_takes_every_key_from_the_bar_but_the_ways_out():
+    keys = ["ArrowLeft", "ArrowDown", "Enter", " ", "Tab", "Unidentified", "Escape", "F11"]
+    assert bar(f"{json.dumps(keys)}.map((k) => b.swallowed(k, true))") == [True] * 6 + [False, False]
+    assert bar(f"{json.dumps(keys)}.some((k) => b.swallowed(k, false))") is False
+
+
+def test_the_bar_goes_away_mid_stream_and_a_touch_brings_it_back():
+    # now is far from 0: performance.now() and a touch at 0 are both real times.
+    assert bar(
+        "[b.shown(false, null, 10000), b.shown(true, null, 10000), b.shown(true, 9000, 10000),"
+        " b.shown(true, 10000 - b.HIDE_AFTER_MS, 10000)]"
+    ) == [True, False, True, False]
+
+
+def test_the_fullscreen_button_says_which_way_it_goes():
+    assert bar("[b.fullLabel(false), b.fullLabel(true)]") == ["Fullscreen", "Exit fullscreen"]

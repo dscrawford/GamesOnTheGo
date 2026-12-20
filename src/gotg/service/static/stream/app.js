@@ -5,6 +5,7 @@
 import {
   IDLE, arrival, controllerState, heldBack, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
 } from "./pads.js";
+import { fullLabel, HIDE_AFTER_MS, shown, swallowed } from "./bar.js";
 import { asGame, finished, pictureCheck, requestText, waiting, wanted } from "./game.js";
 import { offering, problemText } from "./problem.js";
 
@@ -35,6 +36,9 @@ let requestTimer = null;
 let pictureTimer = null;
 let picture = false;
 let retried = false;
+let touched = null;
+let hideTimer = null;
+const TOUCH = window.matchMedia("(pointer: coarse)");
 
 $("host").textContent = want ? `${want.game} from ${host}` : host;
 document.title = want ? `GOTG: ${want.game} from ${host}` : document.title;
@@ -45,6 +49,36 @@ const cover = (text) => {
   $("cover").textContent = text || "";
 };
 const told = () => requestText(host, request, want?.builds);
+
+// While a stream runs the bar is out of the keyboard's reach and away after a while.
+function fitBar() {
+  const streaming = !!pc;
+  const now = performance.now();
+  $("bar").classList.toggle("away", !shown(streaming, touched, now));
+  for (const button of $("bar").querySelectorAll("button")) button.tabIndex = streaming ? -1 : 0;
+  clearTimeout(hideTimer);
+  if (streaming && touched !== null) hideTimer = setTimeout(fitBar, Math.max(0, HIDE_AFTER_MS - (now - touched)) + 20);
+}
+
+function wakeBar() {
+  touched = performance.now();
+  fitBar();
+}
+
+function landscape() {
+  try {
+    screen.orientation?.lock?.("landscape")?.catch(() => {});
+  } catch {
+    // Not every browser can lock; the picture still fits either way.
+  }
+}
+
+function fullscreen() {
+  if (document.fullscreenElement) return document.exitFullscreen().catch(() => {});
+  const asked = $("stage").requestFullscreen?.({ navigationUI: "hide" });
+  if (!asked) return say("This browser has no fullscreen");
+  return asked.then(landscape, () => say("Fullscreen needs a tap or a click"));
+}
 
 function mode() {
   const scale = Math.min(window.devicePixelRatio || 1, 2);
@@ -100,6 +134,8 @@ async function start() {
   $("go").hidden = true;
   say("Connecting…");
   pc = new RTCPeerConnection({ iceServers: [] });
+  document.activeElement?.blur();
+  wakeBar();
   pc.addTransceiver("video", { direction: "recvonly" });
   pc.addTransceiver("audio", { direction: "recvonly" });
   pads = pc.createDataChannel("moonlight.control.controller", { ordered: false, maxRetransmits: 0 });
@@ -276,6 +312,7 @@ function teardown(reason) {
   $("sound").hidden = true;
   clearTimeout(pictureTimer);
   picture = false;
+  fitBar();
 }
 
 function stop(reason) {
@@ -331,10 +368,24 @@ function poll(now) {
 
 $("go").addEventListener("click", () => {
   retried = false;
+  // A tap on Play is the gesture fullscreen needs; a pad's press is not, and is refused quietly.
+  if (TOUCH.matches && !document.fullscreenElement) $("stage").requestFullscreen?.({ navigationUI: "hide" })?.then(landscape, () => {});
   start().catch((error) => stop(`Could not start: ${error.message}`));
 });
 $("stop").addEventListener("click", () => stop());
-$("full").addEventListener("click", () => $("stage").requestFullscreen?.()?.catch(() => say("Fullscreen needs a tap or a click")));
+$("full").addEventListener("click", fullscreen);
+document.addEventListener("fullscreenchange", () => { $("full").textContent = fullLabel(!!document.fullscreenElement); });
+// Android's pad keys would walk and press the bar mid-game; touch and the mouse still reach it.
+for (const kind of ["keydown", "keypress", "keyup"]) {
+  window.addEventListener(kind, (event) => {
+    if (!swallowed(event.key, !!pc)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+}
+$("stage").addEventListener("pointerdown", wakeBar);
+$("stage").addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wakeBar(); });
+$("bar").addEventListener("click", () => { if (pc) document.activeElement?.blur(); });
 $("sound").addEventListener("click", () => {
   $("screen").muted = false;
   $("sound").hidden = true;
