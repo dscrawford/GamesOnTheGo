@@ -218,6 +218,7 @@ nix run gotg#n64.usa.legend_of_zelda_four_swords_adventures.2p
 | `n64.usa.legend_of_zelda_ocarina_of_time_rev2` | `rando`, `2p`, `3p`, `4p` (Anchor co-op, split-screen) |
 | `n64.usa.paper_mario` | `paperboat` (MasterKillua's Refolded textures, from a mod release at `/Games/n64/mods/usa.paper_mario/<release>/`) |
 | `gba.world.pokemon_emerald_version` | `rogue` |
+| `gba.jpn.mother_3` | `english` (the v1.3 fan translation, patched onto the Japanese ROM at first launch) |
 | `switch.world.legend_of_zelda_breath_of_the_wild` | `60fps`, `120fps` (needs 1.6.0) |
 | `switch.world.legend_of_zelda_tears_of_the_kingdom` | `60fps`, `120fps`, `enhanced` (needs 1.1.0–1.4.2) |
 | `switch.world.legend_of_zelda_skyward_sword_hd` | `120fps` (needs 1.0.1) |
