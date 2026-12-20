@@ -359,6 +359,11 @@ name-CRC, because SDL renames clones) and `keys.py`.
   GUID). Written before, they name raw pads that `danstick-rs exec` then
   hides -- a seated controller, dead in the game. `gotg-pads` (SDL3) reports a clone's GUID
   exactly as danstick's `env.sh` does, even when SDL renames the clone.
+- **SDL ignores a pad while its window lacks keyboard focus**, and a game
+  started from the picker in Game Mode may never get it. Open Nectar 0.9.2
+  opened every clone and heard no press, while `gotg qa` passed: cage always
+  focuses its only window. `danstick_clear_steam_env` exports
+  `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1` on every route.
 - With Steam running, a pad that appeared in the last ~second is grabbed by
   Steam and a hold on it reaches nobody; tests hold again, people do too.
 - The picker Steam launches is a built copy — `gotg steam picker` refreshes
