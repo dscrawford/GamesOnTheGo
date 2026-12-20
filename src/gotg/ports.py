@@ -106,6 +106,27 @@ def available(games_dir: Path | None, platform: str, game_id: str) -> list[dict]
     return out
 
 
+def plain_runs_and_default(games_dir: Path | None, platform: str, game_id: str) -> tuple[bool, str]:
+    """`<id>.json` beside a game's variants: whether the plain game runs, and the build to offer first.
+
+    Only a person knows that a game needs a mod (plain GTA VI exits after 32 s on
+    larp); nothing in the variant files says so. Without the file, plain runs and
+    is the default. A default that names no variant file is ignored."""
+    if games_dir is None or not (PLATFORM_RE.match(platform) and ENTRY_ID_RE.match(game_id)):
+        return True, ""
+    directory = games_dir / platform
+    try:
+        said = json.loads((directory / f"{game_id}.json").read_text())
+    except (OSError, ValueError):
+        return True, ""
+    if not isinstance(said, dict):
+        return True, ""
+    plain = said.get("plain_runs") is not False
+    default = said.get("default_variant")
+    ok = isinstance(default, str) and VARIANT_RE.match(default) and (directory / f"{game_id}.{default}.nix").is_file()
+    return plain, default if ok else ""
+
+
 @dataclass
 class PortsStore:
     root: Path
@@ -161,6 +182,11 @@ class PortsStore:
             {**entry, "build": self.meta(user, entry["output"])}
             for entry in available(self.games_dir, platform, game_id)
         ]
+
+    def builds_of(self, platform: str, game_id: str) -> dict:
+        """GET /ports/<platform>/<id>'s word on the plain game: whether it runs, and the default build."""
+        plain, default = plain_runs_and_default(self.games_dir, platform, game_id)
+        return {"plain_runs": plain, "default_variant": default}
 
     def put(
         self,

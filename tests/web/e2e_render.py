@@ -104,11 +104,12 @@ with sync_playwright() as p:
     assert zipped.value.url == f"{base}/games/xboxseries/world.grand_theft_auto_vi"
     assert zipped.value.suggested_filename == "world.grand_theft_auto_vi.zip"
     page.screenshot(path=out / "2a-many-files.png")
-    # A mod-only game starts on a mod: desk has only the plain build, so it installs larp.
-    expect(page.locator("#mod")).to_have_value("larp")
-    expect(page.locator(".installs [data-host=desk] button")).to_have_text("+ Install larp on desk")
+    # Its plain build does not run: it starts on its declared default, and desk, with only the plain build, installs it.
+    expect(page.locator("#mod option")).to_have_text(["larp", "vodka"])
+    expect(page.locator("#mod")).to_have_value("vodka")
+    expect(page.locator(".installs [data-host=desk] button")).to_have_text("+ Install vodka on desk")
     page.locator("#stream").click()
-    expect(page.locator("#chooser strong")).to_have_text("Stream Grand Theft Auto VI (larp) from…")
+    expect(page.locator("#chooser strong")).to_have_text("Stream Grand Theft Auto VI (vodka) from…")
     expect(page.locator("#chooser li[data-host=desk]")).to_have_attribute("data-state", "install")
     page.screenshot(path=out / "2c-mod-only.png")
 

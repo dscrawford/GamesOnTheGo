@@ -84,6 +84,27 @@ def variants_for(game: Game, where: Path | None = None) -> tuple[str, ...]:
     return tuple(sorted(names | emulate_for(game, where)))
 
 
+def plain_and_default(game: Game, variants: tuple[str, ...], where: Path | None = None) -> tuple[bool, str | None]:
+    """`<id>.json` beside the variant files: whether the plain game runs, and the mod the menu starts on.
+
+    The service's /ports reads the same file (gotg.ports.plain_runs_and_default),
+    so the website's Mods: choice starts where this one does. A game whose plain
+    build does not run starts on its declared default, else its first mod."""
+    where = where if where is not None else env_dir()
+    said = {}
+    if where is not None:
+        try:
+            said = json.loads((where / "games" / game.platform / f"{game.id}.json").read_text())
+        except (OSError, ValueError):
+            said = {}
+    said = said if isinstance(said, dict) else {}
+    plain = said.get("plain_runs") is not False or not variants
+    default = said.get("default_variant")
+    if isinstance(default, str) and default in variants:
+        return plain, default
+    return plain, None if plain else variants[0]
+
+
 def state_dir() -> Path:
     """The client's state directory, by the same rule it uses."""
     state = os.environ.get("GOTG_STATE_DIR")

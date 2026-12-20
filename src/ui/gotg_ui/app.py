@@ -82,7 +82,7 @@ from .screens import Screen, grid_press, screen_of
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
 from .theme import WINDOW
-from .variants import variants_for
+from .variants import plain_and_default, variants_for
 from .versions import forget as forget_versions
 from .versions import names as version_names
 from .versions import versions_for
@@ -548,6 +548,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         if stream_asking is None:
             stream_asking = stream_asker.submit(streaming.ask)
         variants = variants_for(game)
+        plain_runs, default_variant = plain_and_default(game, variants)
         return Menu(
             game,
             state.selected,
@@ -559,6 +560,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             saves=frozenset(v for v in (None, *variants) if has_own_saves(game, v)),
             outdated=game.key in browser.outdated,
             streamable=streaming.others(stream_hosts),
+            plain_runs=plain_runs,
+            default_variant=default_variant,
         )
 
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:

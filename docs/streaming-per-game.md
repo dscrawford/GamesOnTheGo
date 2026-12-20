@@ -363,7 +363,9 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   about the build its **Mods:** row names (`gotg stream hosts --game …
   --variant <v>`), and installs first or streams that build. The website's
   game menu has the same **Mods:** row: the plain game (*vanilla*), then each
-  variant `GET /ports/<platform>/<id>` lists. Both **Stream** and the
+  variant `GET /ports/<platform>/<id>` lists. A game whose plain build
+  does not run (`plain_runs: false` in its `env/games/<platform>/<id>.json`, GTA VI)
+  has no vanilla, and the row starts on its `default_variant`. Both **Stream** and the
   **Install on <host>** rows use it: a host with only the plain game is
   offered "Install vodka on desk". In Stream, each machine is **ready** or
   **installs first** for that build, from `installed_variants`, and the play

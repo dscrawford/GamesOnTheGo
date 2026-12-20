@@ -1,7 +1,8 @@
 """`/ports`: portable builds a client pushed, and what the flake can build.
 
     GET    /ports                       the user's pushed builds
-    GET    /ports/<platform>/<id>       the game's ports and variants, each with its build or null
+    GET    /ports/<platform>/<id>       the game's ports and variants, each with its build or null;
+                                        plain_runs and default_variant from <id>.json
     GET    /ports/<output>              one build's record
     GET    /ports/<output>/file         its bytes (resumable)
     PUT    /ports/<output>              push one (streamed: X-Gotg-Sha256, X-Gotg-Device)
@@ -59,7 +60,8 @@ class PortsRoutes:
             if kind == "list":
                 self._json(200, {"version": 1, "ports": self.ports.listing(user)})
             elif kind == "game":
-                self._json(200, {"version": 1, "available": self.ports.for_game(user, target[1], target[2])})
+                available = self.ports.for_game(user, target[1], target[2])
+                self._json(200, {"version": 1, "available": available, **self.ports.builds_of(target[1], target[2])})
             elif kind == "file":
                 self._ports_file(user, target[1])
             elif self.command == "PUT":

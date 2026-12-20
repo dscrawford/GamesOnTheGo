@@ -2,7 +2,7 @@ import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf } from "../model.js";
 import { going, targets } from "../install.js";
-import { builds, choices, PLAIN, preferred } from "../stream.js";
+import { builds, choices, firstBuild, PLAIN } from "../stream.js";
 import { install, progress, runFor } from "./installing.js";
 
 export async function detail(root, ctx) {
@@ -43,11 +43,14 @@ export async function detail(root, ctx) {
   };
   // The flake's native ports and variants of this game, filled in when the service answers.
   const ports = h("div", { class: "ports" });
-  const offers = api.ports(platform, id).then((list) => {
+  const offers = api.gameBuilds(platform, id).then((said) => {
+    const list = said?.available;
     if (list && list.length) ports.replaceChildren(...portsSection(game, list));
-    const offered = builds(list);
-    if (offered.length < 2) return;
-    pick.variant = preferred(list);
+    // A game whose plain build does not run (its <id>.json, as GTA VI) offers its mods only, even one.
+    const plainRuns = said?.plain_runs !== false;
+    const offered = builds(list, plainRuns);
+    pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "" });
+    if (offered.length < 2 && !pick.variant) return;
     mods.replaceChildren(modsRow(offered, pick, () => changed()));
   }).catch(() => { /* the page still works without it */ });
   // Wait for the starting build: a mod-only game must not offer its plain one.

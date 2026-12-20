@@ -54,7 +54,7 @@ one that does not match its `X-Gotg-Sha256`, leaves nothing behind.
 | Route | |
 |---|---|
 | `GET /ports` | `{ports: [record]}`, this user's builds |
-| `GET /ports/<platform>/<id>` | `{available: [{output, variant, description, build: record\|null}]}` |
+| `GET /ports/<platform>/<id>` | `{available: [{output, variant, description, build: record\|null}], plain_runs, default_variant}`: the last two from `games/<platform>/<id>.json`, for a game whose plain build does not run (GTA VI) |
 | `GET /ports/<output>` | one record: `{output, sha256, size, device, written_at}` |
 | `GET /ports/<output>/file` | the bytes; Range and ETag, like `/games` |
 | `PUT /ports/<output>` | push one; `Content-Length` required, `X-Gotg-Sha256`, `X-Gotg-Device` |

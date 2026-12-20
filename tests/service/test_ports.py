@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from harness import send, serve
 
-from gotg.ports import PortsStore, available
+from gotg.ports import PortsStore, available, plain_runs_and_default
 from gotg.service.app import Config
 from gotg.service.routes_ports import ports_target
 from gotg.tokens import TokenStore
@@ -158,3 +158,46 @@ def test_no_store_is_a_503(tmp_path):
     with serve(Config(token="client-token")) as server:
         assert send(f"{server.url}/ports")[0] == 503
         assert put(server.url, "n64.usa.donkey_kong_64", b"x")[0] == 503
+
+
+def test_gta_vi_says_its_plain_build_does_not_run_and_vodka_is_the_default():
+    # Plain GTA VI on env-xboxseries exits by itself after ~32 s (request 026525d20802cb03).
+    assert plain_runs_and_default(GAMES, "xboxseries", "world.grand_theft_auto_vi") == (False, "vodka")
+
+
+def test_a_game_without_its_json_runs_plain_with_no_default():
+    assert plain_runs_and_default(GAMES, "gba", "world.pokemon_emerald_version") == (True, "")
+    assert plain_runs_and_default(None, "xboxseries", "world.grand_theft_auto_vi") == (True, "")
+    assert plain_runs_and_default(GAMES, "n64", "../../etc") == (True, "")
+
+
+@pytest.mark.parametrize(
+    ("said", "want"),
+    [
+        ({"plain_runs": False, "default_variant": "nope"}, (False, "")),
+        ({"plain_runs": False, "default_variant": "../x"}, (False, "")),
+        ({"default_variant": "hd"}, (True, "hd")),
+        (["not", "a", "dict"], (True, "")),
+    ],
+)
+def test_a_default_must_name_a_variant_file(tmp_path, said, want):
+    (tmp_path / "n64").mkdir()
+    (tmp_path / "n64" / "usa.zelda.hd.nix").touch()
+    (tmp_path / "n64" / "usa.zelda.json").write_text(json.dumps(said))
+    assert plain_runs_and_default(tmp_path, "n64", "usa.zelda") == want
+
+
+def test_every_games_json_names_variants_that_exist():
+    for path in GAMES.glob("*/*.json"):
+        said = json.loads(path.read_text())
+        assert set(said) <= {"plain_runs", "default_variant"}, path
+        if "default_variant" in said:
+            assert (path.parent / f"{path.stem}.{said['default_variant']}.nix").is_file(), path
+
+
+def test_the_game_route_carries_plain_runs_and_the_default(service):
+    status, _, body = send(f"{service}/ports/xboxseries/world.grand_theft_auto_vi", token="client-token")
+    assert status == 200
+    answer = json.loads(body)
+    assert (answer["plain_runs"], answer["default_variant"]) == (False, "vodka")
+    assert [e["variant"] for e in answer["available"]] == ["larp", "vodka"]

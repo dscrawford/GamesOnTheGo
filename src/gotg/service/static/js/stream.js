@@ -7,14 +7,18 @@ export const PROTOCOL = 1;
 /** The name the plain game goes by among its mods, as in the picker's "Mods:" row. */
 export const PLAIN = "vanilla";
 
-/** The builds to offer for a game: the plain one ("") first, then each variant /ports lists. */
-export const builds = (ports) => ["", ...new Set((ports || []).map((p) => p.variant).filter((v) => v))];
+/** The builds to offer for a game: the plain one ("") first, unless /ports says it does not run, then each variant. */
+export function builds(ports, plainRuns = true) {
+  const mods = [...new Set((ports || []).map((p) => p.variant).filter((v) => v))];
+  return plainRuns || !mods.length ? ["", ...mods] : mods;
+}
 
-/** The build a game's menu starts on: the plain game, unless the flake has the game only as mods (no plain
- * entry in /ports, as GTA VI: the platform's emulator cannot run it), when it is the first mod. */
-export function preferred(ports) {
-  const list = ports || [];
-  return list.length && !list.some((p) => !p.variant) ? list[0].variant : "";
+/** The build the game menu's Mods: starts on: the game's declared default, else the plain game where it runs,
+ * else the first mod. */
+export function firstBuild(offered, { plainRuns = true, defaultVariant = "" } = {}) {
+  if (defaultVariant && offered.includes(defaultVariant)) return defaultVariant;
+  if (offered.includes("") && plainRuns) return "";
+  return offered[0] ?? "";
 }
 
 /** Whether a host's `game` answer has `variant`'s build; a registry without installed_variants knows only the plain one. */

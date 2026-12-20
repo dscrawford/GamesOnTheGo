@@ -299,9 +299,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/art/"):
             return self._send(200, PNG, "image/png") if "usa.game_0" in path else self._json(404, {"error": "none"})
         if path == "/ports/n64/usa.game_00":
-            return self._json(200, {"version": 1, "available": PORTS})
+            return self._json(200, {"version": 1, "available": PORTS, "plain_runs": True, "default_variant": ""})
         if path == "/ports/xboxseries/world.grand_theft_auto_vi":
-            return self._json(200, {"version": 1, "available": GTA_PORTS})
+            return self._json(
+                200, {"version": 1, "available": GTA_PORTS, "plain_runs": False, "default_variant": "vodka"}
+            )
         if path.startswith("/ports/") and path.endswith("/file"):
             return self._send(200, b"#!/bin/sh\n", "application/octet-stream")
         if path.startswith("/ports/"):
