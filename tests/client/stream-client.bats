@@ -29,6 +29,10 @@ setup() {
   export GOTG_STREAM_SAVES_BIN="$TEST_TMP/saves" GOTG_MOONLIGHT="$TEST_TMP/moonlight"
   export GOTG_STREAM_RESOLUTION=1280x800 GOTG_STREAM_PAIR_WAIT=10 GOTG_STREAM_SETTLE=5 GOTG_MACHINE=desktop
   unset SteamVirtualGamepadInfo SDL_GAMECONTROLLER_IGNORE_DEVICES STREAM_GAMECONTROLLER_IGNORE_DEVICES GOTG_STREAM_PADS
+  # Where stream_hide_clones looks for a danstick socket: never the shared /tmp,
+  # which another test (or the build host) may hold one in.
+  export XDG_RUNTIME_DIR="$TEST_TMP/run"
+  mkdir -p "$XDG_RUNTIME_DIR"
   export EVENTS="$TEST_TMP/events"
   : >"$EVENTS"
   make_stub "$GOTG_STREAM_SAVES_BIN" 'echo "$*" >>"$EVENTS"' \
