@@ -35,10 +35,9 @@ keep a killswitch on the host with no picture.
 4. **The host relays** (`GOTG_KILLSWITCH_RELAY=1` in `stream_game_play`, so
    `gotg-killswitch --relay`): no painter, no menu, no chords, no walk.
    SIGUSR1 is still Exit. Its `seating` carries
-   `arrive: ["Sunshine ", "Wolf "]` (danstick#16). Those virtual pads take seats
+   `arrive: ["Sunshine ", "Wolf "]` (danstick#17). Those virtual pads take seats
    as they appear, in node order, with no hold and no capture: they carry the
-   client's mapping already. A danstick without `arrive` ignores the field and
-   falls back to a hold.
+   client's mapping already.
 
 The cluster's "GOTG" app (a picker on the host) is unchanged: its own overlay
 picks the game there.
