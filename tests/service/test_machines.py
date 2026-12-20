@@ -228,3 +228,21 @@ def test_without_a_store_machines_is_a_503(people):
     config = Config(token="client-token", admin_token=ADMIN)
     with serve(config, token_store=people[0]) as server:
         assert send(f"{server.url}/machines", token=people[1]["alice-pc"])[0] == 503
+
+
+def test_a_stream_session_is_not_a_machine(service, people, machines):
+    # Every stream mints `<user>-stream-<id>`; listed, each was "behind" and
+    # `gotg update` offered to update dozens of sessions long gone.
+    tokens, t = people
+    _, session = tokens.issue_stream_session("alice")
+    status, record = report(service, session)
+    assert status == 200
+    assert record["wanted"] is False
+    report(service, t["alice-pc"])
+    assert set(listing(service, t["alice-pc"])) == {"alice-pc"}
+
+
+def test_sessions_recorded_before_are_not_listed(machines):
+    machines.report("alice", "alice-stream-05eb85", parse_report({"rev": OLD, "current": True, "busy": ""}))
+    machines.report("alice", "alice-pc", parse_report({"rev": OLD, "current": True, "busy": ""}))
+    assert [m["name"] for m in machines.visible("alice")] == ["alice-pc"]
