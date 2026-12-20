@@ -1014,6 +1014,7 @@ stream_unlist() {
 
 # Sunshine keeps the app for a resume and tells it nothing; only its log says
 # a client went (docs/stream-personal-host.md, "Closing Moonlight").
+# Its "active sessions: N" is logged only as one starts, so the count is ours.
 stream_watch() {
   local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0
   stream_clients_record 0 "" ""
@@ -1025,6 +1026,12 @@ stream_watch() {
         *"CLIENT CONNECTED"*)
           clients=$((clients + 1)) since="" deadline=""
           stream_clients_record "$clients" "" ""
+          ;;
+        *"App exited with code ["* | *"Process terminated"*)
+          # Sunshine drops every client with the app and logs no DISCONNECTED
+          # for them: counted on, three such exits kept a crashed client's game alive.
+          clients=0 since="" deadline=""
+          stream_clients_record 0 "" ""
           ;;
         *"Setting default sink to: ["*)
           # Its own sink or audio_sink: either way the desk's sound would go

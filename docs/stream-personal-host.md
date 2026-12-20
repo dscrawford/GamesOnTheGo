@@ -214,8 +214,12 @@ list of sessions. Its log does say it, at info: `CLIENT CONNECTED`, then
 Sunshine logs that line too, about 5 s later; if not, it logs
 `<addr>: Ping Timeout` after 10 s. `gotg stream run` starts a watcher beside
 Sunshine that follows `stream-sunshine.log` for those lines and counts
-clients. When the count is zero for the grace period, it ends the session the
-way `gotg stream end` does:
+clients. An app that ends by itself (`App exited with code [N]`, `Process
+terminated`) takes its clients with it and Sunshine logs no `CLIENT
+DISCONNECTED` for them, so those lines set the count back to zero; the only
+session count Sunshine logs (`active sessions: N`) comes as one starts, never
+as one goes. When the count is zero for the grace period, it ends the session
+the way `gotg stream end` does:
 
 1. A game is stopped by its kill switch, sent `SIGUSR1`, which is the
    overlay menu's Exit. The game's process tree (or game scope) gets SIGTERM
