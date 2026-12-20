@@ -1,10 +1,5 @@
-//! A stream client's seats: one 360 clone per seat, for Moonlight to send.
-//!
-//! Moonlight on the client sends the seated pads' clones and nothing else
-//! (docs/stream-controllers.md). They need the 360 identity, so Moonlight can
-//! tell them from the raw pads by their ids. A reserved clone per seat means a
-//! pad seated mid-stream already exists for Moonlight, so it arrives on the host in
-//! the same order. Every seat is kept through both changes (danstick's `identity`).
+//! A stream client's seats: a 360 clone per seat, which Moonlight tells from
+//! the raw pads by id (docs/stream-controllers.md). Every seat is kept.
 
 use serde_json::json;
 

@@ -234,9 +234,7 @@ stream_played_here() {
 
 stream_client_saves() { "${GOTG_STREAM_SAVES_BIN:-$(stream_gotg)}" saves "$@" </dev/null >&2; }
 
-# The client's overlay beside Moonlight: seats, rebinds and the menu are made
-# here, and the host plays the clones it is sent (docs/stream-controllers.md).
-# Its --stream-seats turns the clones 360 with one per seat, and back after.
+# The client's overlay beside Moonlight; the host plays the clones it sends (docs/stream-controllers.md).
 STREAM_PAD_SEATS=4
 stream_client_overlay_start() {
   local game="$1" attr="$2" bin console key
