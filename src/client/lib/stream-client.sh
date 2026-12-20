@@ -177,7 +177,23 @@ stream_screen() {
     esac
   done
   mode="${external:-$panel}"
-  printf '%s' "${mode:-1280x720}"
+  stream_capped "${mode:-1280x720}"
+}
+
+# <WxH> no taller than GOTG_STREAM_MAX_HEIGHT (1080), its shape kept: a 4K
+# television streamed at 4K was 80 Mbps to decode and a game rendered at 4K
+# on the host, and input lagged; the client's compositor scales 1080p up.
+stream_capped() {
+  local max="${GOTG_STREAM_MAX_HEIGHT:-1080}" w h
+  [[ "$1" =~ ^([0-9]+)x([0-9]+)$ ]] || {
+    printf '%s' "$1"
+    return
+  }
+  w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}"
+  if ((h > max)); then
+    w=$(((w * max / h + 1) / 2 * 2)) h="$max"
+  fi
+  printf '%sx%s' "$w" "$h"
 }
 
 # <file> <game> [variant]: GET /stream/hosts?game=<game>[&variant=] into it,
