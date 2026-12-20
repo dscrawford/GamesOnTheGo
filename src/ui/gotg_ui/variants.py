@@ -14,7 +14,9 @@ The one thing the directory cannot answer is whether a mod can run: a mod
 states the game versions it was built against, and with nothing here inside
 that window there is no launch it could do. The client is asked for those by
 name — a short list, usually empty — and they are left out, because a row that
-answers with a paragraph is a row somebody presses twice.
+answers with a paragraph is a row somebody presses twice. That asking takes
+most of a second, so the menu opens on `listed` and drops what
+`disabled_for` names when it lands.
 """
 
 from __future__ import annotations
@@ -64,24 +66,31 @@ def disabled_for(game: Game) -> frozenset[str]:
     return frozenset(line.strip() for line in out.splitlines() if line.strip())
 
 
-def variants_for(game: Game, where: Path | None = None) -> tuple[str, ...]:
-    """Every variant of one game that can run, sorted, or nothing at all.
+def listed(game: Game, where: Path | None = None) -> tuple[tuple[str, ...], bool]:
+    """Every variant the files name, sorted, and whether the client must still be asked which cannot run.
 
     Sorted rather than in directory order: the list is a menu somebody learns
     the shape of, and a filesystem's order is not stable between machines.
     """
     where = where if where is not None else env_dir()
     if where is None:
-        return ()
+        return (), False
     try:
         files = list((where / "games" / game.platform).glob(f"{game.id}.*.nix"))
     except OSError:
-        return ()
+        return (), False
     names = {file.name[len(game.id) + 1 : -len(".nix")] for file in files}
     names = {name for name in names if NAME.match(name)}
-    if names:
-        names -= disabled_for(game)
-    return tuple(sorted(names | emulate_for(game, where)))
+    return tuple(sorted(names | emulate_for(game, where))), bool(names)
+
+
+def variants_for(game: Game, where: Path | None = None) -> tuple[str, ...]:
+    """Every variant of one game that can run, sorted, or nothing at all."""
+    names, check = listed(game, where)
+    if not check:
+        return names
+    disabled = disabled_for(game)
+    return tuple(name for name in names if name not in disabled)
 
 
 def plain_and_default(game: Game, variants: tuple[str, ...], where: Path | None = None) -> tuple[bool, str | None]:

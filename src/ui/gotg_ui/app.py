@@ -83,9 +83,10 @@ from .screens import Screen, grid_press, screen_of
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
 from .theme import WINDOW
-from .variants import plain_and_default, variants_for
+from .variants import disabled_for, listed, plain_and_default
 from .versions import forget as forget_versions
 from .versions import names as version_names
+from .versions import remembered as remembered_versions
 from .versions import versions_for
 
 # intents.py writes SDL's keycodes down so that it needs no pygame; this is
@@ -224,6 +225,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     stream_hosts: tuple[streaming.Host, ...] = ()
     stream_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-hosts")
     stream_asking: Future | None = stream_asker.submit(streaming.ask)
+    # A menu's slow rows: which mods cannot run here and which versions are installed,
+    # each a `gotg complete` that parses the catalog (most of a second), asked as it opens.
+    menu_asker = ThreadPoolExecutor(max_workers=2, thread_name_prefix="menu-facts")
+    menu_asking: list[tuple[str, str, float, Future]] = []
     # The machines for the game whose Stream was chosen, asked on open.
     chooser_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-chooser")
     chooser_asking: tuple[str, str, Future] | None = None
@@ -282,6 +287,29 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         # Asked as the menu opened: a machine that came online since gets its row now.
         if menu is not None:
             menu.hosts_heard(streaming.others(stream_hosts))
+
+    def land_menu_facts() -> None:
+        nonlocal menu_asking
+        waiting = []
+        for key, which, asked, future in menu_asking:
+            if not future.done():
+                waiting.append((key, which, asked, future))
+                continue
+            if future.cancelled():
+                continue
+            try:
+                heard = future.result()
+            except Exception as error:  # noqa: BLE001 - a menu row must never stop the grid
+                trace.say("menu-facts-failed", which=which, why=str(error))
+                heard = frozenset() if which == "disabled" else ()
+            trace.say("menu-facts", game=key, which=which, ms=round((time.perf_counter() - asked) * 1000))
+            if menu is None:
+                continue
+            if which == "disabled":
+                menu.variants_heard(key, heard)
+            else:
+                menu.versions_heard(key, version_names(heard))
+        menu_asking = waiting
 
     def ask_chooser() -> None:
         """Stream was just chosen: ask which machines run this game."""
@@ -548,14 +576,25 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         nonlocal stream_asking
         if stream_asking is None:
             stream_asking = stream_asker.submit(streaming.ask)
-        variants = variants_for(game)
+        opened = time.perf_counter()
+        # Only the disk here: the menu is drawn next frame and the client's answers fill it in.
+        variants, check = listed(game)
         plain_runs, default_variant = plain_and_default(game, variants)
-        return Menu(
+        versions = remembered_versions(game)
+        # Another game's questions still queued would make this one wait behind them.
+        for key, _, _, future in menu_asking:
+            if key != game.key:
+                future.cancel()
+        if check:
+            menu_asking.append((game.key, "disabled", opened, menu_asker.submit(disabled_for, game)))
+        if versions is None:
+            menu_asking.append((game.key, "versions", opened, menu_asker.submit(versions_for, game)))
+        opening = Menu(
             game,
             state.selected,
             browser.is_installed(game),
             variants,
-            version_names(versions_for(game)),
+            version_names(versions or ()),
             columns=browser.columns,
             installing=installs.running(game.key),
             saves=frozenset(v for v in (None, *variants) if has_own_saves(game, v)),
@@ -563,7 +602,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             streamable=streaming.others(stream_hosts),
             plain_runs=plain_runs,
             default_variant=default_variant,
+            checking_mods=check,
         )
+        trace.say("menu-open", game=game.key, ms=round((time.perf_counter() - opened) * 1000, 1))
+        return opening
 
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
         """A verb chosen in a game's menu: plans.plan_pick says what it means,
@@ -1152,6 +1194,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                 sync_cadence = sync_cadence.ran(now)
             apply_badges()
             land_stream()
+            land_menu_facts()
             land_chooser()
             land_host_install()
             land_machines()
@@ -1238,6 +1281,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                 or space.since is not None
                 or leave.showing(now)
                 or preparer is not None
+                or (menu is not None and menu.spinning)
                 # A failed install's ring is a mark that stays, not a motion.
                 or any(not failed for _, failed in installs.rings().values())
             ):
@@ -1277,6 +1321,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         asker.shutdown()
         stream_asker.shutdown(wait=False, cancel_futures=True)
         chooser_asker.shutdown(wait=False, cancel_futures=True)
+        menu_asker.shutdown(wait=False, cancel_futures=True)
         host_install_asker.shutdown(wait=False, cancel_futures=True)
         # danstick goes on listening for a hold (but not for a stream; below). It used to be told to stop
         # here, on the theory that a game has its own idea of what a button

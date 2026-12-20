@@ -329,3 +329,102 @@ def test_a_game_whose_plain_build_runs_still_starts_on_vanilla():
     assert (m.variant, m.actions[0]) == (None, (f"Mods: {PLAIN}", MODS))
     m.open_list(MODS)
     assert (PLAIN, "variant:") in m.actions
+
+
+# A menu opens before the client has said which mods cannot run here or which
+# versions are installed; those rows fill in when the answers land.
+
+
+def test_a_menu_checking_its_mods_spins_on_the_mods_row():
+    m = Menu(game(), tile_index=0, variants=("hd", "rando"), checking_mods=True)
+    assert m.actions[0] == ("Mods: vanilla", MODS)
+    assert m.waiting(0)
+    assert not m.waiting(1)
+    assert m.spinning
+
+
+def test_mods_the_client_rules_out_leave_and_the_spinner_stops():
+    m = Menu(game(), tile_index=0, variants=("hd", "rando"), checking_mods=True)
+    m.variants_heard(game().key, frozenset({"hd"}))
+    assert m.variants == ("rando",)
+    assert not m.spinning
+
+
+def test_the_cursor_stays_on_its_verb_when_the_mods_row_goes():
+    m = Menu(game(), tile_index=0, variants=("hd",), checking_mods=True)
+    m.select(2)
+    assert m.action == "install"
+    m.variants_heard(game().key, frozenset({"hd"}))
+    assert all(verb != MODS for _, verb in m.actions)
+    assert m.action == "install"
+
+
+def test_a_chosen_mod_that_cannot_run_falls_back_to_where_the_menu_starts():
+    m = Menu(game(), tile_index=0, variants=("hd", "rando"), checking_mods=True, default_variant="rando")
+    assert m.variant == "rando"
+    m.variants_heard(game().key, frozenset({"rando"}))
+    assert m.variant is None
+
+
+def test_a_mod_only_game_moves_to_a_mod_that_can_run():
+    m = Menu(game(), tile_index=0, variants=("hd", "rando"), checking_mods=True, plain_runs=False)
+    assert m.variant == "hd"
+    m.variants_heard(game().key, frozenset({"hd"}))
+    assert m.variant == "rando"
+    assert not m.plain_runs
+
+
+def test_every_mod_ruled_out_brings_vanilla_back_and_closes_the_list():
+    m = Menu(game(), tile_index=0, variants=("hd",), checking_mods=True, plain_runs=False)
+    m.open_list(MODS)
+    m.variants_heard(game().key, frozenset({"hd"}))
+    assert m.expanded is None
+    assert m.variant is None
+    assert m.plain_runs
+    assert m.action == "play"
+
+
+def test_an_open_mods_list_keeps_its_cursor_when_a_row_leaves():
+    m = Menu(game(), tile_index=0, variants=("a", "b", "c"), checking_mods=True)
+    m.open_list(MODS)
+    m.select(4)
+    assert m.action == "variant:c"
+    m.variants_heard(game().key, frozenset({"a"}))
+    assert m.action == "variant:c"
+
+
+def test_an_answer_about_another_game_is_ignored():
+    m = Menu(game(), tile_index=0, variants=("hd",), checking_mods=True)
+    m.variants_heard(game(id="usa.other").key, frozenset({"hd"}))
+    m.versions_heard(game(id="usa.other").key, ("1.1", "1.0"))
+    assert m.variants == ("hd",)
+    assert m.spinning
+    assert m.versions == ()
+
+
+def test_a_menu_not_checking_ignores_a_late_answer():
+    m = Menu(game(), tile_index=0, variants=("hd",))
+    m.variants_heard(game().key, frozenset({"hd"}))
+    assert m.variants == ("hd",)
+
+
+def test_versions_landing_add_the_row_under_the_cursor_without_moving_it():
+    m = Menu(game(), tile_index=0)
+    m.select(1)
+    assert m.action == "install"
+    m.versions_heard(game().key, ("1.1", "1.0"))
+    assert m.actions[0][1] == "versions"
+    assert m.action == "install"
+
+
+def test_the_stream_chooser_spins_while_it_asks_and_stops_when_heard():
+    from gotg_ui.streaming import Chooser
+
+    m = Menu(game(), tile_index=0, streamable=True)
+    m.select(1)
+    m.confirm()
+    assert m.actions[1] == ("Asking…", "asking")
+    assert m.waiting(1)
+    m.heard(Chooser(f"{game().platform}/{game().id}", "").heard(()))
+    assert m.actions[1] == ("No machine can stream this", "asking")
+    assert not m.spinning

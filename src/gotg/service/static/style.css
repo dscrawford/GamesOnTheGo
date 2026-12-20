@@ -94,6 +94,14 @@ code { background:var(--panel); padding:.1rem .35rem; border-radius:4px; word-br
 .machines .machine { min-width:8rem; text-align:left; font-weight:600; }
 .machines li.off .machine { color:var(--greyed); cursor:not-allowed; }
 .machines .reason { font-size:.85rem; margin-top:.2rem; }
+/* A row waiting on an answer: the picker's ring of dots, as a turning arc in the same colours. */
+.spinner { display:inline-block; width:1em; height:1em; margin-right:.5em; vertical-align:-.15em; border-radius:50%;
+  border:2px solid var(--tile); border-top-color:var(--fg); animation:spin 1s linear infinite; }
+.machines .chip.asking::before { content:""; display:inline-block; width:.75em; height:.75em; margin-right:.4em;
+  vertical-align:-.1em; border-radius:50%; border:2px solid rgb(0 0 0 / .25); border-top-color:var(--bg);
+  animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner, .machines .chip.asking::before { animation-duration:3s; } }
 .chip.ready { color:var(--bg); background:var(--ok); }
 .chip.busy, .chip.locked, .chip.unreachable, .chip.cannot { color:var(--bg); background:var(--bad); }
 /* An install asked of one of the person's machines: the chip carries the whole sentence. */

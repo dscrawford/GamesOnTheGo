@@ -200,3 +200,11 @@ def test_the_mock_has_a_game_of_many_files_for_the_detail_page():
     big = next(g for g in games() if g["id"] == "world.grand_theft_auto_vi")
     assert len(big["files"]) == 130
     assert sum(f["size_bytes"] for f in big["files"]) == 209_000_000_000
+
+
+def test_the_stream_chooser_spins_while_it_asks_the_machines():
+    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
+    css = (STATIC_DIR / "style.css").read_text()
+    assert 'h("span", { class: "spinner", "aria-hidden": "true" })' in detail
+    assert 'spin, "Asking your machines…"' in detail
+    assert ".spinner {" in css and ".machines .chip.asking::before" in css and "@keyframes spin" in css
