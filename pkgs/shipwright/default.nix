@@ -1,4 +1,4 @@
-# Ship of Harkinian 9.3.0: nixpkgs' recipe from NixOS/nixpkgs#571564 (qubitnano,
+# Ship of Harkinian 9.3.3: nixpkgs' recipe from NixOS/nixpkgs#571564 (qubitnano,
 # 0dcd774), carried until the flake's nixpkgs has it -- then delete this and
 # go back to pkgs.shipwright in the two Ocarina of Time files.
 {
@@ -29,7 +29,6 @@
   writeTextFile,
   fixDarwinDylibNames,
   applyPatches,
-  shipwright,
   libopus,
   opusfile,
   libogg,
@@ -41,6 +40,22 @@
 }:
 
 let
+  version = "9.3.3";
+  src = fetchFromGitHub {
+    owner = "harbourmasters";
+    repo = "shipwright";
+    tag = version;
+    hash = "sha256-31BprRIeWy1gm5ml9PLpAvC27rSCShGEf5udclxeH/g=";
+    fetchSubmodules = true;
+    deepClone = true;
+    postFetch = ''
+      cd $out
+      git branch --show-current > GIT_BRANCH
+      git rev-parse --short=7 HEAD > GIT_COMMIT_HASH
+      (git describe --tags --abbrev=0 --exact-match HEAD 2>/dev/null || echo "") > GIT_COMMIT_TAG
+      rm -rf .git
+    '';
+  };
 
   # The following would normally get fetched at build time, or a specific version is required
 
@@ -59,7 +74,7 @@ let
       hash = "sha256-mQOJ6jCN+7VopgZ61yzaCnt4R1QLrW7+47xxMhFRHLQ=";
     };
     patches = [
-      "${shipwright.src}/libultraship/cmake/dependencies/patches/imgui-fixes-and-config.patch"
+      "${src}/libultraship/cmake/dependencies/patches/imgui-fixes-and-config.patch"
     ];
   };
 
@@ -100,7 +115,7 @@ let
       hash = "sha256-HTi2FKzKCbRaP13XERUmHkJgw8IfKaRJvsK3+YxFFdc=";
     };
     patches = [
-      "${shipwright.src}/libultraship/cmake/dependencies/patches/stormlib-optimizations.patch"
+      "${src}/libultraship/cmake/dependencies/patches/stormlib-optimizations.patch"
     ];
   };
 
@@ -128,22 +143,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "shipwright";
-  version = "9.3.0";
-  src = fetchFromGitHub {
-    owner = "harbourmasters";
-    repo = "shipwright";
-    tag = finalAttrs.version;
-    hash = "sha256-QkPD1O79LS+xEsoIIn3eGzL8bRbZ5ISdLvrm+8Za9q8=";
-    fetchSubmodules = true;
-    deepClone = true;
-    postFetch = ''
-      cd $out
-      git branch --show-current > GIT_BRANCH
-      git rev-parse --short=7 HEAD > GIT_COMMIT_HASH
-      (git describe --tags --abbrev=0 --exact-match HEAD 2>/dev/null || echo "") > GIT_COMMIT_TAG
-      rm -rf .git
-    '';
-  };
+  inherit version src;
 
   patches = [
     ./darwin-fixes.patch

@@ -192,6 +192,8 @@ envs
     vodka
     wiimms-szs-tools
     pyisotools
+    shipwright
+    anchor-server
     ;
 
   # What `gotg qa` runs a game inside: headless compositor, recorders,
