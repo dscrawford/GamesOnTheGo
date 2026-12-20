@@ -90,10 +90,8 @@ stdenv.mkDerivation (finalAttrs: {
     libusb1
   ];
 
-  # Asked for and never used here. libsteam_api is the Steam overlay, which
-  # this is not launched through; libGLES_CM is the old OpenGL ES 1 soname,
-  # which nothing has shipped in years; libopenxr_loader is SDL3's VR path.
-  # SDL3 looks for each and does without. Rendering goes through Vulkan.
+  # Optional to SDL3 and unused here: the Steam overlay, the long-dead
+  # OpenGL ES 1 soname, and OpenXR. Rendering goes through Vulkan.
   autoPatchelfIgnoreMissingDeps = [
     "libsteam_api.so"
     "libGLES_CM.so.1"
