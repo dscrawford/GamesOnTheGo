@@ -452,6 +452,7 @@ stream_game_play() {
     # The saves go up from here once gamescope is gone (stream_game_push), not
     # from a kill switch drawing in a compositor that is going away.
     export XDG_RUNTIME_DIR="$dir/runtime" GOTG_STREAM_SESSION="$sid" PULSE_SINK="$STREAM_SINK" GOTG_FULLSCREEN=1 \
+      GOTG_KILLSWITCH_RELAY=1 \
       GOTG_KILLSWITCH_SAVES=0
     # Placed by pid as it maps, so the desk's focus never moves.
     stream_place "$BASHPID"

@@ -375,7 +375,9 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   **installs first** for that build, from `installed_variants`, and the play
   page sends the variant in `POST /stream/requests`. A machine with only GTA
   VI's `vodka` built is ready for vodka and installs first for the plain game.
-- **The Deck's controller while streaming.** Before Moonlight starts, the
+- **The Deck's controller while streaming.** Superseded by
+  `docs/stream-controllers.md`: the client keeps danstick, Moonlight sends its
+  360 clones, and the host relays. What follows is the earlier design. Before Moonlight starts, the
   picker lets go of every pad: it stops its danstick (so no clones exist for
   Moonlight to see twice) and releases its hush grabs. Moonlight then reads
   the pad as any app on the Deck does (through Steam Input in Game Mode) and

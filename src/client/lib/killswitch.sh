@@ -122,6 +122,8 @@ killswitch_start() {
   # that off and keep the switch.
   local -a picture=()
   [[ "${GOTG_KILLSWITCH_OVERLAY:-1}" != "0" ]] || picture=(--no-overlay)
+  # A stream host: the client's overlay is the one people see (docs/stream-controllers.md).
+  [[ "${GOTG_KILLSWITCH_RELAY:-0}" != 1 ]] || picture=(--relay)
 
   # Which controller the rebind chord draws, and which danstick layout it walks.
   local -a console=()

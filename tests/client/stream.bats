@@ -1420,7 +1420,7 @@ game_host() {
   make_stub "$GOTG_SETSID" 'exec "$@"'
   # gamescope records how it was started, then is the game until $HOLD goes.
   make_stub "$BACKEND/bin/gamescope" \
-    'printf "%s\n" "$*" "PULSE_SINK=$PULSE_SINK" "GOTG_STREAM_SESSION=$GOTG_STREAM_SESSION" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" "GOTG_API_FILE=${GOTG_API_FILE:-}" "GOTG_KILLSWITCH_SAVES=${GOTG_KILLSWITCH_SAVES:-}" >"'"$TEST_TMP"'/gamescope.log"' \
+    'printf "%s\n" "$*" "PULSE_SINK=$PULSE_SINK" "GOTG_STREAM_SESSION=$GOTG_STREAM_SESSION" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" "GOTG_API_FILE=${GOTG_API_FILE:-}" "GOTG_KILLSWITCH_SAVES=${GOTG_KILLSWITCH_SAVES:-}" "GOTG_KILLSWITCH_RELAY=${GOTG_KILLSWITCH_RELAY:-}" >"'"$TEST_TMP"'/gamescope.log"' \
     'while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' 'exit "${GAME_RC:-0}"'
   make_stub "$BACKEND/bin/gotg-stream-session" \
     'case "$1" in --list) for f in "$GOTG_STREAM_DIR"/*/session.json; do [ -f "$f" ] && kill -0 "$(jq -r .pid "$f")" 2>/dev/null && jq -c . "$f"; done ;; esac; true'
@@ -1567,6 +1567,8 @@ EOF
   [ "${lines[3]}" = "XDG_RUNTIME_DIR=$GOTG_STREAM_DIR/g$id/runtime" ]
   # The session pushes the saves, not a kill switch in a closing compositor.
   [ "${lines[5]}" = "GOTG_KILLSWITCH_SAVES=0" ]
+  # No overlay on the host: the client draws the only one (docs/stream-controllers.md).
+  [ "${lines[6]}" = "GOTG_KILLSWITCH_RELAY=1" ]
   # Placed by pid, never by focus.
   grep -q -- '-q assign \[pid=[0-9]*\] output HEADLESS-3' "$SWAY_DIR/log"
   grep -q -- '-q for_window \[pid=[0-9]*\] fullscreen enable' "$SWAY_DIR/log"

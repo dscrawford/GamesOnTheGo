@@ -31,7 +31,12 @@ pub struct Seating {
     asked: bool,
     /// A daemon too old to know `seating`; it is not asked again.
     refused: bool,
+    /// Pads seated as they appear, by name prefix (danstick#16).
+    arrive: Vec<String>,
 }
+
+/// A stream host's pads: Sunshine's and Wolf's virtual ones, already mapped by the client.
+pub const STREAMED_PADS: [&str; 2] = ["Sunshine ", "Wolf "];
 
 impl Seating {
     pub fn new(hold: f64) -> Self {
@@ -40,7 +45,14 @@ impl Seating {
             slots: SLOTS,
             asked: false,
             refused: false,
+            arrive: Vec::new(),
         }
+    }
+
+    /// Seats pads whose names start with one of `prefixes` as they appear, with no hold.
+    pub fn arriving(mut self, prefixes: &[&str]) -> Self {
+        self.arrive = prefixes.iter().map(|p| (*p).to_owned()).collect();
+        self
     }
 
     /// The seats danstick has.
@@ -59,7 +71,11 @@ impl Seating {
             return None;
         }
         self.asked = true;
-        Some(json!({"cmd": "seating", "open": true, "players": self.slots, "hold": self.hold}).to_string())
+        let mut line = json!({"cmd": "seating", "open": true, "players": self.slots, "hold": self.hold});
+        if !self.arrive.is_empty() {
+            line["arrive"] = json!(self.arrive);
+        }
+        Some(line.to_string())
     }
 }
 
@@ -169,5 +185,14 @@ mod tests {
             ports_off: vec![],
         });
         assert_eq!(asked(seating.wanted())["players"], 2);
+    }
+
+    #[test]
+    fn a_stream_host_asks_for_its_virtual_pads_to_be_seated_as_they_appear() {
+        let mut seating = Seating::new(1.5).arriving(&STREAMED_PADS);
+        assert_eq!(
+            asked(seating.wanted()),
+            json!({"cmd": "seating", "open": true, "players": 4, "hold": 1.5, "arrive": ["Sunshine ", "Wolf "]})
+        );
     }
 }

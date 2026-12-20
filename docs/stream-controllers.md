@@ -1,0 +1,64 @@
+# Controllers while streaming: the client's setup, played on the host
+
+Controllers are set up once, on the client: seats, walks, second inputs, player
+order. While streaming, the host plays what the client sends and draws no
+overlay of its own. Decided by the owner (2026-12-20): map on the client, and
+keep a killswitch on the host with no picture.
+
+## What was wrong
+
+- Before Moonlight started, the picker stopped its danstick, and
+  `gotg stream play` hid the clones' `0x045e/0x028e` from Moonlight (#133).
+  Moonlight sent the raw pad.
+- The client ran no killswitch during the stream, so the overlay people saw
+  was the host's, drawn into the video. It had the host's seats, walked
+  Sunshine's pads again, and asked for a join hold. Bindings made on the
+  client never reached the game.
+
+## How it works now
+
+1. **The picker keeps danstick for a stream.** Seats survive the hand-off to
+   `gotg stream play` (`app.py`).
+2. **An overlay beside Moonlight** (`stream_client_overlay_start`): the
+   client starts `gotg-killswitch --pid <stream play> --stream-seats 4
+   --platform <console>` before Moonlight. Joining, rebinding, reordering, the
+   Stream settings (#155) and Exit all happen here. Exit stops `gotg stream
+   play`, which quits the host's app, and the host pushes the saves.
+3. **Moonlight sees the clones alone.** `--stream-seats` asks danstick for the
+   360 identity and a reserved clone per seat, keeping every seat, and gives
+   back the old identity when it ends (`borrowing.rs`). `gotg stream play`
+   waits for the 360 clones, then hands Moonlight
+   `STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x045e/0x028e` with Steam's
+   `SDL_GAMECONTROLLER_IGNORE_DEVICES` unset, since Steam lists the clones'
+   ids among the pads it wraps. Clones are published by seat, so Moonlight's
+   controller N is player N, and a pad seated mid-stream already has its clone.
+4. **The host relays** (`GOTG_KILLSWITCH_RELAY=1` in `stream_game_play`, so
+   `gotg-killswitch --relay`): no painter, no menu, no chords, no walk.
+   SIGUSR1 is still Exit. Its `seating` carries
+   `arrive: ["Sunshine ", "Wolf "]` (danstick#16). Those virtual pads take seats
+   as they appear, in node order, with no hold and no capture: they carry the
+   client's mapping already. A danstick without `arrive` ignores the field and
+   falls back to a hold.
+
+The cluster's "GOTG" app (a picker on the host) is unchanged: its own overlay
+picks the game there.
+
+## Tests
+
+- Rust: `--relay` and `--stream-seats` parsing, the `arrive` seating line,
+  `borrowing.rs`.
+- bats: `stream-client.bats` (the overlay before Moonlight, the EXCEPT list,
+  Steam's list unset; no overlay without danstick), `killswitch.bats`
+  (`--relay`), `stream.bats` (the host session sets the relay).
+- danstick: `seating_arrive.rs` and the daemon's seating tests.
+- `nix run .#controllers-cluster -- -k stream` (owner/cluster).
+
+## QA (owner, Deck to desktop)
+
+Before streaming, bind a button differently in the client's overlay. Then
+stream a 2-player N64 game (`n64/...mario_kart_64`) and check:
+- the rebound button works on the host;
+- no bar, menu or walk shows in the host's picture;
+- a second pad held in the client's overlay joins as player 2;
+- Exit from the client's overlay ends the host's game and pushes the saves;
+- back in the picker, both seats are still there.
