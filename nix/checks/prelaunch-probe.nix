@@ -80,6 +80,11 @@ let
 
   threedsEnv = import ../../src/client/env/3ds.nix { inherit pkgs helpers; };
 
+  animalCrossingEnv = import ../../src/client/env/games/gamecube/usa.animal_crossing.nix {
+    inherit pkgs;
+    gotgPkgs.nookery = "/nonexistent/nookery";
+  };
+
   # Fixtures the Ryujinx mod helpers copy from.
   modDir = pkgs.runCommand "probe-mod" { } ''
     mkdir -p $out/exefs
@@ -130,6 +135,7 @@ let
     switch = script "switch" switchEnv.preLaunch;
     paperboat = script "paperboat" (gotgExtra + paperboatEnv.preLaunch);
     threeds = script "3ds" threedsEnv.preLaunch;
+    animalCrossing = script "animal-crossing" animalCrossingEnv.preLaunch;
   };
 in
 pkgs.runCommand "check-prelaunch-probe"
@@ -374,6 +380,39 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.threeds} target=game.3ds
     [ -z "$(renderer "$d")" ] || fail "3ds: a renderer was picked that nobody named"
 
+
+    echo "== Animal Crossing, 0.9.3 to Nookery 1.0"
+    # The 0.9.3 layout: the town under acgc/save, its 1.4GB ISO and a Wine prefix.
+    acgc() {
+      d=$(fresh "$1")
+      mkdir -p "$d/state/acgc/save/card_a" "$d/state/acgc/save/card_b" "$d/state/acgc/rom" "$d/state/prefix/drive_c"
+      echo town >"$d/state/acgc/save/card_a/DobutsunomoriP_MURA.gci"
+      echo visit >"$d/state/acgc/save/card_b/other.gci"
+      echo "[Keys]" >"$d/state/acgc/keybindings.ini"
+      echo iso >"$d/state/acgc/rom/animal_crossing.iso"
+      echo "$d"
+    }
+    d=$(acgc ac-upgrade)
+    launch "$d" ${scripts.animalCrossing}
+    for f in save/card_a/DobutsunomoriP_MURA.gci save/card_b/other.gci keybindings.ini; do
+      cmp -s "$d/state/acgc/$f" "$d/state/nookery/$f" || fail "ac: $f was not copied to nookery/"
+    done
+    [ "$(cat "$d/state/acgc/save/card_a/DobutsunomoriP_MURA.gci")" = town ] || fail "ac: the 0.9.3 save was touched"
+    [ ! -e "$d/state/acgc/rom" ] && [ ! -e "$d/state/prefix" ] || fail "ac: the ISO or the Wine prefix is still there"
+    jq -e '."video.windowMode" == 0' "$d/state/nookery/config.json" >/dev/null || fail "ac: windowed launch did not say so"
+    # 1.0 has saved since: never copied over, whatever acgc/ holds.
+    echo converted >"$d/state/nookery/save/card_a/DobutsunomoriP_MURA.gci"
+    echo '{"version": 3, "video.vsync": false}' >"$d/state/nookery/config.json"
+    launch "$d" ${scripts.animalCrossing} gotg_fullscreen=--fullscreen
+    [ "$(cat "$d/state/nookery/save/card_a/DobutsunomoriP_MURA.gci")" = converted ] || fail "ac: a 1.0 save was overwritten"
+    grep -q "first 1.0 run" "$d/stderr" && fail "ac: copied the 0.9.3 saves a second time"
+    jq -e '."video.windowMode" == 1 and ."video.vsync" == false and .version == 3' "$d/state/nookery/config.json" >/dev/null ||
+      fail "ac: full screen was not set, or the rest of config.json was lost"
+    # A machine that never ran 0.9.3: nothing to copy.
+    d=$(fresh ac-new)
+    mkdir -p "$d/state"
+    launch "$d" ${scripts.animalCrossing}
+    [ ! -e "$d/state/nookery/save" ] || fail "ac: made a save dir from nothing"
     [ -z "$failed" ] || exit 1
     touch $out
   ''

@@ -80,9 +80,8 @@ qa_seed_bootstrap() {
 
   # The same idea for the ports that make a directory rather than one
   # archive, and for the same reason: Pikmin's assets are 642MB and take
-  # minutes to unpack, Animal Crossing's disc is a conversion out of RVZ, and
-  # a run that redoes either spends itself on that instead of on playing.
-  # Linked rather than copied -- both are read-only to the game.
+  # minutes to unpack, and a run that redoes that spends itself on it
+  # instead of on playing. Linked rather than copied: read-only to the game.
   while IFS= read -r -d '' derived; do
     dest="$scratch/$attr/${derived#"$real"/}"
     mkdir -p "$(dirname "$dest")"
