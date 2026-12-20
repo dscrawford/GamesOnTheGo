@@ -72,6 +72,7 @@ pub fn menu_frame(
     console: &Console,
     held: &[Held; ROWS_MAX],
     reset: bool,
+    paddles: u32,
 ) -> MenuFrame {
     let mut icons = [EMPTY_SEAT; ROWS_MAX];
     let mut off = 0u32;
@@ -97,6 +98,7 @@ pub fn menu_frame(
         testing: view.testing,
         hover: view.hover.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1),
         flags: u32::from(reset) | u32::from(view.notice) << 1 | u32::from(view.back_row) << 2,
+        paddles,
         saves: frame::Saves {
             row: view.saves_row,
             states_row: view.states_row,
@@ -105,7 +107,14 @@ pub fn menu_frame(
     }
 }
 
-pub fn rebinding(view: &View, held: &Held, console: &Console, console_index: usize) -> Rebinding {
+/// `source` is the drawing of the pad in the hand, when it has back buttons to add.
+pub fn rebinding(
+    view: &View,
+    held: &Held,
+    console: &Console,
+    console_index: usize,
+    source: Option<usize>,
+) -> Rebinding {
     Rebinding {
         player: view.player,
         console: console_index as u32,
@@ -123,6 +132,10 @@ pub fn rebinding(view: &View, held: &Held, console: &Console, console_index: usi
         },
         pressed: held.bits(console.controls.iter().map(|control| control.id)),
         sticks: held.sticks,
+        source: source
+            .filter(|_| view.adding)
+            .and_then(|at| u32::try_from(at + 1).ok())
+            .unwrap_or(0),
     }
 }
 
@@ -194,9 +207,9 @@ mod tests {
         let mut hovered = view(vec![]);
         hovered.hover = Some(3);
         hovered.notice = true;
-        let frame = menu_frame(&hovered, 0, console, &held, true);
+        let frame = menu_frame(&hovered, 0, console, &held, true, 0);
         assert_eq!((frame.hover, frame.flags), (3, 0b11));
-        let frame = menu_frame(&view(vec![]), 0, console, &held, false);
+        let frame = menu_frame(&view(vec![]), 0, console, &held, false, 0);
         assert_eq!((frame.hover, frame.flags), (-1, 0));
     }
 
@@ -273,7 +286,7 @@ mod tests {
             },
         ];
         let held: [Held; ROWS_MAX] = std::array::from_fn(|_| Held::default());
-        let frame = menu_frame(&view(rows), 3, console, &held, false);
+        let frame = menu_frame(&view(rows), 3, console, &held, false, 0);
         assert_eq!(frame.icons[..4], [4, EMPTY_SEAT, EMPTY_SEAT - 1, EMPTY_SEAT]);
         assert_eq!((frame.rows, frame.off, frame.console), (3, 0b10, 3));
         assert_eq!((frame.owner, frame.focus, frame.carried), (2, 1, 0));
@@ -291,7 +304,7 @@ mod tests {
             ROWS_MAX + 3
         ];
         let held: [Held; ROWS_MAX] = std::array::from_fn(|_| Held::default());
-        let frame = menu_frame(&view(rows), 0, console, &held, false);
+        let frame = menu_frame(&view(rows), 0, console, &held, false, 0);
         assert_eq!(
             (frame.rows as usize, frame.off),
             (ROWS_MAX, u32::MAX >> (32 - ROWS_MAX))
@@ -305,7 +318,7 @@ mod tests {
         let mut held: [Held; ROWS_MAX] = std::array::from_fn(|_| Held::default());
         held[2].controls.insert(first.to_string());
         held[2].sticks = [0.5, -0.5, 0.0, 1.0];
-        let frame = menu_frame(&view(vec![]), 0, console, &held, false);
+        let frame = menu_frame(&view(vec![]), 0, console, &held, false, 0);
         assert_eq!(frame.pressed[2], 1, "the first control is the lowest bit");
         assert_eq!((frame.pressed[0], frame.pressed[3]), (0, 0));
         assert_eq!(frame.sticks[2], [0.5, -0.5, 0.0, 1.0]);
@@ -314,6 +327,7 @@ mod tests {
     fn walking(control: &str, stored: Option<bool>) -> View {
         View {
             player: 3,
+            adding: false,
             control: control.into(),
             index: 2,
             total: 14,
@@ -328,12 +342,12 @@ mod tests {
         let console = &CONSOLES[for_platform("n64")];
         let id = console.controls[1].id;
         let held = Held::default();
-        let drawn = rebinding(&walking(id, None), &held, console, 5);
+        let drawn = rebinding(&walking(id, None), &held, console, 5, None);
         assert_eq!((drawn.player, drawn.console, drawn.control), (3, 5, 1));
         assert_eq!((drawn.index, drawn.total, drawn.finish), (2, 14, 0.5));
-        let before_first = rebinding(&walking("", None), &held, console, 5);
+        let before_first = rebinding(&walking("", None), &held, console, 5, None);
         assert_eq!(before_first.control, -1);
-        let unknown = rebinding(&walking("no-such-control", None), &held, console, 5);
+        let unknown = rebinding(&walking("no-such-control", None), &held, console, 5, None);
         assert_eq!(
             unknown.control, -1,
             "a control the console does not draw is walked unlabelled"
@@ -344,7 +358,31 @@ mod tests {
     fn a_rebinds_ending_is_kept_or_given_up_on() {
         let console = &CONSOLES[for_platform("n64")];
         let held = Held::default();
-        let ended = |stored| rebinding(&walking("", stored), &held, console, 0).ended;
+        let ended = |stored| rebinding(&walking("", stored), &held, console, 0, None).ended;
         assert_eq!((ended(None), ended(Some(true)), ended(Some(false))), (0, 1, 2));
+    }
+
+    #[test]
+    fn the_deck_in_the_hand_is_drawn_only_while_a_button_is_added() {
+        let console = &CONSOLES[for_platform("xboxseries")];
+        let held = Held::default();
+        let deck = crate::paddles::deck().expect("config/controllers/steamdeck.yaml");
+        let adding = View {
+            adding: true,
+            ..walking("a", None)
+        };
+        assert_eq!(
+            rebinding(&adding, &held, console, 0, Some(deck)).source,
+            deck as u32 + 1
+        );
+        assert_eq!(
+            rebinding(&walking("a", None), &held, console, 0, Some(deck)).source,
+            0
+        );
+        assert_eq!(
+            rebinding(&adding, &held, console, 0, None).source,
+            0,
+            "not a Deck"
+        );
     }
 }

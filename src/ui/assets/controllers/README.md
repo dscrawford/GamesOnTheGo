@@ -28,6 +28,7 @@ artwork itself can be drawn however it likes.
 | `nds.svg` | Drawn here | CC0 |
 | `xboxseries.svg` | Generated with Gemini, traced to SVG | CC0 |
 | `dualsense.svg` | Generated with Gemini, traced to SVG; stands in for the DualShock 4 too | CC0 |
+| `steamdeck.svg` | Drawn here; the back buttons as dashed tabs below the grips | CC0 |
 
 ES-DE is [EmulationStation Desktop Edition](https://gitlab.com/es-de/emulationstation-de),
 MIT, © Northwestern Software AB / Leon Styhre / Alec Lofquist. Its root `LICENSE`

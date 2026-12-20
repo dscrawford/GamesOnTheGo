@@ -11,6 +11,7 @@ use crate::forgetting::Forgetting;
 use crate::hold::Hold;
 use crate::menu::Focused;
 use crate::native::Native;
+use crate::paddles::Paddles;
 use crate::padlink::Link;
 use crate::pairing::Pairing;
 use crate::rebind::Rebind;
@@ -26,6 +27,7 @@ pub struct Listeners {
     pub departures: Departures,
     pub hold: Hold,
     pub forgetting: Forgetting,
+    pub paddles: Paddles,
 }
 
 impl Listeners {
@@ -41,6 +43,7 @@ impl Listeners {
             departures: Departures::default(),
             hold: Hold::default(),
             forgetting: Forgetting::default(),
+            paddles: Paddles::default(),
         }
     }
 
@@ -56,6 +59,7 @@ impl Listeners {
                 &mut self.departures,
                 &mut self.hold,
                 &mut self.forgetting,
+                &mut self.paddles,
             ],
             now,
         );

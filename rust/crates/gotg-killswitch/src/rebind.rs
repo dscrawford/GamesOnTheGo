@@ -50,6 +50,8 @@ pub struct View {
     /// What is down on the pad, heard from danstick while it walks; None
     /// when the clone is the place to look instead.
     pub held: Option<Held>,
+    /// The press joins the control as a second input (`bind` with `add`).
+    pub adding: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +66,8 @@ pub struct Rebind {
     /// One control rather than the walk: danstick counts its step as the
     /// control's place in the whole layout, and the bar shows 1 of 1.
     single: bool,
+    /// The one control's press is a second input.
+    adding: bool,
     /// Pads already walked unasked this session, by seat and node: one
     /// that was let go without saving is not asked again -- the chord is
     /// still there -- or the panel would come back for ever.
@@ -79,6 +83,7 @@ impl Default for Rebind {
             seated: Vec::new(),
             ports_off: Vec::new(),
             single: false,
+            adding: false,
             offered: BTreeSet::new(),
         }
     }
@@ -93,7 +98,7 @@ impl Rebind {
         if self.phase != Phase::Idle || player < 1 {
             return None;
         }
-        self.begin(player, false, now);
+        self.begin(player, false, false, now);
         Some(json!({"cmd": "map", "player": player, "layout": layout, "scope": scope}).to_string())
     }
 
@@ -114,7 +119,7 @@ impl Rebind {
         if self.phase != Phase::Idle || player < 1 {
             return None;
         }
-        self.begin(player, true, now);
+        self.begin(player, true, add, now);
         let mut line =
             json!({"cmd": "bind", "player": player, "control": control, "layout": layout, "scope": scope});
         if add {
@@ -123,7 +128,8 @@ impl Rebind {
         Some(line.to_string())
     }
 
-    fn begin(&mut self, player: i32, single: bool, now: f64) {
+    fn begin(&mut self, player: i32, single: bool, adding: bool, now: f64) {
+        self.adding = adding;
         self.phase = Phase::Asked { player, since: now };
         self.captured.clear();
         self.held = Held::default();
@@ -182,6 +188,7 @@ impl Rebind {
             Phase::Walking(view) => view.clone(),
             _ => View {
                 player: ours,
+                adding: self.adding,
                 ..View::default()
             },
         };
@@ -194,6 +201,7 @@ impl Rebind {
                 done,
                 stored,
                 captured,
+                ..
             } if mine(*player) => {
                 if *done {
                     self.end(current, *stored, now);
@@ -319,6 +327,7 @@ mod tests {
             done: false,
             stored: false,
             captured: Vec::new(),
+            input: String::new(),
         }
     }
 
@@ -331,6 +340,7 @@ mod tests {
             done: true,
             stored,
             captured: Vec::new(),
+            input: String::new(),
         }
     }
 
