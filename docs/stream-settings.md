@@ -26,7 +26,7 @@ bitrate in game. Applying a change reconnects Moonlight; the host's game keeps r
 - **Moonlight 6.x logs no live stats.** Latency and loss show only in its
   performance overlay and in "Global video stats" at the end. Live lines
   are `Video stream is WxHxFPS`, `Video bitrate: N kbps`, the codec, and
-  common-c's IDR waits on loss.
+  common-c's "IDR frame request sent" on loss.
 
 ## Pieces
 
@@ -63,7 +63,7 @@ bitrate in game. Applying a change reconnects Moonlight; the host's game keeps r
    The painter draws the rows and the "now" line from the files, like the saves
    words. `scene.rs` lays it out.
 5. **Auto-balance** (`stream.rs`). Over a 10 s window: loss > 5 %, or latency
-   > 40 ms, or 3+ IDR waits in 30 s. It never acts within 60 s of a reconnect,
+   > 40 ms, or 3+ IDR requests in 30 s. It never acts within 60 s of a reconnect,
    and never steps up by itself. A preset picked by hand gets a bar: "Stream
    struggling: Low latency? hold Select". Auto applies the next lower preset
    by itself.
