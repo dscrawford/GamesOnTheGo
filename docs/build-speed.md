@@ -78,22 +78,24 @@ Raw timings: [`pr-visuals`, `pr-172/results.tsv`](https://github.com/dscrawford/
 | (1) the same: `checks.rust` (fmt, clippy, tests) | 181 s | **42 s** |
 | (2) danstick pin bump (one line in danstick-core): `danstick-rs` | 666 s | **123 s** |
 | (2) the same, CI having built it into Attic | 666 s | **0.6 s** (substituted) |
-| (3) CI on a docs-only PR, wall clock | 2 m 15 s | _see PR comment_ |
+| (3) CI on a docs-only PR, wall clock | 2 m 15 s | 2 m 41 s (same work; runner queueing) |
 
 - (1): "after" compiles gotg-killswitch alone. The rest of the 68 s is
-  thin LTO with one codegen unit (`[profile.release]`), which stays on
-  purpose because the overlay is latency-sensitive.
+  thin LTO with one codegen unit (`[profile.release]`), left as the
+  workspace sets it.
 - (2): before, the package compiled the workspace twice (build, then a
   release `cargo test`), and CI's `client-tests` compiled it a third time as
   the `doCheck = false` variant. After, the package is one compile of
   danstick's four crates, and `client-tests` reuses it.
-- (3): a docs-only PR already builds nothing: `plan` evaluates, finds every
+- (3): before is run 50689729798, after is run 50695313006. Both run `plan` (~66 s) and then `library` (~50 s); the gap is queueing. A docs-only PR already builds nothing: `plan` evaluates, finds every
   drvPath unchanged, and only `library` runs, because it needs
   import-from-derivation and so is always built. The CI time that hurt this
   week was on PRs that touch `src/client`: `client-tests` took 12-14 min, of
   which ~6.5 min was building SDL3 three times, danstick, the overlay and
   gotg-pads from source on every runner. Attic removes that part. The bats
   suite itself (~5.5 min) is the floor.
+  One regression was caught on the way: a cache step in `plan` (its post
+  step uploads) held the job open 78 s, so `plan` now has none.
 - A fresh first build: `gotg-killswitch` from nothing was 503 s, mostly the
   overlay's SDL3. With CI's `packages (cache)` job pushing each master
   commit, a desk or Deck running `update self` substitutes all of it.
