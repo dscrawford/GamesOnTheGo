@@ -38,3 +38,5 @@ controls:
   rightstick_down: Right stick down
   rightstick_left: Right stick left
   rightstick_right: Right stick right
+  leftstick: Left stick press
+  rightstick: Right stick press

@@ -35,3 +35,5 @@ controls:
   rightstick_down: C-Stick down
   rightstick_left: C-Stick left
   rightstick_right: C-Stick right
+  leftstick: Left stick press (not on a 3DS)
+  rightstick: Right stick press (not on a 3DS)
