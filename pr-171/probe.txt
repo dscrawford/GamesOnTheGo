@@ -1,0 +1,3 @@
+SDL 2.30.12 (x11)  focus=game    SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=unset keyboard focus is game    A held -> GetButton(A)=1
+SDL 2.30.12 (x11)  focus=picker  SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=unset keyboard focus is absent  A held -> GetButton(A)=0
+SDL 2.30.12 (x11)  focus=picker  SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1     keyboard focus is absent  A held -> GetButton(A)=1

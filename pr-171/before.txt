@@ -1,0 +1,2 @@
+not ok 1 a native port binds no Dolphin ports, though its platform's pads.json says dolphin
+not ok 2 a game hears its pads without keyboard focus

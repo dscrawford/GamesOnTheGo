@@ -1,0 +1,3 @@
+ok 1 Dolphin's ports are bound for a game Dolphin runs
+ok 2 a native port binds no Dolphin ports, though its platform's pads.json says dolphin
+ok 3 a game hears its pads without keyboard focus
