@@ -29,6 +29,13 @@ holding the button that pressed Play reads as idle to the host until it lets go
 (`heldBack`). A stream started from a pad may be refused sound, since a pad press
 is not a user gesture; it then plays muted, with a "Sound on" button.
 
+While a stream runs the bar is out of the keyboard's reach (`stream/bar.js`):
+Android also turns a pad's D-pad and A into keys, which would walk and press
+Stop mid-game. Every key but Escape and F11 is swallowed. The bar goes away
+three seconds after the last touch, and a tap or a mouse move brings it back.
+Fullscreen toggles. On a touch screen a tap on Play enters it too; a pad's
+press cannot.
+
 Develop without the real service:
 
 ```bash

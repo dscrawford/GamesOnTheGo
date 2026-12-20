@@ -17,6 +17,6 @@ button { font: inherit; color: #eee; background: #2d5bd7; border: 0; border-radi
 button:disabled { background: #444; color: #999; cursor: default; }
 button#stop { background: #8a2b2b; }
 button#full { background: #333; }
-#stage:fullscreen #bar { opacity: 0; transition: opacity .3s; }
-#stage:fullscreen #bar:hover { opacity: 1; }
+#bar { transition: opacity .3s; }
+#bar.away { opacity: 0; pointer-events: none; }
 .pad button:focus { outline: 3px solid #5aa9ff; outline-offset: 2px; }
