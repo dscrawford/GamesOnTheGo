@@ -21,7 +21,10 @@ in
 
   title = "Mother 3 (English)";
 
-  path = [ pkgs.ups ];
+  path = [
+    pkgs.ups
+    pkgs.unzip
+  ];
 
   preLaunch = ''
     rom="$state/english/mother3.gba"
@@ -29,11 +32,20 @@ in
     # Again when the base is replaced, so a re-download is never shadowed.
     if [ ! -f "$rom" ] || [ "$target" -nt "$rom" ]; then
       mkdir -p "$state/english"
-      if ! ups apply --base "$target" --patch ${translation}/MOTHER3_EarthBound2_English_v${version}/mother3.ups --output "$rom.tmp" 2>/dev/null; then
-        rm -f "$rom.tmp"
+      # The library ships the ROM zipped; UPS checks the bare ROM's size and CRC.
+      base="$target"
+      case "$target" in
+        *.zip)
+          base="$rom.base"
+          unzip -p "$target" '*.gba' >"$base" || true
+          ;;
+      esac
+      if ! ups apply --base "$base" --patch ${translation}/MOTHER3_EarthBound2_English_v${version}/mother3.ups --output "$rom.tmp" 2>/dev/null; then
+        rm -f "$rom.tmp" "$rom.base"
         echo "Mother 3 English v${version} needs the Japanese ROM (CRC32 42ac9cb9); $target is not it" >&2
         exit 1
       fi
+      rm -f "$rom.base"
       mv "$rom.tmp" "$rom"
     fi
   '';
