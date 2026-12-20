@@ -1,8 +1,7 @@
 """Leaving GOTG takes intent: B held on the grid, and the way back from a game.
 
-B held half a second leaves, as every hold in the overlay's menu is half a
-second (menu.rs); a tap only says what a hold would do. In a stream, a stray
-press used to end the session and the stream with it.
+B held three seconds leaves; a tap only says what a hold would do. In a
+stream, a stray press used to end the session and the stream with it.
 
 A game started from the grid is waited on, not exec'd into, so the picker can
 come back. The overlay over it is told where to say which way out was taken
@@ -17,8 +16,9 @@ import os
 import time
 from dataclasses import dataclass, replace
 
-# The overlay's EXIT_SECONDS and CLOSE_SECONDS.
-HOLD_SECONDS = 0.5
+# Longer than the overlay's half-second holds on purpose: leaving the picker
+# ends GOTG.
+HOLD_SECONDS = 3.0
 # How long a tap's "hold B to leave" stays up.
 SAID_SECONDS = 1.5
 

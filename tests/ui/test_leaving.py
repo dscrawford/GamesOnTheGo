@@ -35,18 +35,19 @@ def test_a_tap_of_b_leaves_nothing_but_the_hint():
     assert not tapped.showing(10.1 + SAID_SECONDS + 0.01), "and the hint goes"
 
 
-def test_b_held_half_a_second_leaves_as_the_overlays_holds_do():
+def test_b_held_three_seconds_leaves():
     held = Leaving().down(10.0)
-    assert HOLD_SECONDS == 0.5
-    assert not held.left(10.3)
-    assert held.progress(10.25) == pytest.approx(0.5)
-    assert held.left(10.5)
+    assert HOLD_SECONDS == 3.0
+    assert not held.left(10.5), "the overlay's half second is not enough here"
+    assert not held.left(12.9)
+    assert held.progress(11.5) == pytest.approx(0.5)
+    assert held.left(13.0)
     assert held.showing(10.1), "the hold fills where the hint is"
 
 
 def test_a_key_repeat_does_not_start_the_hold_over():
-    held = Leaving().down(10.0).down(10.3)
-    assert held.left(10.5)
+    held = Leaving().down(10.0).down(12.0)
+    assert held.left(13.0), "timed from the first press, not the repeat"
 
 
 def test_a_release_with_nothing_held_is_nothing():
