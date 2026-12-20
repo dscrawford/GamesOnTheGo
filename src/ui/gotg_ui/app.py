@@ -53,7 +53,7 @@ from .browser import INSTALLED, SHELF, Browser
 from .buttons import B, step_for
 from .catalog import Game, Library
 from .chip import TOLD_SECONDS, ChipState
-from .danstick import DaemonWatch, Danstick, ensure_daemon
+from .danstick import DaemonWatch, Danstick, ensure_daemon, stop_own_daemon
 from .decode import PENDING, Decoder
 from .draw_grid import draw, draw_leaving, draw_menu, draw_shelf, hovering, menu_rects, view_rects
 from .draw_keyboard import draw_keyboard, key_at
@@ -67,6 +67,7 @@ from .installs import Installs
 from .intents import BACK, Intent, keyboard_heard
 from .keyboard import Keyboard
 from .keys import KeyHold
+from .launch import stream_host
 from .leaving import Leaving
 from .machines import Offer
 from .menu import INSTALL_ON, STREAM, Menu
@@ -1274,7 +1275,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         stream_asker.shutdown(wait=False, cancel_futures=True)
         chooser_asker.shutdown(wait=False, cancel_futures=True)
         host_install_asker.shutdown(wait=False, cancel_futures=True)
-        # danstick goes on listening for a hold. It used to be told to stop
+        # danstick goes on listening for a hold (but not for a stream; below). It used to be told to stop
         # here, on the theory that a game has its own idea of what a button
         # does -- but the daemon seats only pads that hold no seat, so a
         # button in a game reseats nobody, and a second player arriving
@@ -1287,6 +1288,14 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     hush.release()
     # And the bar: the game gets its own, which knows its console.
     beside.stop(overlay)
+    # A stream lets go of every pad (docs/streaming-per-game.md): Moonlight
+    # forwards each clone, and Steam's wrapper of each, as a player of its own.
+    # Seats are the host's to give; back here, ensure_daemon starts --fresh.
+    if restart is None and chosen is not None and stream_host(chosen[1]) is not None:
+        restarter.shutdown(wait=True)
+        state = dict(danstick.state)
+        danstick.close()
+        trace.say("danstick-stopped-for-stream", trouble=stop_own_daemon(state))
     pygame.quit()
     return restart if restart is not None else chosen
 

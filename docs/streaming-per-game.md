@@ -375,6 +375,14 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   the pad as any app on the Deck does (through Steam Input in Game Mode) and
   sends it to the host, where it is Sunshine's virtual pad and the *host's*
   danstick seats it. On resume the picker starts danstick `--fresh` again.
+  (`danstick.stop_own_daemon`, matched by the `pid` and `following` its
+  `state` gives.) `gotg stream play` guards it too: under Steam Input or with
+  a danstick socket it hides `0x045e/0x028e` (the clones' ids) from Moonlight
+  (`STREAM_GAMECONTROLLER_IGNORE_DEVICES`), a Deck with no external display
+  streams `--no-multi-controller` (one player, whatever SDL lists;
+  `GOTG_STREAM_PADS=one|many` overrides), and `--no-swap-gamepad-buttons`
+  always. Before this, GTA VI from a Deck reached the host as three players:
+  a clone, Steam's wrapper of it, and the Deck.
   The "Stream to…" row in the filters panel goes (card 6).
 
 ### 5. Controllers and the overlay on the host

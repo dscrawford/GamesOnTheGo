@@ -27,7 +27,8 @@ setup() {
   fake_env env-n64 '["saves/**"]'
 
   export GOTG_STREAM_SAVES_BIN="$TEST_TMP/saves" GOTG_MOONLIGHT="$TEST_TMP/moonlight"
-  export GOTG_STREAM_RESOLUTION=1280x800 GOTG_STREAM_PAIR_WAIT=10 GOTG_STREAM_SETTLE=5
+  export GOTG_STREAM_RESOLUTION=1280x800 GOTG_STREAM_PAIR_WAIT=10 GOTG_STREAM_SETTLE=5 GOTG_MACHINE=desktop
+  unset SteamVirtualGamepadInfo SDL_GAMECONTROLLER_IGNORE_DEVICES STREAM_GAMECONTROLLER_IGNORE_DEVICES GOTG_STREAM_PADS
   export EVENTS="$TEST_TMP/events"
   : >"$EVENTS"
   make_stub "$GOTG_STREAM_SAVES_BIN" 'echo "$*" >>"$EVENTS"' \
@@ -88,6 +89,7 @@ fake_moonlight() {
     '    fi' \
     '    while :; do sleep 0.1; done ;;' \
     '  stream)' \
+    '    echo "moonlight hides ${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-nothing}" >>"$EVENTS"' \
     '    if [ -n "${UNKNOWN_ONCE:-}" ] && [ ! -e "$TEST_TMP/unknown-said" ]; then' \
     '      : >"$TEST_TMP/unknown-said"; echo "Computer desk has not been paired. Please open Moonlight to pair before streaming."; exit 1; fi' \
     '    [ "${OUTCOME:-ended}" != none ] || exit "${MOONLIGHT_RC:-0}"' \
@@ -113,10 +115,11 @@ last_line() { tail -n 1 <<<"$output"; }
   [[ "${lines[1]}" == "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight pair 192.168.0.42:47989 --pin "[0-9][0-9][0-9][0-9] ]]
   [[ "${lines[2]}" == 'inbox [{"pin":"'*'","client":"'*'","user":"dan"'* ]]
   [ "${lines[3]}" = "moonlight closed" ]
-  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --quit-after" ]
-  [ "${lines[5]}" = "claimed $GAME" ]
-  [ "${lines[6]}" = "saves pull env-n64" ]
-  [ "${#lines[@]}" -eq 7 ]
+  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --quit-after --multi-controller --no-swap-gamepad-buttons" ]
+  [ "${lines[5]}" = "moonlight hides nothing" ]
+  [ "${lines[6]}" = "claimed $GAME" ]
+  [ "${lines[7]}" = "saves pull env-n64" ]
+  [ "${#lines[@]}" -eq 8 ]
 }
 
 @test "a Moonlight that already holds the host's certificate is not paired again" {
@@ -283,6 +286,60 @@ last_line() { tail -n 1 <<<"$output"; }
   echo connected >"$drm/card0-DP-1/status"
   gotg stream play desk "$GAME"
   grep -q -- '--resolution 1920x1080 ' "$EVENTS"
+}
+
+# A Deck: its DMI name, its portrait panel, and a dock's DP connector.
+deck_here() {
+  export GOTG_DMI_PRODUCT_FILE="$TEST_TMP/product_name" GOTG_SYS="$TEST_TMP/sys"
+  echo "${1:-Galileo}" >"$GOTG_DMI_PRODUCT_FILE"
+  local drm="$GOTG_SYS/class/drm"
+  mkdir -p "$drm/card0-eDP-1" "$drm/card0-DP-1"
+  echo connected >"$drm/card0-eDP-1/status"
+  printf '800x1280\n' >"$drm/card0-eDP-1/modes"
+  echo disconnected >"$drm/card0-DP-1/status"
+  unset GOTG_MACHINE GOTG_EXTERNAL_DISPLAY GOTG_STREAM_PADS
+}
+
+@test "a Deck in hand sends the host one player; docked to a television, a player per pad" {
+  deck_here
+  paired_conf
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  grep -q -- '--no-multi-controller' "$EVENTS"
+  : >"$EVENTS"
+  echo connected >"$GOTG_SYS/class/drm/card0-DP-1/status"
+  printf '1920x1080\n' >"$GOTG_SYS/class/drm/card0-DP-1/modes"
+  gotg stream play desk "$GAME"
+  grep -q -- ' --multi-controller' "$EVENTS"
+  ! grep -q -- '--no-multi-controller' "$EVENTS"
+}
+
+@test "a desktop sends a player per pad, and GOTG_STREAM_PADS says otherwise" {
+  deck_here "MS-7D25"
+  paired_conf
+  gotg stream play desk "$GAME"
+  grep -q -- ' --multi-controller' "$EVENTS"
+  : >"$EVENTS"
+  GOTG_STREAM_PADS=one gotg stream play desk "$GAME"
+  grep -q -- '--no-multi-controller' "$EVENTS"
+}
+
+@test "Moonlight never swaps the face buttons, whatever its own settings say" {
+  paired_conf
+  gotg stream play desk "$GAME"
+  grep -q -- '--no-swap-gamepad-buttons' "$EVENTS"
+}
+
+@test "under Steam Input, Moonlight never sees a danstick clone; elsewhere a 360 pad is a pad" {
+  # GTA VI from a Deck: four "danstick Player N" (045e:028e) beside Steam's
+  # five virtual pads, and the host seated three of them.
+  export XDG_RUNTIME_DIR="$TEST_TMP/run"
+  paired_conf
+  gotg stream play desk "$GAME"
+  grep -qx 'moonlight hides nothing' "$EVENTS"
+  : >"$EVENTS"
+  SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x1205 gotg stream play desk "$GAME"
+  grep -qx 'moonlight hides 0x045e/0x028e' "$EVENTS"
 }
 
 @test "stream client builds the library's stream-client, and gotg update moves it" {

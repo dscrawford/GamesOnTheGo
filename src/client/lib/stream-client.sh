@@ -395,6 +395,46 @@ stream_moonlight_said() {
   printable "${line:-no output}"
 }
 
+# Whether a display other than the built-in panel is connected.
+stream_external_display() {
+  [[ -z "${GOTG_EXTERNAL_DISPLAY:-}" ]] || {
+    [[ "$GOTG_EXTERNAL_DISPLAY" == 1 ]]
+    return
+  }
+  local status
+  for status in "${GOTG_SYS:-/sys}"/class/drm/card*-*/status; do
+    case "$status" in *-eDP-* | *-LVDS-* | *-DSI-*) continue ;; esac
+    [[ -f "$status" && "$(cat "$status" 2>/dev/null)" == connected ]] && return 0
+  done
+  return 1
+}
+
+# Moonlight's gamepad flags. Every pad it sees becomes a player on the host, so
+# a Deck in hand (no television) sends one player whatever SDL lists: a
+# danstick clone and Steam's wrapper of it were players 2 and 3 in GTA VI.
+# GOTG_STREAM_PADS=one|many says otherwise. Face buttons as labelled, always.
+stream_moonlight_pad_flags() {
+  local pads="${GOTG_STREAM_PADS:-}"
+  if [[ -z "$pads" ]]; then
+    pads=many
+    [[ "$(logs_machine)" != deck ]] || stream_external_display || pads=one
+  fi
+  case "$pads" in
+    one) printf '%s\n' --no-multi-controller ;;
+    *) printf '%s\n' --multi-controller ;;
+  esac
+  printf '%s\n' --no-swap-gamepad-buttons
+}
+
+# Whether to hide the wired 360's ids from Moonlight: what danstick's clones
+# wear. Under Steam Input (it says so in the environment) a real 360 pad
+# reaches Moonlight as Steam's virtual pad anyway; with a danstick running, a
+# 360 pad is likely its clone. Moonlight keeps Steam's own list beside this.
+stream_hide_clones() {
+  [[ -n "${SteamVirtualGamepadInfo:-}${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ]] ||
+    [[ -S "${XDG_RUNTIME_DIR:-/tmp}/danstick/danstick.sock" ]]
+}
+
 # <target> <WxH> <fps>: Moonlight's stream until it exits; 2 when the host does
 # not know this Moonlight. A SIGTERM to us (the picker giving up) is Moonlight's
 # close, which quits the host's app (--quit-after).
@@ -402,8 +442,13 @@ stream_play_moonlight() {
   local target="$1" resolution="$2" fps="$3" pid rc=0 from
   from=0
   [[ ! -f "$(stream_client_log)" ]] || from="$(wc -l <"$(stream_client_log)")"
-  stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
-    --resolution "$resolution" --fps "$fps" --quit-after
+  local -a pads
+  mapfile -t pads < <(stream_moonlight_pad_flags)
+  local hidden="${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-}"
+  if [[ -z "$hidden" ]] && stream_hide_clones; then hidden=0x045e/0x028e; fi
+  STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
+    stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
+    --resolution "$resolution" --fps "$fps" --quit-after "${pads[@]}"
   pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
   while :; do
