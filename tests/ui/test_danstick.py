@@ -339,3 +339,124 @@ def test_the_watch_asks_on_an_interval_not_every_frame():
     assert watch.due(105.0)
     watch.mark(105.0)
     assert not watch.due(109.0)
+
+
+# --- letting go before a stream: a clone is a player to Moonlight -----------
+
+_SERVE = r"""
+import json, os, signal, socket, sys
+path, following = sys.argv[1], int(sys.argv[2])
+os.makedirs(os.path.dirname(path), exist_ok=True)
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(path)
+server.listen(4)
+def leave(*_):
+    os.unlink(path)
+    sys.exit(0)
+signal.signal(signal.SIGTERM, leave)
+print("ready", flush=True)
+while True:
+    conn, _ = server.accept()
+    conn.recv(4096)
+    state = {"event": "state", "state": "idle", "pid": os.getpid(), "following": following, "players": []}
+    conn.sendall(json.dumps(state).encode() + b"\n")
+"""
+
+
+@pytest.fixture
+def serving(tmp_path, monkeypatch):
+    """A daemon as far as stopping one goes: a socket, a pid and whom it follows."""
+    import os
+    import subprocess
+    import sys
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    started = []
+
+    def serve(following: int):
+        path = tmp_path / "danstick" / "danstick.sock"
+        child = subprocess.Popen(
+            [sys.executable, "-c", _SERVE, str(path), str(following)], stdout=subprocess.PIPE, text=True
+        )
+        assert child.stdout.readline().strip() == "ready"
+        started.append(child)
+        return child, path
+
+    yield serve
+    for child in started:
+        if child.poll() is None:
+            child.kill()
+        child.wait()
+    os.environ.pop("DANSTICK_SKIP_DAEMON_CHECK", None)
+
+
+def heard_state(path) -> dict:
+    client = Danstick(path)
+    assert client.connect()
+    for _ in range(200):
+        list(client.poll())
+        if client.state:
+            break
+        threading.Event().wait(0.01)
+    state = client.state
+    client.close()
+    return state
+
+
+def test_a_stream_stops_the_picker_s_own_daemon_and_its_clones(serving, monkeypatch):
+    import os
+
+    from gotg_ui.danstick import stop_own_daemon
+
+    child, path = serving(os.getpid())
+    monkeypatch.setenv("DANSTICK_SKIP_DAEMON_CHECK", "1")
+    monkeypatch.setenv("DANSTICK_FOLLOW", str(os.getpid()))
+    assert stop_own_daemon(heard_state(path)) is None
+    assert child.wait(timeout=5) == 0
+    assert not path.exists()
+    # Unlatched: `gotg stream play` sees no daemon, and the picker back from
+    # the stream starts one --fresh.
+    assert "DANSTICK_SKIP_DAEMON_CHECK" not in os.environ
+    assert "DANSTICK_FOLLOW" not in os.environ
+
+
+def test_back_from_a_stream_the_picker_starts_danstick_fresh_again(serving, tmp_path, monkeypatch):
+    import os
+
+    from gotg_ui.danstick import ensure_daemon, stop_own_daemon
+
+    child, path = serving(os.getpid())
+    monkeypatch.setenv("DANSTICK_SKIP_DAEMON_CHECK", "1")
+    assert stop_own_daemon(heard_state(path)) is None
+    child.wait(timeout=5)
+    (tmp_path / "bin").mkdir()
+    script = fake_danstick(tmp_path / "bin", monkeypatch)
+    calls = tmp_path / "calls"
+    script.write_text(f'#!/bin/sh\necho "$@" >>{calls}\nexit 0\n')
+    assert ensure_daemon(fresh=True, follow=os.getpid()) is None
+    assert calls.read_text().strip() == f"ensure-daemon --fresh --follow {os.getpid()}"
+
+
+def test_a_daemon_another_session_follows_is_left_running(serving, monkeypatch):
+    # CLAUDE.md: never stop a daemon this program did not start.
+    import os
+
+    from gotg_ui.danstick import stop_own_daemon
+
+    child, path = serving(os.getpid() + 1)
+    monkeypatch.setenv("DANSTICK_SKIP_DAEMON_CHECK", "1")
+    assert "left running" in stop_own_daemon(heard_state(path))
+    assert child.poll() is None and path.exists()
+    assert os.environ["DANSTICK_SKIP_DAEMON_CHECK"] == "1"
+
+
+def test_a_state_with_no_pid_signals_nobody(monkeypatch):
+    import os
+
+    from gotg_ui.danstick import stop_own_daemon
+
+    sent = []
+    monkeypatch.setattr(os, "kill", lambda *a: sent.append(a))
+    assert stop_own_daemon({"following": os.getpid()}) == "danstick did not say its pid"
+    assert stop_own_daemon({}) is not None
+    assert sent == []
