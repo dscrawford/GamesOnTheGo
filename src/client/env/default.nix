@@ -126,11 +126,27 @@ let
 
       # A variant builds on the game's own environment when it has one, and on
       # the platform otherwise — so a mod inherits whatever the plain game
-      # already established rather than restating it.
+      # already established rather than restating it. `onPlatform = true` opts
+      # out: a ROM hack of a game whose plain environment is a native port
+      # (Smash Remix beside BattleShip) needs the emulator, not the port.
       plainFile = ./games + "/${platform}/${id}.nix";
       platformBase = baseFor platform;
+      patchFile = ./games + "/${platform}/${fileName}.nix";
+      args = {
+        inherit
+          pkgs
+          lib
+          helpers
+          gotgPkgs
+          ;
+      };
+      # Asked of the file over the platform: a file built as `base // ...`
+      # would recurse if asked over the base this answer picks.
+      onPlatform = (import patchFile (args // { base = platformBase; })).onPlatform or false;
       base =
-        if variant != null && builtins.pathExists plainFile then
+        if onPlatform then
+          platformBase
+        else if variant != null && builtins.pathExists plainFile then
           merge platformBase (
             import plainFile {
               inherit
@@ -145,15 +161,7 @@ let
         else
           platformBase;
 
-      patch = import (./games + "/${platform}/${fileName}.nix") {
-        inherit
-          pkgs
-          lib
-          base
-          helpers
-          gotgPkgs
-          ;
-      };
+      patch = removeAttrs (import patchFile (args // { inherit base; })) [ "onPlatform" ];
       merged = merge base patch;
     in
     mkEnv (
