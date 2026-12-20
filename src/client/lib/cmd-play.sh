@@ -227,6 +227,7 @@ play_prepare() {
   foreign_gl_ensure "$attr"
 
   download_game "$game"
+  requires_prepare "$attr"
 
   local install env_state
   PLAY_TARGET="$(resolve_target "$game")"

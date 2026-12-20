@@ -74,6 +74,18 @@
             output = name;
             env = "${env}";
             game = builtins.removeAttrs game [ "path" ];
+            # Other games this one is built from (machinery/lib.nix `requires`),
+            # as catalog entries: the client has no catalog to look them up in.
+            requires = map (
+              r:
+              let
+                found = lib.findFirst (g: "${g.platform}/${g.id}" == r.game) null data.games;
+              in
+              if found == null then
+                throw "${name}: needs ${r.game}, which this catalog does not have"
+              else
+                builtins.removeAttrs found [ "path" ]
+            ) (env.gotgRequires or [ ]);
           };
           spec = pkgs.writeText "gotg-spec-${name}.json" (builtins.toJSON fields);
           program = "gotg-${builtins.replaceStrings [ "." ] [ "-" ] name}";

@@ -119,6 +119,8 @@ launch_spec_load() {
   export GOTG_PINNED_GAME="$game" GOTG_PINNED_ATTR="$attr" GOTG_PINNED_ENV="$env"
   GOTG_PINNED_FILES_URLS="$(jq -r '(.files_urls // [])[]' "$spec")"
   export GOTG_PINNED_FILES_URLS
+  GOTG_PINNED_REQUIRES="$(jq -c '.requires // []' "$spec")"
+  export GOTG_PINNED_REQUIRES
 
   LAUNCH_WANT="$platform/$id"
   LAUNCH_VARIANT="$variant"
