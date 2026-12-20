@@ -103,3 +103,18 @@ fps: 30/60/90/120 up to the refresh rate. bitrate: Moonlight's default, or 5/10/
   gotg-proxy pin.
 - Resolution: **v1 as designed**. A step up mid-game says "sharper from the next
   stream"; the saved choice makes the next launch render at it.
+
+## Input latency (client)
+
+- **V-Sync off when docked.** `gotg stream play` passes `--no-vsync
+  --no-frame-pacing` when an external display is connected; V-Sync waits up to a
+  frame for the client's refresh. In hand it keeps `--vsync`.
+  `GOTG_STREAM_VSYNC=on|off` overrides either.
+- **Tailnet route.** A host picked at a tailnet address (100.64.0.0/10,
+  fd7a:115c:a1e0::/48) is pinged first (`tailscale ping -c 5`). A path still
+  through DERP warns, since a relay added most of E5's 87 ms; the pings
+  also give Tailscale a chance to find a direct path before Moonlight starts.
+- **Where the time goes.** The Moonlight patch's 2 s line also carries `host`
+  (Sunshine's capture and encode), `decode`, `queue` (the pacer) and `render`, in ms.
+  They go into `stats.json` as `host_ms`, `decode_ms`, `queue_ms` and
+  `render_ms`, and the stream's end logs one `stream latency:` line from them.

@@ -29,6 +29,9 @@ setup() {
   export GOTG_STREAM_SAVES_BIN="$TEST_TMP/saves" GOTG_MOONLIGHT="$TEST_TMP/moonlight"
   export GOTG_STREAM_RESOLUTION=1280x800 GOTG_STREAM_PAIR_WAIT=10 GOTG_STREAM_SETTLE=5 GOTG_MACHINE=desktop
   unset SteamVirtualGamepadInfo SDL_GAMECONTROLLER_IGNORE_DEVICES STREAM_GAMECONTROLLER_IGNORE_DEVICES GOTG_STREAM_PADS
+  # No screen but what a test makes: a build host's own connected port reads as docked.
+  unset GOTG_EXTERNAL_DISPLAY GOTG_STREAM_VSYNC
+  export GOTG_SYS="$TEST_TMP/sys"
   # Where stream_hide_clones looks for a danstick socket: never the shared /tmp,
   # which another test (or the build host) may hold one in.
   export XDG_RUNTIME_DIR="$TEST_TMP/run"
@@ -145,7 +148,7 @@ s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
   [[ "${lines[1]}" == "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight pair 192.168.0.42:47989 --pin "[0-9][0-9][0-9][0-9] ]]
   [[ "${lines[2]}" == 'inbox [{"pin":"'*'","client":"'*'","user":"dan"'* ]]
   [ "${lines[3]}" = "moonlight closed" ]
-  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --multi-controller --no-swap-gamepad-buttons" ]
+  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --vsync --multi-controller --no-swap-gamepad-buttons" ]
   [ "${lines[5]}" = "moonlight hides nothing" ]
   [ "${lines[6]}" = "claimed $GAME" ]
   [ "${lines[7]}" = "saves pull env-n64" ]
@@ -354,6 +357,18 @@ deck_here() {
   grep -q -- '--no-multi-controller' "$EVENTS"
 }
 
+@test "docked to a television, Moonlight streams without V-Sync" {
+  deck_here
+  paired_conf
+  gotg stream play desk "$GAME"
+  grep -q -- ' --vsync' "$EVENTS"
+  : >"$EVENTS"
+  echo connected >"$GOTG_SYS/class/drm/card0-DP-1/status"
+  printf '1920x1080\n' >"$GOTG_SYS/class/drm/card0-DP-1/modes"
+  gotg stream play desk "$GAME"
+  grep -q -- ' --no-vsync --no-frame-pacing' "$EVENTS"
+}
+
 @test "Moonlight never swaps the face buttons, whatever its own settings say" {
   paired_conf
   gotg stream play desk "$GAME"
@@ -534,7 +549,7 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   rm -f "$TEST_TMP/claimed-id"
   : >"$EVENTS"
   gotg stream play desk "$GAME" --resolution 1920x1080
-  grep -q -- '--resolution 1920x1080 --fps 60 --multi' "$EVENTS"
+  grep -q -- '--resolution 1920x1080 --fps 60 --vsync --multi' "$EVENTS"
 }
 
 @test "a Moonlight closed with the game still on quits the host's app; one the game ended does not" {

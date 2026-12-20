@@ -384,6 +384,7 @@ stream_play() {
   }
   target="$(stream_host_target "$address" "$port")"
   log "streaming from $host at $target"
+  stream_tailnet_route "$address"
 
   stream_client_ensure ||
     stream_play_end "$STREAM_PLAY_MOONLIGHT" "Moonlight is not on this machine and could not be built: gotg stream client says why"
@@ -503,6 +504,35 @@ stream_moonlight_pad_flags() {
   printf '%s\n' --no-swap-gamepad-buttons
 }
 
+# V-Sync holds each frame for the next refresh, up to a frame of lag; docked,
+# the Deck's gamescope composites without tearing. GOTG_STREAM_VSYNC=on|off.
+stream_moonlight_vsync_flags() {
+  local vsync="${GOTG_STREAM_VSYNC:-}"
+  if [[ -z "$vsync" ]]; then
+    vsync=on
+    ! stream_external_display || vsync=off
+  fi
+  case "$vsync" in
+    off) printf '%s\n' --no-vsync --no-frame-pacing ;;
+    *) printf '%s\n' --vsync ;;
+  esac
+}
+
+# <address>: warn when a tailnet path is DERP-relayed (87 ms off-site, E5);
+# the pings also nudge Tailscale towards a direct path before Moonlight starts.
+stream_tailnet_route() {
+  local address="$1" said
+  [[ "$address" =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. || "$address" == fd7a:115c:a1e0:* ]] || return 0
+  said="$("${GOTG_TAILSCALE:-tailscale}" ping -c "${GOTG_STREAM_PING_COUNT:-5}" --timeout 2s "$address" 2>/dev/null |
+    grep '^pong' | tail -n 1)" || said=""
+  [[ -n "$said" ]] || return 0
+  if [[ "$said" =~ via\ DERP\(([^\)]*)\)\ in\ ([0-9.]+m?s) ]]; then
+    warn "$address is reached through Tailscale's relay (DERP ${BASH_REMATCH[1]}, ${BASH_REMATCH[2]}), not directly: input will lag. A direct path needs UDP to reach one end (tailscale netcheck says why)"
+  elif [[ "$said" =~ in\ ([0-9.]+m?s) ]]; then
+    log "tailnet path to $address is direct, ${BASH_REMATCH[1]}"
+  fi
+}
+
 # Whether to hide the wired 360's ids, which danstick's clones wear: under Steam
 # Input a real 360 pad arrives as Steam's virtual pad anyway.
 stream_hide_clones() {
@@ -522,6 +552,8 @@ stream_play_moonlight() {
   [[ ! -f "$(stream_client_log)" ]] || from="$(wc -l <"$(stream_client_log)")"
   local -a pads
   mapfile -t pads < <(stream_moonlight_pad_flags)
+  local -a vsync
+  mapfile -t vsync < <(stream_moonlight_vsync_flags)
   local hidden="${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-}"
   if [[ -z "$hidden" ]] && stream_hide_clones; then hidden=0x045e/0x028e; fi
   trap 'quitting=1; kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
@@ -532,7 +564,7 @@ stream_play_moonlight() {
     ((bitrate == 0)) || rate=(--bitrate "$bitrate")
     STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
       stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
-      --resolution "$resolution" --fps "$fps" "${rate[@]}" "${pads[@]}"
+      --resolution "$resolution" --fps "$fps" "${rate[@]}" "${vsync[@]}" "${pads[@]}"
     pid=$!
     picked=""
     while kill -0 "$pid" 2>/dev/null; do
@@ -570,6 +602,7 @@ stream_play_moonlight() {
     wait "$pid" 2>/dev/null || true
   done
   trap - TERM INT HUP
+  stream_latency_summary "$from"
   [[ -z "$host" ]] || stream_live_clear
   if tail -n "+$((from + 1))" "$(stream_client_log)" 2>/dev/null | grep -q 'has not been paired'; then
     return 2

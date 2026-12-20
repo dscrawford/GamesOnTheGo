@@ -1,6 +1,6 @@
 --- a/app/streaming/video/ffmpeg.cpp
 +++ b/app/streaming/video/ffmpeg.cpp
-@@ -1765,6 +1765,21 @@
+@@ -1765,6 +1765,33 @@
              Session::get()->getOverlayManager().setOverlayTextUpdated(Overlay::OverlayDebug);
          }
  
@@ -11,11 +11,23 @@
 +            addVideoStats(m_LastWndVideoStats, gotgStats);
 +            addVideoStats(m_ActiveWndVideoStats, gotgStats);
 +            if (gotgStats.totalFrames != 0) {
++                // Where a press's frame spends its time, for `gotg stream play`'s latency line.
++                char gotgHost[32] = "";
++                if (gotgStats.framesWithHostProcessingLatency != 0) {
++                    snprintf(gotgHost, sizeof(gotgHost), " | host: %.1f ms",
++                             (float)gotgStats.totalHostProcessingLatency / 10 / gotgStats.framesWithHostProcessingLatency);
++                }
++                uint32_t gotgDecoded = qMax(gotgStats.decodedFrames, 1u);
++                uint32_t gotgRendered = qMax(gotgStats.renderedFrames, 1u);
 +                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-+                            "net latency: %u ms | packet loss: %.2f%% | fps: %.1f",
++                            "net latency: %u ms | packet loss: %.2f%% | fps: %.1f%s | decode: %.2f ms | queue: %.2f ms | render: %.2f ms",
 +                            gotgStats.lastRtt,
 +                            (float)gotgStats.networkDroppedFrames / gotgStats.totalFrames * 100,
-+                            gotgStats.renderedFps);
++                            gotgStats.renderedFps,
++                            gotgHost,
++                            (float)gotgStats.totalDecodeTime / gotgDecoded,
++                            (float)gotgStats.totalPacerTime / gotgRendered,
++                            (float)gotgStats.totalRenderTime / gotgRendered);
 +            }
 +        }
 +
