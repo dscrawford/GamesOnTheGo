@@ -1,0 +1,7 @@
+00:00:00 - SDL Info (0): Running with SDL 2.32.72
+00:00:02 - SDL Info (0): SDL audio driver: pulseaudio
+00:00:04 - Qt Warning: Your client GPU doesn't support H.264 decoding. This may cause poor streaming performance.
+00:00:08 - SDL Info (0): SDL audio driver: pulseaudio
+00:00:11 - Qt Info: Executing request: "https://127.0.0.1:47984/resume?uniqueid=0123456789ABCDEF&uuid=6c4bfd9bbe9048019f
+00:00:12 - SDL Info (0): Video stream is 1280x720x30 (format 0x1)
+00:00:12 - SDL Info (0): SDL audio driver: pulseaudio

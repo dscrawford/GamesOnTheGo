@@ -1,0 +1,8 @@
+pid before: 650663
+pid after: 650663 (game processes started: 1)
+apply at 27.496890394 s; Moonlight's new stream at 41.494704091 s
+00:00:01 - SDL Info (0): Video bitrate: 20000 kbps
+00:00:11 - SDL Info (0): Video stream is 1920x1080x30 (format 0x1)
+00:00:02 - SDL Info (0): Video bitrate: 10000 kbps
+00:00:12 - SDL Info (0): Video stream is 1280x720x30 (format 0x1)
+recording starts 1797793288.047, apply at +28.496890394 s into the clip
