@@ -1,0 +1,13 @@
+$ env_variants n64 usa.super_smash_bros
+Available: remix
+$ env_attr usa.super_smash_bros remix    # what `gotg play usa.super_smash_bros remix` builds
+env-n64-usa_super_smash_bros-remix
+$ grep -E "xdelta3|exec .*ares" result/bin/gotg-play
+xdelta3 -d -f -s "$src" …/smashremix-2.0.1.xdelta "$rom.tmp"
+exec …/ares-148/bin/ares $gotg_fullscreen --setting 'Paths/Saves='"$state"'/saves/' --setting 'Audio
+/Frequency=48000' --setting 'Audio/Latency=60' --no-file-prompt --setting 'Nintendo64/ExpansionPak=t
+rue' ''"$state"'/remix/smashremix.z64' "$@"
+
+$ (the launcher's patch step, given a file that is not the USA ROM)
+Smash Remix 2.0.1 needs the USA Super Smash Bros. .z64 (md5 f7c52568a31aadf26e14dc2b6416b2ed); /tmp/
+t/bad.z64 is not it

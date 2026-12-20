@@ -1,0 +1,6 @@
+$ env_variants n64 usa.super_smash_bros
+(nothing)
+$ env_attr usa.super_smash_bros remix    # what `gotg play usa.super_smash_bros remix` builds
+error: no 'remix' variant of usa.super_smash_bros.
+     There are no variants of this game.
+     A variant is src/client/env/games/n64/usa.super_smash_bros.<name>.nix — then: gotg sync
