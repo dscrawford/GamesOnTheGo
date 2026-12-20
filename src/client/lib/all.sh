@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2153 # GOTG_LIB is set by bin/gotg, not a misspelt GOTG_BIN
 # Every library, sourced in the order bin/gotg needs them.
 #
 # The one list of libraries; bin/gotg and the test helper's `load_client_libs`
