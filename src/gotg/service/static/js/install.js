@@ -1,5 +1,6 @@
 // Pure logic, no DOM: a game one of the person's machines installs, asked for from this page.
 // The picker's HostInstall (src/ui/gotg_ui/stream_install.py), word for word.
+import { built } from "./stream.js";
 
 export const POLL_MS = 2000;
 // A host that restarted mid-install leaves its request claimed for ever.
@@ -52,9 +53,9 @@ export function tone(s, now) {
   return s.state === "claimed" ? "installing" : "asking";
 }
 
-/** The person's own live machines that run this game but lack it and are asked to install it
+/** The person's own live machines that run this game but lack `variant`'s build and are asked to install it
  * (not the cluster, whose first play builds it). hosts: GET /stream/hosts?game= (v2). */
-export function targets(hosts, now = Date.now() / 1000) {
+export function targets(hosts, variant = "", now = Date.now() / 1000) {
   return hosts.filter((x) => !x.shared && x.expires_at > now && (x.protocol || 0) >= 1 && !x.builds_on_play
-    && x.game && x.game.runnable && !x.game.installed);
+    && x.game && x.game.runnable && !built(x.game, variant));
 }

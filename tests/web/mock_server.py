@@ -86,6 +86,18 @@ PORTS = [
 ]
 
 
+# GTA VI as the flake has it: only as mods, no plain entry (the platform's emulator cannot run it).
+GTA_PORTS = [
+    {
+        "output": f"xboxseries.world.grand_theft_auto_vi.{v}",
+        "variant": v,
+        "description": f"GTA VI on {v}.",
+        "build": None,
+    }
+    for v in ("larp", "vodka")
+]
+
+
 # Who the owner has not given the stream grant: /stream answers them 403.
 UNGRANTED = frozenset({"dave"})
 
@@ -124,7 +136,12 @@ def v2(platforms=(), protocol=0, busy="", games=(), builds=False):
 # Every state the website's machine chooser shows, for admin and n64/usa.game_00.
 N64 = ("n64", "snes", "gb")
 V2 = {
-    "desk": v2(N64, 1, games=("n64/usa.game_00", "n64/usa.game_00.emulate", "n64/usa.game_01")),
+    # desk also has GTA VI's plain build only, as the owner's desktop did on 2026-12-19.
+    "desk": v2(
+        (*N64, "xboxseries"),
+        1,
+        games=("n64/usa.game_00", "n64/usa.game_00.emulate", "n64/usa.game_01", "xboxseries/world.grand_theft_auto_vi"),
+    ),
     "htpc": v2(),
     "attic": v2(N64, 1, games=("n64/usa.game_00",)),
     "den": v2(N64, 1, "locked", ("n64/usa.game_00",)),
@@ -283,6 +300,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, PNG, "image/png") if "usa.game_0" in path else self._json(404, {"error": "none"})
         if path == "/ports/n64/usa.game_00":
             return self._json(200, {"version": 1, "available": PORTS})
+        if path == "/ports/xboxseries/world.grand_theft_auto_vi":
+            return self._json(200, {"version": 1, "available": GTA_PORTS})
         if path.startswith("/ports/") and path.endswith("/file"):
             return self._send(200, b"#!/bin/sh\n", "application/octet-stream")
         if path.startswith("/ports/"):
