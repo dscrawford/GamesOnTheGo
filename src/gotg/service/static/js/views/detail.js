@@ -18,7 +18,7 @@ export async function detail(root, ctx) {
   // Filled in once the service says how this system plays; empty if it has no player.
   // Waiting and failing are said: on a slow phone a silent row read as "no Play".
   const play = h("div", { class: "play" });
-  // The picker's "Mods:" row: the build Play, Stream and Install on <host> all mean; "" is the plain game.
+  // The "Mods:" choice Play, Stream and Install all follow; "" is the plain game.
   const pick = { variant: "" };
   const askPlan = () => {
     const { variant } = pick;

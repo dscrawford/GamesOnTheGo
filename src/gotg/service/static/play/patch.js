@@ -1,7 +1,5 @@
-// A variant played as a patch on the catalog's ROM (plan.patch): the ROM out of
-// its zip, then the UPS patch applied here, so EmulatorJS gets a plain cartridge.
-// EmulatorJS's own softpatching needs the patch named after the zip's member,
-// which the page does not know until it has unzipped anyway.
+// plan.patch: unzip the catalog's ROM and apply the UPS patch here. EmulatorJS's
+// softpatching would need the patch named after the zip member, unknown until unzipped.
 (() => {
   "use strict";
 

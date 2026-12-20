@@ -1,7 +1,5 @@
-# The browser player's patches (GOTG_PLAY_PATCHES_DIR): each
-# src/client/env/patches/<platform>/<id>.<variant>.nix, copied to
-# <platform>/<id>.<variant>.ups. Copied, not linked: the service opens them
-# with O_NOFOLLOW (routes_play.py).
+# GOTG_PLAY_PATCHES_DIR: env/patches/<platform>/<id>.<variant>.nix as <platform>/<id>.<variant>.ups.
+# Copied, not linked: the service opens them with O_NOFOLLOW.
 {
   lib,
   callPackage,
