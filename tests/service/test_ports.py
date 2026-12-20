@@ -160,6 +160,18 @@ def test_no_store_is_a_503(tmp_path):
         assert put(server.url, "n64.usa.donkey_kong_64", b"x")[0] == 503
 
 
+def test_no_store_still_lists_a_games_variants_for_the_mods_row():
+    # The live site keeps no ports store, and its Mods: row came from this answer.
+    with serve(Config(token="client-token"), games_dir=GAMES) as server:
+        status, _, body = send(f"{server.url}/ports/gba/jpn.mother_3")
+        assert status == 200
+        said = json.loads(body)
+        assert [(e["variant"], e["build"]) for e in said["available"]] == [("english", None)]
+        assert said["plain_runs"] is True and said["default_variant"] == "" and said["store"] is False
+        assert send(f"{server.url}/ports/gba/jpn.mother_3", token=None)[0] == 401
+        assert send(f"{server.url}/ports/gba.jpn_mother_3-english")[0] == 503
+
+
 def test_gta_vi_says_its_plain_build_does_not_run_and_vodka_is_the_default():
     # Plain GTA VI on env-xboxseries exits by itself after ~32 s (request 026525d20802cb03).
     assert plain_runs_and_default(GAMES, "xboxseries", "world.grand_theft_auto_vi") == (False, "vodka")

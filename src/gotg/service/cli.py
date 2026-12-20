@@ -231,18 +231,23 @@ def logs_from_env(env: Mapping[str, str] | None = None) -> LogsStore | None:
 CHECKOUT_GAMES_DIR = Path(__file__).resolve().parents[2] / "client" / "env" / "games"
 
 
+def games_dir_from_env(env: Mapping[str, str] | None = None) -> Path | None:
+    """The environment files, which name a game's ports and variants with or without a ports store."""
+    env = os.environ if env is None else env
+    games = env.get("GOTG_ENV_GAMES_DIR", "")
+    return Path(games) if games else (CHECKOUT_GAMES_DIR if CHECKOUT_GAMES_DIR.is_dir() else None)
+
+
 def ports_from_env(env: Mapping[str, str] | None = None) -> PortsStore | None:
-    """The ports store, or None: no directory means /ports answers 503."""
+    """The ports store, or None: no directory means /ports keeps no builds."""
     env = os.environ if env is None else env
     root = env.get("GOTG_PORTS_DIR", "")
     if not root:
         return None
-    games = env.get("GOTG_ENV_GAMES_DIR", "")
-    games_dir = Path(games) if games else (CHECKOUT_GAMES_DIR if CHECKOUT_GAMES_DIR.is_dir() else None)
     return PortsStore(
         root=Path(root),
         max_bytes=int(env.get("GOTG_PORTS_MAX_BYTES", str(PORTS_MAX_BYTES))),
-        games_dir=games_dir,
+        games_dir=games_dir_from_env(env),
     )
 
 
@@ -286,6 +291,8 @@ def main(argv: list[str] | None = None) -> int:
 
     files_dir = Path(os.environ["GOTG_FILES_DIR"]) if os.environ.get("GOTG_FILES_DIR") else None
     ejs_dir = Path(os.environ["GOTG_EJS_DIR"]) if os.environ.get("GOTG_EJS_DIR") else None
+    patches = os.environ.get("GOTG_PLAY_PATCHES_DIR", "")
+    play_patches_dir = Path(patches) if patches else None
     try:
         stream_slots = int(os.environ.get("GOTG_STREAM_SLOTS", "4"))
         if stream_slots < 1:
@@ -300,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         "catalog": catalog,
         "files_dir": files_dir,
         "ejs_dir": ejs_dir,
+        "play_patches_dir": play_patches_dir,
+        "games_dir": games_dir_from_env(),
         "stream_slots": stream_slots,
         "token_store": token_store,
         "hosts": hosts,

@@ -37,6 +37,24 @@ Every other platform shows the launcher instead (see "Not in the browser" below)
 `nix run gotg#<platform>.<id>`. `GET /play/plan/<platform>/<id>` (authenticated)
 returns that decision as JSON.
 
+## Variants
+
+The game page's **Mods:** row lists the flake's variants of a game
+(`GET /ports/<platform>/<id>`, which answers from the environment files even
+on a service with no ports store). Play follows the choice:
+`/play/?platform=&id=&variant=` asks `/play/plan/<platform>/<id>?variant=`.
+
+A variant plays in a tab only when it is a UPS patch on the catalog's ROM, as
+Mother 3's `english` is. Each patch lives in
+`src/client/env/patches/<platform>/<id>.<variant>.nix`, pinned once for both
+the launcher's variant and the service. `nix/play-patches.nix` gathers them
+into `GOTG_PLAY_PATCHES_DIR`, and the plan names
+`/play/patch/<platform>/<id>/<variant>`. The page unzips the ROM, checks the
+patch's source CRC and applies it itself (`static/play/patch.js`), then hands
+EmulatorJS a plain cartridge. A variant without a patch (Emerald's `rogue` is
+built from source) gets the launcher line instead. A variant's save is its own:
+`env-web-<platform>-<id>-<variant>`.
+
 ## Saves
 
 Pull before start (`GET /saves/<attr>`) and write the battery file into the

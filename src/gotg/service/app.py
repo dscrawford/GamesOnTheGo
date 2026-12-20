@@ -234,6 +234,8 @@ class Handler(
     catalog: CatalogStore | None
     files_dir: Path | None
     ejs_dir: Path | None = None
+    play_patches_dir: Path | None = None
+    games_dir: Path | None = None
     streams: threading.BoundedSemaphore
     scans: threading.BoundedSemaphore
     token_store: TokenStore | None
@@ -837,6 +839,8 @@ def make_server(
     listener: str = "both",
     logs: LogsStore | None = None,
     ejs_dir: Path | None = None,
+    play_patches_dir: Path | None = None,
+    games_dir: Path | None = None,
     ports: PortsStore | None = None,
     hosts: HostStore | None = None,
     machines: MachineStore | None = None,
@@ -862,6 +866,9 @@ def make_server(
             "catalog": catalog,
             "files_dir": files_dir,
             "ejs_dir": ejs_dir,
+            "play_patches_dir": play_patches_dir,
+            # A ports store's own games_dir wins, so the two never disagree.
+            "games_dir": ports.games_dir if ports else games_dir,
             "streams": threading.BoundedSemaphore(stream_slots),
             "scans": threading.BoundedSemaphore(1),
             "token_store": token_store,

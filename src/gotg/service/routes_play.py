@@ -3,7 +3,7 @@
 The page and `/play/ejs/...` are answered before authentication, like the admin
 page: they are static code that holds no secret (the token is typed into the page
 and used for `/catalog`, `/games` and `/saves`, which authenticate as ever). Only
-`/play/plan/<platform>/<id>` is credentialed.
+`/play/plan/<platform>/<id>[?variant=]` and `/play/patch/<platform>/<id>/<variant>` are credentialed.
 """
 
 from __future__ import annotations
@@ -100,16 +100,45 @@ class PlayRoutes:
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _play_patch(self, platform: str, game_id: str, variant: str) -> None:
+        """A variant's UPS patch, which the page applies to the catalog's ROM."""
+        plan = play_page.play_plan(platform, game_id, variant, self.play_patches_dir) if variant else None
+        if not (plan and plan.get("patch")):
+            self._problem(404, "no such patch")
+            return
+        name = play_page.patch_name(game_id, variant)
+        directory = self.play_patches_dir / platform
+        fd = open_contained(directory / name, directory)
+        if fd is None:
+            self._problem(404, "no such patch")
+            return
+        try:
+            with os.fdopen(fd, "rb", closefd=False) as src:
+                body = src.read()
+        finally:
+            os.close(fd)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _play(self, rest: str) -> None:
-        """`GET /play/plan/<platform>/<id>`: how this game is played."""
+        """`GET /play/plan/<platform>/<id>[?variant=]`: how this game (or a variant of it) is played."""
         parts = self._split(rest)
         if parts is None:
             return
         segments = [s for s in parts.path.strip("/").split("/") if s]
+        if self.command == "GET" and len(segments) == 4 and segments[0] == "patch" and segments[3]:
+            self._play_patch(*segments[1:])
+            return
         if self.command != "GET" or len(segments) != 3 or segments[0] != "plan":
             self._problem(404, "ask /play/plan/<platform>/<id>")
             return
-        plan = play_page.play_plan(segments[1], segments[2])
+        variant = urllib.parse.parse_qs(parts.query).get("variant", [""])[0]
+        plan = play_page.play_plan(segments[1], segments[2], variant, self.play_patches_dir)
         if plan is None:
             self._problem(404, "not a platform and game id")
             return
