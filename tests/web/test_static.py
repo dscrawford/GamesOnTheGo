@@ -144,7 +144,7 @@ def test_detail_offers_play_only_when_the_service_says_so():
 def test_detail_lists_the_flakes_ports_with_a_download_or_the_push():
     detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
     api = (STATIC_DIR / "js" / "api.js").read_text()
-    assert "api.ports(platform, id)" in detail and "api.portUrl(p.output)" in detail
+    assert "api.gameBuilds(platform, id)" in detail and "api.portUrl(p.output)" in detail
     assert "gotg port push ${game.id}" in detail
     assert "`${BASE}/ports/${encodeURIComponent(output)}/file`" in api
 

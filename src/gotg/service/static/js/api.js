@@ -201,14 +201,12 @@ export async function savePut(attr, bundle, { parent = "", device = "web", force
   }
 }
 
-/** GET /ports/<platform>/<id> whole; null when the service keeps none. */
+/** What the flake can build for a game, with plain_runs and default_variant; null when the service keeps none. */
 export const gameBuilds = (platform, id) =>
   call(`/ports/${encodeURIComponent(platform)}/${encodeURIComponent(id)}`).catch((e) => {
     if (e.status === 404 || e.status === 503) return null;
     throw e;
   });
-/** What the flake can build for a game, each with its pushed build; null when the service keeps none. */
-export const ports = (platform, id) => gameBuilds(platform, id).then((r) => (r ? r.available : null));
 export const portUrl = (output) => `${BASE}/ports/${encodeURIComponent(output)}/file`;
 
 /** The stream hosts this user may point Moonlight at; null when the service keeps none, false when the user may not stream. */
