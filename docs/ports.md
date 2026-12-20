@@ -65,3 +65,52 @@ What a game *can* be built as comes from the environment files
 game's own file is the default output and adds `emulate`, and each
 `<id>.<variant>.nix` is a variant. The description is the file's header
 comment, to its first sentence.
+
+## Upstream pins (checked 2026-12-20)
+
+Every decomp, recomp and native port the environments run, against its
+upstream's latest release. Saves live in the GOTG saves store, so a release
+that moves or changes a save is a migration, not a bump.
+
+| Port | Game id | Pinned | Latest upstream | Verdict |
+|---|---|---|---|---|
+| sm64coopdx | `usa.super_mario_64` (`pc`, `pc-2p/3p/4p`) | v1.5.1 | v1.5.1 (2026-06-01) | Current |
+| Donkey Kong 64: Recompiled | `usa.donkey_kong_64` | 1.0.3 | v1.0.3 (2026-09-30) | Current |
+| ↳ Tag Anywhere mod | `usa.donkey_kong_64` | v1.0.3 | v1.0.3 | Current |
+| ↳ Fixed Beaver Bother mod | `usa.donkey_kong_64` | 1.0.1 | 1.0.1 | Current |
+| Snowboard Kids 2: Recompiled | `usa.snowboard_kids_2` | 2.0.2 | v2.0.2 (2026-10-17) | Current |
+| 2 Ship 2 Harkinian (nixpkgs `_2ship2harkinian`) | `usa.legend_of_zelda_majoras_mask` (+`rando`) | 5.0.1 | 5.0.1 (2026-08-25) | Current; nixpkgs is on it |
+| Ship of Harkinian | `usa.legend_of_zelda_ocarina_of_time_rev2` (+`rando`, `2p/3p/4p`), `…_master_quest` | 9.3.0 | 9.3.3 (2026-12-19) | Bumped, #169 |
+| Anchor server (no releases) | OoT `2p/3p/4p` | bf7b43c (2026-08-19) | 5597190 (2026-11-15) | Bumped with SoH, #169 |
+| PaperBoat | `usa.paper_mario` (`paperboat`) | 1.0.3 | 1.0.3 (2026-10-11) | Current |
+| BattleShip | `usa.super_smash_bros` | v1.6 | v1.6 (2026-08-12) | Current |
+| Smash Remix | `usa.super_smash_bros` (`remix`) | 2.0.1 | 2.0.1 (2026-03-08) | Current |
+| melee-pc | `usa.super_smash_bros_melee_rev2` | 0.2.2-beta | v0.4.2 (2026-10-21) | Bumped, #166 |
+| Open Nectar | `usa.pikmin_rev1` | 0.9.2 | 1.4 (2026-11-30) | Bumped, #165 |
+| ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
+| pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
+| Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
+| vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
+
+What changed upstream for the ones that moved:
+
+- **Ship of Harkinian 9.3.0 → 9.3.3.** Patch releases: crash fixes (fairy spawn, custom ocarina buttons, Bombchu starting items, King Zora 1.0), rando logic fixes, MQ ROMs padded to 64 MB now extract, and Anchor fixes (Giant's Knife was sent as Biggoron's Sword). 9.3.2 fixes a 9.3.0 regression that made older saves unreadable, which is the reason not to stay on 9.3.0. No save or archive (`oot.o2r`) format change. The package now takes libultraship's imgui and StormLib patches from its own source rather than from nixpkgs' older shipwright (the two are byte-identical).
+- **Anchor**: one commit, which removes `stats.json` and the stats bookkeeping. The protocol is unchanged.
+- **melee-pc 0.2.2-beta → 0.4.2**: Pikachu Thunder segfault, Pokémon Stadium transformations, the Adventure Mushroom Kingdom crash, garbled menu text. SDL3 is now upstream's patched shared library in `lib/`, which the package installs. `.gci` cards and `launcher.cfg` are unchanged.
+- **Open Nectar 0.9.2 → 1.4**: Pikmin 1 fixes (GameCube stick dead zone and throws, cutscene skips, No Day Limit, stuck-save repair, and no longer erasing a Pikmin 2 save on the same card) and a lighter renderer. Saves, settings and extracted assets carry over. 1.x also ships Pikmin 2 (`pikmin2_pc`, `pikmin2_pc-usa`). That could be a game of its own, but this bump doesn't install it.
+
+### Animal Crossing: why 1.0 (Nookery) is a card of its own
+
+1.0.0 moved the port to the Aurora backend, the same stack melee-pc uses, and renamed it Nookery. For us it is a different program:
+
+- **Native Linux x86-64 AppImage** instead of a 32-bit Windows build. The Wine prefix and the i686 mesa/glvnd stack in `usa.animal_crossing.nix` go away.
+- **Vulkan, not OpenGL**: desktop GL support was removed.
+- **Reads RVZ directly**, so the first-run `dolphin-tool` conversion to a 1.4 GB ISO goes away.
+- **Saves move.** Upstream says to install 1.0 in a new folder and move the saves over. Its data directory is now chosen in its UI, and `keybindings.ini` gives way to a rebind menu. Our `saves = [ "acgc/save/**" "acgc/keybindings.ini" ]` needs a migration that copies `acgc/save` into the new data directory on first run, and new save globs. Port-to-port saves are compatible; 1.0 also fixes endianness bugs in saves imported from Dolphin.
+- Model viewer and MSAA are gone. The 0.9.3 backend lives on in upstream's `legacy-v0.9.3` branch.
+
+Needs: a `pkgs/nookery` (AppImage, patched like melee-pc), a new environment, the save migration, and QA on a Deck.
+
+### Not ports, not checked here
+
+Mods, patches and tools pinned beside the ports: Better Sunshine Engine (v4.0.0, latest), BSMSO, fl4sh, nx-optimizer, the TTYD and Luigi's Mansion 2 patches, the Mother 3 translation, poryscript (3.0.2, the version Rogue's `init_deps.sh` pins), paperboat-torch (pinned to PaperBoat 1.0.3's Torch submodule), SplitScreenWrapper (ours), wiimms-szs-tools, pyisotools and ryubing.
