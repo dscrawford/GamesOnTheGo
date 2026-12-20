@@ -1,0 +1,94 @@
+# Stream settings from the overlay (design)
+
+A Stream section in the client's overlay menu: change resolution, fps and
+bitrate in game. Applying a change reconnects Moonlight; the host's game keeps running.
+
+## What the code and upstream say
+
+- **Sunshine `/resume`** (nvhttp.cpp `resume`) takes a new `mode=WxHxFPS`
+  and bitrate while the app runs, and re-probes encoders when no session is
+  left. `/launch` with an app running is refused ("already running").
+  Prep-cmd does **not** run on resume.
+- **Moonlight CLI** `stream <host> "GOTG game"` resumes when the host's
+  `currentGameId` is that app (cli/startstream.cpp), so a plain relaunch is a
+  resume.
+- **`--quit-after`** makes *any* Moonlight exit quit the host app, so a
+  reconnect cannot keep it. Moonlight runs without it; the client quits the
+  app on its final exit (`gotg-moonlight quit <target>`), after a TERM too.
+- **The host's picture keeps its launch size.** `stream_game_play` starts
+  gamescope `-W/-H` from `SUNSHINE_CLIENT_*` once, so a resume at another
+  size makes Sunshine scale. Down (4K to 720p) still saves encode, network and
+  decode time, which is where the lag was. Up gives no sharpness until the next
+  launch (see Open questions).
+- **The host ends an unwatched game 10 s after its last client leaves**
+  (`STREAM_GAME_END_AFTER`, #132). E5 measured Moonlight at ~8 s from launch
+  to its first frame on a Deck (~6 s probing decoders). That is too close.
+- **Moonlight 6.x logs no live stats.** Latency and loss show only in its
+  performance overlay and in "Global video stats" at the end. Live lines
+  are `Video stream is WxHxFPS`, `Video bitrate: N kbps`, the codec, and
+  common-c's IDR waits on loss.
+
+## Pieces
+
+1. **The client's stream directory**, `$XDG_RUNTIME_DIR/gotg/stream/`, made by
+   `gotg stream play` for its lifetime. The overlay beside the picker
+   started before the stream, so it cannot get it through env (unlike
+   `GOTG_SESSION_DIR`); it finds this fixed path and checks `pid` is alive.
+   - `stream.json` (client writes): pid, host, display (`handheld|docked`),
+     native `WxH`, the setting in effect, the preset.
+   - `stats.json` (client writes, from Moonlight's log): resolution, fps,
+     bitrate, codec, latency, loss, IDR waits in the last 30 s, `reconnecting`.
+   - `apply.json` (overlay writes, `.part` then rename, like `restart`):
+     `{preset, fps, bitrate}`.
+2. **Client** (`stream-client.sh`, bats). `stream_play_moonlight` loops: it
+   watches `apply.json` while Moonlight runs. On a change it saves the
+   choice, asks the host to hold, TERMs Moonlight (no quit), and relaunches
+   with the new `--resolution/--fps/--bitrate`. On the final exit (Moonlight
+   gone with no apply pending, or TERM to us) it runs `quit`. Presets resolve
+   in bash (`stream_preset_mode <preset> <native>`). The choice is saved
+   per display in `~/.config/gotg/stream/client-settings.json`
+   (`{"handheld": {...}, "docked": {...}}`) and read by the next `stream play`
+   (an explicit `--resolution/--fps` still wins). The same machine
+   detection as `stream_external_display`.
+3. **Host hold during a reconnect.** At the deadline, `stream_watch` checks the
+   live session's request; if `hold_until` is in the future, it moves the
+   deadline there (capped at 30 s). The next `CLIENT CONNECTED` clears it. A
+   crashed client still ends at 10 s.
+4. **Overlay** (Rust). `stream.rs` (pure, tested): presets and their modes,
+   fps choices clipped to the display refresh the overlay's SDL reports,
+   bitrate steps, parsing `stream.json`/`stats.json`, and the auto-balance
+   policy. `menu.rs` gets a `Row::Stream` above Back/Exit, only while a stream
+   directory is live. A opens it, up/down picks preset / fps / bitrate,
+   left/right changes the value, A held 0.5 s applies (`Action::StreamApply`).
+   The painter draws the rows and the "now" line from the files, like the saves
+   words. `scene.rs` lays it out.
+5. **Auto-balance** (`stream.rs`). Over a 10 s window: loss > 5 %, or latency
+   > 40 ms, or 3+ IDR waits in 30 s. It never acts within 60 s of a reconnect,
+   and never steps up by itself. A preset picked by hand gets a bar: "Stream
+   struggling: Low latency? hold Select". Auto applies the next lower preset
+   by itself.
+
+| preset | mode | fps | bitrate |
+|---|---|---|---|
+| Low latency | 720p, the display's shape | 60 | 10 Mbps |
+| Balanced | 1080p | 60 | 20 Mbps |
+| Sharp | native, at most 1440p | 60 | 40 Mbps |
+| Auto | #153's cap (`GOTG_STREAM_MAX_HEIGHT`) | display | Moonlight's default, plus auto step-down |
+
+fps: 30/60/90/120 up to the refresh rate. bitrate: Moonlight's default, or 5/10/20/40/80 Mbps.
+
+## Test / QA plan
+
+- Rust: `stream.rs` and the `menu.rs` row tests. `nix build .#checks.x86_64-linux.rust`.
+- Bats: `tests/client/stream-settings.bats` covers presets, the saved choice
+  per display, an apply relaunching without `--quit-after`, the final exit
+  sending `quit`, a TERM sending `quit`, and the host hold. Fast loop from gotg-snags, then
+  `client-tests`, `shellcheck`.
+- Reconnect measured in the sandbox: Sunshine (software x264) on headless
+  sway, a `sleep`-like game with a frame counter, and Moonlight (software
+  decode) on a second headless sway, recorded. Black seconds come from the
+  recording, and the game's pid and counter are checked before and after.
+  Then the owner on the Deck: `gotg qa` with the overlay, plus one docked
+  reconnect.
+- Menu screenshots: the killswitch over cage/headless sway with `grim`, fed a fake
+  stream directory (handheld and docked).
