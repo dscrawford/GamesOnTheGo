@@ -17,6 +17,7 @@ from ..catalog import CatalogStore
 from ..hosts import HostStore
 from ..logs import DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_QUOTA_BYTES, LogsStore
 from ..machines import MachineStore
+from ..played import PlayedStore
 from ..ports import DEFAULT_MAX_BYTES as PORTS_MAX_BYTES
 from ..ports import PortsStore
 from ..saves import DEFAULT_KEEP, DEFAULT_MAX_BYTES, SavesStore
@@ -180,6 +181,13 @@ def machines_from_env(env: Mapping[str, str] | None = None) -> MachineStore | No
     return MachineStore(db=Path(db)) if db else None
 
 
+def played_from_env(env: Mapping[str, str] | None = None) -> PlayedStore | None:
+    """What each user last played, or None: /played answers 503."""
+    env = os.environ if env is None else env
+    db = env.get("GOTG_PLAYED_DB", "")
+    return PlayedStore(db=Path(db)) if db else None
+
+
 def token_store_from_env(env: Mapping[str, str] | None = None) -> TokenStore | None:
     env = os.environ if env is None else env
     db = env.get("GOTG_TOKENS_DB", "")
@@ -261,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         token_store = token_store_from_env()
         hosts = hosts_from_env()
         machines = machines_from_env()
+        played = played_from_env()
         art = ArtCache(Path(config.art_dir)) if config.art_dir else None
         # A catalog row grants read on its path, so the library must not be
         # able to name what the service itself writes.
@@ -304,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
         "token_store": token_store,
         "hosts": hosts,
         "machines": machines,
+        "played": played,
         "art": art,
     }
     server = make_server(  # noqa: S104 — a container listens on all of its own
@@ -320,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     saves += f", ports under {ports.root}" if ports else ", no ports store"
     saves += f", stream hosts at {hosts.db}" if hosts else ", no stream hosts"
     saves += f", machines at {machines.db}" if machines else ", no machines"
+    saves += f", plays at {played.db}" if played else ", no play history"
     games = f"catalog at {catalog.db}" if catalog else "no catalog"
     creds = ", ".join(held) or "nothing"
     if token_store:

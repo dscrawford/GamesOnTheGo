@@ -33,24 +33,29 @@ function whenSeen(el, then) {
 }
 
 export async function browse(root, ctx) {
-  const games = (await api.catalog()).games;
-  const state = { platform: ctx.q.get("platform") ?? "", region: ctx.q.get("region") ?? "", search: ctx.q.get("q") ?? "" };
+  const [{ games }, played] = await Promise.all([api.catalog(), api.played()]);
+  const sort = ctx.q.get("sort");
+  const state = { platform: ctx.q.get("platform") ?? "", region: ctx.q.get("region") ?? "", search: ctx.q.get("q") ?? "",
+    sort: sort in model.SORTS ? sort : "recent" };
   let pageNo = Number(ctx.q.get("p") ?? 0);
 
   const select = (name, label, values) => h("select", { name, "aria-label": label,
     onchange: (e) => { state[name] = e.target.value; pageNo = 0; draw(); } },
     h("option", { value: "" }, `All ${label}s`),
     values.map((v) => h("option", { value: v, selected: state[name] === v }, v)));
+  const order = h("select", { name: "sort", "aria-label": "sort",
+    onchange: (e) => { state.sort = e.target.value; pageNo = 0; draw(); } },
+    Object.entries(model.SORTS).map(([v, label]) => h("option", { value: v, selected: state.sort === v }, label)));
   const search = h("input", { type: "search", placeholder: "Search titles", value: state.search, "aria-label": "search",
     oninput: (e) => { state.search = e.target.value; pageNo = 0; draw(); } });
   const results = h("div");
   root.replaceChildren(
     h("div", { class: "bar" }, h("h1", {}, "Games"), select("platform", "platform", model.platforms(games)),
-      select("region", "region", model.regions(games)), search),
+      select("region", "region", model.regions(games)), order, search),
     results);
 
   function draw() {
-    const found = model.filter(games, state);
+    const found = model.sorted(model.filter(games, state), state.sort, played);
     const last = model.pageCount(found) - 1;
     pageNo = Math.min(pageNo, last);
     const go = (n) => () => { pageNo = n; draw(); };

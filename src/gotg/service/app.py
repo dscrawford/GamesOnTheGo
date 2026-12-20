@@ -52,6 +52,7 @@ from ..catalog import CatalogStore
 from ..hosts import HostStore
 from ..logs import LogsStore
 from ..machines import MachineStore
+from ..played import PlayedStore
 from ..ports import PortsStore
 from ..saves import SavesStore
 from ..tokens import TOKEN_RE, TokenStore
@@ -69,6 +70,7 @@ from .routes_machines import MachineRoutes
 from .routes_oauth import ROUTES as OAUTH_ROUTES
 from .routes_oauth import OAuthRoutes
 from .routes_play import PlayRoutes
+from .routes_played import PlayedRoutes
 from .routes_ports import PortsRoutes
 from .routes_saves import SavesRoutes
 from .routes_static import STATIC_DIR, StaticRoutes, static_file
@@ -217,6 +219,7 @@ class Handler(
     StreamSessionRoutes,
     StreamRoutes,
     MachineRoutes,
+    PlayedRoutes,
     LogsRoutes,
     CatalogRoutes,
     FileRoutes,
@@ -231,6 +234,7 @@ class Handler(
     ports: PortsStore | None = None
     hosts: HostStore | None = None
     machines: MachineStore | None = None
+    played: PlayedStore | None = None
     catalog: CatalogStore | None
     files_dir: Path | None
     ejs_dir: Path | None = None
@@ -787,6 +791,8 @@ class Handler(
             self._stream(rest, body, principal)
         elif prefix == "machines":
             self._machines(rest, body, principal)
+        elif prefix == "played":
+            self._played(rest, body, principal)
         elif prefix == "logs":
             self._logs(rest, body, principal)
         elif prefix == "catalog":
@@ -840,6 +846,7 @@ def make_server(
     ports: PortsStore | None = None,
     hosts: HostStore | None = None,
     machines: MachineStore | None = None,
+    played: PlayedStore | None = None,
 ) -> ThreadingHTTPServer:
     """Threading, because one slow upstream must not block every other client.
 
@@ -859,6 +866,7 @@ def make_server(
             "ports": ports,
             "hosts": hosts,
             "machines": machines,
+            "played": played,
             "catalog": catalog,
             "files_dir": files_dir,
             "ejs_dir": ejs_dir,

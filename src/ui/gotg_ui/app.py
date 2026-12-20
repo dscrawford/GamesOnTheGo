@@ -40,6 +40,7 @@ from . import (
     meter,
     pads,
     plans,
+    played,
     remembered,
     stream_install,
     streaming,
@@ -229,6 +230,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     # each a `gotg complete` that parses the catalog (most of a second), asked as it opens.
     menu_asker = ThreadPoolExecutor(max_workers=2, thread_name_prefix="menu-facts")
     menu_asking: list[tuple[str, str, float, Future]] = []
+    # What this user last played, from the service: the grid's first order.
+    # Asked each time the picker opens, so a game just played is first on return.
+    played_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="played")
+    played_asking: Future | None = played_asker.submit(played.ask)
     # The machines for the game whose Stream was chosen, asked on open.
     chooser_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-chooser")
     chooser_asking: tuple[str, str, Future] | None = None
@@ -272,6 +277,16 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             heard = None
         machines_asking = None
         offer = Offer.after_update(heard) if offer is None else offer.heard(heard)
+
+    def land_played() -> None:
+        nonlocal played_asking
+        if played_asking is None or not played_asking.done():
+            return
+        try:
+            browser.set_played(played_asking.result())
+        except Exception as error:  # noqa: BLE001 - an order must never stop the grid
+            trace.say("played-failed", why=str(error))
+        played_asking = None
 
     def land_stream() -> None:
         nonlocal stream_hosts, stream_asking
@@ -1195,6 +1210,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             apply_badges()
             land_stream()
             land_menu_facts()
+            land_played()
             land_chooser()
             land_host_install()
             land_machines()
@@ -1320,6 +1336,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             saves_sync.stop(syncing.LAUNCH_WAITS_FOR_SYNC_SECONDS if chosen is not None else 0.0)
         asker.shutdown()
         stream_asker.shutdown(wait=False, cancel_futures=True)
+        played_asker.shutdown(wait=False, cancel_futures=True)
         chooser_asker.shutdown(wait=False, cancel_futures=True)
         menu_asker.shutdown(wait=False, cancel_futures=True)
         host_install_asker.shutdown(wait=False, cancel_futures=True)

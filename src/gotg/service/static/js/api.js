@@ -177,6 +177,8 @@ export function art(platform, id) {
   return artCache.get(key);
 }
 
+/** This user's plays, newest first, from any machine; [] when the service keeps none. */
+export const played = () => call("/played").then((r) => r.played).catch((e) => { if (e.login) throw e; return []; });
 export const saveList = () => call("/saves").then((r) => r.saves);
 export const saveMeta = (attr) => call(`/saves/${attr}/meta`).catch((e) => { if (e.status === 404) return null; throw e; });
 export const saveHistory = (attr) => call(`/saves/${attr}/history`).then((r) => r.generations);

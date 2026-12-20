@@ -176,6 +176,13 @@ INSTALL_STEPS = [
 # A game whose install the host refuses, with the installer's last line.
 REFUSED = "n64/usa.game_03"
 REFUSAL = "error: no space left on device"
+# GET /played: what admin played last, newest first; POST /played/<platform>/<id> adds one.
+PLAYED = {
+    "admin": [
+        {"platform": "gb", "id": "world.tetris", "last_played": 1_766_000_000, "plays": 3},
+        {"platform": "n64", "id": "usa.game_05", "last_played": 1_765_000_000, "plays": 1},
+    ]
+}
 # GET /machines: htpc and laptop run an older GOTG.
 MACHINES = [
     {"name": n, "owner": "admin", "rev": "a" * 40, "current": n not in ("htpc", "laptop"), "busy": "", "managed": False}
@@ -287,6 +294,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": f"{who} may not stream"})
         if path == "/stream/hosts":
             return self._hosts(who, query)
+        if path == "/played":
+            return self._json(200, {"version": 1, "now": int(time.time()), "played": PLAYED.get(who, [])})
+        m = re.fullmatch(r"/played/([a-z0-9_-]+)/([a-z]{3,5}\.[a-z0-9_]+)", path)
+        if m and self.command == "POST":
+            mine = [p for p in PLAYED.get(who, []) if (p["platform"], p["id"]) != m.groups()]
+            PLAYED[who] = [{"platform": m[1], "id": m[2], "last_played": int(time.time()), "plays": 1}, *mine]
+            return self._json(200, PLAYED[who][0])
         if path == "/machines":
             mine = [m for m in MACHINES if m["owner"] == who]
             return self._json(200, {"version": 1, "now": int(time.time()), "machines": mine})

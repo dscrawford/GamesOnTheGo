@@ -16,6 +16,18 @@ export function filter(games, { platform = "", region = "", search = "" } = {}) 
     (!q || g.title.toLowerCase().includes(q) || g.id.includes(q)));
 }
 
+/** The library's orders; the first is what it opens on. */
+export const SORTS = { recent: "Recently played", title: "A–Z" };
+
+/** Recently played first (newest first), the rest in catalog order; or by title. */
+export function sorted(games, sort = "recent", played = []) {
+  if (sort === "title") return [...games].sort((a, b) => a.title.localeCompare(b.title) || a.platform.localeCompare(b.platform));
+  const when = new Map(played.map((p) => [`${p.platform}/${p.id}`, p.last_played]));
+  if (!when.size) return games;
+  const at = (g) => when.get(`${g.platform}/${g.id}`) ?? -1;
+  return [...games].sort((a, b) => at(b) - at(a)); // stable: the unplayed keep the catalog's order
+}
+
 export const page = (items, n) => items.slice(n * PER_PAGE, (n + 1) * PER_PAGE);
 export const pageCount = (items) => Math.max(1, Math.ceil(items.length / PER_PAGE));
 
