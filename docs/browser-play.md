@@ -101,7 +101,10 @@ of any of this.
   http hosts, which would be mixed content. In a split deployment, the API
   holds no files and answers `/games` with 503. The byte host therefore has to
   allow the site: set `GOTG_CORS_ORIGINS=<the site's public URL>` on the files
-  service. The page's CSP `connect-src` lists the same hosts that `/catalog`
+  service. It holds one entry per address the player is served from: on the
+  homelab it lists only `https://dcraw.net`, so the player opened at
+  `https://gotg.dcraw.net/play/` loads but cannot fetch the ROM. The page's CSP
+  `connect-src` lists the same hosts that `/catalog`
   advertises. A byte host gets a bearer and never this site's cookie: a pasted
   token, or, for a signed-in browser, a 6-hour token from `POST /auth/bearer`
   (cookie session, same `Origin`; it is listed and revocable like any token).
@@ -112,7 +115,9 @@ of any of this.
   - Both games run and their saves round-trip: the counter goes up on each
     reload.
   - A second tab gets the 409 dialog, and "overwrite" force-pushes.
-  The other systems have not been run.
+  The other systems have not been run, except nds: Chrono Trigger on
+  dcraw.net, in Chromium's Pixel 7 touch emulation, boots on melonDS, and a tap
+  on the lower screen at "Touch to Start" reaches the game.
 - The CSP allows `'unsafe-eval'` on `/play` only. Every core ships as a 7z, and
   EmulatorJS's extractor (`compression/extract7z.js`) calls `eval()` in a blob
   worker, which inherits the page's policy. Without it the player hangs at
