@@ -15,10 +15,13 @@ STREAM_PLAY_REFUSED=9     # the host refused the request; the reason is the sent
 STREAM_PLAY_UNCLAIMED=10  # Moonlight ran, but the host never took the request
 STREAM_PLAY_MOONLIGHT=11  # Moonlight is missing or could not stream
 STREAM_PLAY_NOT_PULLED=12 # played, but the host's saves did not come back here
+STREAM_PLAY_NO_ANSWER=13  # none of the host's addresses answered
 
 STREAM_CLIENT_PROTOCOL=1
 # Moonlight pairing again within a minute of an unfinished one gets Sunshine's 409.
 STREAM_PAIR_COOLDOWN="${GOTG_STREAM_PAIR_COOLDOWN:-60}"
+# Seconds each of a host's addresses gets to answer before the next is tried.
+STREAM_PROBE_TIMEOUT="${GOTG_STREAM_PROBE_TIMEOUT:-2}"
 
 stream_client_root() { printf '%s' "${GOTG_STREAM_CLIENT_ROOT:-$GOTG_STATE_DIR/stream-client}"; }
 stream_moonlight() { printf '%s' "${GOTG_MOONLIGHT:-$(stream_client_root)/bin/gotg-moonlight}"; }
@@ -76,18 +79,19 @@ stream_host_target() {
   printf '%s:%s' "$address" "$port"
 }
 
-# Whether this Moonlight holds <address>'s certificate: what it writes once a
-# pairing completes, which is how the client knows to close its success dialog.
+# Whether this Moonlight holds a certificate for the host at any of <address>...,
+# written once a pairing completes. Any, since Moonlight knows a host by its id.
 stream_moonlight_paired() {
-  local address="$1" conf
+  local conf
   conf="$(stream_moonlight_conf)"
   [[ -f "$conf" ]] || return 1
-  awk -v want="$address" '
+  awk -v want="$*" '
+    BEGIN { split(want, w, " "); for (i in w) wanted[w[i]] = 1 }
     /^\[/ { inhosts = ($0 == "[hosts]"); next }
     !inhosts { next }
     match($0, /^[0-9]+\\(manualaddress|localaddress|remoteaddress)=/) {
       n = substr($0, 1, index($0, "\\") - 1); v = substr($0, index($0, "=") + 1)
-      if (v == want) host[n] = 1
+      if (v in wanted) host[n] = 1
     }
     match($0, /^[0-9]+\\srvcert=/) {
       n = substr($0, 1, index($0, "\\") - 1); v = substr($0, index($0, "=") + 1)
@@ -97,17 +101,18 @@ stream_moonlight_paired() {
   ' "$conf"
 }
 
-# Drop the certificate Moonlight holds for <address>: the host no longer knows
-# it, and a pairing is seen done by the certificate coming back.
+# Drop the certificate Moonlight holds for a host at any of <address>...: the
+# host no longer knows it, and a pairing is seen done by the certificate coming back.
 stream_moonlight_forget() {
-  local address="$1" conf
+  local conf
   conf="$(stream_moonlight_conf)"
   [[ -f "$conf" ]] || return 0
-  awk -v want="$address" '
+  awk -v want="$*" '
+    BEGIN { split(want, w, " "); for (i in w) wanted[w[i]] = 1 }
     { line[NR] = $0 }
     /^\[/ { inhosts = ($0 == "[hosts]") }
     inhosts && match($0, /^[0-9]+\\(manualaddress|localaddress|remoteaddress)=/) {
-      if (substr($0, index($0, "=") + 1) == want) host[substr($0, 1, index($0, "\\") - 1)] = 1
+      if (substr($0, index($0, "=") + 1) in wanted) host[substr($0, 1, index($0, "\\") - 1)] = 1
     }
     END {
       inhosts = 0
@@ -118,6 +123,34 @@ stream_moonlight_forget() {
       }
     }
   ' "$conf" >"$conf.new" && mv "$conf.new" "$conf"
+}
+
+# <address> <port>: whether anything answers HTTP there, as Sunshine and Wolf
+# do on serverinfo (unpaired too).
+stream_host_answers() {
+  local http
+  http="$("${GOTG_STREAM_PROBE_CURL:-curl}" -s -o /dev/null -w '%{http_code}' \
+    --max-time "$STREAM_PROBE_TIMEOUT" "http://$(stream_host_target "$1" "$2")/serverinfo" 2>/dev/null)" || true
+  [[ "$http" =~ ^[1-5][0-9][0-9]$ ]]
+}
+
+# <port> <address>...: the first address that answers. One address is taken
+# untried, so Moonlight's own error says what is wrong with it.
+stream_pick_address() {
+  local port="$1" a
+  shift
+  if (($# == 1)); then
+    printf '%s' "$1"
+    return 0
+  fi
+  for a in "$@"; do
+    if stream_host_answers "$a" "$port"; then
+      printf '%s' "$a"
+      return 0
+    fi
+    log "$(stream_host_target "$a" "$port") did not answer within $STREAM_PROBE_TIMEOUT s"
+  done
+  return 1
 }
 
 # This screen's size: the external display when one is connected, else the panel.
@@ -195,12 +228,12 @@ stream_play_end() {
   exit "$status"
 }
 
-# <host name> <target>: a PIN through the host's inbox, then `moonlight pair`
-# until the host has entered it. Fails with the sentence on stdout.
+# <host name> <target> <address>...: a PIN through the host's inbox, then
+# `moonlight pair` until it holds the host's certificate. Fails with the sentence on stdout.
 stream_pair_through_service() {
-  local name="$1" target="$2" address="${2%:*}" mark at now pin out http error pid waited=0
+  local name="$1" target="$2" mark at now pin out http error pid waited=0
   local wait="${GOTG_STREAM_PAIR_WAIT:-60}"
-  address="${address#[}" address="${address%]}"
+  shift 2
   mark="$(stream_pair_mark)"
   if [[ -f "$mark" ]]; then
     at="$(cat "$mark" 2>/dev/null)"
@@ -234,7 +267,7 @@ stream_pair_through_service() {
   pid=$!
   # Moonlight stays on "Pairing completed successfully" until OK is pressed;
   # its config gaining the host's certificate is the pairing done.
-  while ! stream_moonlight_paired "$address"; do
+  while ! stream_moonlight_paired "$@"; do
     if ! kill -0 "$pid" 2>/dev/null || ((waited >= wait * 10)); then
       kill -TERM "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
@@ -310,8 +343,17 @@ stream_play() {
   [[ -n "$record" ]] || stream_play_end "$STREAM_PLAY_NO_HOST" "$(printable "$host") is not on: no machine of yours by that name is streaming"
   why="$(stream_host_refusal "$record" "$game" "$variant")"
   [[ -z "$why" ]] || stream_play_end "${why%% *}" "${why#* }"
-  address="$(jq -r .address <<<"$record")"
-  target="$(stream_host_target "$address" "$(jq -r .port <<<"$record")")"
+  local port tried="" a
+  local -a addresses
+  port="$(jq -r .port <<<"$record")"
+  # A service from before `addresses` lists only `address`.
+  mapfile -t addresses < <(jq -r '(.addresses // [.address])[]' <<<"$record" | printable_lines)
+  address="$(stream_pick_address "$port" "${addresses[@]}")" || {
+    for a in "${addresses[@]}"; do tried+="${tried:+, }$(stream_host_target "$a" "$port")"; done
+    stream_play_end "$STREAM_PLAY_NO_ANSWER" "$host did not answer at any of its addresses ($tried): is it on, and is this machine on its network or tailnet?"
+  }
+  target="$(stream_host_target "$address" "$port")"
+  log "streaming from $host at $target"
 
   stream_client_ensure ||
     stream_play_end "$STREAM_PLAY_MOONLIGHT" "Moonlight is not on this machine and could not be built: gotg stream client says why"
@@ -325,8 +367,8 @@ stream_play() {
       stream_play_end "$STREAM_PLAY_SAVES" "this machine's saves of $game did not go up, so $host would play an older one; nothing was started"
   fi
 
-  if ! stream_moonlight_paired "$address"; then
-    said="$(stream_pair_through_service "$host" "$target")" || stream_play_end "$STREAM_PLAY_PAIR" "$said"
+  if ! stream_moonlight_paired "${addresses[@]}"; then
+    said="$(stream_pair_through_service "$host" "$target" "${addresses[@]}")" || stream_play_end "$STREAM_PLAY_PAIR" "$said"
   fi
 
   local id error
@@ -354,8 +396,8 @@ stream_play() {
     # A host whose pairing went (its Sunshine state wiped): pair again, once.
     ((rc == 2 && !retried)) || break
     retried=1
-    stream_moonlight_forget "$address"
-    said="$(stream_pair_through_service "$host" "$target")" || {
+    stream_moonlight_forget "${addresses[@]}"
+    said="$(stream_pair_through_service "$host" "$target" "${addresses[@]}")" || {
       stream_request_cancel "$id"
       stream_play_end "$STREAM_PLAY_PAIR" "$said"
     }

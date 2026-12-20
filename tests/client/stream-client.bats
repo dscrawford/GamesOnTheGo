@@ -52,15 +52,20 @@ EOF
   beat desk
 }
 
-teardown() { stop_saves_service; }
+teardown() {
+  [[ -z "${ANSWER_PID:-}" ]] || kill "$ANSWER_PID" 2>/dev/null || true
+  stop_saves_service
+}
 
 dan() { curl -fsS -H "Authorization: Bearer $DAN_TOKEN" "$@"; }
 
 # A v2 host of dan's, beating now: [busy] [platforms json] [protocol].
+# ADDRESSES (a JSON list) and PORT say where it is.
 beat() {
   local name="$1" busy="${2:-}" platforms="${3:-[\"n64\"]}" protocol="${4:-1}"
   jq -nc --arg n "$name" --arg b "$busy" --argjson p "$platforms" --argjson v "$protocol" \
-    '{name: $n, backend: "sunshine", address: "192.168.0.42", port: 47989, gpu: "", capacity: 1,
+    --argjson a "${ADDRESSES:-[\"192.168.0.42\"]}" --argjson port "${PORT:-47989}" \
+    '{name: $n, backend: "sunshine", address: $a[0], addresses: $a, port: $port, gpu: "", capacity: 1,
       protocol: $v, platforms: $p, busy: $b, games_hash: ""}' |
     dan -X POST -H 'Content-Type: application/json' --data-binary @- "$GOTG_SERVICE_URL/stream/hosts" >/dev/null
   dan -X PUT -H 'Content-Type: application/json' -d "{\"games\": [\"$GAME\"]}" \
@@ -89,7 +94,8 @@ fake_moonlight() {
     '    echo "inbox $(echo "$inbox" | jq -c .pair)" >>"$EVENTS"' \
     '    if [ -z "${PAIR_NEVER:-}" ] && [ "$(echo "$inbox" | jq -r ".pair[0].pin")" = "$4" ]; then' \
     '      conf="$XDG_CONFIG_HOME/Moonlight Game Streaming Project/Moonlight.conf"' \
-    '      mkdir -p "$(dirname "$conf")"; cp "$TEST_TMP/paired.conf" "$conf"' \
+    '      mkdir -p "$(dirname "$conf")"; a="${2%:*}"; a="${a#[}"; a="${a%]}"' \
+    '      sed "s/^1\\\\manualaddress=.*/1\\\\manualaddress=$a/" "$TEST_TMP/paired.conf" >"$conf"' \
     '    fi' \
     '    while :; do sleep 0.1; done ;;' \
     '  stream)' \
@@ -109,6 +115,18 @@ fake_moonlight() {
 }
 
 last_line() { tail -n 1 <<<"$output"; }
+
+# Something answering HTTP on 127.0.0.1 alone, as a host's Sunshine would; its port in PORT.
+answer_on_loopback() {
+  python3 -c 'import http.server as h
+s = h.HTTPServer(("127.0.0.1", 0), h.BaseHTTPRequestHandler)
+print(s.server_port, flush=True)
+s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
+  ANSWER_PID=$!
+  wait_for 5 test -s "$TEST_TMP/answer-port"
+  PORT="$(cat "$TEST_TMP/answer-port")"
+  export PORT
+}
 
 @test "play pushes the saves, pairs through the inbox with no PIN typed, streams, then pulls" {
   gotg stream play desk "$GAME"
@@ -375,4 +393,47 @@ deck_here() {
   [ "$status" -eq 11 ]
   grep -q "#stream-client" "$TEST_TMP/nix.log"
   ! grep -q '^saves' "$EVENTS"
+}
+
+@test "a host's first address that does not answer is passed over for the next that does" {
+  answer_on_loopback
+  ADDRESSES='["127.0.0.2", "127.0.0.1"]' beat desk
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"127.0.0.2:$PORT did not answer within 2 s"* ]]
+  [[ "$stderr" == *"streaming from desk at 127.0.0.1:$PORT"* ]]
+  grep -q " pair 127.0.0.1:$PORT " "$EVENTS"
+  grep -q " stream 127.0.0.1:$PORT GOTG game " "$EVENTS"
+}
+
+@test "a host none of whose addresses answer is exit 13, naming each, and nothing is pushed or started" {
+  answer_on_loopback
+  kill "$ANSWER_PID"
+  wait "$ANSWER_PID" 2>/dev/null || true
+  ADDRESSES='["127.0.0.2", "127.0.0.3", "::1"]' beat desk
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 13 ]
+  [ "$(last_line)" = "desk did not answer at any of its addresses (127.0.0.2:$PORT, 127.0.0.3:$PORT, [::1]:$PORT): is it on, and is this machine on its network or tailnet?" ]
+  [ ! -s "$EVENTS" ]
+}
+
+@test "a host paired through one address is not paired again when another answers" {
+  answer_on_loopback
+  paired_conf
+  sed -i 's/^1\\manualaddress=.*/1\\manualaddress=127.0.0.2/' "$(conf)"
+  ADDRESSES='["127.0.0.2", "127.0.0.1"]' beat desk
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  ! grep -q ' pair ' "$EVENTS"
+  grep -q " stream 127.0.0.1:$PORT GOTG game " "$EVENTS"
+}
+
+@test "a host with one address is streamed from untried, as before" {
+  ADDRESSES='["127.0.0.2"]' PORT=47989 beat desk
+  paired_conf
+  sed -i 's/^1\\manualaddress=.*/1\\manualaddress=127.0.0.2/' "$(conf)"
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"did not answer"* ]]
+  grep -q " stream 127.0.0.2:47989 GOTG game " "$EVENTS"
 }

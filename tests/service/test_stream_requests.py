@@ -21,7 +21,7 @@ ZELDA = "n64/usa.the_legend_of_zelda"
 MARIO = "n64/usa.super_mario_64"
 DESK2 = {**DESK, "platforms": ["n64", "gamecube"], "games_hash": "", "protocol": 1, "busy": ""}
 V1_FIELDS = {
-    "name", "backend", "address", "port", "gpu", "capacity", "gate",
+    "name", "backend", "address", "addresses", "port", "gpu", "capacity", "gate",
     "owner", "shared", "registered_at", "last_seen", "expires_at",
 }  # fmt: skip
 

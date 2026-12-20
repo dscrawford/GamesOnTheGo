@@ -36,6 +36,8 @@ _LABEL = r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 HOSTNAME_RE = re.compile(rf"^(?=.{{1,253}}$){_LABEL}(\.{_LABEL})*$")
 MAX_GPU = 64
 MAX_CAPACITY = 64
+# Every address a host answers on (LAN, tailnet), tried in order by a client.
+MAX_ADDRESSES = 8
 FIELDS = ("name", "backend", "address", "port", "gpu", "capacity")
 # The browser bridge's gate (src/bridge). Optional: a host without one is still a
 # Moonlight host, and a personal host's gate is on the bridge's default port.
@@ -88,6 +90,8 @@ _LATER_COLUMNS = {
     "builds_on_play": "INTEGER NOT NULL DEFAULT 0",
     # The hash of what the last PUT sent, computed here, so a beat can be told "stale".
     "games_held": "TEXT NOT NULL DEFAULT ''",
+    # JSON list, `address` first; '[]' for a row from before it, read as [address].
+    "addresses": "TEXT NOT NULL DEFAULT '[]'",
 }
 
 
@@ -151,6 +155,18 @@ def _address(value: object) -> str:
     return value.lower()
 
 
+def _addresses(first: str, value: object) -> list[str]:
+    """`address` then the optional `addresses`, normalised and deduplicated."""
+    if value is None:
+        return [first]
+    if not isinstance(value, list):
+        raise ValueError("addresses is a list of hostnames or IP addresses")
+    out = list(dict.fromkeys([first, *map(_address, value)]))
+    if len(out) > MAX_ADDRESSES:
+        raise ValueError(f"addresses has at most {MAX_ADDRESSES} entries")
+    return out
+
+
 def _int(value: object, field: str, low: int, high: int) -> int:
     # bool is an int to Python, and `true` is not a port.
     if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
@@ -172,10 +188,12 @@ def parse_host(asked: object) -> dict:
         raise ValueError(f"backend is one of {', '.join(BACKENDS)}")
     if not isinstance(gpu, str) or len(gpu) > MAX_GPU or not gpu.isprintable():
         raise ValueError(f"gpu is printable text up to {MAX_GPU} characters")
+    address = _address(asked["address"])
     return {
         "name": name,
         "backend": backend,
-        "address": _address(asked["address"]),
+        "address": address,
+        "addresses": _addresses(address, asked.get("addresses")),
         "port": _int(asked["port"], "port", 1, 65535),
         "gpu": gpu,
         "capacity": _int(asked["capacity"], "capacity", 1, MAX_CAPACITY),
@@ -212,6 +230,7 @@ def _parse_v2(asked: dict) -> dict:
 def _record(row: sqlite3.Row, v2: bool = False) -> dict:
     """A host as the wire has it: v1's fields exactly, unless v2 is asked for."""
     out = {f: row[f] for f in (*FIELDS, "gate")}
+    out["addresses"] = json.loads(row["addresses"]) or [row["address"]]
     out["owner"] = row["owner"]
     out["shared"] = row["owner"] == SHARED_OWNER
     out["registered_at"] = row["registered_at"]
@@ -265,8 +284,8 @@ class HostStore:
         """Register or refresh a host. A beat after expiry is a new registration.
         A v2 answer with a `games_hash` says whether the service holds that list (`games`)."""
         now = self._now()
-        columns = (*FIELDS, "gate", *V2_FIELDS)
-        values = [json.dumps(host[c]) if c == "platforms" else host[c] for c in columns]
+        columns = (*FIELDS, "gate", "addresses", *V2_FIELDS)
+        values = [json.dumps(host[c]) if c in ("platforms", "addresses") else host[c] for c in columns]
         with self._write_lock, self._write:
             self._prune(now)
             self._write.execute(

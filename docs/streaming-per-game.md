@@ -331,8 +331,10 @@ client}` answers `{host, expires_at}`; at most 4 waiting PINs per user.
   5 the host cannot run it (protocol, platform, not installed), 6 busy or
   locked, 7 saves not pushed (nothing started), 8 not paired, 9 refused (the
   host's reason), 10 the host never took the request, 11 Moonlight missing or
-  failed, 12 played but saves not pulled. A SIGTERM closes Moonlight, which
-  quits the host's app, and the saves are still pulled.
+  failed, 12 played but saves not pulled, 13 none of the host's `addresses`
+  answered (each is probed in order on `/serverinfo`, the first that answers
+  is streamed from; a certificate held under any of them counts as paired). A
+  SIGTERM closes Moonlight, which quits the host's app, and the saves are still pulled.
 - **The picker: one Stream, then the machine.** The game menu (`menu.py`)
   gains one row under **Play Game**, **Stream**, not one row per host. It
   opens a chooser: one call to `GET /stream/hosts?game=<platform>/<id>` (§3),

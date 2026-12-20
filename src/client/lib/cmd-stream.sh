@@ -55,7 +55,9 @@ usage: gotg stream <command>
                               the status: 0 played, 3 service unreachable, 4 no
                               such host on, 5 host cannot run it, 6 busy or locked,
                               7 saves not pushed, 8 not paired, 9 refused, 10 never
-                              started, 11 Moonlight failed, 12 saves not pulled
+                              started, 11 Moonlight failed, 12 saves not pulled,
+                              13 none of the host's addresses answered (each is
+                              tried in order; the first that answers is used)
 EOF
 }
 
@@ -174,7 +176,8 @@ stream_hosts() {
     log "no stream hosts; make this machine one with: gotg stream host"
   else
     jq -r --argjson now "$(date +%s)" '.hosts[] | [
-        .name, .backend, "\(.address):\(.port)",
+        .name, .backend, ((.addresses // [.address]) as $a | .port as $p |
+          $a | map(if test(":") then "[\(.)]:\($p)" else "\(.):\($p)" end) | join(",")),
         (if .shared then "shared" else "yours" end),
         "\(.capacity) session\(if .capacity == 1 then "" else "s" end)",
         (if .gpu == "" then "-" else .gpu end),
@@ -202,6 +205,17 @@ printable_lines() { tr -cd '[:print:]\t\n'; }
 # This machine's address on its default route: what Moonlight on the same network reaches.
 stream_default_address() {
   "${GOTG_IP:-ip}" -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | first_line
+}
+
+# The addresses the heartbeat registers (JSON): the --address list, else this
+# host's and its tailnet's, so a client off the LAN still reaches it.
+stream_offered_addresses() {
+  local file
+  file="$(stream_file)"
+  jq -c --arg tailnet "$(stream_tailnet_address)" '
+    if (.addresses // []) != [] then .addresses
+    elif $tailnet == "" or $tailnet == .address then [.address]
+    else [.address, $tailnet] end' "$file"
 }
 
 # lspci is neither shipped by GOTG nor on a NixOS desktop by default, so the
@@ -289,14 +303,15 @@ stream_host() {
   done
   # A re-run without a flag keeps what the last one set: a new name would be a
   # second host in the registry, and the old one's browser link would die.
-  local was="{}" detected
-  # `--address <lan>,<tailnet>`: the registry and Moonlight get the first, the
-  # browser bridge offers them all (there is no STUN to find the tailnet one).
+  local was="{}" detected addresses=""
+  # `--address <lan>,<tailnet>`: registered as is, so clients try each in order,
+  # and the browser bridge offers them all (there is no STUN to find the tailnet one).
   if [[ "$address" == *,* ]]; then
     [[ "$address" =~ ^[0-9A-Fa-f.:]+(,[0-9A-Fa-f.:]+)+$ ]] || die "--address with a comma is a list of IP addresses, not $address"
-    browser="$address" address="${address%%,*}"
+    browser="$address" addresses="$address" address="${address%%,*}"
   fi
   [[ ! -f "$(stream_file)" ]] || was="$(jq -c . "$(stream_file)" 2>/dev/null || echo '{}')"
+  ((browser_set)) || addresses="$(jq -r '.addresses // [] | join(",")' <<<"$was")"
   [[ -n "$backend" ]] || backend="$(jq -r '.backend // "sunshine"' <<<"$was")"
   [[ -n "$name" ]] || name="$(jq -r '.name // empty' <<<"$was")"
   [[ -n "$port" ]] || port="$(jq -r '.port // 47989' <<<"$was")"
@@ -345,8 +360,9 @@ stream_host() {
 
   mkdir -p "$GOTG_CONFIG_DIR"
   jq -n --arg name "$name" --arg backend "$backend" --arg address "$address" \
-    --argjson port "$port" --arg gpu "$gpu" --argjson capacity "$capacity" \
-    '{name: $name, backend: $backend, address: $address, port: $port, gpu: $gpu, capacity: $capacity}' \
+    --argjson port "$port" --arg gpu "$gpu" --argjson capacity "$capacity" --arg addresses "$addresses" \
+    '{name: $name, backend: $backend, address: $address, port: $port, gpu: $gpu, capacity: $capacity}
+      + if $addresses == "" then {} else {addresses: ($addresses | split(","))} end' \
     >"$(stream_file)"
 
   # One beat now, so a bad field or a missing grant is refused here and not
@@ -384,6 +400,7 @@ stream_host() {
     log "browsers play a Wolf host through its own bridge (docs/stream-host.md); none is set up here"
   fi
   success "$name is streaming with $backend at $address:$port"
+  log "clients try, in order: $(stream_offered_addresses | jq -r 'join(", ")')"
   if [[ "$backend" == sunshine ]]; then
     log "pair a client: choose $name in Moonlight, then run: gotg stream pair <the PIN it shows>"
     log "while a client is connected, this desktop's sound plays there, not here"
@@ -908,6 +925,7 @@ stream_status() {
   state="$(stream_systemctl is-active gotg-stream-backend.service 2>/dev/null || true)"
   root="$(readlink "$(stream_root)" 2>/dev/null || true)"
   printf '%-10s %s (%s) at %s:%s\n' host "$name" "$backend" "$address" "$port"
+  printf '%-10s %s (Moonlight clients try them in order)\n' addresses "$(stream_offered_addresses | jq -r 'join(", ")')"
   printf '%-10s %s\n' owner "$(stream_owner_line)"
   printf '%-10s %s%s\n' backend "${state:-unknown}" "${root:+, ${root##*/}}"
   running="$(cat "$(stream_running_file)" 2>/dev/null || true)"

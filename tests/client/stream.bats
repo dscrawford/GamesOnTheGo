@@ -816,20 +816,26 @@ session_process() {
   grep -q "enable --now gotg-stream-bridge.service" "$TEST_TMP/systemctl.log"
 }
 
-@test "host --address with a LAN and a tailnet address registers the first and offers browsers both" {
+@test "host --address with a LAN and a tailnet address registers both, the first as address, and offers browsers both" {
   local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" bin="$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge"
   gotg stream host --name desk --address 192.168.0.59,100.122.87.62
   [ "$status" -eq 0 ]
   [ "$(jq -r .address "$GOTG_CONFIG_DIR/stream.json")" = 192.168.0.59 ]
   [ "$(hosts_json | jq -r '.hosts[0].address')" = 192.168.0.59 ]
+  [ "$(hosts_json | jq -c '.hosts[0].addresses')" = '["192.168.0.59","100.122.87.62"]' ]
+  [[ "$stderr" == *"clients try, in order: 192.168.0.59, 100.122.87.62"* ]]
   grep -q "^ExecStart=$bin serve --address 192.168.0.59,100.122.87.62$" "$unit"
+  gotg stream hosts
+  [[ "$output" == *"desk"$'\t'"sunshine"$'\t'"192.168.0.59:47989,100.122.87.62:47989"$'\t'* ]]
   # A re-run keeps the list; one address hands the bridge every interface again.
   gotg stream host
   [ "$status" -eq 0 ]
   grep -q "^ExecStart=$bin serve --address 192.168.0.59,100.122.87.62$" "$unit"
+  [ "$(hosts_json | jq -c '.hosts[0].addresses')" = '["192.168.0.59","100.122.87.62"]' ]
   gotg stream host --address 192.168.0.59
   [ "$status" -eq 0 ]
   grep -q "^ExecStart=$bin serve$" "$unit"
+  [ "$(hosts_json | jq -c '.hosts[0].addresses')" = '["192.168.0.59"]' ]
   gotg stream host --address "192.168.0.59,a b"
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"a list of IP addresses"* ]]
@@ -844,6 +850,7 @@ session_process() {
   make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
   gotg stream status
   [[ "$output" == *"offers     every interface it finds (no tailnet here; --address <lan>,<tailnet> names them)"* ]]
+  [ "$(hosts_json | jq -c '.hosts[0].addresses')" = '["192.168.0.42"]' ]
 }
 
 @test "host on the tailnet registers the default route's address and offers browsers the tailnet's too" {
@@ -853,9 +860,11 @@ session_process() {
   [ "$status" -eq 0 ]
   [ "$(jq -r .address "$GOTG_CONFIG_DIR/stream.json")" = 192.168.0.42 ]
   [ "$(hosts_json | jq -r '.hosts[0].address')" = 192.168.0.42 ]
+  [ "$(hosts_json | jq -c '.hosts[0].addresses')" = '["192.168.0.42","100.122.87.62"]' ]
   grep -q "^ExecStart=$bin serve --address 192.168.0.42,100.122.87.62$" "$unit"
   make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
   gotg stream status
+  [[ "$output" == *"addresses  192.168.0.42, 100.122.87.62 (Moonlight clients try them in order)"* ]]
   [[ "$output" == *"offers     192.168.0.42, 100.122.87.62 (the default route and the tailnet, picked by gotg)"* ]]
   # No tailscale CLI: tailscale0's own address.
   rm "$GOTG_TAILSCALE"

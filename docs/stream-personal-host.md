@@ -154,9 +154,17 @@ offers every interface it finds. `gotg update` brings a list `host` picked up
 to date and restarts the bridge if no stream runs; `gotg stream status` shows
 the list on its `offers` row and where it came from.
 `--address 192.168.0.59,100.122.87.62` gives the list yourself: the first is
-what the registry and Moonlight get, the bridge offers them all, and neither
+the registry's `address`, the bridge offers them all, and neither
 a re-run nor `gotg update` changes it (`stream-host.json`, `browser_auto:
 false`). One `--address` registers it and leaves the bridge on every interface.
+
+Moonlight clients get every address too: each heartbeat posts `addresses`,
+the `--address` list as given, else this host's address and its tailnet one
+(looked up at every beat). `gotg stream play` tries them in order, about two
+seconds each on Sunshine's `/serverinfo`, streams from the first that answers
+and says which; with none answering it exits 13 naming each. So put the LAN
+address first: at home that is the one used, and off-site the tailnet one.
+`gotg stream status` shows the list on its `addresses` row.
 
 `host` then pairs the bridge with GOTG's Sunshine when `gotg-stream-bridge
 paired` says it is not: it runs `gotg-stream-bridge pair --json`, which
