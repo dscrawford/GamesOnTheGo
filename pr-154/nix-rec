@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Records each nix call and how long it took, then answers as nix.
+start=$(date +%s.%N)
+rc=0
+nix "$@" || rc=$?
+end=$(date +%s.%N)
+all="$*"; printf "%.2f\t%s\n" "$(echo "$end - $start" | bc)" "${all//$'\n'/ }" >>"${NIX_REC_LOG:-/workspace/bench/nix-calls.log}"
+exit $rc

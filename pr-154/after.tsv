@@ -1,0 +1,3 @@
+noop-update	9.4 s	2 nix calls
+noop-update-self	8.9 s	2 nix calls
+gotg-commit-update	12.5 s	5 nix calls

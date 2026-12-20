@@ -1,0 +1,3 @@
+noop-update	48.1 s	44 nix calls
+noop-update-self	37.6 s	25 nix calls
+gotg-commit-update	60.6 s	70 nix calls
