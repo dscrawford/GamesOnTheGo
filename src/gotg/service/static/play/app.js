@@ -213,6 +213,8 @@
     };
     window.EJS_onGameStart = () => {
       status("playing");
+      // The user's history, for every picker and the library page; a play still plays without it.
+      fetch(at("/played/" + platform + "/" + gameId), { method: "POST", headers: auth() }).catch(() => {});
       document.body.classList.add("playing");
       followRotation();
       // Battery file: write the pulled one into the core's filesystem, then have

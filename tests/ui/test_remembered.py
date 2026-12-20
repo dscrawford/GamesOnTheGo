@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 
 from gotg_ui import remembered
-from gotg_ui.browser import ALL, INSTALLED, SHELF, Browser
+from gotg_ui.browser import ALL, INSTALLED, SHELF, TITLE, Browser
 from gotg_ui.catalog import Game, Library
 
 
@@ -27,6 +27,7 @@ def test_what_was_set_comes_back(tmp_path):
     ours.set_presence(INSTALLED)
     ours.set_search("moth")
     ours.set_view(SHELF)
+    ours.set_sort(TITLE)
     kept = remembered.Remembered.open(tmp_path / "picker.json").keep(remembered.snapshot(ours))
 
     fresh = browser()

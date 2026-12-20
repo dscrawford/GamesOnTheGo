@@ -17,7 +17,7 @@ from pathlib import Path
 from . import trace
 from .variants import state_dir
 
-FIELDS = ("platform", "region", "presence", "search", "view")
+FIELDS = ("platform", "region", "presence", "search", "view", "sort")
 
 
 def path() -> Path:
@@ -31,6 +31,7 @@ def snapshot(browser) -> dict[str, str]:
         "presence": browser.presence,
         "search": browser.search,
         "view": browser.view,
+        "sort": browser.sort,
     }
 
 
@@ -48,6 +49,8 @@ def apply(browser, data: dict) -> None:
         browser.set_search(values["search"])
     if "view" in values:
         browser.set_view(values["view"])
+    if "sort" in values:
+        browser.set_sort(values["sort"])
 
 
 def load(where: Path) -> dict:

@@ -32,6 +32,12 @@ INSTALLED = "installed"
 MISSING = "not installed"
 PRESENCE = (ALL, INSTALLED, MISSING)
 
+# The two orders. Recent is the user's own history from the service (played.py),
+# then everything else in the catalog's order; A-Z is by title.
+RECENT = "recently played"
+TITLE = "A-Z"
+SORTS = (RECENT, TITLE)
+
 
 class Browser:
     """One library, narrowed three ways, with a cursor that survives all of them."""
@@ -55,6 +61,9 @@ class Browser:
         # Which of those have an update waiting, as the client says (updates.py).
         self.outdated: frozenset[tuple[str, str]] = frozenset()
         self.presence = ALL
+        self.sort = RECENT
+        # (platform, id) -> when this user last played it, anywhere.
+        self.played: dict[tuple[str, str], int] = {}
         # The shape the cursor steps in, and how many fit on a page. Two views
         # draw the same library differently -- ten big tiles, or twenty-four
         # small ones -- and both numbers change together or the cursor walks
@@ -131,6 +140,24 @@ class Browser:
         the exclamation mark in place of the arrow. Nothing changes shape."""
         self.outdated = frozenset(keys)
 
+    def set_sort(self, sort: str) -> None:
+        if sort in SORTS:
+            self.sort = sort
+            self._reframe()
+
+    def set_played(self, played: dict[tuple[str, str], int]) -> None:
+        """The history landed, after the first frame: a cursor still at the
+        start stays there, on the newest game; one moved keeps its game."""
+        if played == self.played:
+            return
+        self.played = dict(played)
+        if self.sort != RECENT:
+            return
+        was = None if self.grid.page_index == 0 and self.grid.selected == 0 else self.grid.game
+        self._reframe()
+        if was is not None:
+            self.show(was)
+
     def set_view(self, view: str) -> None:
         """Switch between the grid and the shelf, and re-page for it."""
         if view not in SHAPES or view == self.view:
@@ -179,6 +206,11 @@ class Browser:
             games = [g for g in games if g.key in self.installed]
         elif self.presence == MISSING:
             games = [g for g in games if g.key not in self.installed]
+        if self.sort == TITLE:
+            games = sorted(games, key=lambda g: (g.title.casefold(), g.key))
+        elif self.played:
+            # Stable, so the unplayed keep the catalog's order behind them.
+            games = sorted(games, key=lambda g: -self.played.get(g.key, -1))
         self.grid = Grid(Library(games, self.per_page), self.columns, self.rows)
 
     @property
@@ -197,4 +229,6 @@ class Browser:
             bits.append(f'"{self.search}"')
         if self.presence != ALL:
             bits.append(self.presence)
+        if self.sort != RECENT:
+            bits.append(self.sort)
         return "  ·  ".join(bits)

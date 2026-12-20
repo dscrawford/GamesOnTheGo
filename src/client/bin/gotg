@@ -67,6 +67,7 @@ usage: gotg <command> [args]
                      can reach (stream help)
   machines [ask <m>] your machines and the GOTG each runs; ask one to update
                      too (machines help)
+  played --json      what you last played, on any machine or the website
   admin <command>    mint invites, list and revoke tokens (admin help)
   qa <id> [variant]  run it headless with a virtual pad and grade the recording
   logs on|off|status keep each game session's output and send it to the server
@@ -144,6 +145,7 @@ main() {
     port) cmd_port "$@" ;;
     stream) cmd_stream "$@" ;;
     machines) cmd_machines "$@" ;;
+    played) cmd_played "$@" ;;
     logs) cmd_logs "$@" ;;
     controllers) cmd_controllers "$@" ;;
     configure) cmd_configure "$@" ;;

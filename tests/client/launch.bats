@@ -69,6 +69,17 @@ spec_for() {
   ! grep -q build "$NIX_LOG" 2>/dev/null
 }
 
+@test "a launch tells the service what was played, for every machine and the website" {
+  gotg launch --spec "$(spec_for usa.zelda)"
+  [ "$status" -eq 0 ]
+  local i
+  for i in $(seq 1 50); do
+    [[ "$("$GOTG_BIN" played --json | jq -r '.played[0] | "\(.platform)/\(.id)"')" == n64/usa.zelda ]] && return 0
+    sleep 0.1
+  done
+  false
+}
+
 @test "the environment is the spec's, whatever a GC root says" {
   fake_env env-n64
   gotg launch --spec "$(spec_for usa.zelda)"

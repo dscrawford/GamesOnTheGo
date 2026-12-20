@@ -118,6 +118,7 @@ play_launch() {
   play_prepare "$want" "$variant" "$want_version"
 
   log "launching $(manifest_field "$PLAY_GAME" title) with $PLAY_ATTR"
+  played_note "$(manifest_field "$PLAY_GAME" platform)" "$(manifest_field "$PLAY_GAME" id)"
 
   # Steam's controller and overlay settings, off, on every route -- see
   # danstick_clear_steam_env for the launch that found the picker's route

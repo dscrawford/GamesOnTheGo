@@ -82,6 +82,8 @@ source "$GOTG_LIB/stream-client.sh"
 source "$GOTG_LIB/stream-owner.sh"
 # shellcheck source=lib/machines.sh
 source "$GOTG_LIB/machines.sh"
+# shellcheck source=lib/played.sh
+source "$GOTG_LIB/played.sh"
 # shellcheck source=lib/saves-history.sh
 source "$GOTG_LIB/saves-history.sh"
 # shellcheck source=lib/saves-sync.sh

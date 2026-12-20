@@ -24,11 +24,13 @@ from . import updates
 from .browser import ALL as PRESENCE_ALL
 from .browser import INSTALLED as PRESENCE_INSTALLED
 from .browser import MISSING as PRESENCE_MISSING
+from .browser import SORTS
 
 PLATFORM = "platform"
 REGION = "region"
 INSTALLED = "installed"
 SEARCH = "search"
+SORT = "sort"
 CLEAR = "clear"
 VIEW = "view"
 UPDATE = "update"
@@ -36,14 +38,16 @@ CONNECTED = "connected"
 
 # In the order somebody reaches for them: what console, then where it is from,
 # then whether it is on this machine. Search last because typing is the slow
-# one, and clear at the bottom because it undoes the four above it.
-ROWS = (PLATFORM, REGION, INSTALLED, SEARCH, CLEAR, VIEW)
+# one, and clear below it because it undoes the four above it. Sort and view
+# are how the list is drawn, not what is in it, so clear leaves them.
+ROWS = (PLATFORM, REGION, INSTALLED, SEARCH, CLEAR, SORT, VIEW)
 
 LABELS = {
     PLATFORM: "Platform",
     REGION: "Region",
     INSTALLED: "Installed",
     SEARCH: "Search",
+    SORT: "Sort",
     CLEAR: "Clear all",
     VIEW: "View",
     UPDATE: "Update GOTG",
@@ -136,6 +140,9 @@ class Filters:
             options = VIEW_OPTIONS
             index = options.index(value_of(browser, VIEW))
             browser.set_view(options[(index + delta) % len(options)])
+        elif row == SORT:
+            index = SORTS.index(value_of(browser, SORT))
+            browser.set_sort(SORTS[(index + delta) % len(SORTS)])
         elif row == INSTALLED:
             # Round the three, both ways, like every other row here.
             options = INSTALLED_OPTIONS
@@ -211,6 +218,8 @@ def options_for(browser, row: str) -> tuple[str, ...]:
         return INSTALLED_OPTIONS
     if row == VIEW:
         return VIEW_OPTIONS
+    if row == SORT:
+        return SORTS
     return ()
 
 
@@ -224,12 +233,16 @@ def set_value(browser, row: str, value: str) -> None:
         browser.set_presence(value)
     elif row == VIEW:
         browser.set_view(value)
+    elif row == SORT:
+        browser.set_sort(value)
 
 
 def value_of(browser, row: str) -> str:
     """What the row currently says, in words rather than state."""
     if row == VIEW:
         return browser.view
+    if row == SORT:
+        return browser.sort
     if row == PLATFORM:
         return browser.platform
     if row == REGION:
