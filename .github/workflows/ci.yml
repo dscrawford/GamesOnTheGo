@@ -35,9 +35,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/nix
         with:
-          attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
-          attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          attic-token: ${{ secrets.ATTIC_TOKEN }}
+          cache: false
       - name: Pick the base
         id: base
         env:

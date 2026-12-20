@@ -14,6 +14,9 @@ inputs:
   attic-token:
     description: A pull+push token for it (secrets.ATTIC_TOKEN)
     default: ""
+  cache:
+    description: "false: Nix and fallback only (plan builds nothing of ours, and a cache's upload step would hold its outputs back)"
+    default: "true"
 runs:
   using: composite
   steps:
@@ -27,7 +30,7 @@ runs:
           connect-timeout = 5
           stalled-download-timeout = 60
     - name: Use the Attic cache
-      if: inputs.attic-endpoint != '' && inputs.attic-token != ''
+      if: inputs.cache == 'true' && inputs.attic-endpoint != '' && inputs.attic-token != ''
       uses: ryanccn/attic-action@v0.5
       continue-on-error: true
       with:
@@ -38,7 +41,7 @@ runs:
     # Until the cluster cache exists (and for a fork's PR, which gets no
     # secrets): GitHub's cache, whose throttling the fallback above absorbs.
     - uses: DeterminateSystems/magic-nix-cache-action@main
-      if: inputs.attic-endpoint == '' || inputs.attic-token == ''
+      if: inputs.cache == 'true' && (inputs.attic-endpoint == '' || inputs.attic-token == '')
       continue-on-error: true
       with:
         use-flakehub: false
