@@ -49,13 +49,13 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "melee-pc";
-  version = "0.2.2-beta";
+  version = "0.4.2";
 
   src = fetchurl {
     url =
       "https://github.com/999sian/melee-pc/releases/download/"
       + "v${finalAttrs.version}/melee-linux-x86_64.tar.gz";
-    hash = "sha256-TWGDyTcByE0mi22IEolJRwdV5b01AmAk5TWguhVosF4=";
+    hash = "sha256-PaOtsBK7PhWocey0nMS/G9GByEgjmwYJY2OR0e2rfXY=";
   };
 
   nativeBuildInputs = [
@@ -63,9 +63,9 @@ stdenv.mkDerivation (finalAttrs: {
     makeWrapper
   ];
 
-  # SDL3 is linked into the binary rather than beside it, so what is named
-  # here is what the binary asks the dynamic loader for, plus the stack SDL
-  # dlopens once it is running.
+  # SDL3 is upstream's own patched build, beside the binary in lib/ since
+  # 0.3.1. What is named here is what the binary asks the dynamic loader for,
+  # plus the stack SDL dlopens once it is running.
   buildInputs = [
     openssl
     curl
@@ -90,13 +90,14 @@ stdenv.mkDerivation (finalAttrs: {
     libusb1
   ];
 
-  # Two that are asked for and never used here. libsteam_api is the Steam
-  # overlay, which this is not launched through; libGLES_CM is the old
-  # OpenGL ES 1 soname, which nothing has shipped in years -- SDL3 looks for
-  # both and does without either. Rendering goes through Vulkan regardless.
+  # Asked for and never used here. libsteam_api is the Steam overlay, which
+  # this is not launched through; libGLES_CM is the old OpenGL ES 1 soname,
+  # which nothing has shipped in years; libopenxr_loader is SDL3's VR path.
+  # SDL3 looks for each and does without. Rendering goes through Vulkan.
   autoPatchelfIgnoreMissingDeps = [
     "libsteam_api.so"
     "libGLES_CM.so.1"
+    "libopenxr_loader.so.1"
   ];
 
   dontConfigure = true;
@@ -107,6 +108,10 @@ stdenv.mkDerivation (finalAttrs: {
     mkdir -p $out/share/melee-pc
     cp -r melee resources initial_pipeline_cache.db melee.png melee.desktop \
       $out/share/melee-pc/
+    # Upstream's SDL3, not nixpkgs': it carries their GameCube-adapter
+    # patches. Their libusb is not taken; nixpkgs' is on the path below.
+    mkdir -p $out/share/melee-pc/lib
+    cp -P lib/libSDL3.so* $out/share/melee-pc/lib/
     chmod +x $out/share/melee-pc/melee
 
     # No --chdir, matching upstream's own run.sh: it resolves resources from
