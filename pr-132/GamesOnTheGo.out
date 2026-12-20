@@ -1,0 +1,10 @@
+15:54:27|CLIENT CONNECTED|{"clients":1,"armed":false}
+15:55:02|App exited with code [0]|{"clients":0,"armed":false}
+15:55:02|Executing Undo Cmd: [gotg stream undo]|{"clients":0,"armed":false}
+15:55:02|Process terminated|{"clients":0,"armed":false}
+15:55:05|CLIENT CONNECTED|{"clients":1,"armed":false}
+15:55:37|App exited with code [0]|{"clients":0,"armed":false}
+15:55:37|Executing Undo Cmd: [gotg stream undo]|{"clients":0,"armed":false}
+15:55:37|Process terminated|{"clients":0,"armed":false}
+15:57:54|CLIENT CONNECTED|{"clients":1,"armed":false}
+15:58:25|CLIENT DISCONNECTED|{"clients":0,"armed":true}
