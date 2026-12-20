@@ -89,6 +89,7 @@ stdenvNoCC.mkDerivation {
     install -Dm755 bin/gotg $out/share/gotg/bin/gotg
     makeWrapper $out/share/gotg/bin/gotg $out/bin/gotg \
       --set GOTG_ROOT $out/share/gotg \
+      --set GOTG_SELF $out/bin/gotg \
       --prefix PATH : ${lib.makeBinPath runtimeInputs}
 
     runHook postInstall

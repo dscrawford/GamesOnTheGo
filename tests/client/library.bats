@@ -57,6 +57,13 @@ for arg in "$@"; do
   [[ "$arg" == *"#"* ]] && installable="$arg"
   prev="$arg"
 done
+if [[ -z "$out" && "$1" == build && "$*" == *--print-out-paths* ]]; then
+  mkdir -p "$TEST_TMP/store/${installable#*#}/bin"
+  echo "$TEST_TMP/store/${installable#*#}"
+  exit 0
+fi
+if [[ -z "$out" && "$1" == build && -e "$2" ]]; then exit 0; fi
+if [[ "$1" == build && "$2" == "$TEST_TMP/store/"* ]]; then rm -rf "$out"; ln -sfn "$2" "$out"; exit 0; fi
 [[ -n "$out" ]] || exit 1
 if [[ -n "${LIBRARY_LACKS:-}" && "$installable" == *"#$LIBRARY_LACKS" && ! -e "$TEST_TMP/catalog-updated" ]]; then
   echo "error: flake does not provide attribute '$LIBRARY_LACKS'" >&2
@@ -210,10 +217,12 @@ SHIM
   gotg update
   [ "$status" -eq 0 ]
   grep -qF "build $GOTG_LIBRARY#n64.usa.zelda -o $(GAMES)/n64.usa.zelda" "$NIX_LOG"
-  # One game build; the client and the picker Steam starts are rebuilt too.
+  # One game build; the client and the picker Steam starts are rebuilt too --
+  # each alone here, since this nix answers no evaluation.
   [ "$(grep -c '#n64\.' "$NIX_LOG")" = 1 ]
-  grep -qF "build $GOTG_LIBRARY#gotg -o $GOTG_STATE_DIR/app" "$NIX_LOG"
-  grep -qF "build $GOTG_LIBRARY#gotg-ui -o $GOTG_STATE_DIR/picker" "$NIX_LOG"
+  grep -qF "build $GOTG_LIBRARY#gotg --no-link --print-out-paths" "$NIX_LOG"
+  [ "$(readlink "$GOTG_STATE_DIR/app")" = "$TEST_TMP/store/gotg" ]
+  [ "$(readlink "$GOTG_STATE_DIR/picker")" = "$TEST_TMP/store/gotg-ui" ]
 }
 
 # A variant the library dropped -- Paper Mario's recut, when PaperBoat took

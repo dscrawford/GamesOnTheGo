@@ -139,15 +139,19 @@ env_root() {
     printf '%s' "$GOTG_PINNED_ENV"
     return 0
   fi
-  local spec env
-  for spec in "$GOTG_STATE_DIR"/games/*/share/gotg/spec.json; do
-    [[ -f "$spec" ]] || continue
-    env="$(jq -r --arg a "$1" 'select(.attr == $a) | .env // empty' "$spec" 2>/dev/null)"
-    if [[ -n "$env" && -d "$env" ]]; then
-      printf '%s' "$env"
-      return 0
-    fi
-  done
+  local env
+  local -a specs=()
+  # One jq over every spec, not one per spec: a jq per game per attribute
+  # was 2.7 s of a no-op update with 25 games.
+  for env in "$GOTG_STATE_DIR"/games/*/share/gotg/spec.json; do [[ -f "$env" ]] && specs+=("$env"); done
+  if ((${#specs[@]} > 0)); then
+    while IFS= read -r env; do
+      if [[ -n "$env" && -d "$env" ]]; then
+        printf '%s' "$env"
+        return 0
+      fi
+    done < <(jq -r --arg a "$1" 'select(.attr == $a) | .env // empty' "${specs[@]}" 2>/dev/null)
+  fi
   printf '%s/%s' "$GOTG_ROOTS_DIR" "$1"
 }
 # Every environment built here, one attr per line: those the games' specs name,
@@ -156,16 +160,15 @@ env_root() {
 env_built_attrs() {
   local spec root name
   {
-    for spec in "$GOTG_STATE_DIR"/games/*/share/gotg/spec.json; do
-      [[ -f "$spec" ]] || continue
-      jq -r '.attr // empty' "$spec" 2>/dev/null || true
-    done
+    local -a specs=()
+    for spec in "$GOTG_STATE_DIR"/games/*/share/gotg/spec.json; do [[ -f "$spec" ]] && specs+=("$spec"); done
+    ((${#specs[@]} == 0)) || jq -r '.attr // empty' "${specs[@]}" 2>/dev/null || true
     for root in "$GOTG_ROOTS_DIR"/*; do
       [[ -e "$root" ]] || continue
       name="$(basename "$root")"
       printf '%s\n' "$name"
     done
-  } | while IFS= read -r name; do
+  } | awk '!seen[$0]++' | while IFS= read -r name; do
     # An environment's name, and nothing else: the build-key file beside
     # every old root (`env-n64.by`) starts with env- too.
     [[ "$name" =~ $GOTG_ATTR_RE && -e "$(env_root "$name")" ]] && printf '%s\n' "$name"

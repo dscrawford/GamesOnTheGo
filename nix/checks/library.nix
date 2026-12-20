@@ -24,6 +24,22 @@ let
     envDir = null;
   } args;
   games = library.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+  # The same games over two different clients: what a gotg-only commit is.
+  withClient =
+    name:
+    (import ../../lib/library.nix {
+      inherit lib;
+      catalogLib = flake.lib.catalog;
+    }).forSystem
+      {
+        inherit pkgs;
+        inherit (args) server catalog;
+        envs = lib.filterAttrs (n: _: lib.hasPrefix "env-" n) flake.packages.${pkgs.stdenv.hostPlatform.system};
+        gotg = pkgs.writeTextDir "bin/gotg" name;
+        envDir = ../../src/client/env;
+      };
+  clientA = withClient "a";
+  clientB = withClient "b";
   apps = stubbed.apps.${pkgs.stdenv.hostPlatform.system};
   appText = name: builtins.readFile apps.${name}.program;
   spec = drv: drv.gotgSpec // { env = builtins.unsafeDiscardStringContext drv.gotgSpec.env; };
@@ -119,6 +135,28 @@ let
         "gotg-portable-n64.usa.donkey_kong_64.emulate.run"
         "gotg-portable-n64.usa.legend_of_zelda_ocarina_of_time_rev2.rando.run"
       ];
+    };
+    # A game's root under games/ finds its client at run time, so a commit
+    # that moves only the client rebuilds no game; `nix run` keeps its own.
+    testARootedGameDoesNotChangeWithTheClient = {
+      expr = with clientA.n64.usa.donkey_kong_64; [
+        (gotgRoot.drvPath == clientB.n64.usa.donkey_kong_64.gotgRoot.drvPath)
+        (drvPath == clientB.n64.usa.donkey_kong_64.drvPath)
+      ];
+      expected = [
+        true
+        false
+      ];
+    };
+    testARootedGameCarriesTheSameSpec = {
+      expr =
+        lib.hasInfix (builtins.unsafeDiscardStringContext "${games.n64.usa.donkey_kong_64.gotgSpecFile}")
+          (builtins.unsafeDiscardStringContext games.n64.usa.donkey_kong_64.gotgRoot.drvAttrs.buildCommand or "");
+      expected = true;
+    };
+    testARootedGameRunsTheSameProgram = {
+      expr = games.n64.usa.donkey_kong_64.gotgRoot.meta.mainProgram;
+      expected = "gotg-n64-usa-donkey_kong_64";
     };
     testNixRunFindsTheProgram = {
       expr = games.n64.usa.donkey_kong_64.meta.mainProgram;

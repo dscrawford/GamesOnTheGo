@@ -64,22 +64,38 @@ library_attr() {
   printf '%s.%s%s' "$platform" "$id" "${variant:+.$variant}"
 }
 
-# Build one game into its root. A game the library's pinned catalog does not
-# have yet -- added on the website since the lock -- updates the pin once and
-# is tried again. So does a pin the server has moved past: the lock names the
-# catalog by hash, and once that file has left the store Nix fetches the url
-# again, gets today's, and refuses it as a narHash mismatch.
+# Build one game into its root; 3 when the library no longer has it.
 library_build() {
-  local library="$1" attr="$2" root err rc=0
+  local library="$1" attr="$2" root answer kind="" out="" drv=""
   root="$(library_games_dir)/$attr"
   mkdir -p "$(library_games_dir)"
+  # Resolved first, so the root is the game's gotgRoot -- what an update and
+  # the check expect it to be -- rather than the output that carries a client.
+  answer="$(_library_resolve_or_follow "$library" "" "$attr")"
+  IFS=$'\t' read -r kind out drv < <(jq -r --arg k "$attr" '
+    .games[$k] // {}
+    | if .gone == true then ["gone", "", ""]
+      elif (.out | type) == "string" and (.drv | type) == "string" then ["build", .out, .drv]
+      else ["alone", "", ""] end
+    | join("\t")' <<<"$answer") || true
+  case "$kind" in
+    gone) return 3 ;;
+    build) _library_build_from "$library" "$attr" "$drv^out" "$root" ;;
+    *) _library_build_from "$library" "$attr" "$library#$attr" "$root" ;;
+  esac
+}
+
+# One build of <ref> into the root. A game newer than the pinned catalog, or a
+# catalog the server has moved past (narHash mismatch), moves the catalog once.
+_library_build_from() {
+  local library="$1" attr="$2" ref="$3" root="$4" err rc=0
   err="$(mktemp)"
-  (library_build_once "$library" "$attr" "$root") 2>"$err" || rc=$?
+  (library_build_once "$ref" "$root" "$attr") 2>"$err" || rc=$?
   if ((rc != 0)) && grep -q "does not provide attribute\|mismatch in field 'narHash'" "$err"; then
     log "$attr is newer than the library's catalog, or the catalog has moved on; updating it"
     "$(nix_bin)" flake update catalog --flake "$library" >&2 || true
     rc=0
-    (library_build_once "$library" "$attr" "$root") 2>"$err" || rc=$?
+    (library_build_once "$ref" "$root" "$attr") 2>"$err" || rc=$?
   fi
   # Still missing after the catalog moved: the library no longer has it at
   # all -- a variant replaced, as PaperBoat replaced Paper Mario's recut.
@@ -106,13 +122,13 @@ library_build() {
 # that shows no window for twenty minutes reads as a crash, so a dialog pulses
 # for as long as it runs (env.sh's, shared with the environment builds).
 library_build_once() {
-  local library="$1" attr="$2" root="$3"
+  local ref="$1" root="$2" attr="$3"
   if [[ -z "${GOTG_NO_DIALOG:-}" ]] && ! is_tty && has_display && have_zenity; then
-    _env_build_zenity "$library#$attr" "$root" "$attr"
+    _env_build_zenity "$ref" "$root" "$attr"
   else
     # For the picker, nix's build log as the stage lines its loading screen
     # shows (env.sh).
-    _nix_drawn build "$library#$attr" -o "$root"
+    _nix_drawn build "$ref" -o "$root"
   fi
 }
 
@@ -144,6 +160,9 @@ library_play() {
     warn "could not rebuild $attr from $library -- running the build already here"
   fi
   exe="$(library_exe "$root")" || die "$root has no program to run"
+  # The game's root finds its client at run time (lib/library.nix): this one,
+  # so what resolved the game is what launches it. The dev shell's wins.
+  export GOTG_BIN="${GOTG_BIN:-${GOTG_SELF:-$GOTG_ROOT/bin/gotg}}"
   exec "$exe" ${want_version:+--version "$want_version"} "$@"
 }
 
@@ -208,21 +227,10 @@ cmd_library() {
   fi
 }
 
-# GOTG itself brought up to date, from the picker's chip: the library's pin
-# moved to the head of where it came from (and its catalog with it), the
-# client and the picker built from there with nothing pointed at them yet,
-# and only then the two roots Steam starts swapped to them, each an atomic
-# symlink and a GC root of its own (`nix build <store path> -o`). Anything
-# that fails -- or a cancel from the loader, which is a TERM to the group --
-# undoes all of it: the roots relinked to what they pointed at (the symlink
-# is what Nix's gcroot names, so relinking it keeps the root) and the lock
-# back from its copy, so the machine is exactly as it was. Games are not
-# rebuilt here; the picker that restarts shows an exclamation mark where
-# their roots moved, and Play or Update does each one. The last line names
-# the picker now at its root, for the running picker to restart into.
-#
-# The check that follows runs as the *new* client, so a fix to the check
-# ships with the update.
+# The picker's chip: the pin moved to origin's head, then the client and the
+# picker (and the stream roots) rebuilt; a failure or a TERM before they are
+# placed puts the lock and both roots back. Games need no rebuild: a rooted
+# game runs the app root's client.
 library_update_self() {
   local library
   library="$(gotg_library)"
@@ -230,20 +238,166 @@ library_update_self() {
   library_writable "$library" ||
     die "the library at $library is not a directory this can write; its pin cannot be moved from here"
   [[ -f "$library/flake.lock" ]] || die "the library at $library has no flake.lock to move"
-  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_self_locked "$library"
+  local results
+  results="$(mktemp)"
+  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_locked "$library" 0 "$results"
+  rm -f "$results"
+  foreign_gl_sync
 }
 
 library_writable() {
   [[ -d "$1" && -w "$1" && "$1" != /nix/store/* ]]
 }
 
-# library_update_self's work, one at a time per machine.
-_library_update_self_locked() {
-  local library="$1" app_out ui_out app_was ui_was
+# What builtins.getFlake reads as `nix build <library>#…` would: a directory
+# is a path flake, or a git one when it is a checkout.
+library_flake_ref() {
+  local library="$1"
+  if [[ "$library" == /* && -d "$library" ]]; then
+    if [[ -e "$library/.git" ]]; then
+      printf 'git+file://%s' "$library"
+    else
+      printf 'path:%s' "$library"
+    fi
+  else
+    printf '%s' "$library"
+  fi
+}
+
+# Each package and game root as {out, drv}, {gone} or {error}; a game is its
+# gotgRoot when its gotg has one. Names come in by the environment, not spliced.
+# shellcheck disable=SC2016 # Nix, not shell
+_LIBRARY_RESOLVE='
+let
+  args = builtins.fromJSON (builtins.getEnv "GOTG_EVAL_ROOTS");
+  flake = builtins.getFlake args.ref;
+  packages = flake.packages.${args.system} or { };
+  legacy = flake.legacyPackages.${args.system} or { };
+  answer = v:
+    let
+      got = builtins.tryEval (
+        let r = if v == null then { gone = true; } else { out = v.outPath; drv = v.drvPath; };
+        in builtins.deepSeq r r);
+    in if got.success then got.value else { error = true; };
+  walk = s: parts:
+    if parts == [ ] then s
+    else if builtins.isAttrs s && builtins.hasAttr (builtins.head parts) s
+    then walk s.${builtins.head parts} (builtins.tail parts)
+    else null;
+  game = attr:
+    let found = walk legacy (builtins.filter builtins.isString (builtins.split "[.]" attr));
+    in if found == null then null else found.gotgRoot or found;
+  each = f: names: builtins.listToAttrs (map (name: { inherit name; value = answer (f name); }) names);
+in {
+  packages = each (name: packages.${name} or null) args.packages;
+  games = each game args.games;
+}'
+
+# library_resolve <library> "<package> ..." [game attr...]; empty on failure.
+library_resolve() {
+  local library="$1" names="$2" attr args
+  shift 2
+  for attr in "$@"; do
+    [[ "$attr" =~ $GOTG_ROOT_ATTR_RE ]] || die "refusing to evaluate an attribute named $attr"
+  done
+  for attr in $names; do
+    [[ "$attr" =~ ^[a-z][a-z0-9-]*$ ]] || die "refusing to evaluate a package named $attr"
+  done
+  mkdir -p "$GOTG_STATE_DIR"
+  args="$(jq -nc --arg ref "$(library_flake_ref "$library")" --arg system "$(updates_system)" --arg names "$names" \
+    '{ref: $ref, system: $system, packages: ($names | split(" ") | map(select(length > 0))), games: $ARGS.positional}' \
+    --args "$@")"
+  GOTG_EVAL_ROOTS="$args" timeout "${GOTG_UPDATE_EVAL_TIMEOUT:-600}" "$(nix_bin)" eval --json --impure \
+    --expr "$_LIBRARY_RESOLVE" 2>"$GOTG_STATE_DIR/update-eval.log" || true
+}
+
+# Resolved again after the catalog moved, when the answer says a game is newer
+# than the pinned catalog or the server has moved past the pin.
+_library_resolve_or_follow() {
+  local library="$1" names="$2" answer
+  shift 2
+  answer="$(library_resolve "$library" "$names" "$@")"
+  if library_writable "$library" && {
+    jq -e 'type == "object" and any(.games[]?; .gone == true)' <<<"$answer" >/dev/null 2>&1 ||
+      grep -q "mismatch in field 'narHash'" "$GOTG_STATE_DIR/update-eval.log" 2>/dev/null
+  }; then
+    log "the library's catalog is behind a game here, or has moved on; updating it"
+    "$(nix_bin)" flake update catalog --flake "$library" >&2 || true
+    answer="$(library_resolve "$library" "$names" "$@")"
+  fi
+  jq -e 'type == "object"' <<<"$answer" >/dev/null 2>&1 || answer='{}'
+  printf '%s' "$answer"
+}
+
+# "<package>\t<link>" for each root an update keeps besides the games.
+library_tool_roots() {
+  printf 'gotg\t%s\n' "$GOTG_APP_ROOT"
+  printf 'gotg-ui\t%s\n' "$GOTG_UI_ROOT"
+  # With the library mounted (QA in the cluster) the catalog is the service's.
+  [[ -n "${GOTG_LIBRARY_MOUNT:-}" ]] || printf 'catalog\t%s\n' "$GOTG_CACHE_FILE"
+  local attr
+  if [[ -L "$(stream_root)" && -f "$(stream_local_file)" ]]; then
+    attr="$(stream_local attr)"
+    if [[ "$attr" == stream-backend || "$attr" == stream-backend-nvidia ]]; then
+      printf '%s\t%s\n' "$attr" "$(stream_root)"
+      [[ ! -L "$(stream_bridge_root)" ]] || printf 'gotg-stream-bridge\t%s\n' "$(stream_bridge_root)"
+    fi
+  fi
+  [[ ! -L "$(stream_client_root)" ]] || printf 'stream-client\t%s\n' "$(stream_client_root)"
+}
+
+# Whether <link> is a root to <out>. One level first: the catalog's out is
+# itself a symlink, which readlink -f follows past.
+_library_root_is() {
+  [[ -L "$1" ]] && { [[ "$(readlink "$1")" == "$2" ]] || [[ "$(readlink -f "$1")" == "$2" ]]; }
+}
+
+# <out> <link>: the link made a GC root to out, unless it already is one.
+_library_place() {
+  local out="$1" link="$2"
+  _library_root_is "$link" "$out" && return 0
+  "$(nix_bin)" build "$out" -o "$link"
+}
+
+# The cache may still be a plain file from the service: kept until replaced.
+_library_place_catalog() {
+  local out="$1" kept=""
+  if [[ -e "$GOTG_CACHE_FILE" && ! -L "$GOTG_CACHE_FILE" ]]; then
+    kept="$GOTG_CACHE_FILE.prev"
+    mv -f "$GOTG_CACHE_FILE" "$kept"
+  fi
+  if ! _library_place "$out" "$GOTG_CACHE_FILE"; then
+    [[ -z "$kept" ]] || mv -f "$kept" "$GOTG_CACHE_FILE"
+    warn "could not place the library's catalog; showing the one it had"
+    return 0
+  fi
+  [[ -z "$kept" ]] || rm -f "$kept"
+  manifest_cached || warn "the catalog the library pins is not valid GOTG JSON"
+}
+
+# A backend missing what this client runs never replaces one that has it.
+_library_place_stream() {
+  local attr="$1" out="$2" link="$3" lacks
+  lacks="$(stream_root_lacks "$out")"
+  if [[ -n "$lacks" && -L "$link" && -z "$(stream_root_lacks "$link")" ]]; then
+    warn "the library builds a $attr without $lacks: its gotg is older than this command; kept the backend already at $link"
+    return 0
+  fi
+  _library_place "$out" "$link" || return 1
+  [[ -z "$lacks" ]] || warn "the library builds a $attr without $lacks; no game can be streamed from here until: gotg update"
+  log "$attr: up to date (the running host picks it up at the next login)"
+}
+
+# <library> <games: 0|1> <results>: one flake update, one evaluation, one
+# build; "attr<TAB>same|built|gone|failed" per game to results.
+_library_update_locked() {
+  local library="$1" with_games="$2" results="$3" moved=0
+  local app_was ui_was answer name link
   export GOTG_NO_DIALOG=1
+  : >"$results"
+  library_writable "$library" && [[ -f "$library/flake.lock" ]] && moved=1
   app_was="$(readlink "$GOTG_APP_ROOT" 2>/dev/null || true)"
   ui_was="$(readlink "$GOTG_UI_ROOT" 2>/dev/null || true)"
-  cp -f "$library/flake.lock" "$library/flake.lock.before-update"
   _update_self_relink() {
     if [[ -n "$2" ]]; then
       ln -sfn "$2" "$1"
@@ -263,80 +417,185 @@ _library_update_self_locked() {
     _update_self_undo
     die "$1"
   }
-  trap '_update_self_undo; exit 143' TERM INT HUP
-  log "moving the library to the newest gotg"
-  "$(nix_bin)" flake update gotg catalog --flake "$library" >&2 || _update_self_fail "could not move the library's pin"
-  # Drawn for the picker's loading screen, then asked for the paths, which
-  # is instant the second time.
-  _nix_drawn build "$library#gotg" "$library#gotg-ui" --no-link || _update_self_fail "could not build gotg and the picker from $library"
-  app_out="$("$(nix_bin)" build "$library#gotg" --no-link --print-out-paths)" || _update_self_fail "could not build gotg from $library"
-  ui_out="$("$(nix_bin)" build "$library#gotg-ui" --no-link --print-out-paths)" || _update_self_fail "could not build the picker from $library"
-  "$(nix_bin)" build "$app_out" -o "$GOTG_APP_ROOT" || _update_self_fail "could not place gotg at $GOTG_APP_ROOT"
-  "$(nix_bin)" build "$ui_out" -o "$GOTG_UI_ROOT" || _update_self_fail "could not place the picker at $GOTG_UI_ROOT"
-  stream_update_root "$library" || warn "the stream backend stayed where it was; gotg stream host builds it again"
-  stream_client_update_root "$library" || warn "Moonlight stayed where it was; gotg stream client builds it again"
+  if ((moved)); then
+    cp -f "$library/flake.lock" "$library/flake.lock.before-update"
+    trap '_update_self_undo; exit 143' TERM INT HUP
+    log "moving the library to the newest gotg"
+    "$(nix_bin)" flake update gotg catalog --flake "$library" >&2 || _update_self_fail "could not move the library's pin"
+  fi
+
+  local -a names=() links=() attrs=()
+  while IFS=$'\t' read -r name link; do
+    names+=("$name")
+    links+=("$link")
+  done < <(library_tool_roots)
+  mapfile -t attrs < <(library_root_attrs)
+  # The catalog just moved with the pin; only an unmoved library follows it.
+  if ((moved)); then
+    answer="$(library_resolve "$library" "${names[*]}" "${attrs[@]}")"
+    jq -e 'type == "object"' <<<"$answer" >/dev/null 2>&1 || answer='{}'
+  else
+    answer="$(_library_resolve_or_follow "$library" "${names[*]}" "${attrs[@]}")"
+  fi
+
+  # What moved, as one build. A root already at its answer is not asked for.
+  local -A outs=() drvs=() placed=()
+  local -a build=() games_built=() alone=()
+  local i out drv kind root stamp
+  stamp="$(library_stamp "$library")"
+  local printed="$GOTG_STATE_DIR/update-built.txt"
+  : >"$printed"
+  # An abort no tryEval catches fails the whole evaluation: build each root alone.
+  if [[ "$answer" == '{}' ]]; then
+    warn "the library did not evaluate as a whole ($GOTG_STATE_DIR/update-eval.log); building each root alone"
+    for i in "${!names[@]}"; do
+      name="${names[$i]}"
+      out="$("$(nix_bin)" build "$library#$name" --no-link --print-out-paths 2>>"$GOTG_STATE_DIR/update-eval.log" | tail -n1)" || true
+      # With no pin to put back, straight into the root, as before batching.
+      if [[ -z "$out" ]] && ((!moved)) && [[ "$name" != catalog ]] &&
+        "$(nix_bin)" build "$library#$name" -o "${links[$i]}" 2>>"$GOTG_STATE_DIR/update-eval.log"; then
+        out="$(readlink -f "${links[$i]}")"
+        placed["$name"]=1
+      fi
+      [[ -z "$out" ]] || {
+        outs["$name"]="$out"
+        printf '%s\n' "$out" >>"$printed"
+      }
+    done
+  fi
+  while IFS=$'\t' read -r name out drv; do
+    outs["$name"]="$out"
+    drvs["$name"]="$drv"
+  done < <(jq -r '.packages // {} | to_entries[] | select((.value.out | type) == "string" and (.value.drv | type) == "string")
+                  | [.key, .value.out, .value.drv] | join("\t")' <<<"$answer")
+  for i in "${!names[@]}"; do
+    name="${names[$i]}"
+    out="${outs[$name]:-}"
+    [[ -n "$out" ]] || continue
+    _library_root_is "${links[$i]}" "$out" || [[ -z "${drvs[$name]:-}" ]] ||
+      build+=("${drvs[$name]}^out")
+  done
+  if ((with_games)); then
+    while IFS=$'\t' read -r name kind out drv; do
+      root="$(library_games_dir)/$name"
+      case "$kind" in
+        gone) printf '%s\tgone\n' "$name" >>"$results" ;;
+        build)
+          if [[ -e "$root" && "$(readlink -f "$root")" == "$out" ]]; then
+            [[ "$(cat "$root.by" 2>/dev/null)" == "$stamp" ]] || printf '%s' "$stamp" >"$root.by"
+            printf '%s\tsame\n' "$name" >>"$results"
+          else
+            build+=("$drv^out")
+            games_built+=("$name")
+            outs["game:$name"]="$out"
+          fi
+          ;;
+        *) alone+=("$name") ;;
+      esac
+    done < <(
+      for name in "${attrs[@]}"; do printf '%s\n' "$name"; done |
+        jq -Rr --argjson a "$answer" '
+          . as $k | ($a.games[$k] // {}) as $v
+          | if $v.gone == true then [$k, "gone", "", ""]
+            elif ($v.out | type) == "string" and ($v.drv | type) == "string" then [$k, "build", $v.out, $v.drv]
+            else [$k, "alone", "", ""] end
+          | join("\t")'
+    )
+  fi
+  if ((${#build[@]} > 0)); then
+    ((${#games_built[@]} == 0)) || log "rebuilding ${#games_built[@]} game(s)"
+    local -a jobs=(--max-jobs 2 --cores 4)
+    [[ -z "${GOTG_UPDATE_JOBS:-}" ]] || jobs=(--max-jobs "$GOTG_UPDATE_JOBS")
+    # --keep-going: one root that does not build is that root's problem.
+    _nix_drawn build --keep-going --no-link --print-out-paths "${jobs[@]}" "${build[@]}" >>"$printed" || true
+  fi
+  _library_built() { [[ -e "$1" ]] || grep -qxF "$1" "$printed"; }
+  _library_place_tool() { [[ -n "${placed[$1]:-}" ]] || _library_place "$2" "$3"; }
+
+  # The client and the picker first: the last things that may undo the lock.
+  for i in "${!names[@]}"; do
+    name="${names[$i]}"
+    link="${links[$i]}"
+    out="${outs[$name]:-}"
+    case "$name" in
+      gotg | gotg-ui)
+        if [[ -z "$out" ]] || ! _library_built "$out" || ! _library_place_tool "$name" "$out" "$link"; then
+          if ((moved)) || [[ "$name" == gotg ]]; then
+            _update_self_fail "could not build $name from $library (see $GOTG_STATE_DIR/update-eval.log)"
+          fi
+          warn "$name: could not build; see $GOTG_STATE_DIR/update-eval.log"
+          continue
+        fi
+        log "$name: up to date"
+        ;;
+    esac
+  done
   trap - TERM INT HUP
   rm -f "$library/flake.lock.before-update"
-  log "gotg: up to date"
-  log "gotg-ui: up to date"
-  if [[ -x "$GOTG_APP_ROOT/bin/gotg" ]]; then
-    "$GOTG_APP_ROOT/bin/gotg" update --check --force >/dev/null 2>&1 || true
-  fi
-  foreign_gl_sync
-}
-
-# attr -> {out, drv}, {gone: true} or {error: true}, in one evaluation: a
-# `nix build` per game evaluated the whole library and catalog once each.
-library_eval_roots() {
-  local library="$1" attr attrs
-  shift
-  for attr in "$@"; do
-    [[ "$attr" =~ $GOTG_ROOT_ATTR_RE ]] || die "refusing to evaluate an attribute named $attr"
+  stamp="$(library_stamp "$library")"
+  for i in "${!names[@]}"; do
+    name="${names[$i]}"
+    link="${links[$i]}"
+    out="${outs[$name]:-}"
+    case "$name" in
+      gotg | gotg-ui) continue ;;
+    esac
+    if [[ -z "$out" ]] || ! _library_built "$out"; then
+      case "$name" in
+        catalog) warn "could not read the catalog from $library; showing the one it has" ;;
+        *) warn "$name stayed where it was; it could not be built from $library" ;;
+      esac
+      continue
+    fi
+    case "$name" in
+      catalog) _library_place_catalog "$out" ;;
+      stream-backend | stream-backend-nvidia) _library_place_stream "$name" "$out" "$link" || warn "$name stayed where it was" ;;
+      gotg-stream-bridge)
+        if _library_place "$out" "$link"; then
+          log "gotg-stream-bridge: up to date (the running bridge picks it up at the next login)"
+          stream_bridge_readdress
+        fi
+        ;;
+      *) _library_place_tool "$name" "$out" "$link" && log "$name: up to date" ;;
+    esac
   done
-  attrs="$(printf '%s\n' "$@" | jq -R . | jq -cs .)"
-  timeout "${GOTG_UPDATE_EVAL_TIMEOUT:-600}" "$(nix_bin)" eval --json \
-    "$library#legacyPackages.$(updates_system)" --apply "
-      root:
-      let
-        walk = s: parts:
-          if parts == [ ] then s
-          else if builtins.isAttrs s && builtins.hasAttr (builtins.head parts) s
-          then walk s.\${builtins.head parts} (builtins.tail parts)
-          else null;
-        want = attr:
-          let
-            parts = builtins.filter builtins.isString (builtins.split \"[.]\" attr);
-            got = builtins.tryEval (
-              let
-                found = walk root parts;
-                v = if found == null then { gone = true; } else { out = found.outPath; drv = found.drvPath; };
-              in builtins.deepSeq v v);
-          in if got.success then got.value else { error = true; };
-      in builtins.listToAttrs (map (attr: { name = attr; value = want attr; }) (builtins.fromJSON ''${attrs}''))
-    " 2>"$GOTG_STATE_DIR/update-eval.log" || true
+  for name in "${games_built[@]}"; do
+    root="$(library_games_dir)/$name"
+    out="${outs["game:$name"]}"
+    if _library_built "$out" && "$(nix_bin)" build "$out" -o "$root"; then
+      printf '%s' "$stamp" >"$root.by"
+      printf '%s\tbuilt\n' "$name" >>"$results"
+    else
+      printf '%s\tfailed\n' "$name" >>"$results"
+    fi
+  done
+  for name in "${alone[@]}"; do
+    local rc=0
+    library_build "$library" "$name" || rc=$?
+    case "$rc" in
+      0) kind=built ;;
+      3) kind=gone ;;
+      *) kind=failed ;;
+    esac
+    printf '%s\t%s\n' "$name" "$kind" >>"$results"
+  done
+  rm -f "$printed"
+  # What the check would work out, from the answer already in hand.
+  if [[ "$answer" != '{}' ]]; then
+    updates_record "$library" "$answer" "$moved"
+  fi
 }
 
 # Writes "attr<TAB>same|built|gone|failed" per root to $2. Moved roots share
-# one parallel `nix build --keep-going`; one the evaluation could not answer
-# for is built alone, so its error is its own.
+# one parallel `nix build --keep-going` of one evaluation; one the evaluation
+# could not answer for is built alone, so its error is its own.
 library_build_roots() {
   local library="$1" results="$2" answer stamp attr kind out drv root rc
   shift 2
   : >"$results"
   (($# > 0)) || return 0
   mkdir -p "$(library_games_dir)" "$GOTG_STATE_DIR"
-  answer="$(library_eval_roots "$library" "$@")"
-  # A game newer than the pinned catalog, or a pin the server has moved past
-  # (the evaluation fails outright): move the catalog once and ask again.
-  if library_writable "$library" && {
-    jq -e 'type == "object" and any(.[]; .gone == true)' <<<"$answer" >/dev/null 2>&1 ||
-      grep -q "mismatch in field 'narHash'" "$GOTG_STATE_DIR/update-eval.log" 2>/dev/null
-  }; then
-    log "the library's catalog is behind a game here, or has moved on; updating it"
-    "$(nix_bin)" flake update catalog --flake "$library" >&2 || true
-    answer="$(library_eval_roots "$library" "$@")"
-  fi
-  jq -e 'type == "object"' <<<"$answer" >/dev/null 2>&1 || answer='{}'
+  answer="$(_library_resolve_or_follow "$library" "" "$@")"
   stamp="$(library_stamp "$library")"
   local -a build=() alone=() attrs_built=()
   local -A outs=()
@@ -359,7 +618,7 @@ library_build_roots() {
   done < <(
     for attr in "$@"; do printf '%s\n' "$attr"; done |
       jq -Rr --argjson a "$answer" '
-        . as $k | ($a[$k] // {}) as $v
+        . as $k | ($a.games[$k] // {}) as $v
         | if $v.gone == true then [$k, "gone", "", ""]
           elif ($v.out | type) == "string" and ($v.drv | type) == "string" then [$k, "build", $v.out, $v.drv]
           else [$k, "alone", "", ""] end
@@ -369,8 +628,7 @@ library_build_roots() {
     log "rebuilding ${#build[@]} game(s)"
     local -a jobs=()
     [[ -z "${GOTG_UPDATE_JOBS:-}" ]] || jobs=(--max-jobs "$GOTG_UPDATE_JOBS")
-    # --keep-going: one game that does not build is that game's problem.
-    _nix_drawn build --keep-going --no-link "${jobs[@]}" "${build[@]}" || true
+    _nix_drawn build --keep-going --no-link "${jobs[@]}" "${build[@]}" >&2 || true
     for attr in "${attrs_built[@]}"; do
       root="$(library_games_dir)/$attr"
       out="${outs[$attr]}"
@@ -444,12 +702,8 @@ library_root_attrs() {
   done
 }
 
-# Every game with a root rebuilt from the library -- and the client and picker
-# Steam starts, which it re-exports (mkLibrary) -- then the GL a machine
-# without its own needs, for what they now name. A library this can write
-# follows origin first, so one command is the whole upgrade; a copy in the
-# store is rebuilt as it is pinned.
-#
+# Every root here rebuilt from the library, following origin first when the
+# library is writable, then the GL those roots name.
 cmd_update() {
   local library root attr failed=0 offer=ask
   [[ "${1:-}" == --check ]] || updates_stay_awake
@@ -479,26 +733,9 @@ cmd_update() {
   esac
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library configured: set GOTG_LIBRARY, or \`library\` in $GOTG_CONFIG_FILE"
-  # It narrates itself, one line per game; a dialog on top of that is the
-  # same news twice, and under the installer a window nobody asked for.
-  export GOTG_NO_DIALOG=1
-  if library_writable "$library" && [[ -f "$library/flake.lock" ]]; then
-    library_update_self
-  else
-    "$(nix_bin)" build "$library#gotg" -o "$GOTG_APP_ROOT" || die "could not build gotg from $library"
-    log "gotg: up to date"
-    # Best effort: a machine without the picker's dependencies still updates.
-    if "$(nix_bin)" build "$library#gotg-ui" -o "$GOTG_UI_ROOT" 2>"$GOTG_STATE_DIR/update-gotg-ui.log"; then
-      log "gotg-ui: up to date"
-    else
-      warn "gotg-ui: could not build; see $GOTG_STATE_DIR/update-gotg-ui.log"
-    fi
-  fi
-  local -a attrs=()
   local kind results same=0
-  mapfile -t attrs < <(library_root_attrs)
   results="$(mktemp)"
-  library_build_roots "$library" "$results" "${attrs[@]}"
+  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_locked "$library" 1 "$results"
   while IFS=$'\t' read -r attr kind; do
     root="$(library_games_dir)/$attr"
     case "$kind" in

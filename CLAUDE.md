@@ -39,7 +39,10 @@ game's output and keep it as a root under `~/.local/state/gotg/games/`.
 
 The pin alone is not what Steam runs. Its picker entry starts
 `~/.local/state/gotg/picker` first and the launcher's `app` root beside it --
-both made by `#update`, both left where they were by `nix flake update`. A
+both made by `#update`, both left where they were by `nix flake update`.
+A game's root under `games/` holds no client: it launches with `GOTG_BIN`,
+the client that ran `gotg play`, or else that `app` root, so `update self`
+moves the client every rooted game runs (`lib/library.nix`, `gotgRoot`). A
 Deck upgraded that way kept running the day-old picker, and a fix that had
 shipped looked like one that did not work. On a machine where a full update
 is too long for now, the two roots alone are `nix build gotg#gotg-ui -o

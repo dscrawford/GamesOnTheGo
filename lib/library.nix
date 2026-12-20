@@ -38,6 +38,22 @@
       data = catalogLib.read catalog;
       filesUrls = lib.unique ((data.files_urls or [ ]) ++ lib.optional (data ? files_url) data.files_url);
 
+      # A client in the closure would rebuild every rooted game on each gotg
+      # commit: GOTG_BIN (the dev shell, or whoever ran `gotg play`), else the app root.
+      clientShim = pkgs.writeShellScript "gotg-launch-client" ''
+        spec="$1"
+        shift
+        client="''${GOTG_BIN:-}"
+        if [[ -z "$client" || ! -x "$client" ]]; then
+          client="''${GOTG_STATE_DIR:-''${XDG_STATE_HOME:-$HOME/.local/state}/gotg}/app/bin/gotg"
+        fi
+        if [[ ! -x "$client" ]]; then
+          echo "gotg: no client at $client; run: nix run <library>#update" >&2
+          exit 127
+        fi
+        exec "$client" launch --spec "$spec" "$@"
+      '';
+
       app =
         game: variant:
         let
@@ -85,6 +101,20 @@
                 ln -s ${launcher}/bin/${program} $out/bin/${program}
                 ln -s ${spec} $out/share/gotg/spec.json
               '';
+          # What games/ roots; `nix run` keeps `output`, with its pinned client.
+          rooted =
+            pkgs.runCommand "gotg-game-${name}"
+              {
+                inherit (output) meta;
+                preferLocalBuild = true;
+                allowSubstitutes = false;
+              }
+              ''
+                mkdir -p $out/bin $out/share/gotg
+                printf '#!%s\nexec %s %s "$@"\n' ${pkgs.runtimeShell} ${clientShim} ${spec} >$out/bin/${program}
+                chmod +x $out/bin/${program}
+                ln -s ${spec} $out/share/gotg/spec.json
+              '';
         in
         if chosen ? error then
           throw "${name}: ${chosen.error}"
@@ -97,6 +127,7 @@
             # The file itself, for `gotg qa --spec`: the very spec this game
             # launches with.
             gotgSpecFile = spec;
+            gotgRoot = rooted;
           }
           // lib.optionalAttrs (portable != null) {
             # One file that runs without Nix, for the ports store (`gotg port push`).

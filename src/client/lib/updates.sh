@@ -75,45 +75,36 @@ updates_latest_rev() {
     jq -r '.locked.rev // empty' 2>/dev/null || true
 }
 
-# What the library, as locked, would build for each root: attribute -> store
-# path, null for an attribute the library no longer has. One evaluation for
-# all of them. Each attribute has passed library_root_attrs' pattern, so what
-# reaches the Nix string is letters, digits, dots, dashes and underscores.
-updates_eval_games() {
-  local library="$1"
-  shift
-  (($# > 0)) || {
-    printf '{}'
-    return 0
-  }
-  local attr attrs
-  for attr in "$@"; do
-    [[ "$attr" =~ $GOTG_ROOT_ATTR_RE ]] || die "refusing to evaluate an attribute named $attr"
-  done
-  attrs="$(printf '%s\n' "$@" | jq -R . | jq -cs .)"
-  timeout "${GOTG_UPDATE_EVAL_TIMEOUT:-120}" "$(nix_bin)" eval --json \
-    "$library#legacyPackages.$(updates_system)" --apply "
-      root:
-      let
-        walk = s: parts:
-          if parts == [ ] then s
-          else if builtins.isAttrs s && builtins.hasAttr (builtins.head parts) s
-          then walk s.\${builtins.head parts} (builtins.tail parts)
-          else null;
-        want = attr:
-          let
-            parts = builtins.filter builtins.isString (builtins.split \"[.]\" attr);
-            found = walk root parts;
-            got = builtins.tryEval (if found == null then null else (found.outPath or null));
-          in if got.success then got.value else null;
-      in builtins.listToAttrs (map (attr: { name = attr; value = want attr; }) (builtins.fromJSON ''${attrs}''))
-    " 2>/dev/null || true
+# library_resolve's answer as the cache's want and apps; nothing if it is not one.
+_updates_want_of() {
+  jq -ce 'select(type == "object" and (.games | type) == "object") | .games | map_values(.out // null)' <<<"$1" 2>/dev/null
+}
+_updates_apps_of() {
+  jq -ce 'select(type == "object" and (.packages | type) == "object")
+          | {gotg: (.packages.gotg.out // null), ui: (.packages["gotg-ui"].out // null)}' <<<"$1" 2>/dev/null
 }
 
-updates_eval_apps() {
-  timeout "${GOTG_UPDATE_EVAL_TIMEOUT:-120}" "$(nix_bin)" eval --json \
-    "$1#packages.$(updates_system)" \
-    --apply 'p: { gotg = p.gotg.outPath or null; ui = p."gotg-ui".outPath or null; }' 2>/dev/null || true
+# <library> <stamp> <now> <url> <latest> <stale> <want> <apps>: the cache, whole.
+_updates_write() {
+  # shellcheck disable=SC2016 # the quotes hold a jq program, run by atomic_write
+  atomic_write "$(updates_cache_file)" -- jq -n --arg stamp "$2" --argjson at "$3" --arg url "$4" --arg latest "$5" \
+    --argjson stale "$6" --argjson want "$7" --argjson apps "$8" \
+    '{version: 1, stamp: $stamp, checked_at: $at, rev_at: $at, url: $url, latest: $latest, stale: $stale,
+      want: $want, app_want: ($apps.gotg // null), ui_want: ($apps.ui // null)}' &&
+    updates_restamp "$1" "$2"
+}
+
+# The check's cache from an update's own evaluation; a pin it just moved is the head.
+updates_record() {
+  local library="$1" answer="$2" moved="$3" want apps url latest
+  want="$(_updates_want_of "$answer")" || return 0
+  apps="$(_updates_apps_of "$answer")" || return 0
+  url="$(updates_gotg_original "$library")"
+  latest="$(jq -r '.latest // empty' "$(updates_cache_file)" 2>/dev/null || true)"
+  if ((moved)) && [[ -n "$url" ]]; then
+    latest="$(updates_gotg_locked "$library")"
+  fi
+  _updates_write "$library" "$(library_stamp "$library")" "$(date +%s)" "$url" "$latest" false "$want" "$apps" || true
 }
 
 # A root that already is what the library would build is current, whatever
@@ -212,31 +203,25 @@ _updates_check_locked() {
       latest="$(jq -r '.latest // empty' "$cache" 2>/dev/null || true)"
     fi
   fi
-  local attrs=() want apps
+  local attrs=() answer want apps
   # The catalog moves on its own (a mod attached since); a refresh that
   # fails leaves the one here.
   manifest_refresh >/dev/null 2>&1 || true
   mapfile -t attrs < <(library_root_attrs)
-  # An evaluation that answers nothing, or not an object, keeps the last.
-  want="$(updates_eval_games "$library" "${attrs[@]}")"
-  if ! jq -e 'type == "object"' <<<"$want" >/dev/null 2>&1; then
+  # One evaluation for the games and the two roots; one that answers
+  # nothing, or not an object, keeps the last of each.
+  answer="$(library_resolve "$library" "gotg gotg-ui" "${attrs[@]}")"
+  if ! want="$(_updates_want_of "$answer")"; then
     stale=true
     want="$(jq -c '.want // {} | select(type == "object")' "$cache" 2>/dev/null || true)"
     [[ -n "$want" ]] || want='{}'
   fi
-  apps="$(updates_eval_apps "$library")"
-  if ! jq -e 'type == "object"' <<<"$apps" >/dev/null 2>&1; then
+  if ! apps="$(_updates_apps_of "$answer")"; then
     stale=true
     apps="$(jq -c '{gotg: .app_want, ui: .ui_want}' "$cache" 2>/dev/null || true)"
     [[ -n "$apps" ]] || apps='{}'
   fi
-  # shellcheck disable=SC2016 # the quotes hold a jq/awk program, run by atomic_write
-  if atomic_write "$cache" -- jq -n --arg stamp "$stamp" --argjson at "$now" --arg url "$url" --arg latest "$latest" \
-    --argjson stale "$stale" --argjson want "$want" --argjson apps "$apps" \
-    '{version: 1, stamp: $stamp, checked_at: $at, rev_at: $at, url: $url, latest: $latest, stale: $stale,
-      want: $want, app_want: ($apps.gotg // null), ui_want: ($apps.ui // null)}'; then
-    updates_restamp "$library" "$stamp"
-  fi
+  _updates_write "$library" "$stamp" "$now" "$url" "$latest" "$stale" "$want" "$apps" || true
 }
 
 # The catalog rows that carry extras, each on a line: the only games whose
