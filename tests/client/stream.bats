@@ -449,9 +449,8 @@ playing_request() {
   start_watcher
   sunshine_says "CLIENT CONNECTED"
   sunshine_says "CLIENT DISCONNECTED"
-  sleep 2
+  wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
   kill -0 "$SESSION_PID"
-  [[ "$(cat "$TEST_TMP/watch.err")" == *"the client is reconnecting: the session is kept "*" s more"* ]]
   wait_for 10 gone "$SESSION_PID"
   [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
   stop_watcher
