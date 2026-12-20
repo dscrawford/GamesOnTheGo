@@ -87,7 +87,7 @@ def test_the_wire_record_has_exactly_the_agreed_fields(service, people):
     post(service, DESK, people[1]["alice-pc"])
     (record,) = listing(service, people[1]["alice-pc"])["hosts"]
     assert set(record) == {
-        "name", "backend", "address", "port", "gpu", "capacity", "gate",
+        "name", "backend", "address", "addresses", "port", "gpu", "capacity", "gate",
         "owner", "shared", "registered_at", "last_seen", "expires_at",
     }  # fmt: skip
 
@@ -195,6 +195,9 @@ def test_the_stream_token_opens_stream_and_nothing_else(service):
         ({"capacity": 65}, "capacity"),
         ({"gpu": "x" * 65}, "gpu"),
         ({"gpu": "a\nb"}, "gpu"),
+        ({"addresses": "192.168.0.10,100.64.0.1"}, "addresses"),
+        ({"addresses": ["100.64.0.1", "http://desk"]}, "address"),
+        ({"addresses": [f"10.0.0.{i}" for i in range(8)]}, "addresses"),
     ],
 )
 def test_a_bad_field_is_a_400_naming_it(service, people, change, says):
@@ -206,6 +209,43 @@ def test_a_bad_field_is_a_400_naming_it(service, people, change, says):
 def test_addresses_are_normalised():
     assert parse_host({**DESK, "address": "Desk.Lan"})["address"] == "desk.lan"
     assert parse_host({**DESK, "address": "fe80:0:0::1"})["address"] == "fe80::1"
+
+
+def test_addresses_start_with_address_deduplicated_and_normalised():
+    asked = {**DESK, "addresses": ["100.64.0.1", "192.168.0.10", "Desk.Lan", "100.64.0.1"]}
+    assert parse_host(asked)["addresses"] == ["192.168.0.10", "100.64.0.1", "desk.lan"]
+    assert parse_host(DESK)["addresses"] == ["192.168.0.10"]
+    assert len(parse_host({**DESK, "addresses": [f"10.0.0.{i}" for i in range(7)]})["addresses"]) == 8
+
+
+def test_every_address_is_listed_and_a_beat_without_them_keeps_only_address(service, people):
+    token = people[1]["alice-pc"]
+    assert post(service, {**DESK, "addresses": ["192.168.0.10", "100.64.0.1"]}, token)[0] == 200
+    (record,) = listing(service, token)["hosts"]
+    assert (record["address"], record["addresses"]) == ("192.168.0.10", ["192.168.0.10", "100.64.0.1"])
+    assert post(service, DESK, token)[0] == 200
+    assert [h["addresses"] for h in listing(service, token)["hosts"]] == [["192.168.0.10"]]
+
+
+def test_a_registry_from_before_addresses_reads_each_host_at_its_address(tmp_path, clock):
+    import sqlite3
+
+    db = tmp_path / "hosts.db"
+    old = sqlite3.connect(db)
+    old.execute(
+        "CREATE TABLE hosts (owner TEXT NOT NULL, name TEXT NOT NULL, backend TEXT NOT NULL, address TEXT NOT NULL,"
+        " port INTEGER NOT NULL, gpu TEXT NOT NULL, capacity INTEGER NOT NULL, registered_at INTEGER NOT NULL,"
+        " last_seen INTEGER NOT NULL, gate INTEGER NOT NULL DEFAULT 48100, PRIMARY KEY (owner, name))"
+    )
+    old.execute(
+        "INSERT INTO hosts VALUES ('alice', 'desk', 'sunshine', '10.0.0.2', 47989, '', 1, 0, 2000000000, 48100)"
+    )
+    old.commit()
+    old.close()
+    store = HostStore(db=db, clock=clock)
+    assert [h["addresses"] for h in store.visible("alice", v2=True)] == [["10.0.0.2"]]
+    store.beat("alice", parse_host({**DESK, "address": "10.0.0.2", "addresses": ["100.64.0.2"]}))
+    assert [h["addresses"] for h in store.visible("alice")] == [["10.0.0.2", "100.64.0.2"]]
 
 
 def test_shapes_and_methods(service, people):

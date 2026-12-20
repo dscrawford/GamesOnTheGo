@@ -1,8 +1,8 @@
 """`/stream/hosts` and `/stream/requests`: the registry and per-game requests
 (docs/streaming-plan.md; v2 and requests in docs/streaming-per-game.md §2-§4).
 
-    POST   /stream/hosts                    the 60 s heartbeat: {name, backend, address, port, gpu,
-                                            capacity, gate?} and v2's {platforms, games_hash, protocol, busy}
+    POST   /stream/hosts                    the 60 s heartbeat: {name, backend, address, addresses?,
+                                            port, gpu, capacity, gate?} and v2's {platforms, games_hash, protocol, busy}
     GET    /stream/hosts[?version=2][&game=<platform>/<id>[&variant=<v>]]
                                             the caller's own hosts, then the shared (cluster) ones;
                                             with game, each says {installed, runnable, variant,
@@ -22,7 +22,8 @@ another person's machine. A user acts here only with the owner's `stream`
 grant (`gotg admin stream grant <user>`); the cluster's `stream` token is
 not a user and needs none. These are the contract the picker, the client, the hosts
 and the web UI read; change them only on purpose. A bare GET answers v1 exactly,
-because the picker that shipped refuses any other version.
+because the picker that shipped refuses any other version. `addresses` (every
+address a host answers on, `address` first) is in every record: added keys pass it.
 """
 
 from __future__ import annotations

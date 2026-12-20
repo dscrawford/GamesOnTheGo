@@ -242,13 +242,15 @@ stream_beat_body() {
   local file backend
   file="$(stream_file)"
   backend="$(jq -r '.backend // empty' "$file")"
+  local addresses
+  addresses="$(stream_offered_addresses)"
   if [[ "$backend" != sunshine ]]; then
-    cat "$file"
+    jq --argjson addresses "$addresses" '. + {addresses: $addresses}' "$file"
     return
   fi
   jq --argjson protocol "$STREAM_PROTOCOL" --argjson platforms "$(stream_platforms)" \
-    --arg games_hash "$(stream_games_hash)" --arg busy "$(stream_busy)" \
-    '. + {protocol: $protocol, platforms: $platforms, games_hash: $games_hash, busy: $busy}' "$file"
+    --arg games_hash "$(stream_games_hash)" --arg busy "$(stream_busy)" --argjson addresses "$addresses" \
+    '. + {addresses: $addresses, protocol: $protocol, platforms: $platforms, games_hash: $games_hash, busy: $busy}' "$file"
 }
 
 # PUT the installed list, when a beat's answer said the service's is stale.

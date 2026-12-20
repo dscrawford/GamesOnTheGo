@@ -109,6 +109,7 @@ def host(owner, name, backend, address, gpu="", capacity=1, port=47989, seen=10)
         "name": name,
         "backend": backend,
         "address": address,
+        "addresses": [address],
         "port": port,
         "gpu": gpu,
         "capacity": capacity,
