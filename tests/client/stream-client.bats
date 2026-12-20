@@ -337,12 +337,16 @@ deck_here() {
 @test "under Steam Input, Moonlight never sees a danstick clone; elsewhere a 360 pad is a pad" {
   # GTA VI from a Deck: four "danstick Player N" (045e:028e) beside Steam's
   # five virtual pads, and the host seated three of them.
-  export XDG_RUNTIME_DIR="$TEST_TMP/run"
   paired_conf
   gotg stream play desk "$GAME"
   grep -qx 'moonlight hides nothing' "$EVENTS"
   : >"$EVENTS"
   SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x1205 gotg stream play desk "$GAME"
+  grep -qx 'moonlight hides 0x045e/0x028e' "$EVENTS"
+  : >"$EVENTS"
+  mkdir -p "$XDG_RUNTIME_DIR/danstick"
+  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/danstick/danstick.sock"
+  gotg stream play desk "$GAME"
   grep -qx 'moonlight hides 0x045e/0x028e' "$EVENTS"
 }
 
