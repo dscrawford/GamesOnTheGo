@@ -134,7 +134,7 @@ nixpkgs#rustc nixpkgs#pkg-config nixpkgs#sdl3.dev nixpkgs#wayland.dev`). `ruff f
 - **Immutable by default**: `dataclasses.replace`, never mutate a view.
 - **Rust, Python and Nix** are this repo's languages (plus the bash client
   that predates the rule). No new C: native programs are crates in `rust/`,
-  built through the flake with `cargoLock`. `gotg-pads` and
+  built through the flake with crane (`rust/default.nix`). `gotg-pads` and
   `gotg-killswitch` were C until 2026-09.
 - `src/gotg` is **stdlib-only** — it faces the internet and holds every
   credential; that is its supply-chain posture. PyYAML is the indexer's
