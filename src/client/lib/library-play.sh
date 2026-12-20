@@ -346,10 +346,16 @@ library_tool_roots() {
   [[ ! -L "$(stream_client_root)" ]] || printf 'stream-client\t%s\n' "$(stream_client_root)"
 }
 
+# Whether <link> is a root to <out>. One level first: the catalog's out is
+# itself a symlink, which readlink -f follows past.
+_library_root_is() {
+  [[ -L "$1" ]] && { [[ "$(readlink "$1")" == "$2" ]] || [[ "$(readlink -f "$1")" == "$2" ]]; }
+}
+
 # <out> <link>: the link made a GC root to out, unless it already is one.
 _library_place() {
   local out="$1" link="$2"
-  [[ -L "$link" && "$(readlink -f "$link")" == "$out" ]] && return 0
+  _library_root_is "$link" "$out" && return 0
   "$(nix_bin)" build "$out" -o "$link"
 }
 
@@ -466,7 +472,7 @@ _library_update_locked() {
     name="${names[$i]}"
     out="${outs[$name]:-}"
     [[ -n "$out" ]] || continue
-    [[ -L "${links[$i]}" && "$(readlink -f "${links[$i]}")" == "$out" ]] || [[ -z "${drvs[$name]:-}" ]] ||
+    _library_root_is "${links[$i]}" "$out" || [[ -z "${drvs[$name]:-}" ]] ||
       build+=("${drvs[$name]}^out")
   done
   if ((with_games)); then

@@ -453,7 +453,9 @@ tools_current() {
   ln -sfn "$TEST_TMP/store/gotg-out" "$(APP_ROOT)"
   ln -sfn "$TEST_TMP/store/gotg-ui-out" "$(UI_ROOT)"
   cp "$GOTG_CACHE_FILE" "$TEST_TMP/catalog.json"
-  export LIBRARY_CATALOG="$TEST_TMP/catalog.json"
+  # As mkLibrary's catalog package is: a link to the pinned file.
+  ln -sfn "$TEST_TMP/catalog.json" "$TEST_TMP/store/gotg-catalog"
+  export LIBRARY_CATALOG="$TEST_TMP/store/gotg-catalog"
   ln -sfn "$LIBRARY_CATALOG" "$GOTG_CACHE_FILE"
 }
 
