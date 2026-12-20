@@ -115,7 +115,7 @@ out. B held half a second closes it. SIGUSR1 is that Exit, from outside.
 above Exit, the stop chord means Back, and the way out taken (`back` or
 `exit`) is written to FILE, held locked until the saves are pushed.
 
-While Steam's overlay is up (under gamescope; GOTG_OVERLAY_STEAM_FILE=PATH
+While Steam's overlay or menu is up (under gamescope; GOTG_OVERLAY_STEAM_FILE=PATH
 stands in for it: the file existing is the overlay up) every seated pad is
 held back from the game (danstick's `hold`) and none of the above answers.
 
