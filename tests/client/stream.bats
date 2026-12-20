@@ -422,6 +422,35 @@ stop_watcher() {
   stop_watcher
 }
 
+@test "a game that exits takes its clients with it, so a later client's leaving ends the session" {
+  # 2026-12-19: two games exited on their own (no DISCONNECTED), the count
+  # read 3, and a crashed client's game ran on past --end-after.
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 2
+  live_session s1 game
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "App exited with code [0]"
+  sunshine_says "Executing Undo Cmd: [gotg stream undo]"
+  sunshine_says "Process terminated"
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "App exited with code [0]"
+  sunshine_says "Process terminated"
+  sunshine_says "CLIENT CONNECTED"
+  wait_for 3 grep -q '"clients": 1' "$GOTG_STATE_DIR/stream-clients.json"
+  gotg stream status
+  [[ "$output" == *"app        s1, the picker, playing a game, a client watching"* ]]
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 3 grep -q '"end_at": "[0-9]' "$GOTG_STATE_DIR/stream-clients.json"
+  [ "$(jq -r .clients "$GOTG_STATE_DIR/stream-clients.json")" = 0 ]
+  gotg stream status
+  [[ "$output" == *"app        s1, the picker, playing a game, no client for "*"s; ends in "*"s"* ||
+    "$output" == *"app        s1, the picker, playing a game, no client for "*"s; ending"* ]]
+  wait_for 10 gone "$SESSION_PID"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
 @test "a picker playing nothing ends as its client leaves, so the owner's next launch is not refused" {
   # 2026-12-18: closing the picker stream left the desktop "busy: streaming"
   # and Sunshine running the app; a game chosen within 30 s could not start.
