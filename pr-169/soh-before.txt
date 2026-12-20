@@ -1,0 +1,13 @@
+$ grep -n 'version =\|tag =' pkgs/shipwright/default.nix
+  131:  version = "9.3.0";
+  135:    tag = finalAttrs.version;
+$ grep -n 'dependencies/patches' pkgs/shipwright/default.nix
+  62:      "${shipwright.src}/libultraship/cmake/dependencies/patches/imgui-fixes-and-config.patch"
+  103:      "${shipwright.src}/libultraship/cmake/dependencies/patches/stormlib-optimizations.patch"
+# CMake lines the stb patch removes (the STB download block):
+  3
+$ grep -n 'rev =\|version =' pkgs/anchor-server/default.nix
+  20:  version = "0-unstable-2026-08-19";
+  25:    rev = "bf7b43c10b19428ceba54772c7bae3abca44a345";
+# shipwright + anchor-server exported in nix/packages.nix:
+  0
