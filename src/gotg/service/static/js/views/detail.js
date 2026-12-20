@@ -16,18 +16,32 @@ export async function detail(root, ctx) {
   api.art(platform, id).then((url) => art.replaceChildren(url ? h("img", { src: url, alt: game.title }) : h("p", { class: "dim" }, "No art")));
   const total = game.files.reduce((n, f) => n + f.size_bytes, 0);
   // Filled in once the service says how this system plays; empty if it has no player.
+  // Waiting and failing are said: on a slow phone a silent row read as "no Play".
   const play = h("div", { class: "play" });
-  api.playPlan(platform, id).then((plan) => {
-    if (plan && plan.mode === "browser") {
-      play.replaceChildren(
-        h("a", { class: "button primary", href: api.playUrl(platform, id), id: "play" }, "▶ Play in browser"),
-        ...(plan.experimental ? [h("span", { class: "dim" }, " experimental: may stutter on slower devices")] : []));
-    } else if (plan && plan.nix) {
-      play.replaceChildren(
-        h("p", { class: "dim", id: "no-play" }, plan.reason || "Not playable in a browser."),
-        h("p", {}, "With the Nix launcher: ", h("code", {}, plan.nix)));
-    }
-  }).catch(() => { /* the page still works without a play button */ });
+  const askPlan = () => {
+    play.replaceChildren(h("p", { class: "dim", id: "play-wait" }, "Checking how this plays…"));
+    return api.playPlan(platform, id).then((plan) => {
+      play.replaceChildren();
+      if (plan && plan.mode === "browser") {
+        play.replaceChildren(
+          h("a", { class: "button primary", href: api.playUrl(platform, id), id: "play" }, "▶ Play in browser"),
+          ...(plan.experimental ? [h("span", { class: "dim" }, " experimental: may stutter on slower devices")] : []));
+      } else if (plan && plan.nix) {
+        play.replaceChildren(
+          h("p", { class: "dim", id: "no-play" }, plan.reason || "Not playable in a browser."),
+          h("p", {}, "With the Nix launcher: ", h("code", {}, plan.nix)));
+      }
+    }).catch((e) => {
+      if (e.login) {
+        location.href = api.loginUrl();
+        return;
+      }
+      const retry = h("button", { class: "row", id: "play-retry" }, "↻ Try again");
+      retry.onclick = askPlan;
+      play.replaceChildren(h("p", { class: "bad" }, `Could not ask how this plays: ${e.message}`), retry);
+    });
+  };
+  askPlan();
   // Stream: shown to anyone the service lets stream; the machines are asked when it is chosen.
   // The button is a row of the menu; the machines open under the menu, not inside it.
   const stream = h("div");

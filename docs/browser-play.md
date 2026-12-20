@@ -26,6 +26,12 @@ there and both follow.
 | genesis | segaMD | genesis_plus_gx |
 | n64 (experimental) | n64 | mupen64plus_next |
 | psx (experimental) | psx | pcsx_rearmed |
+| nds (experimental) | nds | melonds |
+
+A DS's two screens are drawn stacked, top over bottom. The pointer on the lower
+one is meant to be the touchscreen (EmulatorJS marks melonds `supportsMouse`); a
+phone's tap there is not yet confirmed on a real game. Upright on a phone, the
+on-screen buttons sit in a strip below the screens, not over the touchscreen.
 
 Every other platform shows the launcher instead (see "Not in the browser" below):
 `nix run gotg#<platform>.<id>`. `GET /play/plan/<platform>/<id>` (authenticated)
@@ -82,7 +88,7 @@ same, with a generic reason.
 Licensing: EmulatorJS is GPL-3.0. The cores keep their own licences (nestopia
 GPL-2.0, snes9x non-commercial custom, gambatte GPL-2.0, mgba MPL-2.0,
 genesis_plus_gx non-commercial custom, mupen64plus_next GPL-2.0, pcsx_rearmed
-GPL-2.0). They are not committed: Nix downloads them from upstream when the
+GPL-2.0, melonds GPL-3.0). They are not committed: Nix downloads them from upstream when the
 package is built. The web image does contain them, so keep that image in your
 own registry rather than publishing it. The snes9x and genesis_plus_gx terms forbid commercial use; check
 them before serving anyone but your own household. ROMs and BIOS files are not part

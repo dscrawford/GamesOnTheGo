@@ -194,6 +194,17 @@ main { padding: 0 1rem 1rem; }
 pre { background: #000; padding: .75rem; overflow-x: auto; user-select: all; }
 button, input { font: inherit; padding: .4rem .7rem; }
 #game { width: 100%; max-width: 960px; aspect-ratio: 4 / 3; margin: 0 auto; }
+/* A DS's two screens stack into a 2:3 frame, small enough to leave room under it. */
+#game[data-system="nds"] { aspect-ratio: 2 / 3; max-width: min(100%, calc((100dvh - 3rem) * 2 / 3)); }
+/* Upright on a touch screen, the on-screen buttons get a strip of their own: over
+   the frame they covered the lower screen, which is the DS's touchscreen. */
+@media (orientation: portrait) and (pointer: coarse) {
+  body:not(.pad-in-hand) #game[data-system="nds"] {
+    aspect-ratio: auto; max-width: none; height: calc((100vw - 2rem) * 1.5 + 290px);
+  }
+  body:not(.pad-in-hand) #game[data-system="nds"] .ejs_canvas { height: calc(100% - 290px); }
+  body:not(.pad-in-hand) #game[data-system="nds"] .ejs_virtualGamepad_parent { bottom: 10px; }
+}
 /* EmulatorJS sets the on-screen buttons' display inline; a pad in hand outranks it. */
 body.pad-in-hand .ejs_virtualGamepad_parent { display: none !important; }
 /* EmulatorJS's menu button is 24 px at half opacity in a corner a notch can cover. */

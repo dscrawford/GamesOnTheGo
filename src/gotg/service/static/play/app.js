@@ -179,6 +179,7 @@
 
   function start(romBlob, saved) {
     const named = (blob, name) => URL.createObjectURL(new File([blob], name));
+    $("game").dataset.system = plan.system; // app.css shapes the frame per system
     window.EJS_player = "#game";
     window.EJS_core = plan.core || plan.system; // the exact core the plan (and the licence table) names
     // EmulatorJS guesses the system from the core by taking the first system
