@@ -154,9 +154,10 @@ s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
   [ "${lines[3]}" = "moonlight closed" ]
   [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --vsync --multi-controller --no-swap-gamepad-buttons" ]
   [ "${lines[5]}" = "moonlight hides nothing" ]
-  [ "${lines[6]}" = "claimed $GAME" ]
-  [ "${lines[7]}" = "saves pull env-n64" ]
-  [ "${#lines[@]}" -eq 8 ]
+  [ "${lines[6]}" = "moonlight sees only anything; steam ignores unset" ]
+  [ "${lines[7]}" = "claimed $GAME" ]
+  [ "${lines[8]}" = "saves pull env-n64" ]
+  [ "${#lines[@]}" -eq 9 ]
 }
 
 @test "a Moonlight that already holds the host's certificate is not paired again" {
