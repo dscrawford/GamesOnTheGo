@@ -1,0 +1,4 @@
+$ ls lib/
+libusb-1.0.so.0
+$ patchelf --print-needed melee | grep SDL
+(none: SDL3 is linked into melee)

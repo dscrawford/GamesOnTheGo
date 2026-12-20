@@ -1,0 +1,23 @@
+$ ls
+LEEME.txt
+manifest.json
+nectar
+nectar-launcher
+nectar-mapmaker
+nectar-modelmaker
+nectar-pal
+open_nectar.png
+pikmin2_pc
+pikmin2_pc-usa
+README.txt
+$ patchelf --print-needed nectar
+libm.so.6 libdl.so.2 libpthread.so.0 libc.so.6 ld-linux-x86-64.so.2 libGL.so.1 libX11.so.6 
+$ # flags gotg passes: grep each in nectar-launcher
+--rom          yes
+--install-dir  yes
+--extract-only yes
+--skip-verify  yes
+--dolphin-tool yes
+$ # where saves go: grep nectar
+NECTAR_SAVE_DIR honoured
+settings: pikmin_settings.conf
