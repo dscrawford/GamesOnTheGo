@@ -22,16 +22,19 @@ streaming, the host plays what the client sends. It has no overlay of its own.
    its daemon before Moonlight. The seats, walks and order stay. A join, a
    rebind or a reorder mid-stream happens in the client's overlay, on the pad's
    own clone.
-2. **Moonlight sees the clones and nothing else.** Instead of hiding the
-   clones, `gotg stream play` hands Moonlight
-   `SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x045e/0x028e`, the clones'
-   identity. This is the same rule `danstick.sh` applies to a local launch.
-   Raw pads are grabbed by danstick. Steam's wrapper (`28de:11ff`) and the
-   Deck's `28de:1205` are left out by the EXCEPT. With `xbox360` identity
-   refused for none of the clones Moonlight would see, each clone is one
-   Moonlight controller, in player order (clones are published by seat, and
-   `reserve` keeps the free seats' devices standing). `--no-multi-controller`
-   on a handheld Deck stays.
+2. **Moonlight sees the clones and nothing else.** Before Moonlight starts,
+   the picker's daemon switches its clones to `xbox360` identity with
+   danstick's `identity`, which keeps every seat. Sunshine makes Xbox pads
+   anyway, so this loses nothing. `gotg stream play` then hands Moonlight
+   `SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x045e/0x028e`, the same rule
+   `danstick.sh` applies to a local launch with 360 clones. Raw pads are
+   grabbed by danstick. Steam's wrapper (`28de:11ff`) and the Deck's
+   `28de:1205` are left out by the EXCEPT. Clones are published by seat
+   (`reserve` keeps free seats' devices standing), so Moonlight's controller
+   N is player N. `--no-multi-controller` on a handheld Deck stays. On the
+   way back to the picker the identity goes back to `mirror`. Before any
+   code: confirm which identity the picker's clones wear today
+   (`stream_hide_clones` assumes 360 ids).
 3. **The host has no overlay.** A stream session (`GOTG_STREAM_SESSION` set)
    starts the game's killswitch `--no-overlay`: no painter, no join bar, no
    menu, no walk, no chord. It stays for what the stream relies on: SIGUSR1
