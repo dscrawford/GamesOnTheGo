@@ -141,6 +141,19 @@ def test_detail_offers_play_only_when_the_service_says_so():
     assert "plan.nix" in detail
 
 
+def test_detail_says_it_is_asking_how_a_game_plays_and_offers_a_retry():
+    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
+    assert "Checking how this plays…" in detail
+    assert 'id: "play-retry"' in detail and "retry.onclick = askPlan;" in detail
+
+
+def test_browse_asks_for_a_cover_only_once_its_tile_is_on_screen():
+    browse = (STATIC_DIR / "js" / "views" / "browse.js").read_text()
+    assert "new IntersectionObserver(" in browse
+    assert "whenSeen(link, () => api.art(g.platform, g.id)" in browse
+    assert browse.count("api.art(") == 1
+
+
 def test_detail_lists_the_flakes_ports_with_a_download_or_the_push():
     detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
     api = (STATIC_DIR / "js" / "api.js").read_text()

@@ -70,12 +70,16 @@ with sync_playwright() as p:
     expect(page.locator("#login")).to_be_visible()  # 401 -> sign-in prompt
     page.screenshot(path=out / "0-signin.png")
 
+    covers = []
+    page.on("request", lambda r: "/art/" in r.url and covers.append(r.url))
     page.goto(f"{base}/auth/login?as=admin&next=/ui/")
     expect(page.locator(".tile").first).to_be_visible()
     expect(page.locator("#count")).to_have_text("64 games")
     expect(page.locator(".tile")).to_have_count(48)  # one page
     expect(page.locator('nav a[data-nav="admin"]')).to_be_visible()
     expect(page.locator(".tile img").first).to_be_visible()  # art loaded
+    # Covers only for tiles on (or near) the screen, not the whole page of 48.
+    assert 0 < len(covers) < 48, len(covers)
     page.screenshot(path=out / "1-browse.png")
 
     page.select_option("select[name=region]", "eur")  # eur + world

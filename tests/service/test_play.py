@@ -91,6 +91,25 @@ def test_plan_for_a_launcher_system():
     }
 
 
+def test_ds_games_play_in_the_browser_on_melonds():
+    plan = play_page.play_plan("nds", "usa.chrono_trigger")
+    assert plan["mode"] == "browser" and plan["system"] == "nds" and plan["core"] == "melonds"
+    assert plan["experimental"] is True and ".nds" in plan["exts"]
+    assert plan["save_attr"] == "env-web-nds-usa_chrono_trigger"
+
+
+def test_a_ds_frame_is_two_stacked_screens_with_the_buttons_below_them():
+    script = (Path(play_page.__file__).parent / "static/play/app.js").read_text()
+    assert '$("game").dataset.system = plan.system;' in script
+    assert '#game[data-system="nds"] { aspect-ratio: 2 / 3;' in play_page.STYLE
+    # Upright on a touch screen the canvas stops short of the buttons' strip, so
+    # they never cover the lower screen, the touchscreen; with a pad in hand it is all game.
+    upright = "@media (orientation: portrait) and (pointer: coarse) {"
+    portrait = play_page.STYLE.split(upright, 1)[1].split("\n}\n", 1)[0]
+    assert 'body:not(.pad-in-hand) #game[data-system="nds"] .ejs_canvas { height: calc(100% - 290px); }' in portrait
+    assert "(100vw - 2rem) * 1.5 + 290px" in portrait
+
+
 @pytest.mark.parametrize(
     "platform,game_id", [("../x", "usa.a"), ("snes", "nodot"), ("SNES", "usa.a"), ("snes", "usa.a/b")]
 )
@@ -271,7 +290,7 @@ def test_a_connected_pad_hides_the_on_screen_buttons_without_turning_them_off():
 
 def test_the_stick_drives_the_dpad_only_where_games_read_nothing_else():
     stick = {slug for slug, core in play_page.CORES.items() if core.stick_dpad}
-    assert stick == {"nes", "snes", "gb", "gbc", "gba", "genesis", "psx"}
+    assert stick == {"nes", "snes", "gb", "gbc", "gba", "genesis", "psx", "nds"}
     # N64 games read the stick as a stick.
     assert play_page.play_plan("n64", "usa.x")["stick_dpad"] is False
     assert play_page.play_plan("nes", "usa.x")["stick_dpad"] is True

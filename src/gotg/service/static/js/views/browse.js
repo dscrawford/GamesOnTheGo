@@ -7,12 +7,29 @@ export function tile(g) {
   const link = h("a", { class: "tile", href: `#/game/${encodeURIComponent(g.platform)}/${encodeURIComponent(g.id)}`,
     "aria-label": g.title, "data-title": g.title },
     h("div", { class: "t" }, g.title, h("small", {}, `${g.platform} · ${model.regionOf(g)}`)));
-  api.art(g.platform, g.id).then((url) => {
+  whenSeen(link, () => api.art(g.platform, g.id).then((url) => {
     if (!url) return;
     link.prepend(h("img", { src: url, alt: "", loading: "lazy" }));
     link.classList.add("has-art");
-  });
+  }));
   return link;
+}
+
+// Covers are fetched by script, so loading="lazy" never held them back: every keystroke
+// in the search asked for a page of them, and on a phone's data the backlog starved the
+// game page's own requests (its Play and Stream never came). Only a tile on screen asks.
+const seen = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    seen.unobserve(e.target);
+    e.target.onSeen?.();
+  }
+}, { rootMargin: "200px" }) : null;
+
+function whenSeen(el, then) {
+  if (!seen) return then();
+  el.onSeen = then;
+  seen.observe(el);
 }
 
 export async function browse(root, ctx) {
