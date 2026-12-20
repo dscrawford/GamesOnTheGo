@@ -177,5 +177,10 @@ the bats suite loses the retired commands, the picker grows.
 
 - Evaluation with ~9.5k games: values lazy, one game's evaluation measured.
 - Offline: only rooted games launch without the network.
-- A launcher change rebuilds every game's tiny app; environments rebuild only
-  when they change.
+- A launcher change rebuilds no rooted game: `games/` roots a game's
+  `gotgRoot`, whose launcher finds the client at run time (`GOTG_BIN`, the
+  client that ran `gotg play`, else the app root). `nix run` of the game
+  itself still carries its pinned client. Environments rebuild only when they
+  change.
+- `gotg update` is one `flake update`, one `nix eval` resolving every root
+  to a drv, and one `nix build` of the roots that moved (library-play.sh).
