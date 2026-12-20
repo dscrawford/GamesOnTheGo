@@ -1,9 +1,5 @@
-# Mother 3 in English: `gotg play jpn.mother_3 english`.
-#
-# The fan translation (v1.3, mother3.fobby.net) ships only as a UPS patch on
-# the Japanese cartridge, so it is applied at launch to the ROM the catalog
-# already serves. The patch carries the base's CRC (42ac9cb9); a different
-# dump is refused rather than patched into a game that crashes mid-chapter.
+# Mother 3 in English (fan translation v1.3): `gotg play jpn.mother_3 english`.
+# Its UPS patch is applied at launch to the Japanese ROM; it checks the base CRC itself.
 {
   pkgs,
   base,
