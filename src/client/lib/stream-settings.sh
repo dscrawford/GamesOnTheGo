@@ -102,8 +102,8 @@ stream_live_put() {
   printf '%s\n' "$2" >"$1.part" && mv "$1.part" "$1"
 }
 
-# stream.json: what is in effect, the presets' modes here, and the size the host started at.
-# <host> <kind> <native> <preset> <WxH> <fps> <bitrate> <launched WxH> <reconnecting 0|1> ["<fps> <kbps>" picked]
+# stream.json: what is in effect, each preset's mode here, the size the host started at.
+# <host> <kind> <native> <preset> <WxH> <fps> <kbps> <launched> <reconnecting> ["<fps> <kbps>" picked]
 stream_live_state() {
   local dir presets="{}" p pick_fps pick_bitrate
   read -r pick_fps pick_bitrate <<<"${10:-0 0}"

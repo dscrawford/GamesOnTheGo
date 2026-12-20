@@ -1,12 +1,5 @@
-//! The menu's Stream section: what this machine is streaming, the choices, and
-//! when to step the stream down by itself.
-//!
-//! `gotg stream play` keeps a directory while it runs (docs/stream-settings.md):
-//! `stream.json` says what is in effect and the presets' modes here,
-//! `stats.json` what Moonlight's log says now. The overlay writes `apply.json`
-//! with a pick, and the client reconnects Moonlight at it. The overlay beside
-//! the picker started before the stream, so the directory is a fixed place,
-//! not an environment variable.
+//! The menu's Stream section: the client's stream directory (stream.json,
+//! stats.json, apply.json; docs/stream-settings.md), the choices, and auto-balance.
 
 use std::fs;
 use std::path::{Path, PathBuf};

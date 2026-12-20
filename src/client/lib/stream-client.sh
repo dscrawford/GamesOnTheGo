@@ -494,11 +494,9 @@ stream_hide_clones() {
     [[ -S "${XDG_RUNTIME_DIR:-/tmp}/danstick/danstick.sock" ]]
 }
 
-# <target> <WxH> <fps> <kbps, 0 for Moonlight's own>: Moonlight's stream until
-# it exits; 2 when the host does not know this Moonlight. With STREAM_LIVE the
-# overlay can pick new settings: Moonlight is closed and started again, which
-# resumes the host's app (docs/stream-settings.md). So no --quit-after: the app
-# is quit here on the way out.
+# <target> <WxH> <fps> <kbps or 0>: Moonlight until it exits; 2 when the host does not
+# know it. A pick from the overlay restarts Moonlight, which resumes the host's app, so
+# there is no --quit-after: the app is quit on the way out (docs/stream-settings.md).
 stream_play_moonlight() {
   local target="$1" resolution="$2" fps="$3" bitrate="${4:-0}" pid rc=0 from start picked
   local host="${STREAM_LIVE[0]:-}" kind="${STREAM_LIVE[1]:-}" native="${STREAM_LIVE[2]:-$2}"
