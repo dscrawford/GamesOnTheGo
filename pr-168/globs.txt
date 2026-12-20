@@ -1,0 +1,3 @@
+acgc/save/card_a/DobutsunomoriP_MURA.gci       0.9.3 machine: accept  1.0 machine: accept
+acgc/keybindings.ini                           0.9.3 machine: accept  1.0 machine: accept
+nookery/save/card_a/DobutsunomoriP_MURA.gci    0.9.3 machine: REFUSE  1.0 machine: accept

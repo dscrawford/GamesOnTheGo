@@ -1,0 +1,1 @@
+{"args":["--user-dir","{state}/nookery","--disc","{target}"],"bin":"nookery","saves":["nookery/save/**","acgc/save/**"],"settings":["nookery/input.json","acgc/keybindings.ini"]}

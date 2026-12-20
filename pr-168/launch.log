@@ -1,0 +1,37 @@
+gotg: this machine has no /run/opengl-driver, and the GL GOTG brings for one is not here (/nix/store/v8v8s62p2xbqq80mjc5wmr4sk15xm8iz-mesa-26.2.3); gotg play and gotg sync fetch it
+first 1.0 run: copying the 0.9.3 saves to nookery/save; acgc/save is kept as it was
+[INFO | acgc::data] Data directory: /workspace/viz/pr-168/scratch/state/nookery
+[INFO | acgc] Logging to /workspace/viz/pr-168/scratch/state/data/Nookery/logs/acgc-20261220-222021.log
+[INFO | borealis::config] Loaded config '/workspace/viz/pr-168/scratch/state/nookery/config.json'
+[WARNING | acgc::input] Legacy input file is empty: /workspace/viz/pr-168/scratch/state/nookery/keybindings.ini
+[FATAL | aurora] Error initializing graphics for surface type 0
+[INFO | acgc::video] Default window size 800x600 chosen for this display
+[INFO | acgc::video] Software frame limit: 60 FPS
+[INFO | aurora] Aurora initializing
+[INFO | aurora::system_info] CPU model: AMD Ryzen Threadripper 1900X 8-Core Processor
+[INFO | aurora::system_info] Memory: 96522 MiB
+[INFO | aurora::system_info] Architecture: x86_64
+[INFO | aurora::system_info] OS: NixOS 27.05 (Axolotl)
+[INFO | aurora::gpu] Creating WebGPU instance
+[INFO | aurora::gpu] Attempting to initialize Vulkan
+[INFO | aurora::gpu] Attempting to initialize OpenGLES
+[INFO | aurora::gpu] Attempting to initialize Null
+
+==================== APPLICATION CRASHED ====================
+Build:       v1.0.0 (HEAD)
+Revision:    79f870a30b2f0743994d2ba2ead22e8f1c1e55f7  Date: Mon Nov 2 19:02:48 2026 +0300  Type: RelWithDebInfo
+Platform:    linux / x86_64
+Module:      /nix/store/3fn80fyh0w22hma06q7lh0fyn4q3p1rc-nookery-1.0.0/share/nookery/Nookery
+Module base: 0x6210f2895000
+Build-ID:    4a0bd2cfc896223f5b84942436d69fcf5362c9c1
+Reason:      SIGABRT (abort)
+Fault addr:  0x1870
+Crash PC:    0x7fe664d5a92c module_base=0x7fe664cb9000 image_size=0x218d70 rva=0xa192c module="/nix/store/h4wfwic161kxrr74jlzla5lsm28hgary-glibc-2.44-25/lib/libc.so.6" build_id=2486ec7a27148b622f7c6ddd177e988307e67252
+Backtrace:
+#00 abs=0x7fe664d5a92c module_base=0x7fe664cb9000 image_size=0x218d70 rva=0xa192c module="/nix/store/h4wfwic161kxrr74jlzla5lsm28hgary-glibc-2.44-25/lib/libc.so.6" build_id=2486ec7a27148b622f7c6ddd177e988307e67252
+#01 abs=0x7fe664cfb8be module_base=0x7fe664cb9000 image_size=0x218d70 rva=0x428be module="/nix/store/h4wfwic161kxrr74jlzla5lsm28hgary-glibc-2.44-25/lib/libc.so.6" build_id=2486ec7a27148b622f7c6ddd177e988307e67252 gsignal+0x1e
+#02 abs=0x7fe664ce243f module_base=0x7fe664cb9000 image_size=0x218d70 rva=0x2943f module="/nix/store/h4wfwic161kxrr74jlzla5lsm28hgary-glibc-2.44-25/lib/libc.so.6" build_id=2486ec7a27148b622f7c6ddd177e988307e67252 abort+0x26
+#03 abs=0x6210f3631385 module_base=0x6210f2895000 image_size=0x34f13b0 rva=0xd9c385 module="/nix/store/3fn80fyh0w22hma06q7lh0fyn4q3p1rc-nookery-1.0.0/share/nookery/Nookery" build_id=4a0bd2cfc896223f5b84942436d69fcf5362c9c1
+#04 abs=0x6 module_base=0x6210f2895000 rva=0x0 module="/nix/store/3fn80fyh0w22hma06q7lh0fyn4q3p1rc-nookery-1.0.0/share/nookery/Nookery" build_id=4a0bd2cfc896223f5b84942436d69fcf5362c9c1
+========================================================
+timeout: the monitored command dumped core

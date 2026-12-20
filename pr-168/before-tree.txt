@@ -1,0 +1,5 @@
+acgc/keybindings.ini                             7
+acgc/rom/animal_crossing.iso                     1.4G
+acgc/save/card_a/DobutsunomoriP_MURA.gci         265K
+acgc/save/card_b/DobutsunomoriP_MURA.gci         265K
+prefix/drive_c/x                                 4.0K

@@ -1,0 +1,7 @@
+acgc/keybindings.ini                             7
+acgc/save/card_a/DobutsunomoriP_MURA.gci         265K
+acgc/save/card_b/DobutsunomoriP_MURA.gci         265K
+nookery/config.json                              24
+nookery/keybindings.ini                          7
+nookery/save/card_a/DobutsunomoriP_MURA.gci      265K
+nookery/save/card_b/DobutsunomoriP_MURA.gci      265K
