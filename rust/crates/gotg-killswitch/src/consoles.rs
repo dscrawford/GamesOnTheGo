@@ -283,6 +283,23 @@ mod tests {
     }
 
     #[test]
+    fn every_consoles_drawing_fills_its_canvas() {
+        // The layout fits a drawing's canvas, so a canvas with empty margins
+        // (the ES-DE PS2 pad filled half its height) draws a smaller pad.
+        for (at, console) in CONSOLES.iter().enumerate() {
+            let (width, pixels) = picture(at, 100).expect("renders");
+            let on = |x: u32, y: u32| pixels[((y * width + x) * 4 + 3) as usize] > 8;
+            let rows = (0..100).filter(|&y| (0..width).any(|x| on(x, y))).count() as f32 / 100.0;
+            let cols = (0..width).filter(|&x| (0..100).any(|y| on(x, y))).count() as f32 / width as f32;
+            assert!(
+                rows > 0.88 && cols > 0.88,
+                "{}: the pad fills {cols:.2} x {rows:.2} of its canvas",
+                console.name
+            );
+        }
+    }
+
+    #[test]
     fn every_consoles_drawing_renders_in_colour() {
         for (at, console) in CONSOLES.iter().enumerate() {
             let (width, pixels) =

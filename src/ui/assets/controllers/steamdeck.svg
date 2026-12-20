@@ -3,7 +3,7 @@
   steamdeck: drawn here, front-on. The back buttons sit behind the grips, so
   they are drawn as dashed tabs below them. Anchors are danstick's control names.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600">
+<svg xmlns="http://www.w3.org/2000/svg" width="1192" height="550.4" viewBox="4.0800 46.9800 1191.8400 550.4400">
 <g id="artwork" stroke-linejoin="round">
   <!-- shoulders and triggers, behind the body -->
   <rect x="88" y="70" width="190" height="60" rx="26" fill="#3b3f46"/>

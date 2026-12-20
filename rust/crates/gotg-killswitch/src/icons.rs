@@ -76,6 +76,29 @@ pub fn resolve(node: &str, name: &str) -> u8 {
     icon_for(name, ids.as_deref())
 }
 
+/// How much of its slot a pad's silhouette fills, along its tighter side.
+const FILL: f32 = 0.92;
+
+/// Fits what is drawn, not the canvas, to the slot: the icons pad their
+/// canvases unevenly (an NES fills a third of its height).
+fn fill_slot(tree: &Tree, width: u32, height: u32) -> Transform {
+    let drawn = tree.root().abs_stroke_bounding_box();
+    if drawn.width() <= 0.0 || drawn.height() <= 0.0 {
+        let scale = height as f32 / tree.size().height();
+        return Transform::from_scale(scale, scale);
+    }
+    let (w, h) = (width as f32, height as f32);
+    let scale = (w / drawn.width()).min(h / drawn.height()) * FILL;
+    Transform::from_row(
+        scale,
+        0.0,
+        0.0,
+        scale,
+        (w - drawn.width() * scale) / 2.0 - drawn.x() * scale,
+        (h - drawn.height() * scale) / 2.0 - drawn.y() * scale,
+    )
+}
+
 /// A drawing `height` pixels tall as a white silhouette, row-major RGBA with
 /// straight alpha, and its width. White so a tint is a multiply: SDL's colour
 /// mod turns it into any seat's colour. A silhouette because not every drawing
@@ -85,10 +108,9 @@ pub fn silhouette(icon: u8, height: u32) -> Option<(u32, Vec<u8>)> {
     let svg = table::SVGS.get(usize::from(icon))?;
     let tree = Tree::from_data(svg, &Options::default()).ok()?;
     let size = tree.size();
-    let scale = height as f32 / size.height();
-    let width = (size.width() * scale).round().max(1.0) as u32;
+    let width = (size.width() * height as f32 / size.height()).round().max(1.0) as u32;
     let mut pixmap = Pixmap::new(width, height.max(1))?;
-    resvg::render(&tree, Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(&tree, fill_slot(&tree, width, height), &mut pixmap.as_mut());
     // Premultiplied RGBA in; only the coverage is kept.
     let pixels = pixmap
         .data()
@@ -164,6 +186,21 @@ mod tests {
             assert!(
                 pixels.as_chunks::<4>().0.iter().any(|px| px[3] > 200),
                 "{name} drew nothing"
+            );
+        }
+    }
+
+    #[test]
+    fn every_pads_silhouette_fills_its_slot() {
+        // A PlayStation pad drew at half the height of a Steam Controller's.
+        for (icon, name) in NAMES.iter().enumerate() {
+            let (width, pixels) = silhouette(icon as u8, 100).expect("renders");
+            let on = |x: u32, y: u32| pixels[((y * width + x) * 4 + 3) as usize] > 8;
+            let rows = (0..100).filter(|&y| (0..width).any(|x| on(x, y))).count() as f32 / 100.0;
+            let cols = (0..width).filter(|&x| (0..100).any(|y| on(x, y))).count() as f32 / width as f32;
+            assert!(
+                rows.max(cols) > 0.88,
+                "{name} fills {cols:.2} x {rows:.2} of its slot"
             );
         }
     }
