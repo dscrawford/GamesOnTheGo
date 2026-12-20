@@ -206,8 +206,10 @@ mod tests {
         for (icon, name) in NAMES.iter().enumerate() {
             let (width, pixels) = silhouette(icon as u8, 100).expect("renders");
             let on = |x: u32, y: u32| pixels[((y * width + x) * 4 + 3) as usize] > 8;
-            let rows = (0..100).filter(|&y| (0..width).any(|x| on(x, y))).count() as f32 / 100.0;
-            let cols = (0..width).filter(|&x| (0..100).any(|y| on(x, y))).count() as f32 / width as f32;
+            // From the first inked line to the last: a pair of Joy-Cons has a gap.
+            let span = |v: Vec<u32>| v.last().map_or(0, |last| last + 1 - v[0]) as f32;
+            let rows = span((0..100).filter(|&y| (0..width).any(|x| on(x, y))).collect()) / 100.0;
+            let cols = span((0..width).filter(|&x| (0..100).any(|y| on(x, y))).collect()) / width as f32;
             assert!(
                 rows.max(cols) > 0.88,
                 "{name} fills {cols:.2} x {rows:.2} of its slot"
