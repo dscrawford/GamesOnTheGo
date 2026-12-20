@@ -184,3 +184,16 @@ the bats suite loses the retired commands, the picker grows.
   change.
 - `gotg update` is one `flake update`, one `nix eval` resolving every root
   to a drv, and one `nix build` of the roots that moved (library-play.sh).
+
+- A launcher change rebuilds every game's tiny app; environments rebuild only
+  when they change.
+
+## A game built from other games
+
+A mod that joins several games' ROMs (Mario Party 3's `combo`) lists them in
+`requires = [ { game = "n64/usa.mario_party_2"; expect = "..."; } ]`
+(machinery/lib.nix). The library puts those games' catalog entries in the
+spec; the client downloads them as it does the game itself and exports each
+file as `GOTG_GAME_<PLATFORM>_<ID>` (`requires_var`) before `preLaunch`, which
+builds the ROM and refuses, naming the game and the MD5 it wants, when a file
+is not the right dump.

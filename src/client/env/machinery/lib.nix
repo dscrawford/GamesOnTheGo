@@ -182,6 +182,13 @@
   # environment, which is what lets tests stub a multi-gigabyte conversion
   # into an echo.
   recipes ? { },
+  # Other catalog games this one is built from at launch (a ROM-combining mod),
+  # fetched by the client beside it. Each one's installed path is in
+  # $GOTG_GAME_<PLATFORM>_<ID>, e.g. GOTG_GAME_N64_USA_MARIO_PARTY_2 (requiresVar).
+  # `expect` says which dump is wanted, for the message when it is missing.
+  #
+  #   [ { game = "n64/usa.mario_party_2"; expect = "the US ROM, z64 MD5 0484..."; } ]
+  requires ? [ ],
 }:
 
 let
@@ -245,6 +252,21 @@ let
       dirs = if lib.length static == lib.length segments then lib.init segments else static;
     in
     lib.concatStringsSep "/" dirs;
+
+  # The client's requires_var must name these the same (tests/client/requires.bats).
+  requiresVar =
+    game: "GOTG_GAME_" + lib.toUpper (lib.concatStrings (map (c: if builtins.match "[A-Za-z0-9]" c != null then c else "_") (lib.stringToCharacters game)));
+
+  checkRequires = lib.concatMapStrings (r: ''
+    if [ -z "''${${requiresVar r.game}:-}" ] || [ ! -e "''$${requiresVar r.game}" ]; then
+      echo ${
+        lib.escapeShellArg "${name} needs ${r.game}${
+          lib.optionalString ((r.expect or "") != "") " (${r.expect})"
+        }; launch it through gotg, which fetches it"
+      } >&2
+      exit 1
+    fi
+  '') requires;
 
   savesDirs = lib.unique (lib.filter (d: d != "") (map savesDirPrefix (saves ++ saveSettings)));
 
@@ -418,6 +440,7 @@ let
       ${builtins.readFile ../machine.sh}
       gotg_machine_detect
 
+      ${checkRequires}
       ${preLaunch}
 
       # Out of the store, or from anything but `gotg play`, the game simply
@@ -534,6 +557,8 @@ pkgs.runCommand "gotg-env-${name}"
     meta.mainProgram = "gotg-play";
     # default.nix checks a savesOf against the environment it names.
     passthru.savesManifest = manifest;
+    # The library puts these games' catalog entries in the spec (lib/library.nix).
+    passthru.gotgRequires = requires;
   }
   ''
     mkdir -p $out/bin $out/share/gotg
@@ -542,6 +567,9 @@ pkgs.runCommand "gotg-env-${name}"
     # The mesa gotg-play points at on a machine without GL of its own, named
     # rather than depended on: the client fetches it there (foreign-gl.nix).
     echo ${foreignGlParts.path} >$out/share/gotg/foreign-gl
+    ${lib.optionalString (requires != [ ]) ''
+      cp ${pkgs.writeText "requires.json" (builtins.toJSON requires)} $out/share/gotg/requires.json
+    ''}
     ${lib.optionalString ownsSession ''
       touch $out/share/gotg/owns-session
     ''}

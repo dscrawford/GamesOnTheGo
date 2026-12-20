@@ -316,3 +316,45 @@ resolve_target() {
   [[ -n "$match" ]] || die "no file matching '$pattern' under $path"
   printf '%s' "$match"
 }
+
+# The variable an environment finds another game's file in: GOTG_GAME_ then the
+# game as platform/id, upper-cased with anything but letters and digits an
+# underscore. machinery/lib.nix's requiresVar must agree (tests/client/requires.bats).
+requires_var() {
+  local v="${1^^}"
+  printf 'GOTG_GAME_%s' "${v//[!A-Z0-9]/_}"
+}
+
+# Other catalog games an environment is built from (`requires` in lib.nix,
+# share/gotg/requires.json): each downloaded like the game itself and its file
+# exported for the environment's preLaunch. The spec of a `gotg launch` carries
+# their catalog entries; `gotg play` finds them in the catalog.
+requires_prepare() {
+  local list
+  list="$(env_root "$1")/share/gotg/requires.json"
+  [[ -f "$list" ]] || return 0
+  local want entry
+  while IFS= read -r want; do
+    validate_platform "${want%%/*}"
+    validate_id "${want#*/}"
+    entry="$(GOTG_PINNED_GAME="" requires_entry "$want")" || die "$want is needed by $1 and is not in the catalog"
+    download_game "$entry"
+    export "$(requires_var "$want")=$(resolve_target "$entry")"
+  done < <(jq -r '.[].game' "$list")
+}
+
+requires_entry() {
+  local want="$1" found=""
+  if [[ -n "${GOTG_PINNED_REQUIRES:-}" ]]; then
+    found="$(jq -c --arg w "$want" 'map(select((.platform + "/" + .id) == $w))[0] // empty' <<<"$GOTG_PINNED_REQUIRES")"
+    if [[ -n "$found" ]]; then
+      local member
+      validate_id "$(manifest_field "$found" id)"
+      while IFS= read -r member; do validate_filename "$member"; done < <(jq -r '.files[].name' <<<"$found")
+      printf '%s' "$found"
+      return 0
+    fi
+  fi
+  manifest_cached || manifest_ensure
+  manifest_find "$want"
+}
