@@ -28,12 +28,67 @@ stream_bridge_build() {
   return "$rc"
 }
 
-# `gotg update` moves the bridge's root with the backend's.
+# This machine's tailnet IPv4, if Tailscale is up here.
+stream_tailnet_address() {
+  local a
+  a="$("${GOTG_TAILSCALE:-tailscale}" ip -4 2>/dev/null | first_line || true)"
+  [[ -n "$a" ]] || a="$("${GOTG_IP:-ip}" -4 -o addr show dev tailscale0 2>/dev/null |
+    sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | first_line || true)"
+  [[ "$a" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "$a"
+  return 0
+}
+
+# Left to pick, the bridge skipped tailscale0 and a tailnet browser found no pair
+# (no STUN). Empty, so every interface, off the tailnet or for a kept address.
+stream_browser_auto() {
+  local address="$1" tailnet
+  [[ "$address" == "$(stream_default_address)" ]] || return 0
+  tailnet="$(stream_tailnet_address)"
+  [[ -z "$tailnet" || "$tailnet" == "$address" ]] || printf '%s,%s' "$address" "$tailnet"
+}
+
+# `gotg update` moves the bridge's root with the backend's, and brings a list
+# it picked itself up to date: a host set up before it existed gains the tailnet.
 stream_bridge_update_root() {
-  local library="$1"
+  local library="$1" local_file was now
   [[ -L "$(stream_bridge_root)" ]] || return 0
   "$(nix_bin)" build "$library#gotg-stream-bridge" -o "$(stream_bridge_root)" --max-jobs 2 --cores 4 >&2 || return 1
   log "gotg-stream-bridge: up to date (the running bridge picks it up at the next login)"
+  local_file="$(stream_local_file)"
+  was="$(jq -r '.browser_addresses // empty' "$local_file")"
+  case "$(jq -r '.browser_auto // empty' "$local_file")" in
+    false) return 0 ;;
+    "") [[ -z "$was" ]] || return 0 ;;
+  esac
+  now="$(stream_browser_auto "$(jq -r '.address // empty' "$(stream_file)" 2>/dev/null)")"
+  [[ "$now" != "$was" ]] || return 0
+  (umask 077 && jq --arg b "$now" '.browser_auto = true | del(.browser_addresses)
+    + if $b == "" then {} else {browser_addresses: $b} end' "$local_file" >"$local_file.tmp")
+  mv "$local_file.tmp" "$local_file"
+  stream_bridge_write_unit
+  stream_systemctl daemon-reload
+  if [[ -z "$(stream_live_sessions)" ]]; then
+    stream_systemctl try-restart "$STREAM_BRIDGE_UNIT" || true
+    log "gotg-stream-bridge: now offers browsers $(stream_bridge_offers)"
+  else
+    log "gotg-stream-bridge: offers browsers $(stream_bridge_offers) once the running stream ends and it restarts"
+  fi
+}
+
+# `status`'s words for the addresses the bridge offers browsers.
+stream_bridge_offers() {
+  local addresses auto
+  addresses="$(jq -r '.browser_addresses // empty' "$(stream_local_file)" 2>/dev/null || true)"
+  auto="$(jq -r '.browser_auto // empty' "$(stream_local_file)" 2>/dev/null || true)"
+  if [[ -z "$addresses" && "$auto" == true ]]; then
+    printf "every interface it finds (no tailnet here; --address <lan>,<tailnet> names them)"
+  elif [[ -z "$addresses" ]]; then
+    printf "every interface it finds (--address <lan>,<tailnet> names them)"
+  elif [[ "$auto" == true ]]; then
+    printf '%s (the default route and the tailnet, picked by gotg)' "${addresses//,/, }"
+  else
+    printf '%s (as --address gave)' "${addresses//,/, }"
+  fi
 }
 
 stream_bridge_write_unit() {
@@ -204,6 +259,7 @@ stream_bridge_status() {
     *) paired="unknown (the bridge is not running)" ;;
   esac
   printf '%-10s %s\n' browser "$paired"
+  printf '%-10s %s\n' offers "$(stream_bridge_offers)"
   printf '%-10s %s\n' reach "$(stream_bridge_reach "$name")"
 }
 

@@ -23,7 +23,13 @@ setup() {
   chmod +x "$GOTG_SYSTEMCTL" "$GOTG_IP" "$GOTG_LSPCI"
   fake_library
   export GOTG_SWAYMSG="$TEST_TMP/no-swaymsg" GOTG_UHID="$TEST_TMP/uhid" GOTG_PACTL="$TEST_TMP/no-pactl"
+  export GOTG_TAILSCALE="$TEST_TMP/no-tailscale"
   unset XDG_CURRENT_DESKTOP SWAYSOCK
+}
+
+# Tailscale up here, as 100.122.87.62.
+tailnet_up() {
+  make_stub "$GOTG_TAILSCALE" '[ "$*" = "ip -4" ] && echo 100.122.87.62'
 }
 
 # The library's stream backends, as a nix that records the build and links a
@@ -798,6 +804,73 @@ session_process() {
   gotg stream host --address "192.168.0.59,a b"
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"a list of IP addresses"* ]]
+}
+
+@test "host with no tailnet leaves the bridge on every interface, and status says so" {
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" bin="$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge"
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$bin serve$" "$unit"
+  [ "$(jq -r .browser_auto "$GOTG_CONFIG_DIR/stream-host.json")" = true ]
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [[ "$output" == *"offers     every interface it finds (no tailnet here; --address <lan>,<tailnet> names them)"* ]]
+}
+
+@test "host on the tailnet registers the default route's address and offers browsers the tailnet's too" {
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" bin="$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge"
+  tailnet_up
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .address "$GOTG_CONFIG_DIR/stream.json")" = 192.168.0.42 ]
+  [ "$(hosts_json | jq -r '.hosts[0].address')" = 192.168.0.42 ]
+  grep -q "^ExecStart=$bin serve --address 192.168.0.42,100.122.87.62$" "$unit"
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [[ "$output" == *"offers     192.168.0.42, 100.122.87.62 (the default route and the tailnet, picked by gotg)"* ]]
+  # No tailscale CLI: tailscale0's own address.
+  rm "$GOTG_TAILSCALE"
+  make_stub "$GOTG_IP" 'case "$*" in' \
+    '  *"addr show dev tailscale0"*) echo "5: tailscale0    inet 100.64.0.7/32 scope global tailscale0\\       valid_lft forever" ;;' \
+    '  *) echo "1.1.1.1 via 192.168.0.1 dev eth0 src 192.168.0.42 uid 1000" ;; esac'
+  gotg stream host
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$bin serve --address 192.168.0.42,100.64.0.7$" "$unit"
+}
+
+@test "an --address list is kept as given, on the tailnet or off it" {
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" bin="$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge"
+  tailnet_up
+  gotg stream host --name desk --address 192.168.0.59,100.64.0.9
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$bin serve --address 192.168.0.59,100.64.0.9$" "$unit"
+  gotg stream host
+  grep -q "^ExecStart=$bin serve --address 192.168.0.59,100.64.0.9$" "$unit"
+  make_stub "$GOTG_SYSTEMCTL" 'case "$*" in *is-active*) echo active ;; esac'
+  gotg stream status
+  [[ "$output" == *"offers     192.168.0.59, 100.64.0.9 (as --address gave)"* ]]
+  : >"$TEST_TMP/systemctl.log"
+  load_client_libs
+  run stream_update_root "$GOTG_LIBRARY"
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$bin serve --address 192.168.0.59,100.64.0.9$" "$unit"
+  ! grep -q "try-restart gotg-stream-bridge.service" "$TEST_TMP/systemctl.log"
+}
+
+@test "gotg update gives a host set up before the tailnet default its tailnet address" {
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-bridge.service" bin="$GOTG_STATE_DIR/stream-bridge/bin/gotg-stream-bridge"
+  gotg stream host --name desk
+  # What an older gotg wrote: no browser_auto.
+  jq 'del(.browser_auto)' "$GOTG_CONFIG_DIR/stream-host.json" >"$TEST_TMP/local.json"
+  cp "$TEST_TMP/local.json" "$GOTG_CONFIG_DIR/stream-host.json"
+  tailnet_up
+  : >"$TEST_TMP/systemctl.log"
+  load_client_libs
+  run stream_update_root "$GOTG_LIBRARY"
+  [ "$status" -eq 0 ]
+  grep -q "^ExecStart=$bin serve --address 192.168.0.42,100.122.87.62$" "$unit"
+  grep -q "try-restart gotg-stream-bridge.service" "$TEST_TMP/systemctl.log"
+  [[ "$output" == *"now offers browsers 192.168.0.42, 100.122.87.62"* ]]
 }
 
 @test "host pairs the bridge with GOTG's Sunshine by itself, and a second run leaves it paired" {

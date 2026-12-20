@@ -25,7 +25,9 @@ usage: gotg stream <command>
                               --as registers it as the user of another
                               credential (GOTG_API_FILE=<f> gotg login makes one);
                               --address 192.168.0.59,100.122.87.62 registers the
-                              first and offers browsers all (LAN and tailnet)
+                              first and offers browsers all (LAN and tailnet);
+                              without --address, browsers are offered the
+                              default route's address and the tailnet's, if any
   pair <pin> [--client <name>]
                               pair the Moonlight client showing that PIN
   status                      backend, encoder, screen, paired clients, the app, the browser
@@ -254,7 +256,7 @@ stream_swaymsg() { command -v "${GOTG_SWAYMSG:-swaymsg}" 2>/dev/null || true; }
 
 stream_host() {
   local backend="" name="" address="" port="" gpu="" gpu_set=0 capacity=""
-  local encoder="" keep_awake="" end_after="" as="" browser="" browser_set=0
+  local encoder="" keep_awake="" end_after="" as="" browser="" browser_set=0 browser_auto=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --keep-awake | --no-keep-awake)
@@ -315,7 +317,10 @@ stream_host() {
     [[ -n "$keep_awake" ]] || keep_awake="$(jq -r 'if .keep_awake then 1 else 0 end' "$(stream_local_file)")"
     [[ -n "$encoder" ]] || encoder="$(jq -r '.encoder // (if .encoder_note == "--encoder default" then "default" else "" end)' \
       "$(stream_local_file)")"
-    ((browser_set)) || browser="$(jq -r '.browser_addresses // empty' "$(stream_local_file)")"
+    if ((!browser_set)); then
+      browser="$(jq -r '.browser_addresses // empty' "$(stream_local_file)")"
+      browser_auto="$(jq -r '.browser_auto // empty' "$(stream_local_file)")"
+    fi
   fi
   [[ -n "$keep_awake" ]] || keep_awake=0
   [[ "$backend" == wolf || "$backend" == sunshine ]] || die "--backend is wolf or sunshine, not $backend"
@@ -329,6 +334,13 @@ stream_host() {
   [[ -n "$name" ]] || name="$(stream_default_name)"
   [[ -n "$address" ]] || address="$(stream_default_address)"
   [[ -n "$address" ]] || die "could not tell this machine's address; pass --address"
+  if ((browser_set)); then
+    browser_auto=false
+  elif [[ "$browser_auto" == true || ("$browser_auto" != false && -z "$browser") ]]; then
+    browser="$(stream_browser_auto "$address")" browser_auto=true
+  else
+    browser_auto=false
+  fi
   ((gpu_set)) || gpu="$(stream_default_gpu)"
 
   mkdir -p "$GOTG_CONFIG_DIR"
@@ -351,7 +363,7 @@ stream_host() {
     running="$(cat "$(stream_running_file)" 2>/dev/null || readlink "$(stream_root)" 2>/dev/null || true)"
   fi
   if [[ "$backend" == sunshine ]]; then
-    stream_setup_sunshine "$encoder" "$keep_awake" "$end_after" "$browser"
+    stream_setup_sunshine "$encoder" "$keep_awake" "$end_after" "$browser" "$browser_auto"
     # Sunshine reads its conf once: a new screen left it on the old name,
     # which it no longer found, and it streamed monitor 0.
     ((active == 0)) || [[ ! -f "$(stream_running_file)" ]] ||
@@ -441,9 +453,9 @@ stream_setup_sunshine() {
   [[ -n "$password" ]] || password="$(stream_new_password)"
   (umask 077 && jq -n --arg attr "$attr" --argjson keep_awake "$keep_awake" \
     --arg user "$user" --arg password "$password" --arg encoder "$1" \
-    --arg note "$note" --arg end_after "$end_after" --arg browser "${4:-}" \
+    --arg note "$note" --arg end_after "$end_after" --arg browser "${4:-}" --arg auto "${5:-false}" \
     '{attr: $attr, keep_awake: ($keep_awake == 1), user: $user, password: $password,
-      encoder: $encoder, encoder_note: $note, end_after: $end_after}
+      encoder: $encoder, encoder_note: $note, end_after: $end_after, browser_auto: ($auto == "true")}
       + if $browser == "" then {} else {browser_addresses: $browser} end' \
     >"$local_file.tmp")
   mv "$local_file.tmp" "$local_file"
