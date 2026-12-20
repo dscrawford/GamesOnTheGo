@@ -1,0 +1,44 @@
+name: Nix, with the shared cache
+description: >
+  Installs Nix and points it at the cluster's Attic cache (docs/build-speed.md),
+  pushing what the job builds so the next job, PR and desk substitute it. A
+  cache that is down, throttled or missing never fails a build: Nix falls back
+  to building, which is all a cache miss costs.
+inputs:
+  attic-endpoint:
+    description: "The Attic server, e.g. https://nix-cache.dcraw.net (vars.ATTIC_ENDPOINT); empty uses GitHub's cache"
+    default: ""
+  attic-cache:
+    description: The cache's name on that server (vars.ATTIC_CACHE)
+    default: gotg
+  attic-token:
+    description: A pull+push token for it (secrets.ATTIC_TOKEN)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: DeterminateSystems/nix-installer-action@main
+      with:
+        # fallback: a narinfo the cache served but whose NAR it then refused
+        # (GitHub's 418 "rate limit exceeded") was a failed job; now it is a
+        # local build. The timeouts keep an unreachable cache from stalling.
+        extra-conf: |
+          fallback = true
+          connect-timeout = 5
+          stalled-download-timeout = 60
+    - name: Use the Attic cache
+      if: inputs.attic-endpoint != '' && inputs.attic-token != ''
+      uses: ryanccn/attic-action@v0.5
+      continue-on-error: true
+      with:
+        inputs-from: .
+        endpoint: ${{ inputs.attic-endpoint }}
+        cache: ${{ inputs.attic-cache }}
+        token: ${{ inputs.attic-token }}
+    # Until the cluster cache exists (and for a fork's PR, which gets no
+    # secrets): GitHub's cache, whose throttling the fallback above absorbs.
+    - uses: DeterminateSystems/magic-nix-cache-action@main
+      if: inputs.attic-endpoint == '' || inputs.attic-token == ''
+      continue-on-error: true
+      with:
+        use-flakehub: false
