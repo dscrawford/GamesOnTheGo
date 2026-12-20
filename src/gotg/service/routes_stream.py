@@ -15,7 +15,8 @@
     POST   /stream/requests                 {host, game, variant?, version?, client, install?}
     POST   /stream/requests/claim           {host}, the oldest live request for it, claimed
     GET    /stream/requests/<id>            how it is going
-    POST   /stream/requests/<id>            {state, reason?}, as it goes
+    POST   /stream/requests/<id>            {state, reason?}, as it goes; or {hold: s}: a client
+                                            reconnecting asks its host to keep the game s seconds (<= 30)
 
 The owner is the token's user, never the body's: nobody can register, see or ask
 another person's machine. A user acts here only with the owner's `stream`
@@ -32,7 +33,7 @@ import json
 from urllib.parse import parse_qs
 
 from ..hosts import HEARTBEAT, NAME_RE, SHARED_OWNER, parse_game, parse_games, parse_host, parse_variant, runs
-from ..stream_requests import APP, ID_RE, INBOX_WAIT, MAX_REASON, PIN_RE, STATES, TooMany, text
+from ..stream_requests import APP, ID_RE, INBOX_WAIT, MAX_HOLD, MAX_REASON, PIN_RE, STATES, TooMany, text
 
 WIRE_VERSION = 1
 WIRE_VERSION_2 = 2
@@ -288,6 +289,13 @@ class StreamRoutes:
             return
         try:
             asked = json.loads(body or b"null")
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        if isinstance(asked, dict) and "hold" in asked and "state" not in asked:
+            self._stream_request_hold(request_id, asked["hold"])
+            return
+        try:
             state = asked.get("state") if isinstance(asked, dict) else None
             if state not in STATES:
                 raise ValueError(f'the body is {{"state": one of {", ".join(STATES)}, "reason": "..."}}')
@@ -297,6 +305,17 @@ class StreamRoutes:
             return
         try:
             self._json(200, self.hosts.requests.advance(request_id, state, reason))
+        except LookupError:
+            self._problem(404, f"no request of yours with id {request_id}")
+        except ValueError as error:
+            self._problem(409, str(error))
+
+    def _stream_request_hold(self, request_id: str, seconds: object) -> None:
+        if isinstance(seconds, bool) or not isinstance(seconds, int) or not 0 <= seconds <= MAX_HOLD:
+            self._problem(400, f"hold is whole seconds, 0 to {MAX_HOLD}")
+            return
+        try:
+            self._json(200, self.hosts.requests.hold(request_id, seconds))
         except LookupError:
             self._problem(404, f"no request of yours with id {request_id}")
         except ValueError as error:
