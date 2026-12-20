@@ -80,22 +80,28 @@ pub fn resolve(node: &str, name: &str) -> u8 {
 const FILL: f32 = 0.92;
 
 /// Fits what is drawn, not the canvas, to the slot: the icons pad their
-/// canvases unevenly (an NES fills a third of its height).
-fn fill_slot(tree: &Tree, width: u32, height: u32) -> Transform {
-    let drawn = tree.root().abs_stroke_bounding_box();
-    if drawn.width() <= 0.0 || drawn.height() <= 0.0 {
-        let scale = height as f32 / tree.size().height();
-        return Transform::from_scale(scale, scale);
-    }
+/// canvases unevenly (an NES fills a third of its height). Measured from a
+/// render, not the tree's bounds, which count invisible shapes (a GameCube's).
+fn fill_slot(tree: &Tree, width: u32, height: u32) -> Option<Transform> {
+    let fit = height as f32 / tree.size().height();
+    let mut probe = Pixmap::new(width, height)?;
+    resvg::render(tree, Transform::from_scale(fit, fit), &mut probe.as_mut());
+    let on = |x: u32, y: u32| probe.data()[((y * width + x) * 4 + 3) as usize] > 8;
+    let cols: Vec<u32> = (0..width).filter(|&x| (0..height).any(|y| on(x, y))).collect();
+    let rows: Vec<u32> = (0..height).filter(|&y| (0..width).any(|x| on(x, y))).collect();
+    let (Some(&left), Some(&right), Some(&top), Some(&bottom)) =
+        (cols.first(), cols.last(), rows.first(), rows.last())
+    else {
+        return Some(Transform::from_scale(fit, fit));
+    };
+    let (dw, dh) = ((right + 1 - left) as f32, (bottom + 1 - top) as f32);
     let (w, h) = (width as f32, height as f32);
-    let scale = (w / drawn.width()).min(h / drawn.height()) * FILL;
-    Transform::from_row(
-        scale,
-        0.0,
-        0.0,
-        scale,
-        (w - drawn.width() * scale) / 2.0 - drawn.x() * scale,
-        (h - drawn.height() * scale) / 2.0 - drawn.y() * scale,
+    let zoom = (w / dw).min(h / dh) * FILL;
+    Some(
+        Transform::from_scale(fit, fit)
+            .post_translate(-(left as f32), -(top as f32))
+            .post_scale(zoom, zoom)
+            .post_translate((w - dw * zoom) / 2.0, (h - dh * zoom) / 2.0),
     )
 }
 
@@ -110,7 +116,11 @@ pub fn silhouette(icon: u8, height: u32) -> Option<(u32, Vec<u8>)> {
     let size = tree.size();
     let width = (size.width() * height as f32 / size.height()).round().max(1.0) as u32;
     let mut pixmap = Pixmap::new(width, height.max(1))?;
-    resvg::render(&tree, fill_slot(&tree, width, height), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        fill_slot(&tree, width, height.max(1))?,
+        &mut pixmap.as_mut(),
+    );
     // Premultiplied RGBA in; only the coverage is kept.
     let pixels = pixmap
         .data()
