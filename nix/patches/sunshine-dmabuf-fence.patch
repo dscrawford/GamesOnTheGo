@@ -1,0 +1,50 @@
+Wait for the compositor's dma-buf copy before using a screencopy frame.
+From SunshineStream/Sunshine#5971 (against v2026.914.233613); upstream's
+fix is #6248, in v2026.1216.54335 -- drop this patch when nixpkgs has it.
+
+--- a/src/platform/linux/wayland.cpp
++++ b/src/platform/linux/wayland.cpp
+@@ -536,15 +536,35 @@
+     std::uint32_t tv_sec_lo,
+     std::uint32_t tv_nsec
+   ) {
+-    // Frame is ready for use, GBM buffer now contains screen content
+-    current_frame->destroy();
+-    current_frame = get_next_frame();
++    // The compositor may send `ready` before its GPU copy has finished, relying
++    // on the implicit fence attached to the dma-buf. NVIDIA's EGL/CUDA import
++    // ignores implicit fences, so wait for the write fence (POLLIN on a dma-buf
++    // fd blocks until pending writes are done). If the copy still isn't done,
++    // drop the new frame and keep the previous one instead of sending a
++    // half-copied (usually black) frame.
++    auto next_frame = get_next_frame();
++    bool copy_done = true;
++    if (next_frame->sd.fds[0] >= 0) {
++      struct pollfd pfd = {};
++      pfd.fd = next_frame->sd.fds[0];
++      pfd.events = POLLIN;
++      copy_done = poll(&pfd, 1, 100) == 1;
++    }
+ 
+-    std::uint64_t sec = (std::uint64_t(tv_sec_hi) << 32) | tv_sec_lo;
+-    auto ready_ts = std::chrono::seconds(sec) + std::chrono::nanoseconds(tv_nsec);
+-    current_frame->frame_timestamp = std::chrono::steady_clock::time_point {
+-      std::chrono::duration_cast<std::chrono::steady_clock::duration>(ready_ts)
+-    };
++    if (!copy_done && current_frame->sd.fds[0] >= 0) {
++      BOOST_LOG(debug) << "[wayland] Screencopy not finished in time, repeating previous frame"sv;
++      next_frame->destroy();
++    } else {
++      // Frame is ready for use, GBM buffer now contains screen content
++      current_frame->destroy();
++      current_frame = next_frame;
++
++      std::uint64_t sec = (std::uint64_t(tv_sec_hi) << 32) | tv_sec_lo;
++      auto ready_ts = std::chrono::seconds(sec) + std::chrono::nanoseconds(tv_nsec);
++      current_frame->frame_timestamp = std::chrono::steady_clock::time_point {
++        std::chrono::duration_cast<std::chrono::steady_clock::duration>(ready_ts)
++      };
++    }
+ 
+     // Keep the GBM buffer alive but destroy the Wayland objects
+     if (current_wl_buffer) {
