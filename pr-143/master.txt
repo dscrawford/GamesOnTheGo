@@ -1,0 +1,10 @@
+$ gotg stream hosts
+desk sunshine 127.0.0.2:47989 yours 1 session - seen 1s ago
+
+$ gotg stream play desk n64/usa.zelda
+warning: Moonlight could not stream from desk (Failed to connect to 127.0.0.2: host unreachable)
+Moonlight could not stream from desk (Failed to connect to 127.0.0.2: host unreachable)
+[exit 11]
+
+Moonlight was asked:
+  moonlight stream 127.0.0.2:47989 GOTG game

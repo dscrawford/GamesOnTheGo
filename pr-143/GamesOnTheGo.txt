@@ -1,0 +1,12 @@
+$ gotg stream hosts
+desk sunshine 127.0.0.2:47989,127.0.0.1:47989 yours 1 session - seen 1s ago
+
+$ gotg stream play desk n64/usa.zelda
+127.0.0.2:47989 did not answer within 2 s
+streaming from desk at 127.0.0.1:47989
+played n64/usa.zelda on desk: the game exited; saves pushed
+played n64/usa.zelda on desk: the game exited; saves pushed
+[exit 0]
+
+Moonlight was asked:
+  moonlight stream 127.0.0.1:47989 GOTG game

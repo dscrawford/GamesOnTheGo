@@ -1,0 +1,2 @@
+- image: localhost:30500/gotg-web@sha256:ce4097ce223bc2218d09c77040e30baf40a40faefef5b3dacbff7edacff4c6c3
++ image: localhost:30500/gotg-web@sha256:760f9d9c40406340ab2bdc381e75418eeb6979f56ed77720fa4b5f5b3088cff0
