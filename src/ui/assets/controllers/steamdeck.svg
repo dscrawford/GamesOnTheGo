@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  steamdeck: drawn here, front-on. The back buttons sit behind the grips, so
+  they are drawn as dashed tabs below them. Anchors are danstick's control names.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600">
+<g id="artwork" stroke-linejoin="round">
+  <!-- shoulders and triggers, behind the body -->
+  <rect x="88" y="70" width="190" height="60" rx="26" fill="#3b3f46"/>
+  <rect x="922" y="70" width="190" height="60" rx="26" fill="#3b3f46"/>
+  <rect x="110" y="96" width="200" height="40" rx="18" fill="#50555e"/>
+  <rect x="890" y="96" width="200" height="40" rx="18" fill="#50555e"/>
+  <!-- back buttons, seen through the grips -->
+  <g fill="#2a2d33" stroke="#9aa3ad" stroke-width="5" stroke-dasharray="14 9">
+    <rect x="70" y="470" width="120" height="44" rx="20"/>
+    <rect x="120" y="528" width="120" height="44" rx="20"/>
+    <rect x="1010" y="470" width="120" height="44" rx="20"/>
+    <rect x="960" y="528" width="120" height="44" rx="20"/>
+  </g>
+  <g fill="#c8ced6" font-family="sans-serif" font-weight="bold" font-size="26" text-anchor="middle">
+    <text x="130" y="501">L4</text>
+    <text x="180" y="559">L5</text>
+    <text x="1070" y="501">R4</text>
+    <text x="1020" y="559">R5</text>
+  </g>
+  <!-- body and grips -->
+  <path d="M150 120 H1050 C1120 120 1170 170 1170 240 V330 C1170 420 1130 470 1060 470
+           C1010 470 980 440 950 410 H250 C220 440 190 470 140 470 C70 470 30 420 30 330
+           V240 C30 170 80 120 150 120 Z" fill="#23262b" stroke="#111316" stroke-width="6"/>
+  <!-- screen -->
+  <rect x="345" y="140" width="510" height="250" rx="16" fill="#0d0f12" stroke="#3b3f46" stroke-width="4"/>
+  <!-- left: d-pad, stick, trackpad -->
+  <g fill="#3b3f46">
+    <rect x="90" y="200" width="36" height="104" rx="6"/>
+    <rect x="56" y="234" width="104" height="36" rx="6"/>
+  </g>
+  <circle cx="250" cy="215" r="52" fill="#3b3f46"/>
+  <circle cx="250" cy="215" r="34" fill="#50555e"/>
+  <rect x="190" y="300" width="112" height="112" rx="22" fill="#2f3238" stroke="#3b3f46" stroke-width="4"/>
+  <!-- right: face buttons, stick, trackpad -->
+  <g fill="#3b3f46">
+    <circle cx="1070" cy="205" r="22"/>
+    <circle cx="1030" cy="245" r="22"/>
+    <circle cx="1110" cy="245" r="22"/>
+    <circle cx="1070" cy="285" r="22"/>
+  </g>
+  <g fill="#c8ced6" font-family="sans-serif" font-weight="bold" font-size="22" text-anchor="middle">
+    <text x="1070" y="213">Y</text>
+    <text x="1030" y="253">X</text>
+    <text x="1110" y="253">B</text>
+    <text x="1070" y="293">A</text>
+  </g>
+  <circle cx="950" cy="215" r="52" fill="#3b3f46"/>
+  <circle cx="950" cy="215" r="34" fill="#50555e"/>
+  <rect x="898" y="300" width="112" height="112" rx="22" fill="#2f3238" stroke="#3b3f46" stroke-width="4"/>
+  <!-- view, menu, steam, quick access -->
+  <rect x="290" y="150" width="34" height="18" rx="9" fill="#50555e"/>
+  <rect x="876" y="150" width="34" height="18" rx="9" fill="#50555e"/>
+  <rect x="300" y="425" width="40" height="22" rx="6" fill="#50555e"/>
+  <rect x="860" y="425" width="40" height="22" rx="6" fill="#50555e"/>
+</g>
+<g id="anchors" fill="none">
+  <circle id="anchor-a" cx="1070" cy="285" r="22"/>
+  <circle id="anchor-b" cx="1110" cy="245" r="22"/>
+  <circle id="anchor-x" cx="1030" cy="245" r="22"/>
+  <circle id="anchor-y" cx="1070" cy="205" r="22"/>
+  <circle id="anchor-dpup" cx="108" cy="215" r="16"/>
+  <circle id="anchor-dpdown" cx="108" cy="289" r="16"/>
+  <circle id="anchor-dpleft" cx="71" cy="252" r="16"/>
+  <circle id="anchor-dpright" cx="145" cy="252" r="16"/>
+  <circle id="anchor-back" cx="307" cy="159" r="14"/>
+  <circle id="anchor-start" cx="893" cy="159" r="14"/>
+  <circle id="anchor-guide" cx="320" cy="436" r="16"/>
+  <circle id="anchor-misc1" cx="880" cy="436" r="16"/>
+  <circle id="anchor-leftshoulder" cx="183" cy="100" r="20"/>
+  <circle id="anchor-rightshoulder" cx="1017" cy="100" r="20"/>
+  <circle id="anchor-lefttrigger" cx="130" cy="82" r="20"/>
+  <circle id="anchor-righttrigger" cx="1070" cy="82" r="20"/>
+  <circle id="anchor-leftstick" cx="250" cy="215" r="34"/>
+  <circle id="anchor-leftstick_up" cx="250" cy="175" r="10"/>
+  <circle id="anchor-leftstick_down" cx="250" cy="255" r="10"/>
+  <circle id="anchor-leftstick_left" cx="210" cy="215" r="10"/>
+  <circle id="anchor-leftstick_right" cx="290" cy="215" r="10"/>
+  <circle id="anchor-rightstick" cx="950" cy="215" r="34"/>
+  <circle id="anchor-rightstick_up" cx="950" cy="175" r="10"/>
+  <circle id="anchor-rightstick_down" cx="950" cy="255" r="10"/>
+  <circle id="anchor-rightstick_left" cx="910" cy="215" r="10"/>
+  <circle id="anchor-rightstick_right" cx="990" cy="215" r="10"/>
+  <circle id="anchor-paddle2" cx="130" cy="492" r="20"/>
+  <circle id="anchor-paddle4" cx="180" cy="550" r="20"/>
+  <circle id="anchor-paddle1" cx="1070" cy="492" r="20"/>
+  <circle id="anchor-paddle3" cx="1020" cy="550" r="20"/>
+</g>
+</svg>

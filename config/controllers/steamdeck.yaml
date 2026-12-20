@@ -1,0 +1,44 @@
+# A Steam Deck, back buttons included: the pad in the hand, drawn beside the
+# game's while a back button is added as a second input (danstick#9).
+
+label: Steam Deck
+
+# danstick's own walk for a Deck or Steam Controller.
+layout: steam
+# assets/controllers/<artwork>.svg
+artwork: steamdeck
+players: 1
+platforms: []
+
+# danstick's control id -> what the button says.
+controls:
+  a: A
+  b: B
+  x: X
+  y: Y
+  dpup: D-pad up
+  dpdown: D-pad down
+  dpleft: D-pad left
+  dpright: D-pad right
+  back: View
+  start: Menu
+  guide: Steam button
+  misc1: Quick Access
+  leftshoulder: L1
+  rightshoulder: R1
+  lefttrigger: L2
+  righttrigger: R2
+  leftstick_up: Left stick up
+  leftstick_down: Left stick down
+  leftstick_left: Left stick left
+  leftstick_right: Left stick right
+  rightstick_up: Right stick up
+  rightstick_down: Right stick down
+  rightstick_left: Right stick left
+  rightstick_right: Right stick right
+  leftstick: L3
+  rightstick: R3
+  paddle2: L4
+  paddle1: R4
+  paddle4: L5
+  paddle3: R5

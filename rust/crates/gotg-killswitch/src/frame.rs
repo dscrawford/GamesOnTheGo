@@ -18,8 +18,9 @@ use crate::pairing::{HOLDS_MAX, Hold, JOINED_MAX, Shown};
 pub const MAGIC: u32 = 0x5653_4f47;
 
 /// Bytes on the pipe: seven words, the five arrays a word per entry, the
-/// rebind's thirteen words, the menu's, and one for what the bar is saying.
-pub const SIZE: usize = 4 * (7 + HOLDS_MAX * 3 + JOINED_MAX * 2 + REBIND_WORDS + MENU_WORDS + 1);
+/// rebind's thirteen words, the menu's, one for what the bar is saying, and
+/// two for back buttons (danstick#9), last so the words before them stay put.
+pub const SIZE: usize = 4 * (7 + HOLDS_MAX * 3 + JOINED_MAX * 2 + REBIND_WORDS + MENU_WORDS + 3);
 
 /// Owner, rows, focus, carried, two fills, the icons, the off mask, the
 /// console, each seat's presses in two words and sticks in one, testing, the
@@ -67,6 +68,8 @@ pub struct MenuFrame {
     /// Bit 0: a reset can be offered (danstick knows `forget`). Bit 1: the
     /// bar is saying a reset needs a newer danstick. Bit 2: Back to GOTG.
     pub flags: u32,
+    /// The owner's back buttons added as second inputs: [`crate::paddles::named_for`].
+    pub paddles: u32,
     pub saves: Saves,
 }
 
@@ -298,6 +301,9 @@ pub struct Rebinding {
     pub pressed: u64,
     /// Left stick x, y, right stick x, y: -1..1, y down.
     pub sticks: [f32; 4],
+    /// One more than the drawing of the pad in the hand, shown beside the
+    /// game's while a back button may be added (a Deck); 0 for none.
+    pub source: u32,
 }
 
 impl Rebinding {
@@ -312,6 +318,7 @@ impl Rebinding {
         ended: 0,
         pressed: 0,
         sticks: [0.0; 4],
+        source: 0,
     };
 
     fn put(&self, out: &mut Writer) {
@@ -337,6 +344,7 @@ impl Rebinding {
             ended: from.get_u32(),
             pressed: from.get_u64(),
             sticks: std::array::from_fn(|_| from.get_f32_within(-1.0, 1.0)),
+            source: 0,
         }
     }
 }
@@ -358,6 +366,7 @@ impl MenuFrame {
         testing: false,
         hover: -1,
         flags: 0,
+        paddles: 0,
         saves: Saves {
             row: false,
             states_row: false,
@@ -404,6 +413,7 @@ impl MenuFrame {
                 .filter(|h| (-1..64).contains(h))
                 .unwrap_or(-1),
             flags: from.get_u32() & (FLAG_RESET | FLAG_NOTICE | FLAG_BACK),
+            paddles: 0,
             saves: Saves::get(from),
         }
     }
@@ -523,6 +533,8 @@ impl Frame {
             Saying::Saving => 1,
             Saying::Loading => 2,
         });
+        out.put_u32(self.rebind.map_or(0, |rebind| rebind.source));
+        out.put_u32(self.menu.map_or(0, |menu| menu.paddles));
         out.finish()
     }
 
@@ -545,13 +557,15 @@ impl Frame {
         let hold_icon = std::array::from_fn(|_| from.get_u8());
         let joined = std::array::from_fn(|_| from.get_i32());
         let joined_icon = std::array::from_fn(|_| from.get_u8());
-        let rebind = Rebinding::get(&mut from);
-        let menu = MenuFrame::get(&mut from);
+        let mut rebind = Rebinding::get(&mut from);
+        let mut menu = MenuFrame::get(&mut from);
         let saying = match from.get_u32() {
             1 => Saying::Saving,
             2 => Saying::Loading,
             _ => Saying::Nothing,
         };
+        rebind.source = from.get_u32();
+        menu.paddles = from.get_u32();
         from.finish();
         Some(Self {
             position,
@@ -615,6 +629,7 @@ mod tests {
             testing: true,
             hover: 63,
             flags: FLAG_RESET | FLAG_NOTICE | FLAG_BACK,
+            paddles: 0,
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -641,6 +656,7 @@ mod tests {
             ended: 2,
             pressed: u64::MAX,
             sticks: [-1.0, 1.0, 0.0, -1.0],
+            source: 0,
         };
         let bare = Frame::pack(0.0, 0.0, &[], &[]);
         let full = Frame::pack(1.0, 1.0, &holds, &joined);
@@ -692,6 +708,7 @@ mod tests {
                 ended: 1,
                 pressed: 1 << 40 | 0b101,
                 sticks: [-1.0, 0.5, 0.0, 0.25],
+                source: 0,
             }),
             ..Frame::pack(0.75, 0.5, &holds, &joined)
         }
@@ -710,6 +727,7 @@ mod tests {
             testing: true,
             hover: -1,
             flags: 0b11,
+            paddles: 0,
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -742,7 +760,7 @@ mod tests {
         0x00000002, 0x00000008, 0x00000003, 0x00000010, 0x00000004, 0x00000020, 0x00000005, 0x00000040,
         0x00000006, 0x00000080, 0x00000007, 0x00000100, 0x7f408100, 0x7f408110, 0x7f408120, 0x7f408130,
         0x7f408140, 0x7f40814f, 0x7f40815f, 0x7f40816f, 0x00000001, 0xffffffff, 0x00000003, 0x00000303,
-        0x00000007, 0x00000003, 0x00000001,
+        0x00000007, 0x00000003, 0x00000001, 0x00000000, 0x00000000,
     ];
 
     #[test]
@@ -799,6 +817,7 @@ mod tests {
             ended: 0,
             pressed: 1 << 40 | 0b101,
             sticks: [-1.0, 0.5, 0.0, 0.25],
+            source: 7,
         };
         let frame = Frame {
             rebind: Some(rebinding),
@@ -837,6 +856,7 @@ mod tests {
             testing: true,
             hover: 5,
             flags: FLAG_RESET,
+            paddles: 0x0100_0003,
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -964,7 +984,8 @@ mod tests {
     fn a_saves_list_past_its_end_or_in_no_state_is_drawn_safely() {
         let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(menu_frame()));
         let mut bytes = frame.encode();
-        let at = 4 * (SIZE / 4 - 1 - SAVES_WORDS);
+        // Before the saying word and the two back-button words.
+        let at = 4 * (SIZE / 4 - 3 - SAVES_WORDS);
         // Ready, five saves, the cursor on the ninth.
         bytes[at..at + 4].copy_from_slice(&(1u32 | 3 << 8).to_ne_bytes());
         bytes[at + 4..at + 8].copy_from_slice(&5u32.to_ne_bytes());
@@ -996,6 +1017,7 @@ mod tests {
             testing: false,
             hover: -1,
             flags: 0,
+            paddles: 0,
             saves: Saves::default(),
         }
     }

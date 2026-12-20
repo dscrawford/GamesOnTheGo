@@ -46,6 +46,7 @@ use gotg_killswitch::states::Spec;
 use gotg_killswitch::steam_overlay::{Seen, Transition};
 use gotg_killswitch::steam_overlay_x11::Watcher;
 use gotg_killswitch::views;
+use gotg_killswitch::{icons, paddles};
 use sdl3_sys::everything::*;
 
 const DEFAULT_HOLD_MS: u64 = 3000;
@@ -896,6 +897,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);
                 let asked = console.controls.get(control).and_then(|control| {
+                    listeners.paddles.asked(player, &scope, control.id, add);
                     listeners
                         .rebind
                         .bind(player, control.id, console.layout, &scope, add, clock)
@@ -918,6 +920,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             }
             Some(Step::Forget { player, control }) => {
                 let control = control.and_then(|at| console.controls.get(at)).map(|c| c.id);
+                listeners.paddles.forgot(player, &scope, control);
                 if link.send(&forgetting::line(player, &scope, control)) {
                     listeners.forgetting.sent();
                 }
@@ -960,6 +963,14 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         // display is one whose painter exits at once and is asked again less
         // and less often.
         let rebinding = listeners.rebind.view(clock);
+        // A Deck in the hand is drawn beside the game's pad while a button is added.
+        let in_hand = rebinding.as_ref().filter(|view| view.adding).and_then(|view| {
+            let rows = views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons);
+            let icon = rows.get(usize::try_from(view.player - 1).ok()?)?.icon?;
+            (icons::NAMES.get(usize::from(icon)) == Some(&paddles::DECK))
+                .then(paddles::deck)
+                .flatten()
+        });
         bar.want(
             options.draw
                 && (exit_progress > 0.0
@@ -1003,7 +1014,15 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                                 .unwrap_or_default()
                         }
                     });
-                    views::menu_frame(&view, console_index, console, &held, listeners.forgetting.can())
+                    let paddles = listeners.paddles.word(view.owner, &scope, console);
+                    views::menu_frame(
+                        &view,
+                        console_index,
+                        console,
+                        &held,
+                        listeners.forgetting.can(),
+                        paddles,
+                    )
                 }))
                 .with_saying(menu.saying())
                 .with_rebind(rebinding.map(|view| {
@@ -1016,7 +1035,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                             .map(|watched| unsafe { read_held(watched.pad) })
                             .unwrap_or_default()
                     });
-                    views::rebinding(&view, &held, console, console_index)
+                    views::rebinding(&view, &held, console, console_index, in_hand)
                 }));
             painter.ensure(clock);
             painter.send(&frame, clock);

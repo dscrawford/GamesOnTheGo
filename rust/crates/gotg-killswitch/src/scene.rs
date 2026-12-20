@@ -486,6 +486,7 @@ fn labelled(
     console: &crate::consoles::Console,
     layout: &RebindLayout,
     lit: &dyn Fn(usize) -> Option<Colour>,
+    also: &dyn Fn(usize) -> Vec<&'static str>,
     drawing: &mut Drawing,
 ) -> (Vec<leaders::Placed>, Vec<Ring>) {
     let (cx, cy, height, drawn_width) = (layout.cx, layout.cy, layout.height, layout.drawn_width);
@@ -536,8 +537,13 @@ fn labelled(
         drawing
             .lines
             .disc(placed.from.0, placed.from.1, dot, ink, FEATHER);
+        // A back button added to it is named after it: "A + R4".
+        let text = std::iter::once(control.label)
+            .chain(also(placed.anchor.id))
+            .collect::<Vec<_>>()
+            .join(" + ");
         drawing.labels.push(Label {
-            text: control.label.to_owned(),
+            text,
             x: label_x(placed),
             y: placed.to.1,
             size: layout.label_size,
@@ -589,7 +595,7 @@ fn build_rebind(scene: &Scene, rebind: &Rebinding, top: f32, drawing: &mut Drawi
             ((rebind.ended == 0 && usize::try_from(rebind.control).ok() == Some(id)) || pressed(rebind, id))
                 .then_some(colour)
         };
-        let (_, sticks) = labelled(console, &layout, &lit, drawing);
+        let (_, sticks) = labelled(console, &layout, &lit, &|_| Vec::new(), drawing);
         for ring in &sticks {
             // Lit while one of its directions is asked for or pushed.
             let lit = console.controls.iter().enumerate().any(|(id, control)| {
@@ -626,11 +632,31 @@ fn build_rebind(scene: &Scene, rebind: &Rebinding, top: f32, drawing: &mut Drawi
             .over
             .arc(x, y, radius, radius * 0.28, 0.0, 1.0, colour, FEATHER);
     }
+    // A Deck in the hand: its drawing in the card's corner with the back
+    // buttons ringed, since none of them is on the game's pad.
+    if rebind.ended == 0
+        && let Some(deck) = rebind.source.checked_sub(1)
+        && let Some(hand) = CONSOLES.get(deck as usize)
+    {
+        let h = panel * 0.24;
+        let w = h * hand.aspect;
+        let (dx, dy) = (cx + card_width / 2.0 - w / 2.0 - panel * 0.04, top + panel * 0.74);
+        drawing.sprites.push(lit(deck, dx, dy, h));
+        let paddles = hand.controls.iter().filter(|c| c.id.starts_with("paddle"));
+        for (u, v) in paddles.filter_map(|control| control.anchor) {
+            let (x, y) = (dx - w / 2.0 + u * w, dy - h / 2.0 + v * h);
+            let r = h * 0.08;
+            drawing.over.arc(x, y, r, r * 0.3, 0.0, 1.0, colour, FEATHER);
+        }
+    }
     // What is being asked for, in words, under the drawing: the button's
     // name as the console config says it, or what is happening instead.
     let said = match (rebind.ended, asked) {
         (1, _) => "Saved".to_owned(),
         (2, _) => "Nothing changed".to_owned(),
+        (_, Some(control)) if rebind.source != 0 => {
+            format!("Press a back button or any button for {}", control.label)
+        }
         (_, Some(control)) => format!("Press {}", control.label),
         (_, None) => "Getting ready".to_owned(),
     };
@@ -1453,7 +1479,8 @@ fn build_tester(
             (!pressers(id).is_empty()).then_some(Colour::rgb(theme::TEXT, 1.0))
         }
     };
-    let (placed, rings) = labelled(console, layout, &lit, drawing);
+    let also = |id: usize| crate::paddles::named_for(menu.paddles, id);
+    let (placed, rings) = labelled(console, layout, &lit, &also, drawing);
     // The hovered control ringed on the drawing: at its label's leader, or
     // for a stick direction on the gate, where that direction's dot would go.
     let hover_ring = |drawing: &mut Drawing, x: f32, y: f32| {
@@ -1683,6 +1710,7 @@ mod tests {
                 ended,
                 pressed: 0,
                 sticks: [0.0; 4],
+                source: 0,
             }),
             ..down(0.0)
         }
@@ -1821,6 +1849,7 @@ mod tests {
                         ended: 0,
                         pressed: 0,
                         sticks: [0.0; 4],
+                        source: 0,
                     }),
                     ..rebinding(0, 0)
                 },
@@ -1980,6 +2009,7 @@ mod tests {
                 testing: false,
                 hover: -1,
                 flags: 0,
+                paddles: 0,
                 saves: crate::frame::Saves::default(),
             }),
             ..down(0.0)
@@ -2042,6 +2072,66 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_back_button_added_to_a_is_named_beside_a() {
+        let console = &CONSOLES[crate::consoles::for_platform("gb")];
+        let a = console.control("a").expect("a");
+        let mut scene = hovering(a as i32, 0);
+        if let Some(frame) = scene.menu.as_mut() {
+            // Paddle 1 (R4) presses A: its byte holds one more than A's place.
+            frame.paddles = a as u32 + 1;
+        }
+        let mut drawing = Drawing::default();
+        build(&scene, &mut drawing);
+        let named = format!("{} + R4", console.controls[a].label);
+        assert!(
+            drawing.labels.iter().any(|l| l.text == named),
+            "{:?}",
+            drawing.labels.iter().map(|l| &l.text).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn adding_on_a_deck_draws_the_deck_with_its_back_buttons_ringed() {
+        let (_, a) = n64();
+        let deck = crate::paddles::deck().expect("steamdeck.yaml");
+        let mut plain = Drawing::default();
+        build(&rebinding(a as i32, 0), &mut plain);
+        let mut scene = rebinding(a as i32, 0);
+        if let Some(rebind) = scene.rebind.as_mut() {
+            rebind.source = deck as u32 + 1;
+        }
+        let mut drawing = Drawing::default();
+        build(&scene, &mut drawing);
+        assert_eq!(
+            drawing.sprites.len(),
+            plain.sprites.len() + 1,
+            "the Deck beside the N64 pad"
+        );
+        assert!(
+            drawing.over.vertices.len() > plain.over.vertices.len(),
+            "four rings"
+        );
+        assert!(
+            drawing
+                .labels
+                .iter()
+                .any(|l| l.text.starts_with("Press a back button")),
+            "{:?}",
+            drawing.labels.iter().map(|l| &l.text).collect::<Vec<_>>()
+        );
+        let mut done = scene.clone();
+        if let Some(rebind) = done.rebind.as_mut() {
+            rebind.ended = 1;
+        }
+        let mut drawing = Drawing::default();
+        build(&done, &mut drawing);
+        assert_eq!(
+            drawing.sprites.len(),
+            plain.sprites.len(),
+            "gone once it is saved"
+        );
+    }
     #[test]
     fn a_hovered_stick_direction_is_ringed_on_its_gate() {
         let n64 = crate::consoles::for_platform("n64");

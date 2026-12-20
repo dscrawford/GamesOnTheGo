@@ -76,6 +76,8 @@ pub enum Event {
         stored: bool,
         /// What the walk has bound so far, each control once.
         captured: Vec<Binding>,
+        /// On the step that ends a stored run: the back button it heard (`paddle1`), else empty.
+        input: String,
     },
     /// A control on the pad a menu holds (danstick's `focus`): see [`crate::menu`].
     Focus {
@@ -239,6 +241,9 @@ pub fn parse(line: &[u8]) -> Option<Event> {
                         .take(CAPTURED_MAX)
                         .collect()
                 })
+                .unwrap_or_default(),
+            input: Some(text(&root, "input"))
+                .filter(|input| crate::paddles::IDS.contains(&input.as_str()))
                 .unwrap_or_default(),
         },
         Some("focus") => match (
@@ -530,6 +535,7 @@ mod tests {
                 done: false,
                 stored: false,
                 captured: Vec::new(),
+                input: String::new(),
             })
         );
         assert!(matches!(

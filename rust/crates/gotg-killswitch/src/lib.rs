@@ -27,6 +27,7 @@ pub mod menu;
 pub mod native;
 pub mod output;
 pub mod overlay;
+pub mod paddles;
 pub mod padlink;
 pub mod painter;
 pub mod pairing;

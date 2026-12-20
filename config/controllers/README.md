@@ -41,7 +41,7 @@ label is what is written on the plastic, so `snes.yaml` reads `a: B (bottom)`.
 
 1. Write the file. `layout` has to be a layout danstick actually has —
    `arcade`, `gamecube`, `generic`, `genesis`, `n64`, `ps2`, `snes`, `switch`,
-   `wiiu`, `xboxseries`, `ps4` — or the capture has nothing to walk.
+   `wiiu`, `xboxseries`, `ps4`, `steam` — or the capture has nothing to walk.
 2. `controls` is that layout's control set, verbatim. The test will say so if
    it is not.
 3. `artwork` is any SVG in `src/ui/assets/controllers/`. Gaps are allowed: a
