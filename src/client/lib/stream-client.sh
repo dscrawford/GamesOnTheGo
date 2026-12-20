@@ -69,7 +69,8 @@ stream_client_ensure() {
 
 # Run in the background; env execs, so $! is Moonlight itself and a TERM reaches it.
 stream_run_moonlight() {
-  env XDG_CONFIG_HOME="$(stream_moonlight_home)" "$(stream_moonlight)" "$@" >>"$(stream_client_log)" 2>&1 &
+  env ${STREAM_MOONLIGHT_ENV[@]+"${STREAM_MOONLIGHT_ENV[@]}"} XDG_CONFIG_HOME="$(stream_moonlight_home)" \
+    "$(stream_moonlight)" "$@" >>"$(stream_client_log)" 2>&1 &
 }
 
 # What Moonlight connects to: an IPv6 literal goes in brackets.
@@ -232,6 +233,38 @@ stream_played_here() {
 }
 
 stream_client_saves() { "${GOTG_STREAM_SAVES_BIN:-$(stream_gotg)}" saves "$@" </dev/null >&2; }
+
+# The client's overlay beside Moonlight: seats, rebinds and the menu are made
+# here, and the host plays the clones it is sent (docs/stream-controllers.md).
+# Its --stream-seats turns the clones 360 with one per seat, and back after.
+STREAM_PAD_SEATS=4
+stream_client_overlay_start() {
+  local game="$1" attr="$2" bin console key
+  [[ "${GOTG_KILLSWITCH:-1}" != 0 ]] || return 0
+  [[ -S "$(danstick_runtime_dir)/danstick.sock" ]] || return 0
+  bin="$(killswitch_bin)" || bin=""
+  [[ -n "$bin" && -x "$bin" ]] || return 0
+  local -a args=(--pid "$$" --hold-ms "$(killswitch_hold_ms)" --stream-seats "$STREAM_PAD_SEATS")
+  console="$(killswitch_console "$attr" "${game%%/*}")"
+  [[ ! "$console" =~ ^[A-Za-z0-9_-]+$ ]] || args+=(--platform "$console")
+  key="$(killswitch_game "$attr")"
+  [[ ! "$key" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || args+=(--game "$key")
+  [[ "${GOTG_LEAVE:-}" != /* || ! -d "${GOTG_LEAVE%/*}" ]] || args+=(--leave "$GOTG_LEAVE")
+  # Not our child: its Exit stops this script's tree, which would be its own.
+  ("$bin" "${args[@]}" </dev/null >>"$(stream_client_log)" 2>&1 &)
+  stream_clones_ready
+}
+
+# Until danstick's clones wear the 360 ids, so Moonlight's list holds them; a few seconds at most.
+stream_clones_ready() {
+  local t
+  for ((t = 0; t < ${GOTG_STREAM_CLONES_WAIT:-50}; t++)); do
+    danstick_clones_are_360 "$(danstick_sdl_config 2>/dev/null || true)" && return 0
+    sleep 0.1
+  done
+  warn "danstick's controllers are not 360 pads yet; Moonlight may send the host none"
+  return 1
+}
 
 # Last line on stdout is the sentence; the status says which kind.
 stream_play_end() {
@@ -420,6 +453,8 @@ stream_play() {
     *) stream_play_end "$STREAM_PLAY_REFUSED" "the GOTG service refused the request (HTTP $http)${error:+: $error}" ;;
   esac
 
+  stream_client_overlay_start "$game" "$attr" || true
+
   local rc retried=0
   while :; do
     rc=0
@@ -540,6 +575,13 @@ stream_hide_clones() {
     [[ -S "${XDG_RUNTIME_DIR:-/tmp}/danstick/danstick.sock" ]]
 }
 
+# Whether danstick's clones are 360 pads now (stream_client_overlay_start), so
+# Moonlight can be shown them and nothing else.
+stream_sends_clones() {
+  [[ -S "$(danstick_runtime_dir)/danstick.sock" ]] &&
+    danstick_clones_are_360 "$(danstick_sdl_config 2>/dev/null || true)"
+}
+
 # <target> <WxH> <fps> <kbps or 0>: Moonlight until it exits; 2 when the host does not
 # know it. A pick from the overlay restarts Moonlight, which resumes the host's app, so
 # there is no --quit-after: the app is quit on the way out (docs/stream-settings.md).
@@ -554,8 +596,15 @@ stream_play_moonlight() {
   mapfile -t pads < <(stream_moonlight_pad_flags)
   local -a vsync
   mapfile -t vsync < <(stream_moonlight_vsync_flags)
-  local hidden="${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-}"
-  if [[ -z "$hidden" ]] && stream_hide_clones; then hidden=0x045e/0x028e; fi
+  local hidden="${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-}" only="${STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT:-}"
+  local -a STREAM_MOONLIGHT_ENV=()
+  if [[ -z "$hidden$only" ]] && stream_sends_clones; then
+    # The clones alone. Steam's own ignore list names the 360 ids it wraps, clones included.
+    only=0x045e/0x028e
+    STREAM_MOONLIGHT_ENV=(-u SDL_GAMECONTROLLER_IGNORE_DEVICES -u SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT)
+  elif [[ -z "$hidden" ]] && stream_hide_clones; then
+    hidden=0x045e/0x028e
+  fi
   trap 'quitting=1; kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
   while :; do
     start="$(wc -l 2>/dev/null <"$(stream_client_log)" || echo 0)"
@@ -563,6 +612,7 @@ stream_play_moonlight() {
     local -a rate=()
     ((bitrate == 0)) || rate=(--bitrate "$bitrate")
     STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
+      STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="$only" \
       stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
       --resolution "$resolution" --fps "$fps" "${rate[@]}" "${vsync[@]}" "${pads[@]}"
     pid=$!

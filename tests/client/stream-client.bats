@@ -38,6 +38,9 @@ setup() {
   mkdir -p "$XDG_RUNTIME_DIR"
   export EVENTS="$TEST_TMP/events"
   : >"$EVENTS"
+  # The client's overlay beside Moonlight, recorded rather than run.
+  export GOTG_KILLSWITCH_BIN="$TEST_TMP/killswitch" GOTG_STREAM_CLONES_WAIT=2
+  make_stub "$GOTG_KILLSWITCH_BIN" 'echo "overlay $*" >>"$EVENTS"'
   make_stub "$GOTG_STREAM_SAVES_BIN" 'echo "$*" >>"$EVENTS"' \
     'case "$2" in push) exit "${PUSH_RC:-0}" ;; pull) exit "${PULL_RC:-0}" ;; esac'
   # What Moonlight writes once the host has its certificate.
@@ -105,6 +108,7 @@ fake_moonlight() {
     '    while :; do sleep 0.1; done ;;' \
     '  stream)' \
     '    echo "moonlight hides ${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-nothing}" >>"$EVENTS"' \
+    '    echo "moonlight sees only ${STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT:-anything}; steam ignores ${SDL_GAMECONTROLLER_IGNORE_DEVICES-unset}" >>"$EVENTS"' \
     '    if [ -n "${UNKNOWN_ONCE:-}" ] && [ ! -e "$TEST_TMP/unknown-said" ]; then' \
     '      : >"$TEST_TMP/unknown-said"; echo "Computer desk has not been paired. Please open Moonlight to pair before streaming."; exit 1; fi' \
     '    [ "${OUTCOME:-ended}" != none ] || exit "${MOONLIGHT_RC:-0}"' \
@@ -389,6 +393,32 @@ deck_here() {
   python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/danstick/danstick.sock"
   gotg stream play desk "$GAME"
   grep -qx 'moonlight hides 0x045e/0x028e' "$EVENTS"
+}
+
+@test "with danstick up, Moonlight sends its 360 clones alone, beside the client's overlay" {
+  paired_conf
+  mkdir -p "$XDG_RUNTIME_DIR/danstick"
+  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/danstick/danstick.sock"
+  # What the overlay's --stream-seats leaves behind: every clone a 360 pad.
+  printf 'export SDL_GAMECONTROLLERCONFIG=%q\n' \
+    "030000005e0400008e02000014010000,danstick Player 1,a:b0,platform:Linux,"$'\n'"030000005e0400008e02000014010000,danstick Player 2,a:b0,platform:Linux," \
+    >"$XDG_RUNTIME_DIR/danstick/env.sh"
+  SDL_GAMECONTROLLER_IGNORE_DEVICES=0x045e/0x028e,0x28de/0x1205 gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  grep -q "^overlay --pid [0-9]* --hold-ms 3000 --stream-seats 4 --platform n64" "$EVENTS"
+  grep -qx 'moonlight hides nothing' "$EVENTS"
+  # Steam's list names the clones' ids too; Moonlight is not handed it.
+  grep -qx 'moonlight sees only 0x045e/0x028e; steam ignores unset' "$EVENTS"
+  # The overlay first, so the clones are 360 pads by the time Moonlight looks.
+  [ "$(grep -n '^overlay ' "$EVENTS" | cut -d: -f1)" -lt "$(grep -n '^moonlight hides' "$EVENTS" | head -1 | cut -d: -f1)" ]
+}
+
+@test "without danstick, no overlay is started beside Moonlight" {
+  paired_conf
+  gotg stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  ! grep -q '^overlay ' "$EVENTS"
+  grep -qx 'moonlight sees only anything; steam ignores unset' "$EVENTS"
 }
 
 @test "stream client builds the library's stream-client, and gotg update moves it" {

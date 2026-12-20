@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gotg_killswitch::bar::Bar;
+use gotg_killswitch::borrowing::Borrowing;
 use gotg_killswitch::chords::{Holds, NativeHolds, Round};
 use gotg_killswitch::clones;
 use gotg_killswitch::consoles::{self, CONSOLES};
@@ -91,7 +92,7 @@ extern "C" fn on_exit_signal(_: libc::c_int) {
 
 const USAGE: &str =
     "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--hold-ms N] [--grace-ms N] [--poll-ms N]
-                       [--quiet] [--no-overlay] [--overlay-only]
+                       [--quiet] [--no-overlay] [--overlay-only] [--relay] [--stream-seats N]
                        [--saves ENV --client PATH] [--states SPEC] [--leave FILE]
        gotg-killswitch --output    the size the overlay takes under gamescope, and why
 
@@ -125,6 +126,13 @@ says otherwise.
 
 --overlay-only is the bar and nothing else, for beside something that
 is not a game (the picker): no chord stops it and none rebinds.
+
+--relay is a stream host's: no picture, no chord, no walk. The client
+sends pads already seated and mapped; they are seated as they appear, and
+SIGUSR1 is still Exit.
+
+--stream-seats N is a stream client's, beside Moonlight: danstick's clones
+turn 360 with one per seat while it runs, and go back when it ends.
 ";
 
 #[derive(Debug)]
@@ -145,6 +153,10 @@ struct Options {
     /// The bar alone: no exit, no rebind. Beside the picker, which has its
     /// own way out and no console to rebind for.
     overlay_only: bool,
+    /// A stream host: the client's overlay is the only one (docs/stream-controllers.md).
+    relay: bool,
+    /// Beside Moonlight: the seats every clone is published for, as 360 pads (borrowing.rs).
+    stream_seats: Option<u32>,
     /// The environment whose saves go up when the menu's Exit stops the game,
     /// and the client that pushes them.
     saves: String,
@@ -179,6 +191,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
         platform: String::new(),
         game: String::new(),
         overlay_only: false,
+        relay: false,
+        stream_seats: None,
         saves: String::new(),
         client: String::new(),
         states: None,
@@ -198,6 +212,19 @@ fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--overlay-only" => {
                 options.overlay_only = true;
+                continue;
+            }
+            "--stream-seats" => {
+                options.stream_seats = Some(
+                    number(args.next())
+                        .filter(|n| (1..=8).contains(n))
+                        .ok_or_else(|| format!("bad argument: {arg}"))? as u32,
+                );
+                continue;
+            }
+            "--relay" => {
+                options.relay = true;
+                options.draw = false;
                 continue;
             }
             "--saves" => {
@@ -615,6 +642,12 @@ fn run(options: &Options) -> i32 {
         if !options.quiet {
             eprintln!("gotg-killswitch: the bar alone, beside {}", game.pid);
         }
+    } else if options.relay {
+        // Said even when quiet: a stream host's log is the only place to see it.
+        eprintln!(
+            "gotg-killswitch: relaying for {}; the client's overlay seats and maps the pads",
+            game.pid
+        );
     } else if !options.quiet {
         eprintln!(
             "gotg-killswitch: watching {}; both shoulders and Start, held {}ms",
@@ -645,6 +678,15 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     // picker. What it asks is that danstick go on listening for a hold
     // (`seating`), and a rebind when somebody wants one.
     let mut listeners = Listeners::new(pair_hold_seconds());
+    if options.relay {
+        listeners.seating = listeners
+            .seating
+            .clone()
+            .arriving(&gotg_killswitch::seating::STREAMED_PADS);
+    }
+    let borrowing = options
+        .stream_seats
+        .map(|seats| Borrowing::new(seats, &std::env::var("DANSTICK_PAD_IDENTITY").unwrap_or_default()));
     let mut link = Link::new(std::env::var("GOTG_OVERLAY_DANSTICK_SOCKET").ok().as_deref());
     let mut bar = Bar::new(SLIDE_SECONDS);
     let mut painter = Painter::default();
@@ -694,7 +736,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut next_alive_ms = 0;
     // Steam's overlay over the game: nothing is watched beside the picker,
     // whose pads Steam's overlay is not in the way of.
-    let mut steam = if options.overlay_only {
+    let mut steam = if options.overlay_only || options.relay {
         None
     } else {
         Watcher::from_env()
@@ -727,10 +769,19 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         if !was_linked && link.fd().is_some() && !options.overlay_only && !options.platform.is_empty() {
             link.send(&console.playing(&options.game));
         }
+        if !was_linked
+            && link.fd().is_some()
+            && let Some(borrowing) = borrowing.as_ref()
+        {
+            for line in borrowing.on_connect() {
+                link.send(&line);
+            }
+        }
         // And the watch on every seated pad's own controls, for the chords --
         // leased to this connection too.
         if link.fd().is_some()
             && !options.overlay_only
+            && !options.relay
             && let Some(line) = listeners.native.wanted()
         {
             link.send(&line);
@@ -811,7 +862,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         for watched in &mut pads.0 {
             // SAFETY: every watched pad is open.
             let input = unsafe { read_pad(watched.pad) };
-            if options.overlay_only || steam_up {
+            if options.overlay_only || options.relay || steam_up {
                 continue;
             }
             // A seated pad's chords are its own controls, which danstick says
@@ -826,7 +877,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             // SAFETY: every watched pad is open.
             round.add(sample, || (player, unsafe { read_held(pad) }.controls));
         }
-        if listeners.native.active() && !options.overlay_only && !steam_up {
+        if listeners.native.active() && !options.overlay_only && !options.relay && !steam_up {
             let seated: Vec<i32> = listeners.rebind.seated().iter().map(|seat| seat.player).collect();
             native_holds.retain_seated(&seated);
             for player in seated {
@@ -1114,6 +1165,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             std::thread::sleep(Duration::from_millis(options.poll_ms));
         }
     }
+    if let Some(borrowing) = borrowing.as_ref()
+        && link.fd().is_some()
+    {
+        link.send(&borrowing.give_back());
+    }
     painter.close();
 }
 
@@ -1365,6 +1421,10 @@ mod tests {
         ]));
         assert!(options.is_ok_and(|o| o.quiet && !o.draw && o.grace_ms == 10 && !o.overlay_only));
         assert!(parse(&args(&["--pid", "7", "--overlay-only"])).is_ok_and(|o| o.overlay_only && o.draw));
+        assert!(
+            parse(&args(&["--pid", "7", "--relay"])).is_ok_and(|o| o.relay && !o.draw && !o.overlay_only),
+            "a relay draws nothing"
+        );
         assert!(parse(&args(&["--pid", "7", "--bogus"])).is_err());
     }
 

@@ -164,6 +164,14 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   [[ "$(cat "$WATCHER_LOG")" != *"--no-overlay"* ]]
 }
 
+@test "a stream host's kill switch relays: no picture, no chord, no walk" {
+  fake_watcher
+  GOTG_KILLSWITCH_RELAY=1 gotg play usa.zelda
+  wait_for_watcher
+  [[ "$(cat "$WATCHER_LOG")" == *"--relay"* ]]
+  [[ "$(cat "$WATCHER_LOG")" != *"--no-overlay"* ]]
+}
+
 @test "the launch says how to use it" {
   fake_watcher
   gotg play usa.zelda

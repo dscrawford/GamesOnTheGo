@@ -23,10 +23,8 @@ import json
 import os
 import select
 import shutil
-import signal
 import socket
 import subprocess
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -107,48 +105,6 @@ def ensure_daemon(force: bool = False, *, fresh: bool = False, follow: int | Non
         # `danstick.sh` exports the same thing for the same reason.
         os.environ["DANSTICK_FOLLOW"] = str(follow)
     return None
-
-
-def stop_own_daemon(state: dict, *, me: int | None = None, timeout: float = 5.0) -> str | None:
-    """End the daemon `state` describes, if it is the one following `me`.
-
-    For a stream: its clones are pads to Moonlight, and Steam wraps each one
-    again, so a single Deck reached the host as three players. Matched by the
-    `pid` and `following` its own `state` gave, never by argv. Clears the
-    latch, so the next `ensure_daemon` starts one `--fresh`. None once it is
-    gone, else a sentence.
-    """
-    me = os.getpid() if me is None else me
-    pid, following = state.get("pid"), state.get("following")
-    if not isinstance(pid, int) or pid <= 0:
-        return "danstick did not say its pid"
-    if following != me:
-        return f"danstick follows {following}, not this picker; left running"
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    except OSError as exc:
-        return f"could not stop danstick: {exc}"
-    os.environ.pop("DANSTICK_SKIP_DAEMON_CHECK", None)
-    os.environ.pop("DANSTICK_FOLLOW", None)
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        # The socket goes as the daemon releases everything, clones included.
-        if not socket_path().exists() or not _alive(pid):
-            return None
-        time.sleep(0.05)
-    return "danstick did not stop"
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
 
 
 class DaemonWatch:
