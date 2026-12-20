@@ -46,6 +46,13 @@ let
     inherit (danstickPkgs) danstick-rs;
     inherit gotg-pads;
   };
+  # wlroots' Vulkan renderer says a screencopy is ready before its GPU copy is
+  # done, and NVIDIA's import ignores the dma-buf fence: the stream flashed black.
+  fenced =
+    sunshine:
+    sunshine.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ./patches/sunshine-dmabuf-fence.patch ];
+    });
 in
 envs
 // rec {
@@ -67,12 +74,15 @@ envs
 
   # A personal host's Sunshine, its app and the openssl `pair` pins its cert
   # with, under one root (docs/stream-personal-host.md).
-  stream-backend = pkgs.callPackage ./stream-backend.nix { inherit stream-session gotg-kwin-output; };
+  stream-backend = pkgs.callPackage ./stream-backend.nix {
+    inherit stream-session gotg-kwin-output;
+    sunshine = fenced pkgs.sunshine;
+  };
   # NVENC on a wlroots capture needs Sunshine's CUDA path; Hydra builds no
-  # CUDA, cache.nixos-cuda.org does.
+  # CUDA, cache.nixos-cuda.org does -- but not with the patch, so it builds here.
   stream-backend-nvidia = pkgs.callPackage ./stream-backend.nix {
     inherit stream-session gotg-kwin-output;
-    sunshine = pkgs.sunshine.override { cudaSupport = true; };
+    sunshine = fenced (pkgs.sunshine.override { cudaSupport = true; });
   };
 
   # Moonlight for a device that streams a game from a host (docs/streaming-per-game.md §4).
