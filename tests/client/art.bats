@@ -76,6 +76,9 @@ client_art() {
 }
 
 warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
+# One field of the run's tally, which is its last line: progress and a dry
+# run's summary go to stderr ahead of it.
+tally() { jq -r ".$1" <<<"$(tail -n1 <<<"$output")"; }
 
 @test "a warm run fills the service with a picture the grid can download" {
   add_game n64 usa.some_game.z64 "rom" "Some Game"
@@ -195,8 +198,65 @@ warm() { run "$GOTG_BIN" admin art warm --rate 0 "$@"; }
   warm --retry-misses --dry-run
   [[ "$output" == *"would warm 1 of 2"* ]]
   warm --retry-misses
-  [ "$(jq -r '.known' <<<"$output")" = "1" ]
+  [ "$(jq -r '.known' <<<"$output")" = "2" ]
+  [ "$(jq -r '.retrying' <<<"$output")" = "1" ]
   [ "$(jq -r '.misses' <<<"$output")" = "1" ]
+}
+
+@test "a miss older than --retry-misses-after is asked again, a fresh one is not" {
+  restart_sgdb --no-match
+  add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
+  add_game n64 usa.other_obscure_game.z64 "rom" "Other Obscure Game"
+  warm
+  [ "$(tally misses)" = "2" ]
+
+  # Written during an outage weeks ago: exactly the miss that may be wrong.
+  touch -d '40 days ago' "$TEST_TMP/service-art/n64/usa.obscure_game.miss"
+  warm --dry-run
+  [ "$(tally retrying)" = "1" ]
+  warm --retry-misses-after 60 --dry-run
+  [ "$(tally retrying)" = "0" ]
+  warm --retry-misses-after 0 --dry-run
+  [ "$(tally backlog)" = "0" ]
+
+  warm
+  [ "$(tally misses)" = "1" ]
+  # Asked again and still nothing: the miss is fresh now, so the next run leaves it.
+  warm --dry-run
+  [ "$(tally backlog)" = "0" ]
+}
+
+@test "untried games go before old misses, and the oldest miss first" {
+  restart_sgdb --no-match
+  add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
+  add_game n64 usa.other_obscure_game.z64 "rom" "Other Obscure Game"
+  warm
+  touch -d '90 days ago' "$TEST_TMP/service-art/n64/usa.other_obscure_game.miss"
+  touch -d '40 days ago' "$TEST_TMP/service-art/n64/usa.obscure_game.miss"
+  add_game n64 usa.brand_new_game.z64 "rom" "Brand New Game"
+  warm --limit 2 --verbose
+  [ "$(tally backlog)" = "3" ]
+  [[ "$output" == *"1/2 n64/usa.brand_new_game"* ]]
+  [[ "$output" == *"2/2 n64/usa.other_obscure_game"* ]]
+}
+
+@test "the tally says how much is left, not just this run's share" {
+  add_game n64 usa.game_one.z64 "rom" "Game One"
+  add_game n64 usa.game_two.z64 "rom" "Game Two"
+  add_game n64 usa.game_three.z64 "rom" "Game Three"
+  warm --limit 1
+  [ "$(tally backlog)" = "3" ]
+  [ "$(tally known)" = "0" ]
+  warm --limit 1
+  [ "$(tally backlog)" = "2" ]
+  [ "$(tally known)" = "1" ]
+}
+
+@test "a compilation SteamGridDB does not know is found under its first game" {
+  restart_sgdb --no-match
+  add_game n64 eur.2in1_pony_stable_3d_fruit_farm_3d.z64 "rom" "2in1 - Pony Stable 3D + Fruit Farm 3D"
+  warm
+  [ "$(tally art)" = "1" ]
 }
 
 @test "--catalog-service reads the catalog from there, not from --service" {

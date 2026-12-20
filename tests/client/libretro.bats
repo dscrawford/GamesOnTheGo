@@ -104,6 +104,28 @@ picked() { jq -r '.libretro.matched' <<<"$output"; }
   [[ "$(picked)" == "Mario _ Luigi - Test Case (USA)" ]]
 }
 
+@test "a Japanese title whose subtitle drifted finds the one game it can mean" {
+  run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "Ganbare Goemon - Neo Momoyama Bakufu Dance" \
+    --id "jpn.ganbare_goemon_neo_momoyama_bakufu_dance" --platform n64 --libretro-url "$LR_URL"
+  [ "$status" -eq 0 ]
+  [[ "$(picked)" == "Ganbare Goemon - Neo Momoyama Bakufu no Odori (Japan)" ]]
+}
+
+@test "a title without its subtitle that names two games picks neither" {
+  run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "Boku wa Koukuu Kanseikan - Airport Hero Haneda" \
+    --id "jpn.boku_wa_koukuu_kanseikan_airport_hero_haneda" --platform n64 --libretro-url "$LR_URL"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.libretro.skipped' <<<"$output")" = "no match" ]
+}
+
+@test "a subtitled title is never given the box of the game without one" {
+  # "F-Zero X - Expansion Kit" is not "F-Zero X".
+  run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "F-Zero X - Expansion Kit" \
+    --id "jpn.f_zero_x_expansion_kit" --platform n64 --libretro-url "$LR_URL"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.libretro.skipped' <<<"$output")" = "no match" ]
+}
+
 @test "a game the system does not list is reported, not invented" {
   run python3 "$ART" --grid-dir "$GRID" --appid 1 --name "Some Game Nobody Has" \
     --id "usa.some_game_nobody_has" --platform n64 --libretro-url "$LR_URL"

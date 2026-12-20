@@ -10,6 +10,7 @@ gap.
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 from harness import send, serve
@@ -82,9 +83,19 @@ def test_the_index_is_everything_known(cache):
     assert index["misses"] == ["switch/usa.some_game"]
 
 
+def test_the_index_dates_each_miss(cache):
+    # A warmer re-asks old misses; one written during an upstream outage
+    # would otherwise blank a tile for good.
+    path = cache.put_miss("3ds", "jpn.some_game")
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+    assert cache.index()["missed_at"] == {"3ds/jpn.some_game": 1_700_000_000}
+    cache.put_miss("3ds", "jpn.some_game")
+    assert cache.index()["missed_at"]["3ds/jpn.some_game"] > 1_700_000_000
+
+
 def test_an_empty_cache_is_an_empty_index(cache):
     # The volume exists before the first warm has ever run.
-    assert cache.index() == {"version": 1, "art": {}, "misses": []}
+    assert cache.index() == {"version": 1, "art": {}, "misses": [], "missed_at": {}}
 
 
 def test_forgetting_drops_both_halves(cache):

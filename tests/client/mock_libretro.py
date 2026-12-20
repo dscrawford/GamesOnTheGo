@@ -56,6 +56,12 @@ NAMES = [
     "Mario _ Luigi - Test Case (USA)",
     "F-Zero X (USA)",
     "F-Zero X (Europe)",
+    # A compilation's first game, and Japanese titles whose subtitles the
+    # catalog romanized differently: one game, then one name shared by two.
+    "Pony Stable 3D (Europe)",
+    "Ganbare Goemon - Neo Momoyama Bakufu no Odori (Japan)",
+    "Boku wa Koukuu Kanseikan - Airport Hero Narita (Japan)",
+    "Boku wa Koukuu Kanseikan - Airport Hero Shinchitose (Japan)",
 ]
 
 # Kept by git as symlinks; the server follows them, raw does not.

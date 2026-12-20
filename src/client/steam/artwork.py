@@ -334,6 +334,7 @@ class LibretroSource:
         name: str,
         game_id: str | None,
         cache_dir: Path | None,
+        aliases: list[str] | None = None,
     ):
         self.base_url = base_url
         self.playlists_file = playlists_file
@@ -341,6 +342,7 @@ class LibretroSource:
         self.name = name
         self.game_id = game_id
         self.cache_dir = cache_dir
+        self.aliases = aliases or []
         self._note: dict = {}
         self._images: dict[str, bytes] | None = None
 
@@ -359,7 +361,7 @@ class LibretroSource:
             return self._images
 
         self._images, self._note = libretro.artwork(
-            self.base_url, playlists, self.platform, self.name, self.game_id, self.cache_dir
+            self.base_url, playlists, self.platform, self.name, self.game_id, self.cache_dir, self.aliases
         )
         return self._images
 
