@@ -1,4 +1,4 @@
-# PlayStation 2. danstick's ps2 layout walks the buttons; the sticks pass through.
+# PlayStation 2. danstick's ps2 layout walks the buttons, both sticks and L3/R3.
 
 label: PlayStation 2
 
@@ -26,3 +26,13 @@ controls:
   rightshoulder: R1
   lefttrigger: L2
   righttrigger: R2
+  leftstick_up: Left stick up
+  leftstick_down: Left stick down
+  leftstick_left: Left stick left
+  leftstick_right: Left stick right
+  rightstick_up: Right stick up
+  rightstick_down: Right stick down
+  rightstick_left: Right stick left
+  rightstick_right: Right stick right
+  leftstick: L3 (left stick press)
+  rightstick: R3 (right stick press)
