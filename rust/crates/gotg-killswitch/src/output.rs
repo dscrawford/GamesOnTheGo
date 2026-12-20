@@ -61,9 +61,19 @@ pub type Size = (u32, u32);
 pub fn painted(active: Option<&str>, lit: &[(String, Size)], x_screen: Size) -> Size {
     active
         .and_then(|name| lit.iter().find(|(connector, _)| connector == name))
-        .map(|&(_, size)| size)
+        .map(|(connector, size)| upright(connector, *size))
         .filter(|&(w, h)| w > 0 && h > 0)
         .unwrap_or(x_screen)
+}
+
+/// A built-in panel mounted on its side -- a Deck's eDP is 800x1280 in KMS --
+/// is one gamescope turns to landscape before it paints; sized to the mode,
+/// the overlay was 800 wide and its card sat left of the middle.
+fn upright(connector: &str, (w, h): Size) -> Size {
+    let built_in = ["eDP-", "LVDS-", "DSI-"]
+        .iter()
+        .any(|kind| connector.starts_with(kind));
+    if built_in && h > w { (h, w) } else { (w, h) }
 }
 
 /// A connector's name as KMS and gamescope both spell it: libdrm's type
@@ -201,7 +211,25 @@ mod tests {
     fn with_both_screens_lit_the_one_gamescope_names_is_where_it_goes() {
         let both = lit(&[("eDP-1", DECK), ("DP-3", TV)]);
         assert_eq!(painted(Some("DP-3"), &both, STEAMS_SCREEN), TV);
-        assert_eq!(painted(Some("eDP-1"), &both, STEAMS_SCREEN), DECK);
+        assert_eq!(painted(Some("eDP-1"), &both, STEAMS_SCREEN), (1280, 800));
+    }
+
+    #[test]
+    fn a_decks_portrait_panel_paints_landscape() {
+        // What the Deck logged: "paints at 800x1280 (drives eDP-1, Steam's X screen 1280x800)".
+        assert_eq!(
+            painted(Some("eDP-1"), &lit(&[("eDP-1", DECK)]), (1280, 800)),
+            (1280, 800)
+        );
+    }
+
+    #[test]
+    fn a_portrait_external_monitor_stays_as_it_is() {
+        let tall = (1080, 1920);
+        assert_eq!(
+            painted(Some("DP-1"), &lit(&[("DP-1", tall)]), STEAMS_SCREEN),
+            tall
+        );
     }
 
     #[test]
