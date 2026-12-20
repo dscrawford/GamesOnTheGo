@@ -50,10 +50,16 @@ stream_browser_auto() {
 # `gotg update` moves the bridge's root with the backend's, and brings a list
 # it picked itself up to date: a host set up before it existed gains the tailnet.
 stream_bridge_update_root() {
-  local library="$1" local_file was now
+  local library="$1"
   [[ -L "$(stream_bridge_root)" ]] || return 0
   "$(nix_bin)" build "$library#gotg-stream-bridge" -o "$(stream_bridge_root)" --max-jobs 2 --cores 4 >&2 || return 1
   log "gotg-stream-bridge: up to date (the running bridge picks it up at the next login)"
+  stream_bridge_readdress
+}
+
+# After the bridge's root moved: a list it picked itself brought up to date.
+stream_bridge_readdress() {
+  local local_file was now
   local_file="$(stream_local_file)"
   was="$(jq -r '.browser_addresses // empty' "$local_file")"
   case "$(jq -r '.browser_auto // empty' "$local_file")" in

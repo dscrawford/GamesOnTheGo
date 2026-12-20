@@ -26,7 +26,6 @@ setup() {
   lock_gotg_at "aaaaaaaa"
   # What the shim answers; a test exports its own before asking.
   export LIBRARY_LATEST="aaaaaaaa" EVAL_GAMES_JSON='{}'
-  export EVAL_APPS_JSON='{"gotg":"/nix/store/app-gotg","ui":"/nix/store/ui-gotg-ui"}'
   updates_nix
 }
 
@@ -61,7 +60,9 @@ updates_nix() {
   mkdir -p "$TEST_TMP/bin"
   cat >"$GOTG_NIX" <<'SHIM'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$NIX_LOG"
+# One line a call: the evaluation's expression spans many.
+all="$*"
+printf '%s\n' "${all//$'\n'/ }" >>"$NIX_LOG"
 [[ -z "${NIX_OFFLINE:-}" ]] || exit 1
 if [[ "$1" == run ]]; then echo "ran: $*"; exit 0; fi
 if [[ -n "${FAIL_MATCH:-}" && "$*" =~ $FAIL_MATCH ]]; then echo "error: refused by the test" >&2; exit 1; fi
@@ -74,31 +75,40 @@ case "$1 $2" in
     fi
     exit 0 ;;
   "eval --json")
-    if [[ "$*" == *drvPath* && -n "${EVAL_ROOTS_JSON:-}" ]]; then printf '%s\n' "$EVAL_ROOTS_JSON"; exit 0; fi
-    for arg in "$@"; do
-      case "$arg" in
-        *"#legacyPackages."*) printf '%s\n' "$EVAL_GAMES_JSON"; exit 0 ;;
-        *"#packages."*) printf '%s\n' "$EVAL_APPS_JSON"; exit 0 ;;
-      esac
-    done
-    exit 1 ;;
+    printf '%s\n' "$GOTG_EVAL_ROOTS" >>"$NIX_LOG.args"
+    games="${EVAL_ROOTS_JSON:-}"
+    if [[ -z "$games" ]]; then
+      jq -e . >/dev/null 2>&1 <<<"$EVAL_GAMES_JSON" || { printf '%s\n' "$EVAL_GAMES_JSON"; exit 0; }
+      games="$(jq -c 'map_values(if . == null then {gone: true} else {out: ., drv: (. + ".drv")} end)' <<<"$EVAL_GAMES_JSON")"
+    fi
+    jq -nc --argjson args "$GOTG_EVAL_ROOTS" --argjson games "$games" --arg store "$TEST_TMP/store" \
+      --argjson apps "${EVAL_APPS_JSON:-null}" --arg catalog "${LIBRARY_CATALOG:-}" '
+      def pkg: if . == "catalog" then (if $catalog == "" then {error: true} else {out: $catalog, drv: ($catalog + ".drv")} end)
+               elif . == "gotg" and $apps.gotg then {out: $apps.gotg, drv: ($apps.gotg + ".drv")}
+               elif . == "gotg-ui" and $apps.ui then {out: $apps.ui, drv: ($apps.ui + ".drv")}
+               else {out: ($store + "/" + . + "-out"), drv: ($store + "/" + . + "-out.drv")} end;
+      {packages: ($args.packages | map({key: ., value: pkg}) | from_entries), games: $games}'
+    exit 0 ;;
 esac
 if [[ "$1" == build && "$*" == *"#catalog"* ]]; then
   [[ -n "${LIBRARY_CATALOG:-}" ]] || exit 1
   prev=""; for arg in "$@"; do [[ "$prev" == "-o" ]] && { rm -f "$arg"; ln -sfn "$LIBRARY_CATALOG" "$arg"; exit 0; }; prev="$arg"; done
   exit 1
 fi
-if [[ "$1" == build && "$*" == *"--print-out-paths"* ]]; then
-  for arg in "$@"; do case "$arg" in *"#"*) echo "$TEST_TMP/store/${arg#*#}-out" ;; esac; done
-  exit 0
-fi
 if [[ "$1" == build && "$*" == *"^out"* ]]; then
   for arg in "$@"; do
     [[ "$arg" == *"^out" ]] || continue
     name="${arg%.drv^out}"
     [[ -n "${BUILD_FAIL:-}" && "$name" =~ $BUILD_FAIL ]] && { echo "error: build of $arg failed" >&2; continue; }
-    mkdir -p "$name/bin"
+    [[ -e "$name" ]] || mkdir -p "$name/bin"
+    [[ "$*" != *--print-out-paths* ]] || printf '%s\n' "$name"
+    link=""; prev=""; for a in "$@"; do [[ "$prev" == "-o" ]] && link="$a"; prev="$a"; done
+    [[ -z "$link" ]] || { rm -rf "$link"; ln -sfn "$name" "$link"; }
   done
+  exit 0
+fi
+if [[ "$1" == build && "$*" == *"--print-out-paths"* ]]; then
+  for arg in "$@"; do case "$arg" in *"#"*) echo "$TEST_TMP/store/${arg#*#}-out" ;; esac; done
   exit 0
 fi
 if [[ "$1" == build && "$*" == *"--no-link"* ]]; then exit 0; fi
@@ -433,7 +443,19 @@ roots_want() {
   done
   export EVAL_ROOTS_JSON="$json"
 }
-game_builds() { grep -c -- '\^out' "$NIX_LOG" || true; }
+# Builds that asked for a game: the client's and the picker's ride in the same one.
+game_builds() { grep -- '\^out' "$NIX_LOG" | sed -E 's#[^ ]*-out\.drv\^out##g' | grep -c '\^out' || true; }
+evals() { grep -c '^eval ' "$NIX_LOG" || true; }
+
+# The client, the picker and the catalog already what the library builds.
+tools_current() {
+  mkdir -p "$TEST_TMP/store/gotg-out/bin" "$TEST_TMP/store/gotg-ui-out/bin"
+  ln -sfn "$TEST_TMP/store/gotg-out" "$(APP_ROOT)"
+  ln -sfn "$TEST_TMP/store/gotg-ui-out" "$(UI_ROOT)"
+  cp "$GOTG_CACHE_FILE" "$TEST_TMP/catalog.json"
+  export LIBRARY_CATALOG="$TEST_TMP/catalog.json"
+  ln -sfn "$LIBRARY_CATALOG" "$GOTG_CACHE_FILE"
+}
 
 @test "an update where nothing moved builds no game, and says how many were already current" {
   prep_self_update
@@ -444,7 +466,7 @@ game_builds() { grep -c -- '\^out' "$NIX_LOG" || true; }
   [ "$status" -eq 0 ]
   [ "$(game_builds)" = 0 ]
   ! grep -q '#n64\.' "$NIX_LOG"
-  [ "$(grep -c 'drv = found.drvPath' "$NIX_LOG")" = 1 ]
+  [ "$(evals)" = 1 ]
   [[ "$stderr" == *"2 game(s) already up to date"* ]]
   # Stamped current, so a launch does not rebuild them either.
   [ "$(cat "$(GAMES)/n64.usa.zelda.by")" = "$(cat "$(GAMES)/n64.usa.mario.by")" ]
@@ -459,11 +481,13 @@ game_builds() { grep -c -- '\^out' "$NIX_LOG" || true; }
   roots_want n64.usa.zelda zelda-2 n64.usa.mario mario n64.usa.kirby kirby-2
   gotg update
   [ "$status" -eq 0 ]
-  [ "$(grep -c 'drv = found.drvPath' "$NIX_LOG")" = 1 ]
-  [ "$(game_builds)" = 1 ]
+  [ "$(evals)" = 1 ]
+  [ "$(grep -c -- '\^out' "$NIX_LOG")" = 1 ]
   local line
   line="$(grep -- '\^out' "$NIX_LOG")"
-  [[ "$line" == *"--keep-going"* ]]
+  [[ "$line" == *"--keep-going"* && "$line" == *"--print-out-paths"* ]]
+  # The client and the picker in the same build as the games.
+  [[ "$line" == *"/gotg-out.drv^out"* && "$line" == *"/gotg-ui-out.drv^out"* ]]
   [[ "$line" == *"zelda-2.drv^out"* && "$line" == *"kirby-2.drv^out"* && "$line" != *"/mario.drv"* ]]
   [ "$(readlink -f "$(GAMES)/n64.usa.zelda")" = "$TEST_TMP/store/zelda-2" ]
   [ "$(readlink -f "$(GAMES)/n64.usa.kirby")" = "$TEST_TMP/store/kirby-2" ]
@@ -495,7 +519,132 @@ game_builds() { grep -c -- '\^out' "$NIX_LOG" || true; }
   grep -- '\^out' "$NIX_LOG" | grep -q -- '--max-jobs 3'
 }
 
-@test "a game the evaluation says is gone moves the catalog once, and is then said to be gone" {
+# The owner's desktop: 15 nix calls and 35 s for an update that changed
+# nothing. Now one move of the pin and one evaluation; a build only for what moved.
+@test "an update where nothing moved is one flake update and one evaluation, and nothing else" {
+  prep_self_update
+  tools_current
+  root_for n64.usa.zelda zelda
+  root_for n64.usa.mario mario
+  roots_want n64.usa.zelda zelda n64.usa.mario mario
+  : >"$NIX_LOG"
+  gotg update
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$NIX_LOG")" = 2 ]
+  grep -q "^flake update gotg catalog --flake $GOTG_LIBRARY\$" "$NIX_LOG"
+  grep -q '^eval --json --impure --expr' "$NIX_LOG"
+}
+
+@test "update self where nothing moved is the same two calls" {
+  prep_self_update
+  tools_current
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda
+  : >"$NIX_LOG"
+  gotg update self
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$NIX_LOG")" = 2 ]
+  grep -q "^flake update gotg catalog --flake $GOTG_LIBRARY\$" "$NIX_LOG"
+  [ "$(evals)" = 1 ]
+  [ "$(tail -n1 <<<"$output")" = "$(printf 'picker\t%s' "$TEST_TMP/store/gotg-ui-out")" ]
+}
+
+@test "the one evaluation asks for every root: the client, the picker, the catalog, the stream roots here, each game" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  root_for n64.usa.zelda.rando rando
+  mkdir -p "$TEST_TMP/moonlight"
+  ln -sfn "$TEST_TMP/moonlight" "$GOTG_STATE_DIR/stream-client"
+  roots_want n64.usa.zelda zelda n64.usa.zelda.rando rando
+  gotg update
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$NIX_LOG.args")" = 1 ]
+  [ "$(jq -c .packages "$NIX_LOG.args")" = '["gotg","gotg-ui","catalog","stream-client"]' ]
+  [ "$(jq -c '.games | sort' "$NIX_LOG.args")" = '["n64.usa.zelda","n64.usa.zelda.rando"]' ]
+  [[ "$(jq -r .ref "$NIX_LOG.args")" == "path:$GOTG_LIBRARY" ]]
+  # Moonlight moved with the others, in the same build.
+  grep -- '\^out' "$NIX_LOG" | grep -q '/stream-client-out.drv^out'
+  [ "$(readlink -f "$GOTG_STATE_DIR/stream-client")" = "$TEST_TMP/store/stream-client-out" ]
+}
+
+# Every game's wrapper closed over the client: a GOTG commit rebuilt all 25.
+# A game's root is now its gotgRoot (lib/library.nix), the same across such a
+# commit, so only the client and the picker move.
+@test "after a gotg-only commit the client and the picker are built and placed, and no game" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  root_for n64.usa.mario mario
+  roots_want n64.usa.zelda zelda n64.usa.mario mario
+  gotg update
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- '\^out' "$NIX_LOG")" = 1 ]
+  [ "$(game_builds)" = 0 ]
+  [ "$(readlink -f "$(APP_ROOT)")" = "$TEST_TMP/store/gotg-out" ]
+  [ "$(readlink -f "$(UI_ROOT)")" = "$TEST_TMP/store/gotg-ui-out" ]
+  [ "$(readlink -f "$(GAMES)/n64.usa.zelda")" = "$TEST_TMP/store/zelda" ]
+  [[ "$stderr" == *"2 game(s) already up to date"* ]]
+}
+
+@test "an update leaves the check's answer behind it: current, for the lock it moved to, with no second evaluation" {
+  prep_self_update
+  tools_current
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda
+  gotg update
+  [ "$status" -eq 0 ]
+  : >"$NIX_LOG"
+  gotg update --check
+  [ "$status" -eq 0 ]
+  [ ! -s "$NIX_LOG" ]
+  [ "$(jq -r .pending <<<"$output")" = false ]
+  [ "$(jq -r .gotg.latest <<<"$output")" = ffffffff ]
+  [ "$(jq -r .gotg.available <<<"$output")" = false ]
+  [ "$(jq -r '.games | length' <<<"$output")" = 0 ]
+  [ "$(jq -r '.want["n64.usa.zelda"]' "$(cache_file)")" = "$TEST_TMP/store/zelda" ]
+}
+
+@test "a check is one evaluation for the games and both roots" {
+  root_for n64.usa.zelda zelda
+  wants "$(jq -nc --arg z "$(real_root zelda)" '{"n64.usa.zelda": $z}')"
+  gotg update --check
+  [ "$status" -eq 0 ]
+  [ "$(evals)" = 1 ]
+  [ "$(jq -c .packages "$NIX_LOG.args")" = '["gotg","gotg-ui"]' ]
+}
+
+@test "an evaluation that fails whole builds each root alone, and the update still finishes" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  export FAIL_MATCH='^eval'
+  gotg update
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"did not evaluate as a whole"* ]]
+  grep -qF "build $GOTG_LIBRARY#gotg --no-link --print-out-paths" "$NIX_LOG"
+  grep -qF "build $GOTG_LIBRARY#n64.usa.zelda -o $(GAMES)/n64.usa.zelda" "$NIX_LOG"
+  [ "$(readlink -f "$(APP_ROOT)")" = "$TEST_TMP/store/gotg-out" ]
+}
+
+# Play roots what update expects -- the game's gotgRoot -- or the picker would
+# badge every game just played as out of date. And the game is launched by
+# the client that resolved it, not whatever the app root holds.
+@test "play roots the game's gotgRoot from one evaluation, and hands the game its own client" {
+  roots_want n64.usa.zelda zelda-root
+  mkdir -p "$TEST_TMP/store/zelda-root/bin"
+  printf '#!%s\necho "client: $GOTG_BIN"\n' "$SHIM_BASH" >"$TEST_TMP/store/zelda-root/bin/gotg-n64-usa-zelda"
+  chmod +x "$TEST_TMP/store/zelda-root/bin/gotg-n64-usa-zelda"
+  run env -u GOTG_BIN -u GOTG_SELF "$GOTG_BIN" play usa.zelda
+  [ "$status" -eq 0 ]
+  [ "$(evals)" = 1 ]
+  grep -qF "build $TEST_TMP/store/zelda-root.drv^out -o $(GAMES)/n64.usa.zelda" "$NIX_LOG"
+  [ "$(readlink -f "$(GAMES)/n64.usa.zelda")" = "$TEST_TMP/store/zelda-root" ]
+  [[ "$output" == *"client: "*"/bin/gotg"* ]]
+  # The dev shell's client wins over the one that ran play.
+  : >"$NIX_LOG"
+  run env GOTG_BIN=/checkout/gotg "$GOTG_BIN" play usa.zelda
+  [[ "$output" == *"client: /checkout/gotg"* ]]
+}
+
+@test "a game the evaluation says is gone is said to be gone; the catalog moved with the pin, once" {
   prep_self_update
   root_for n64.usa.zelda zelda
   root_for n64.usa.zelda.rando rando
@@ -503,10 +652,21 @@ game_builds() { grep -c -- '\^out' "$NIX_LOG" || true; }
   : >"$NIX_LOG"
   gotg update
   [ "$status" -eq 0 ]
-  [ "$(grep -c '^flake update catalog --flake' "$NIX_LOG")" = 1 ]
-  [ "$(grep -c 'drv = found.drvPath' "$NIX_LOG")" = 2 ]
+  [ "$(grep -c '^flake update' "$NIX_LOG")" = 1 ]
+  [ "$(evals)" = 1 ]
   [[ "$stderr" == *"n64.usa.zelda.rando is no longer in the library"* ]]
   [ -e "$(GAMES)/n64.usa.zelda.rando" ]
+}
+
+@test "updating one game the evaluation says is gone moves the catalog once, and asks again" {
+  root_for n64.usa.zelda zelda
+  root_for n64.usa.zelda.rando rando
+  roots_want n64.usa.zelda zelda n64.usa.zelda.rando gone
+  gotg update n64/usa.zelda
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^flake update catalog --flake' "$NIX_LOG")" = 1 ]
+  [ "$(evals)" = 2 ]
+  [[ "$stderr" == *"n64.usa.zelda.rando is no longer in the library"* ]]
 }
 
 @test "a root the evaluation could not answer for is built alone, the old way" {
@@ -518,7 +678,7 @@ game_builds() { grep -c -- '\^out' "$NIX_LOG" || true; }
   [ "$status" -eq 0 ]
   grep -qF "build $GOTG_LIBRARY#n64.usa.zelda -o $(GAMES)/n64.usa.zelda" "$NIX_LOG"
   ! grep -qF "#n64.usa.mario" "$NIX_LOG"
-  [ "$(game_builds)" = 0 ]
+  ! grep -- '\^out' "$NIX_LOG" | grep -q mario
 }
 
 # --- one game brought up to date -------------------------------------------------
@@ -564,7 +724,7 @@ assert_untouched() {
   gotg update self
   [ "$status" -eq 0 ]
   grep -q "^flake update gotg catalog --flake $GOTG_LIBRARY\$" "$NIX_LOG"
-  grep -q "^build $GOTG_LIBRARY#gotg $GOTG_LIBRARY#gotg-ui --no-link" "$NIX_LOG"
+  grep -q "^build --keep-going --no-link --print-out-paths .*/gotg-out.drv^out .*/gotg-ui-out.drv^out" "$NIX_LOG"
   grep -q "^build $TEST_TMP/store/gotg-out -o $(APP_ROOT)\$" "$NIX_LOG"
   grep -q "^build $TEST_TMP/store/gotg-ui-out -o $(UI_ROOT)\$" "$NIX_LOG"
   [ "$(jq -r .nodes.gotg.locked.rev "$GOTG_LIBRARY/flake.lock")" = ffffffff ]
@@ -598,8 +758,7 @@ assert_untouched() {
 
 @test "update self that fails at any step leaves the lock and both roots as they were" {
   local p
-  for p in '^flake update' 'gotg-ui --no-link$' '#gotg --no-link --print-out-paths$' \
-    '#gotg-ui --no-link --print-out-paths$' "^build $TEST_TMP/store/gotg-out -o" "^build $TEST_TMP/store/gotg-ui-out -o"; do
+  for p in '^flake update' '\^out' "^build $TEST_TMP/store/gotg-out -o" "^build $TEST_TMP/store/gotg-ui-out -o"; do
     prep_self_update
     export FAIL_MATCH="$p"
     gotg update self
@@ -644,8 +803,9 @@ assert_untouched() {
   gotg update
   [ "$status" -eq 0 ]
   ! grep -q '^flake update' "$NIX_LOG"
-  grep -qF "build $GOTG_LIBRARY#gotg -o $(APP_ROOT)" "$NIX_LOG"
-  grep -qF "build $GOTG_LIBRARY#gotg-ui -o $(UI_ROOT)" "$NIX_LOG"
+  [ "$(evals)" = 1 ]
+  grep -qF "build $TEST_TMP/store/gotg-out -o $(APP_ROOT)" "$NIX_LOG"
+  grep -qF "build $TEST_TMP/store/gotg-ui-out -o $(UI_ROOT)" "$NIX_LOG"
 }
 
 @test "update with an argument it does not know says its usage" {
