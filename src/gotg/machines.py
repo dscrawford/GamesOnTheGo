@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ._db import connect
+from .tokens import is_stream_session
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 REV_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -185,7 +186,8 @@ class MachineStore:
                 "SELECT * FROM machines WHERE owner IN (?, ?) ORDER BY owner = ?, name",
                 (owner, SHARED_OWNER, SHARED_OWNER),
             ).fetchall()
-        return [_record(r) for r in rows]
+        # Sessions reported before the route stopped recording them.
+        return [_record(r) for r in rows if not is_stream_session(r["name"])]
 
     def all(self) -> list[dict]:
         """Every machine, for /admin."""

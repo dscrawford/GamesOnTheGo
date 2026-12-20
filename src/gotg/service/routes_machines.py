@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 
 from ..machines import NAME_RE, SHARED_OWNER, parse_outcome, parse_report
+from ..tokens import is_stream_session
 
 WIRE_VERSION = 1
 
@@ -76,6 +77,11 @@ class MachineRoutes:
             self._problem(400, str(error))
             return
         name = report.pop("name") if cluster else principal
+        if is_stream_session(name):
+            # A stream's token lives for one session: recorded, it was a "machine"
+            # `gotg update` offered to update long after it was gone.
+            self._json(200, {**report, "name": name, "owner": owner, "wanted": False, "outcome": None})
+            return
         self._json(200, self.machines.report(owner, name, report, managed=cluster))
 
     def _machines_outcome(self, owner: str, principal: str, body: bytes | None) -> None:
