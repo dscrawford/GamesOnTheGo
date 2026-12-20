@@ -409,10 +409,8 @@ stream_external_display() {
   return 1
 }
 
-# Moonlight's gamepad flags. Every pad it sees becomes a player on the host, so
-# a Deck in hand (no television) sends one player whatever SDL lists: a
-# danstick clone and Steam's wrapper of it were players 2 and 3 in GTA VI.
-# GOTG_STREAM_PADS=one|many says otherwise. Face buttons as labelled, always.
+# Every pad Moonlight sees is a host player: a Deck in hand sends one (a clone
+# and Steam's wrapper of it were players 2 and 3 in GTA VI). GOTG_STREAM_PADS=one|many.
 stream_moonlight_pad_flags() {
   local pads="${GOTG_STREAM_PADS:-}"
   if [[ -z "$pads" ]]; then
@@ -426,10 +424,8 @@ stream_moonlight_pad_flags() {
   printf '%s\n' --no-swap-gamepad-buttons
 }
 
-# Whether to hide the wired 360's ids from Moonlight: what danstick's clones
-# wear. Under Steam Input (it says so in the environment) a real 360 pad
-# reaches Moonlight as Steam's virtual pad anyway; with a danstick running, a
-# 360 pad is likely its clone. Moonlight keeps Steam's own list beside this.
+# Whether to hide the wired 360's ids, which danstick's clones wear: under Steam
+# Input a real 360 pad arrives as Steam's virtual pad anyway.
 stream_hide_clones() {
   [[ -n "${SteamVirtualGamepadInfo:-}${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ]] ||
     [[ -S "${XDG_RUNTIME_DIR:-/tmp}/danstick/danstick.sock" ]]

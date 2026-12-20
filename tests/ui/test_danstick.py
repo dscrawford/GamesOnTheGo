@@ -341,11 +341,7 @@ def test_the_watch_asks_on_an_interval_not_every_frame():
     assert not watch.due(109.0)
 
 
-# --- letting go before a stream ---------------------------------------------
-#
-# A picker's clones are pads to Moonlight, and Steam Input wraps each one
-# again: one Deck reached the host as three players (the GTA VI stream of
-# 2026-12-19). So a stream starts with this picker's daemon gone.
+# --- letting go before a stream: a clone is a player to Moonlight -----------
 
 _SERVE = r"""
 import json, os, signal, socket, sys
