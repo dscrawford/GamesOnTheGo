@@ -5,6 +5,7 @@
 
 STREAM_PRESETS=(low balanced sharp auto)
 # The host keeps the game this long while Moonlight reconnects (the service caps it at 30).
+# shellcheck disable=SC2034 # read by stream_play_moonlight, in stream-client.sh
 STREAM_RECONNECT_HOLD="${GOTG_STREAM_RECONNECT_HOLD:-30}"
 
 stream_settings_file() { printf '%s/client-settings.json' "$(stream_conf_dir)"; }
