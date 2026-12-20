@@ -103,9 +103,10 @@ stream_live_put() {
 }
 
 # stream.json: what is in effect, the presets' modes here, and the size the host started at.
-# <host> <kind> <native> <preset> <WxH> <fps> <bitrate> <launched WxH> <reconnecting 0|1>
+# <host> <kind> <native> <preset> <WxH> <fps> <bitrate> <launched WxH> <reconnecting 0|1> ["<fps> <kbps>" picked]
 stream_live_state() {
-  local dir presets="{}" p
+  local dir presets="{}" p pick_fps pick_bitrate
+  read -r pick_fps pick_bitrate <<<"${10:-0 0}"
   dir="$(stream_live_dir)"
   mkdir -p "$dir"
   chmod 700 "$dir"
@@ -116,18 +117,20 @@ stream_live_state() {
   stream_live_put "$dir/stream.json" "$(jq -nc --argjson pid "$$" --arg host "$1" --arg kind "$2" --arg native "$3" \
     --arg preset "$4" --arg res "$5" --argjson fps "$6" --argjson bitrate "${7:-0}" --arg launched "$8" \
     --argjson reconnecting "${9:-0}" --argjson presets "$presets" \
+    --argjson pick_fps "${pick_fps:-0}" --argjson pick_bitrate "${pick_bitrate:-0}" \
     '{pid: $pid, host: $host, display: $kind, native: $native, preset: $preset, resolution: $res, fps: $fps,
-      bitrate: $bitrate, launched: $launched, reconnecting: ($reconnecting == 1), presets: $presets}')"
+      bitrate: $bitrate, launched: $launched, reconnecting: ($reconnecting == 1), presets: $presets,
+      pick_fps: $pick_fps, pick_bitrate: $pick_bitrate}')"
 }
 
-# The overlay's apply.json, taken: "preset fps bitrate" once, then it is gone.
+# The overlay's apply.json, taken: "preset fps bitrate save" once, then it is gone.
 stream_live_take_apply() {
   local file said
   file="$(stream_live_dir)/apply.json"
   [[ -f "$file" ]] || return 1
-  said="$(jq -r '"\(.preset) \(.fps // 0) \(.bitrate // 0)"' "$file" 2>/dev/null)" || said=""
+  said="$(jq -r '"\(.preset) \(.fps // 0) \(.bitrate // 0) \(.save != false)"' "$file" 2>/dev/null)" || said=""
   rm -f "$file"
-  [[ "$said" =~ ^([a-z]+)\ ([0-9]{1,3})\ ([0-9]{1,6})$ ]] && stream_valid_preset "${BASH_REMATCH[1]}" || return 1
+  [[ "$said" =~ ^([a-z]+)\ ([0-9]{1,3})\ ([0-9]{1,6})\ (true|false)$ ]] && stream_valid_preset "${BASH_REMATCH[1]}" || return 1
   printf '%s' "$said"
 }
 

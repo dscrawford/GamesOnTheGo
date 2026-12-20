@@ -73,7 +73,9 @@ LOG
 @test "the overlay's pick is taken once, and only when it is one" {
   mkdir -p "$(stream_live_dir)"
   echo '{"preset": "low", "fps": 30, "bitrate": 0}' >"$(stream_live_dir)/apply.json"
-  [ "$(stream_live_take_apply)" = "low 30 0" ]
+  [ "$(stream_live_take_apply)" = "low 30 0 true" ]
+  echo '{"preset": "balanced", "fps": 0, "bitrate": 0, "save": false}' >"$(stream_live_dir)/apply.json"
+  [ "$(stream_live_take_apply)" = "balanced 0 0 false" ]
   ! stream_live_take_apply
   echo '{"preset": "$(reboot)", "fps": 30}' >"$(stream_live_dir)/apply.json"
   ! stream_live_take_apply
@@ -81,12 +83,13 @@ LOG
 }
 
 @test "stream.json names each preset's mode here and the size the host started at" {
-  stream_live_state desk docked 3840x2160 balanced 1920x1080 60 20000 1920x1080 0
+  stream_live_state desk docked 3840x2160 balanced 1920x1080 60 20000 1920x1080 0 "90 0"
   local f
   f="$(stream_live_dir)/stream.json"
   [ "$(jq -r .pid "$f")" = "$$" ]
   [ "$(jq -c '[.display, .preset, .resolution, .fps, .bitrate, .launched, .reconnecting]' "$f")" = \
     '["docked","balanced","1920x1080",60,20000,"1920x1080",false]' ]
+  [ "$(jq -c '[.pick_fps, .pick_bitrate]' "$f")" = '[90,0]' ]
   [ "$(jq -c '[.presets.low, .presets.sharp]' "$f")" = \
     '[{"resolution":"1280x720","bitrate":10000},{"resolution":"2560x1440","bitrate":40000}]' ]
   [ "$(stat -c %a "$(stream_live_dir)")" = 700 ]

@@ -15,8 +15,9 @@ use crate::frame::Saying;
 use crate::hover::Target;
 use crate::leaving::Leave;
 use crate::loading::{self, Listing, SaveLine, Session};
-use crate::menu::{Action, Menu, Row, View};
+use crate::menu::{Action, Menu, Row, StreamOffer, View};
 use crate::states::{self, StateLine};
+use crate::stream::{self, Advice, Balancer, Choice, Live, Preset, Stats};
 
 /// The longest the bar says a save is loading: the wrapper pushes, restores
 /// and starts the game again, and a game slow to start is not waited on.
@@ -55,7 +56,15 @@ pub enum Step {
         save: bool,
         line: Option<StateLine>,
     },
+    /// Let go of `owner`'s pad, bring the bar up, and hand the client this
+    /// pick: it reconnects the stream at it.
+    Stream { owner: i32, choice: Choice },
 }
+
+/// The client's files are looked at this often.
+pub const STREAM_POLL_SECONDS: f64 = 1.0;
+/// The bar says the stream was stepped down, or struggles, for this long.
+pub const STREAM_SAYING_SECONDS: f64 = 5.0;
 
 /// The longest a pad is held back after a state for its owner to let go.
 pub const RELEASE_SECONDS: f64 = 2.0;
@@ -91,6 +100,17 @@ pub struct MenuDriver {
     reloading: Option<(f64, i32)>,
     /// The controls the game's controller is drawn with, for the cursor.
     targets: Vec<Target>,
+    /// The stream this machine plays, while its client runs (stream.rs).
+    stream: Option<Live>,
+    stream_stats: Option<Stats>,
+    stream_polled: Option<f64>,
+    /// The display's refresh, for the fps it can show.
+    refresh: Option<u32>,
+    balancer: Balancer,
+    /// Auto-balance's last word: a suggestion for the menu, and what the bar
+    /// says of it until when.
+    suggested: Option<Preset>,
+    stream_saying: Option<(Saying, f64)>,
 }
 
 impl MenuDriver {
@@ -103,6 +123,11 @@ impl MenuDriver {
 
     pub fn with_targets(mut self, targets: Vec<Target>) -> Self {
         self.targets = targets;
+        self
+    }
+
+    pub fn with_refresh(mut self, refresh: Option<u32>) -> Self {
+        self.refresh = refresh;
         self
     }
 
@@ -152,19 +177,68 @@ impl MenuDriver {
     }
 
     /// Whether the menu has a reason to keep the bar down.
-    pub fn wants_bar(&self) -> bool {
-        self.is_open() || self.reloading() || self.exiting()
+    pub fn wants_bar(&self, now: f64) -> bool {
+        self.is_open() || self.reloading() || self.exiting() || self.stream_saying(now).is_some()
     }
 
-    /// What the bar says in words, Exit before a load.
-    pub fn saying(&self) -> Saying {
+    /// What the bar says in words, Exit before a load, both before the stream.
+    pub fn saying(&self, now: f64) -> Saying {
         if self.exiting() {
             Saying::Saving
         } else if self.reloading() {
             Saying::Loading
         } else {
-            Saying::Nothing
+            self.stream_saying(now).unwrap_or(Saying::Nothing)
         }
+    }
+
+    fn stream_saying(&self, now: f64) -> Option<Saying> {
+        self.stream_saying
+            .filter(|&(_, until)| now < until && !self.is_open())
+            .map(|(saying, _)| saying)
+    }
+
+    /// The stream this machine plays, if any.
+    pub fn stream(&self) -> Option<&Live> {
+        self.stream.as_ref()
+    }
+
+    /// What the client's files say now (`live`, `stats`), as the loop read
+    /// them: a Stream row while there is a stream, and auto-balance's word.
+    /// An automatic step is returned for the loop to hand the client.
+    pub fn stream_seen(&mut self, live: Option<Live>, stats: Option<Stats>, now: f64) -> Option<Choice> {
+        self.stream_polled = Some(now);
+        self.stream = live;
+        self.stream_stats = stats;
+        let (Some(live), Some(stats)) = (&self.stream, &self.stream_stats) else {
+            self.suggested = None;
+            return None;
+        };
+        let advice = self.balancer.feed(live, stats, now)?;
+        match advice {
+            Advice::Suggest(preset) => {
+                self.suggested = Some(preset);
+                self.stream_saying = Some((Saying::StreamSlow(preset), now + STREAM_SAYING_SECONDS));
+                if let Some(open) = self.menu.as_mut() {
+                    open.stream_suggested(Some(preset));
+                }
+                None
+            }
+            Advice::Step(preset) => {
+                self.stream_saying = Some((Saying::StreamStepped(preset), now + STREAM_SAYING_SECONDS));
+                Some(Choice {
+                    preset,
+                    fps: live.pick_fps,
+                    bitrate: 0,
+                })
+            }
+        }
+    }
+
+    /// Whether the client's files are due a look.
+    pub fn stream_due(&self, now: f64) -> bool {
+        self.stream_polled
+            .is_none_or(|at| now - at >= STREAM_POLL_SECONDS)
     }
 
     /// Only where the game can be started again: a session, a wrapper that
@@ -199,6 +273,16 @@ impl MenuDriver {
         }
         if self.can_state(client, saves) {
             opened = opened.with_states();
+        }
+        if let Some(live) = &self.stream {
+            let mut offer = StreamOffer::new(
+                live.preset.unwrap_or(Preset::Auto),
+                stream::fps_choices(self.refresh),
+                live.pick_fps,
+                live.pick_bitrate,
+            );
+            offer.suggested = self.suggested;
+            opened = opened.with_stream(offer);
         }
         if self.offer_back {
             opened = opened.with_back();
@@ -298,6 +382,11 @@ impl MenuDriver {
                     self.states_listing = Some(Listing::start_states(client, saves, session, now));
                 }
                 None
+            }
+            Action::Stream(choice) => {
+                self.menu = None;
+                self.suggested = None;
+                Some(Step::Stream { owner, choice })
             }
             Action::State { at, save } => {
                 self.menu = None;
@@ -400,18 +489,115 @@ mod tests {
         driver
     }
 
+    fn live(preset: &str, reconnecting: bool) -> Live {
+        Live::parse(&format!(
+            r#"{{"pid": 4242, "preset": "{preset}", "resolution": "1920x1080", "fps": 60, "bitrate": 20000,
+               "launched": "1920x1080", "reconnecting": {reconnecting}, "pick_fps": 90, "pick_bitrate": 0,
+               "presets": {{"low": {{"resolution": "1280x720"}}, "balanced": {{"resolution": "1920x1080"}},
+                            "sharp": {{"resolution": "2560x1440"}}, "auto": {{"resolution": "1920x1080"}}}}}}"#
+        ))
+        .expect("present")
+    }
+
+    fn struggling() -> Stats {
+        Stats {
+            mode: stream::Mode::parse("1920x1080"),
+            latency_ms: Some(90),
+            loss_pct: Some(12.0),
+            ..Stats::default()
+        }
+    }
+
+    #[test]
+    fn a_stream_row_is_offered_while_the_client_streams_with_what_was_picked() {
+        let mut driver = MenuDriver::new(None).with_refresh(Some(120));
+        driver.stream_seen(Some(live("sharp", false)), None, 10_000.0);
+        driver.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
+        let view = driver.view(10_000.0).expect("present");
+        assert!(view.stream_row);
+        let mut none = MenuDriver::new(None);
+        none.stream_seen(None, None, 10_000.0);
+        none.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
+        assert!(!none.view(10_000.0).expect("present").stream_row);
+    }
+
+    #[test]
+    fn a_pick_closes_the_menu_for_the_loop_to_hand_the_client() {
+        let mut driver = opened(1);
+        let choice = Choice {
+            preset: Preset::Low,
+            fps: 30,
+            bitrate: 0,
+        };
+        assert_eq!(
+            driver.apply(Action::Stream(choice), 1, "", "", 0.0),
+            Some(Step::Stream { owner: 1, choice })
+        );
+        assert!(!driver.is_open());
+    }
+
+    #[test]
+    fn auto_steps_the_stream_down_by_itself_and_the_bar_says_so() {
+        let mut driver = MenuDriver::new(None);
+        let t0 = 10_000.0;
+        let (mut stepped, mut at) = (None, t0);
+        for s in 0..=80 {
+            at = t0 + f64::from(s);
+            stepped = driver.stream_seen(Some(live("auto", false)), Some(struggling()), at);
+            if stepped.is_some() {
+                break;
+            }
+        }
+        assert_eq!(
+            stepped,
+            Some(Choice {
+                preset: Preset::Low,
+                fps: 90,
+                bitrate: 0
+            }),
+            "the picked frame rate kept"
+        );
+        assert!(matches!(driver.saying(at), Saying::StreamStepped(Preset::Low)));
+        assert!(driver.wants_bar(at));
+        assert_eq!(driver.saying(at + STREAM_SAYING_SECONDS), Saying::Nothing);
+    }
+
+    #[test]
+    fn a_hand_picked_preset_is_only_suggested_and_the_menu_shows_it() {
+        let mut driver = MenuDriver::new(None);
+        let t0 = 10_000.0;
+        for s in 0..=71 {
+            assert_eq!(
+                driver.stream_seen(Some(live("sharp", false)), Some(struggling()), t0 + f64::from(s)),
+                None
+            );
+        }
+        assert!(matches!(
+            driver.saying(t0 + 72.0),
+            Saying::StreamSlow(Preset::Balanced)
+        ));
+        driver.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
+        assert_eq!(
+            driver.saying(t0 + 72.0),
+            Saying::Nothing,
+            "the menu is the one saying it now"
+        );
+        assert!(driver.view(t0 + 72.0).is_some_and(|v| v.stream_row));
+        assert!(driver.stream_due(t0 + 73.0) && !driver.stream_due(t0 + 71.5));
+    }
+
     #[test]
     fn a_menu_held_on_an_unseated_pad_opens_nothing_and_asks_for_no_rows() {
         let mut driver = MenuDriver::new(None);
         let opening = driver.open(None, &BTreeSet::new(), || panic!("no rows for nobody"), "", "");
         assert_eq!(opening, Opening::Unseated);
-        assert!(!driver.is_open() && !driver.wants_bar());
+        assert!(!driver.is_open() && !driver.wants_bar(0.0));
     }
 
     #[test]
     fn an_open_menu_keeps_the_bar_down() {
         let driver = opened(1);
-        assert!(driver.is_open() && driver.wants_bar());
+        assert!(driver.is_open() && driver.wants_bar(0.0));
         assert_eq!(driver.view(0.0).map(|v| v.owner), Some(1));
     }
 
@@ -493,8 +679,8 @@ mod tests {
             Some(Step::Exit { owner: 1 })
         );
         assert!(!driver.is_open());
-        assert!(driver.exiting() && driver.wants_bar());
-        assert_eq!(driver.saying(), Saying::Saving);
+        assert!(driver.exiting() && driver.wants_bar(0.0));
+        assert_eq!(driver.saying(0.0), Saying::Saving);
         assert_eq!(driver.leaving(), Some(Leave::Exit));
     }
 
@@ -505,9 +691,9 @@ mod tests {
             driver.apply(Action::Back, 1, "", "", 0.0),
             Some(Step::Exit { owner: 1 })
         );
-        assert!(driver.exiting() && driver.wants_bar());
+        assert!(driver.exiting() && driver.wants_bar(0.0));
         assert_eq!(
-            driver.saying(),
+            driver.saying(0.0),
             Saying::Saving,
             "the saves go up on this way out too"
         );
@@ -657,19 +843,19 @@ mod tests {
             !driver.reload_started(None),
             "nothing started, so the bar comes up"
         );
-        assert_eq!(driver.saying(), Saying::Nothing);
+        assert_eq!(driver.saying(0.0), Saying::Nothing);
     }
 
     #[test]
     fn a_load_in_flight_says_loading_until_the_time_is_up() {
         let mut driver = MenuDriver::new(None);
         assert!(driver.reload_started(Some((10.0, 42))));
-        assert!(driver.wants_bar());
-        assert_eq!(driver.saying(), Saying::Loading);
+        assert!(driver.wants_bar(0.0));
+        assert_eq!(driver.saying(0.0), Saying::Loading);
         driver.poll_reload(10.0 + RELOAD_SECONDS, |_| true);
         assert!(driver.reloading(), "not yet: the limit is a limit, not a minimum");
         driver.poll_reload(10.1 + RELOAD_SECONDS, |_| true);
-        assert!(!driver.reloading() && !driver.wants_bar());
+        assert!(!driver.reloading() && !driver.wants_bar(0.0));
     }
 
     #[test]
@@ -677,7 +863,7 @@ mod tests {
         let mut driver = opened(1);
         driver.reload_started(Some((0.0, 7)));
         driver.apply(Action::Exit, 1, "", "", 0.0);
-        assert_eq!(driver.saying(), Saying::Saving);
+        assert_eq!(driver.saying(0.0), Saying::Saving);
     }
 
     #[test]

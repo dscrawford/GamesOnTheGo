@@ -45,6 +45,7 @@ use gotg_killswitch::rebind::Rebind;
 use gotg_killswitch::states::Spec;
 use gotg_killswitch::steam_overlay::{Seen, Transition};
 use gotg_killswitch::steam_overlay_x11::Watcher;
+use gotg_killswitch::stream;
 use gotg_killswitch::views;
 use gotg_killswitch::{icons, paddles};
 use sdl3_sys::everything::*;
@@ -680,7 +681,13 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut menu = MenuDriver::new(loading::Session::from_env())
         .with_targets(views::targets(console))
         .with_states(keyboard.is_some())
-        .with_back(!options.leave.is_empty());
+        .with_back(!options.leave.is_empty())
+        .with_refresh(stream::display_refresh(std::path::Path::new(
+            &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
+        )));
+    // The stream this machine plays, when `gotg stream play` runs (stream.rs).
+    let stream_dir = stream::Dir::from_env();
+    let mut stream_stamp = 0;
     // The word for a waiting picker, held locked to the end of this function.
     let mut _said: Option<std::fs::File> = None;
     let mut seat_icons: std::collections::HashMap<String, u8> = std::collections::HashMap::new();
@@ -876,6 +883,12 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         }
         match step {
             Some(Step::Close { owner }) => close_menu(owner, &mut link, &listeners.focused, &mut bar, clock),
+            Some(Step::Stream { owner, choice }) => {
+                if let Some(Err(error)) = stream_dir.as_ref().map(|dir| dir.apply(choice, true)) {
+                    eprintln!("gotg-killswitch: could not hand the stream its settings: {error}");
+                }
+                close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
+            }
             Some(Step::Exit { owner }) => send_focus(&mut link, &listeners.focused, owner, false),
             Some(Step::Rebind { owner, player }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);
@@ -956,6 +969,18 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         }
         menu.poll_listing(clock);
         menu.poll_reload(clock, procstat::alive);
+        if let Some(dir) = stream_dir.as_ref().filter(|_| menu.stream_due(clock)) {
+            stream_stamp = dir.stamp();
+            if let Some(step) = menu.stream_seen(dir.live(), dir.stats(), clock) {
+                eprintln!(
+                    "gotg-killswitch: the stream struggles; stepping down to {}",
+                    step.preset.label()
+                );
+                if let Err(error) = dir.apply(step, false) {
+                    eprintln!("gotg-killswitch: could not step the stream down: {error}");
+                }
+            }
+        }
 
         // Down while there is something to show, up when not. The painter
         // exists only while the bar is anywhere on screen, so a session
@@ -977,7 +1002,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     || listeners.pairing.busy(clock)
                     || listeners.pairing.nobody(clock)
                     || rebinding.is_some()
-                    || menu.wants_bar()),
+                    || menu.wants_bar(clock)),
             clock,
         );
         let showing = !bar.gone(clock);
@@ -1022,9 +1047,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                         &held,
                         listeners.forgetting.can(),
                         paddles,
+                        stream_stamp,
                     )
                 }))
-                .with_saying(menu.saying())
+                .with_saying(menu.saying(clock))
                 .with_rebind(rebinding.map(|view| {
                     // danstick's word while it walks; the seat's clone after.
                     let held = view.held.clone().unwrap_or_else(|| {

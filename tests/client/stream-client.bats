@@ -476,6 +476,22 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   [ ! -e "$(live)" ]
 }
 
+@test "an automatic step down reconnects for this stream and is not kept for the display" {
+  paired_conf
+  export HOLD="$TEST_TMP/hold" GOTG_EXTERNAL_DISPLAY=0
+  : >"$HOLD"
+  "$GOTG_BIN" stream play desk "$GAME" >"$TEST_TMP/out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 10 grep -q '^claimed' "$EVENTS"
+  wait_for 5 test -s "$(live)/stream.json"
+  echo '{"preset": "low", "fps": 0, "bitrate": 0, "save": false}' >"$(live)/apply.json"
+  wait_for 10 grep -q -- '--resolution 1152x720 --fps 60 --bitrate 10000 ' "$EVENTS"
+  wait_for 5 live_says stream .preset low
+  [ ! -e "$GOTG_CONFIG_DIR/stream/client-settings.json" ]
+  rm -f "$HOLD"
+  wait "$pid"
+}
+
 @test "while Moonlight reconnects the host is asked to hold the game" {
   paired_conf
   export HOLD="$TEST_TMP/hold" GOTG_EXTERNAL_DISPLAY=0

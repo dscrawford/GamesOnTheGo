@@ -336,6 +336,7 @@ stream_play() {
     resolution="$(stream_preset_mode "$preset" "$native")"
   fi
   [[ "$resolution" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || die "--resolution is WxH, like 1280x800"
+  local pick_fps="$saved_fps" pick_bitrate="$bitrate"
   ((saved_fps)) || saved_fps=""
   fps="${fps:-${saved_fps:-${GOTG_STREAM_FPS:-60}}}"
   ((bitrate)) || bitrate="$(stream_preset_bitrate "$preset")"
@@ -405,7 +406,7 @@ stream_play() {
   local rc retried=0
   while :; do
     rc=0
-    STREAM_LIVE=("$host" "$kind" "$native" "$preset" "$id")
+    STREAM_LIVE=("$host" "$kind" "$native" "$preset" "$id" "$pick_fps" "$pick_bitrate")
     stream_play_moonlight "$target" "$resolution" "$fps" "${bitrate:-0}" || rc=$?
     # A host whose pairing went (its Sunshine state wiped): pair again, once.
     ((rc == 2 && !retried)) || break
@@ -493,16 +494,16 @@ stream_hide_clones() {
     [[ -S "${XDG_RUNTIME_DIR:-/tmp}/danstick/danstick.sock" ]]
 }
 
-# <target> <WxH> <fps> <kbps, 0 for Moonlight's own>: Moonlight's stream
-# until it exits; 2 when the host does not know this Moonlight. With STREAM_LIVE
-# (host kind native preset request) the overlay's Stream section can change it:
-# Moonlight is closed without quitting the host's app and started again, which
-# resumes it (docs/stream-settings.md). The app is quit here on the way out --
-# not by --quit-after, which would quit it on a reconnect too.
+# <target> <WxH> <fps> <kbps, 0 for Moonlight's own>: Moonlight's stream until
+# it exits; 2 when the host does not know this Moonlight. With STREAM_LIVE the
+# overlay can pick new settings: Moonlight is closed and started again, which
+# resumes the host's app (docs/stream-settings.md). So no --quit-after: the app
+# is quit here on the way out.
 stream_play_moonlight() {
   local target="$1" resolution="$2" fps="$3" bitrate="${4:-0}" pid rc=0 from start picked
   local host="${STREAM_LIVE[0]:-}" kind="${STREAM_LIVE[1]:-}" native="${STREAM_LIVE[2]:-$2}"
   local preset="${STREAM_LIVE[3]:-}" id="${STREAM_LIVE[4]:-}" launched="$2" quitting=0 reconnecting=0 tick=0
+  local picks="${STREAM_LIVE[5]:-0} ${STREAM_LIVE[6]:-0}" save
   from=0
   [[ ! -f "$(stream_client_log)" ]] || from="$(wc -l <"$(stream_client_log)")"
   local -a pads
@@ -512,7 +513,7 @@ stream_play_moonlight() {
   trap 'quitting=1; kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
   while :; do
     start="$(wc -l 2>/dev/null <"$(stream_client_log)" || echo 0)"
-    [[ -z "$host" ]] || stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" "$reconnecting"
+    [[ -z "$host" ]] || stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" "$reconnecting" "$picks"
     local -a rate=()
     ((bitrate == 0)) || rate=(--bitrate "$bitrate")
     STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
@@ -529,7 +530,7 @@ stream_play_moonlight() {
         # Back on screen: the host need not hold the game any more.
         if ((reconnecting)) && grep -q 'Video stream is' < <(tail -n "+$((start + 1))" "$(stream_client_log)"); then
           reconnecting=0
-          stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 0
+          stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 0 "$picks"
           stream_request_hold "$id" 0 || true
         fi
       fi
@@ -539,8 +540,10 @@ stream_play_moonlight() {
       wait "$pid" && rc=0 || rc=$?
       break
     fi
-    read -r preset fps bitrate <<<"$picked"
-    stream_settings_save "$kind" "$preset" "$fps" "$bitrate"
+    read -r preset fps bitrate save <<<"$picked"
+    picks="$fps $bitrate"
+    # An automatic step down is for this stream, not this display's choice.
+    [[ "$save" == false ]] || stream_settings_save "$kind" "$preset" "$fps" "$bitrate"
     resolution="$(stream_preset_mode "$preset" "$native")"
     ((fps)) || fps="${GOTG_STREAM_FPS:-60}"
     ((bitrate)) || bitrate="$(stream_preset_bitrate "$preset")"
@@ -548,7 +551,7 @@ stream_play_moonlight() {
     log "stream settings: $preset, ${resolution}@${fps}${bitrate:+, $bitrate kbps}; reconnecting"
     reconnecting=1
     stream_request_hold "$id" "$STREAM_RECONNECT_HOLD" || warn "could not ask $host to hold the game"
-    stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 1
+    stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 1 "$picks"
     kill -TERM "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
