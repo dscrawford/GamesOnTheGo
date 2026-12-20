@@ -18,13 +18,17 @@ export async function detail(root, ctx) {
   // Filled in once the service says how this system plays; empty if it has no player.
   // Waiting and failing are said: on a slow phone a silent row read as "no Play".
   const play = h("div", { class: "play" });
+  // The "Mods:" choice Play, Stream and Install all follow; "" is the plain game.
+  const pick = { variant: "" };
   const askPlan = () => {
+    const { variant } = pick;
     play.replaceChildren(h("p", { class: "dim", id: "play-wait" }, "Checking how this plays…"));
-    return api.playPlan(platform, id).then((plan) => {
+    return api.playPlan(platform, id, variant).then((plan) => {
+      if (variant !== pick.variant) return; // another build was chosen meanwhile
       play.replaceChildren();
       if (plan && plan.mode === "browser") {
         play.replaceChildren(
-          h("a", { class: "button primary", href: api.playUrl(platform, id), id: "play" }, "▶ Play in browser"),
+          h("a", { class: "button primary", href: api.playUrl(platform, id, variant), id: "play" }, "▶ Play in browser"),
           ...(plan.experimental ? [h("span", { class: "dim" }, " experimental: may stutter on slower devices")] : []));
       } else if (plan && plan.nix) {
         play.replaceChildren(
@@ -32,6 +36,7 @@ export async function detail(root, ctx) {
           h("p", {}, "With the Nix launcher: ", h("code", {}, plan.nix)));
       }
     }).catch((e) => {
+      if (variant !== pick.variant) return;
       if (e.login) {
         location.href = api.loginUrl();
         return;
@@ -47,8 +52,6 @@ export async function detail(root, ctx) {
   const stream = h("div");
   const machinesAt = h("div", { class: "stream" });
   const installs = h("div", { class: "installs" });
-  // The picker's "Mods:" row: the build both Stream and Install on <host> mean; "" is the plain game.
-  const pick = { variant: "" };
   const mods = h("div", { class: "mods" });
   // An install ending or another build chosen: both lists read the hosts again.
   const changed = () => {
@@ -59,13 +62,14 @@ export async function detail(root, ctx) {
   const ports = h("div", { class: "ports" });
   const offers = api.gameBuilds(platform, id).then((said) => {
     const list = said?.available;
-    if (list && list.length) ports.replaceChildren(...portsSection(game, list));
+    if (list && list.length && said.store !== false) ports.replaceChildren(...portsSection(game, list));
     // A game whose plain build does not run (its <id>.json, as GTA VI) offers its mods only, even one.
     const plainRuns = said?.plain_runs !== false;
     const offered = builds(list, plainRuns);
     pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "" });
+    if (pick.variant) askPlan();
     if (offered.length < 2 && !pick.variant) return;
-    mods.replaceChildren(modsRow(offered, pick, () => changed()));
+    mods.replaceChildren(modsRow(offered, pick, () => { askPlan(); changed(); }));
   }).catch(() => { /* the page still works without it */ });
   // Wait for the starting build: a mod-only game must not offer its plain one.
   Promise.all([api.streamHosts(), offers]).then(([data]) => {

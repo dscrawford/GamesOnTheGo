@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import subprocess
+import zlib
 from pathlib import Path
 
 import pytest
@@ -141,6 +142,42 @@ def test_plan_route_answers(served):
     assert served.call("POST", "/play/plan/n64/usa.x")[0] == 404
 
 
+@pytest.fixture
+def patched(tmp_path):
+    patches = tmp_path / "patches"
+    (patches / "gba").mkdir(parents=True)
+    (patches / "gba" / "jpn.mother_3.english.ups").write_bytes(b"UPS1patch")
+    (tmp_path / "secret.ups").write_bytes(b"nope")
+    with serve(Config(token=CLIENT_TOKEN), play_patches_dir=patches) as s:
+        yield s
+
+
+def test_a_patch_variant_plays_in_the_browser_with_its_own_save(patched):
+    plan = json.loads(patched.call("GET", "/play/plan/gba/jpn.mother_3?variant=english")[2])
+    assert plan["mode"] == "browser" and plan["variant"] == "english"
+    assert plan["patch"] == "/play/patch/gba/jpn.mother_3/english"
+    assert plan["save_attr"] == "env-web-gba-jpn_mother_3-english"
+    assert ATTR_RE.match(plan["save_attr"])
+    assert plan["nix"] == "nix run gotg#gba.jpn.mother_3.english"
+    plain = json.loads(patched.call("GET", "/play/plan/gba/jpn.mother_3")[2])
+    assert "patch" not in plain and plain["save_attr"] == "env-web-gba-jpn_mother_3"
+
+
+def test_a_variant_with_no_patch_stays_with_nix(patched):
+    plan = json.loads(patched.call("GET", "/play/plan/gba/world.pokemon_emerald_version?variant=rogue")[2])
+    assert plan["mode"] == "nix" and "rogue" in plan["reason"]
+    assert plan["nix"] == "nix run gotg#gba.world.pokemon_emerald_version.rogue"
+    assert patched.call("GET", "/play/plan/gba/jpn.mother_3?variant=../x")[0] == 404
+
+
+def test_the_patch_is_served_to_a_signed_in_caller_only(patched):
+    status, _, body = patched.call("GET", "/play/patch/gba/jpn.mother_3/english")
+    assert status == 200 and body == b"UPS1patch"
+    assert patched.call("GET", "/play/patch/gba/jpn.mother_3/english", token=None)[0] == 401
+    for path in ("/play/patch/gba/jpn.mother_3/rogue", "/play/patch/gba/jpn.mother_3/..", "/play/patch/../secret"):
+        assert patched.call("GET", path)[0] in (400, 404), path
+
+
 def test_page_is_served_without_a_token_with_a_strict_policy(served):
     import http.client
 
@@ -244,7 +281,7 @@ def test_player_reaches_the_service_through_its_base_only():
 def test_script_uses_the_saves_api_with_parent_and_pull_first():
     script = play_page.routes()["play/app.js"][0].decode()
     assert "X-Gotg-Parent" in script and "/saves/" in script and "/games/" in script
-    assert script.index("lastFiles = await pull()") < script.index("start(await download")
+    assert script.index("lastFiles = await pull()") < script.index("await download(rom)")
 
 
 def test_ejs_assets_are_served_from_the_directory_only(served):
@@ -412,3 +449,90 @@ def test_only_a_swipe_up_from_the_bottom_edge_opens_and_a_swipe_down_closes(tmp_
         "down with the bar open": "close",
         "down with the bar hidden": None,
     }
+
+
+def _ups(source: bytes, target: bytes) -> bytes:
+    """A UPS patch from source to target, as byuu's tool writes one."""
+
+    def number(n: int) -> bytes:
+        out = bytearray()
+        while True:
+            x = n & 0x7F
+            n >>= 7
+            if n == 0:
+                return bytes(out + bytes([0x80 | x]))
+            out.append(x)
+            n -= 1
+
+    body = bytearray(b"UPS1" + number(len(source)) + number(len(target)))
+    i = last = 0
+    while i < len(target):
+        a = source[i] if i < len(source) else 0
+        if a == target[i]:
+            i += 1
+            continue
+        body += number(i - last)
+        while i < len(target) and (source[i] if i < len(source) else 0) != target[i]:
+            body.append((source[i] if i < len(source) else 0) ^ target[i])
+            i += 1
+        body.append(0)
+        i += 1
+        last = i
+    body += zlib.crc32(source).to_bytes(4, "little") + zlib.crc32(target).to_bytes(4, "little")
+    return bytes(body + zlib.crc32(body).to_bytes(4, "little"))
+
+
+PATCH_DRIVER = """
+const [, , script, dir] = process.argv;
+const fs = require("fs");
+const { patched } = require(script);
+const read = (n) => new Uint8Array(fs.readFileSync(dir + "/" + n));
+(async () => {
+  const out = {};
+  for (const rom of ["plain.gba", "zipped.zip", "stored.zip", "wrong.gba"]) {
+    try {
+      const bytes = await patched(read(rom), read("patch.ups"), [".gba", ".zip", ".7z"]);
+      out[rom] = Buffer.from(bytes).equals(Buffer.from(read("target.gba"))) ? "ok" : "differs";
+    } catch (e) { out[rom] = e.message; }
+  }
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node (the python-tests check has it)")
+def test_the_page_unzips_the_rom_and_applies_a_ups_patch(tmp_path):
+    import random
+    import zipfile
+
+    rng = random.Random(3)
+    source = bytes(rng.randrange(256) for _ in range(70_000))
+    target = bytearray(source + bytes(rng.randrange(256) for _ in range(5_000)))
+    for at in (0, 17, 18, 19, 40_000, 69_999):
+        target[at] ^= 0x5A
+    (tmp_path / "plain.gba").write_bytes(source)
+    (tmp_path / "target.gba").write_bytes(target)
+    (tmp_path / "patch.ups").write_bytes(_ups(source, bytes(target)))
+    (tmp_path / "wrong.gba").write_bytes(source[:-1] + b"\0")
+    for name, method in (("zipped.zip", zipfile.ZIP_DEFLATED), ("stored.zip", zipfile.ZIP_STORED)):
+        with zipfile.ZipFile(tmp_path / name, "w", method) as z:
+            z.writestr("readme.txt", "not this one")
+            z.writestr("Mother 3 (Japan).gba", source)
+    driver = tmp_path / "driver.js"
+    driver.write_text(PATCH_DRIVER)
+    script = Path(play_page.__file__).parent / "static/play/patch.js"
+    run = subprocess.run(["node", str(driver), str(script), str(tmp_path)], capture_output=True, text=True, check=True)
+    said = json.loads(run.stdout)
+    want = f"{zlib.crc32(source):08x}"
+    assert said == {
+        "plain.gba": "ok",
+        "zipped.zip": "ok",
+        "stored.zip": "ok",
+        "wrong.gba": f"this patch needs the ROM with CRC32 {want}; the catalog's is not it",
+    }
+
+
+def test_the_page_loads_the_patcher_before_the_player():
+    page = play_page.PAGE
+    assert page.index('src="patch.js"') < page.index('src="app.js"')
+    assert "play/patch.js" in play_page.routes()

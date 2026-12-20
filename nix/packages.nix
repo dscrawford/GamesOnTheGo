@@ -163,7 +163,10 @@ envs
   gotg-art-warm = pkgs.callPackage ./gotg-art-warm.nix { };
   gotg-proxy = pkgs.callPackage ./gotg-proxy.nix {
     venv = py.set.mkVirtualEnv "gotg-service-env" py.workspace.deps.default;
+    inherit play-patches;
   };
+  # The UPS patches the browser player applies for a variant (GOTG_PLAY_PATCHES_DIR).
+  play-patches = pkgs.callPackage ./play-patches.nix { };
   # The web app: the static frontend and the service that backs it. The service
   # is the same gotg-proxy (sign-in is configuration, docs/web-app.md), named
   # for what a web deployment calls it.

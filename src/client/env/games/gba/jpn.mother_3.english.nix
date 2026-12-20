@@ -7,13 +7,7 @@
 }:
 let
   version = "1.3";
-
-  translation = pkgs.fetchzip {
-    url = "https://mother3.fobby.net/MOTHER3_EarthBound2_English_v${version}.zip";
-    # Two top-level directories: the release and a __MACOSX litter.
-    stripRoot = false;
-    hash = "sha256-j1HFtxxdKGcZH6ow2jkFgE6KOA2dw1yQg5HtL4cwbbU=";
-  };
+  patch = pkgs.callPackage ../../patches/gba/jpn.mother_3.english.nix { };
 in
 {
   # The patched ROM saves under its own name, so its files are its own.
@@ -40,7 +34,7 @@ in
           unzip -p "$target" '*.gba' >"$base" || true
           ;;
       esac
-      if ! ups apply --base "$base" --patch ${translation}/MOTHER3_EarthBound2_English_v${version}/mother3.ups --output "$rom.tmp" 2>/dev/null; then
+      if ! ups apply --base "$base" --patch ${patch} --output "$rom.tmp" 2>/dev/null; then
         rm -f "$rom.tmp" "$rom.base"
         echo "Mother 3 English v${version} needs the Japanese ROM (CRC32 42ac9cb9); $target is not it" >&2
         exit 1

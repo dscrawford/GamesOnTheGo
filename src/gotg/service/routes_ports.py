@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 
-from ..ports import OUTPUT_RE, Incomplete, TooLarge
+from ..ports import OUTPUT_RE, Incomplete, TooLarge, available, plain_runs_and_default
 from .routes_saves import clean_device
 
 
@@ -37,6 +37,8 @@ def ports_target(path: str) -> tuple[str, ...] | None:
 class PortsRoutes:
     def _ports(self, rest: str, principal: str) -> None:
         upload = self.command == "PUT"
+        if self.ports is None and self._ports_without_store(rest):
+            return
         if self.ports is None:
             self._problem(503, "this service holds no ports store", close=upload)
             return
@@ -81,6 +83,23 @@ class PortsRoutes:
             self._problem(400, str(error), close=upload)
         except OSError as error:
             self._problem(500, str(error), close=upload)
+
+    def _ports_without_store(self, rest: str) -> bool:
+        """GET /ports/<platform>/<id> with no store: the variants are the flake's, so the
+        Mods: row still has them, each with no build. Whether it answered."""
+        if self.command not in ("GET", "HEAD"):
+            return False
+        target = ports_target(rest.partition("?")[0])
+        if target is None or target[0] != "game":
+            return False
+        _, platform, game_id = target
+        listed = [{**entry, "build": None} for entry in available(self.games_dir, platform, game_id)]
+        plain, default = plain_runs_and_default(self.games_dir, platform, game_id)
+        # store: false -- nothing can be pushed here, so the page offers no port downloads.
+        self._json(
+            200, {"version": 1, "available": listed, "plain_runs": plain, "default_variant": default, "store": False}
+        )
+        return True
 
     def _ports_put(self, user: str, output: str) -> None:
         try:

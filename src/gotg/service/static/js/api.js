@@ -31,6 +31,7 @@
  *  GET /ports/<platform>/<id> -> {version:1, available:[{output, variant, description,
  *    build: {output, sha256, size, device, written_at}|null}], plain_runs, default_variant}; 503 without a store.
  *    plain_runs false: the plain game does not run (it needs a mod); default_variant "" when none is declared.
+ *    With no ports store: the same list, every build null, and store: false.
  *  GET /ports/<output>/file -> the build's bytes (a download; the session cookie is the credential).
  *
  *  Stream hosts (docs/streaming-plan.md, wire format v1; the registry owns it):
@@ -111,12 +112,13 @@ export const me = () => call("/auth/whoami");
 
 /** How a game plays: {mode: "browser", experimental, note, ...} or
  * {mode: "launcher", nix}. Null when the service has no player (/play/plan 404). */
-export const playPlan = (platform, id) =>
-  call(`/play/plan/${encodeURIComponent(platform)}/${encodeURIComponent(id)}`).catch((e) => {
+export const playPlan = (platform, id, variant = "") =>
+  call(`/play/plan/${encodeURIComponent(platform)}/${encodeURIComponent(id)}${variant ? `?${new URLSearchParams({ variant })}` : ""}`).catch((e) => {
     if (e.status === 404) return null;
     throw e;
   });
-export const playUrl = (platform, id) => `${BASE}/play/?${new URLSearchParams({ platform, id })}`;
+export const playUrl = (platform, id, variant = "") =>
+  `${BASE}/play/?${new URLSearchParams({ platform, id, ...(variant ? { variant } : {}) })}`;
 
 export async function isAdmin(who) {
   if (who && typeof who.admin === "boolean") return who.admin;

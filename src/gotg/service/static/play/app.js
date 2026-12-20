@@ -13,6 +13,7 @@
   const query = new URLSearchParams(location.search);
   const platform = query.get("platform") || "";
   const gameId = query.get("id") || "";
+  const variant = query.get("variant") || "";
   const DEVICE = "web";
   const PUSH_DELAY_MS = 5000;
 
@@ -173,6 +174,17 @@
     return new Blob(chunks);
   }
 
+  // A variant that is a patch on this ROM: fetched from the service, applied in the tab.
+  async function patchedRom(blob) {
+    status("patching (" + variant + ")");
+    const response = await fetch(at(plan.patch), { headers: auth() });
+    if (!response.ok) throw new Error("fetching the " + variant + " patch: HTTP " + response.status);
+    const patch = new Uint8Array(await response.arrayBuffer());
+    const rom = await window.GotgPatch.patched(new Uint8Array(await blob.arrayBuffer()), patch, plan.exts);
+    plan.rom_ext = plan.exts[0];
+    return new Blob([rom]);
+  }
+
   // --- EmulatorJS --------------------------------------------------------------
   const SRAM = "save.srm";
   const STATE = "state.bin";
@@ -188,7 +200,7 @@
     window.EJS_controlScheme = plan.system;
     window.EJS_pathtodata = at("/play/ejs/data/");
     window.EJS_gameUrl = named(romBlob, gameId + (plan.rom_ext || ""));
-    window.EJS_gameName = gameId;
+    window.EJS_gameName = gameId + (variant ? "." + variant : ""); // EmulatorJS keys its own storage by it
     window.EJS_startOnLoaded = true;
     if (saved[STATE]) window.EJS_loadStateURL = URL.createObjectURL(new Blob([saved[STATE]]));
 
@@ -360,14 +372,16 @@
   }
 
   async function run() {
-    if (!/^[a-z0-9][a-z0-9_-]*$/.test(platform) || !/^[a-z]{3,5}\.[a-z0-9_]+$/.test(gameId)) {
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(platform) || !/^[a-z]{3,5}\.[a-z0-9_]+$/.test(gameId) ||
+        (variant && !/^[a-z0-9][a-z0-9_-]*$/.test(variant))) {
       return fail("open this page as /play/?platform=<slug>&id=<id>");
     }
     $("login").hidden = true;
     $("error").hidden = true;
     status("checking");
     // No token: try the session cookie. A 401 then just means "not signed in".
-    const response = await fetch(at("/play/plan/" + platform + "/" + gameId), { headers: auth() });
+    const asked = variant ? "?" + new URLSearchParams({ variant }) : "";
+    const response = await fetch(at("/play/plan/" + platform + "/" + gameId + asked), { headers: auth() });
     if (response.status === 401) {
       const refused = !!token;
       sessionStorage.removeItem("gotg-token"); sessionStorage.removeItem("gotg.bearer"); token = "";
@@ -380,7 +394,7 @@
     plan = await response.json();
 
     if (plan.mode !== "browser") {
-      $("nix-title").textContent = gameId;
+      $("nix-title").textContent = gameId + (variant ? " (" + variant + ")" : "");
       $("nix-command").textContent = plan.nix;
       if (plan.reason) $("nix-reason").textContent = plan.reason;
       $("nix").hidden = false;
@@ -391,7 +405,8 @@
       lastFiles = await pull();
       const rom = await findRom();
       plan.rom_ext = rom.name.includes(".") ? rom.name.slice(rom.name.lastIndexOf(".")) : "";
-      start(await download(rom), lastFiles);
+      const bytes = await download(rom);
+      start(plan.patch ? await patchedRom(bytes) : bytes, lastFiles);
     } catch (e) { fail(e.message); }
   }
 

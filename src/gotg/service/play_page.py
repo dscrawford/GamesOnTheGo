@@ -1,6 +1,6 @@
 """The browser player: which systems run in a tab, and the page that runs them.
 
-`/play/?platform=<slug>&id=<id>` is a static page (like the admin page: it holds
+`/play/?platform=<slug>&id=<id>[&variant=]` is a static page (like the admin page: it holds
 no secret, the token is typed into it and kept for the tab) that fetches the ROM
 from `/games`, starts EmulatorJS on it and keeps the game's save in step with the
 saves store. `/play/plan/<platform>/<id>` is the one authenticated route: it says
@@ -127,20 +127,42 @@ def save_attr(platform: str, game_id: str) -> str:
     return f"{SAVE_ATTR_PREFIX}{platform}-{game_id.replace('.', '_')}"
 
 
-def nix_command(platform: str, game_id: str) -> str:
-    return f"nix run gotg#{platform}.{game_id}"
+def nix_command(platform: str, game_id: str, variant: str = "") -> str:
+    return f"nix run gotg#{platform}.{game_id}" + (f".{variant}" if variant else "")
 
 
-def play_plan(platform: str, game_id: str) -> dict | None:
-    """How to play a game, or None when the names are not shaped like a catalog entry."""
+VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def patch_name(game_id: str, variant: str) -> str:
+    """A variant's patch file under GOTG_PLAY_PATCHES_DIR/<platform>/ (nix/play-patches.nix)."""
+    return f"{game_id}.{variant}.ups"
+
+
+def play_plan(platform: str, game_id: str, variant: str = "", patches_dir: Path | None = None) -> dict | None:
+    """How to play a game, or None when the names are not shaped like a catalog entry.
+
+    A variant plays in a tab only as a UPS patch on the catalog's ROM, which the
+    page applies itself; any other variant (a source build, a mod) stays with Nix."""
     if not (PLATFORM_RE.match(platform) and ENTRY_ID_RE.match(game_id)):
         return None
-    plan = {"platform": platform, "id": game_id, "nix": nix_command(platform, game_id)}
+    if variant and not VARIANT_RE.match(variant):
+        return None
+    plan = {"platform": platform, "id": game_id, "nix": nix_command(platform, game_id, variant)}
     core = CORES.get(platform)
     if core is None:
         reason = UNSUPPORTED.get(platform, "This system is not set up for browser play.")
         return {**plan, "mode": "nix", "unsupported": platform in UNSUPPORTED, "reason": reason}
-    return {**plan, "mode": "browser", "save_attr": save_attr(platform, game_id), **core.view()}
+    attr = save_attr(platform, game_id)
+    if variant:
+        name = patch_name(game_id, variant)
+        if patches_dir is None or not (patches_dir / platform / name).is_file():
+            reason = f"The {variant} build is made by the Nix launcher; it does not play in a browser."
+            return {**plan, "mode": "nix", "unsupported": False, "reason": reason, "variant": variant}
+        # Its own save: a patched game's battery file is not the plain one's.
+        attr = f"{attr}-{variant.replace('_', '-')}"
+        plan = {**plan, "variant": variant, "patch": f"/play/patch/{platform}/{game_id}/{variant}"}
+    return {**plan, "mode": "browser", "save_attr": attr, **core.view()}
 
 
 PAGE = """<!doctype html>
@@ -152,6 +174,7 @@ PAGE = """<!doctype html>
 <title>GOTG play</title>
 <link rel="stylesheet" href="app.css">
 <script src="stick.js" defer></script>
+<script src="patch.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -243,6 +266,7 @@ def routes() -> dict[str, tuple[bytes, str]]:
         "play/": (PAGE.encode(), html),
         "play/app.js": (_load_script().encode(), js),
         "play/stick.js": (_load_script("stick.js").encode(), js),
+        "play/patch.js": (_load_script("patch.js").encode(), js),
         "play/app.css": (STYLE.encode(), "text/css; charset=utf-8"),
     }
 
