@@ -94,6 +94,11 @@ ASIDES = (
 
 ARTICLES = {"the", "a", "an"}
 
+# A catalog title that is an entry id, which the importer uses when it has no title.
+ENTRY_ID = re.compile(r"^[a-z]+\.[a-z0-9_]+$")
+# "2in1 - ", "2 in 1: ", "3-in-1 ": what leads a compilation's own name.
+COMPILATION = re.compile(r"^\d+\s*-?\s*in\s*-?\s*1\b\s*[-:]?\s*", re.I)
+
 INDEX_TTL = 7 * 24 * 60 * 60  # a week; new box art is not urgent
 TIMEOUT = 20
 
@@ -241,13 +246,54 @@ def load_index(base_url: str, system: str, cache_dir: Path | None) -> list[str]:
     return names
 
 
-def find(names: list[str], title: str, game_id: str) -> str | None:
-    """The best release whose name matches this title, or nothing."""
-    wanted = normalize(title)
-    candidates = [n for n in names if normalize(n) == wanted]
-    if not candidates:
+def main_title(name: str) -> str:
+    """The title before its subtitle: "Boku wa Koukuu Kanseikan - Airport Hero 3D" -> "Boku wa Koukuu Kanseikan"."""
+    return re.split(r"\s+-\s+|:\s+", re.sub(r"\([^)]*\)|\[[^]]*\]", " ", name).strip(), maxsplit=1)[0]
+
+
+def alternate_titles(title: str, game_id: str = "") -> list[str]:
+    """The names worth asking for when the title itself finds nothing, best first.
+
+    A compilation is filed under its first game as often as under its own
+    name ("2in1 - Life with Horses 3D + My Baby Pet Hotel 3D"), and a catalog
+    row the importer could not title carries its id as the title.
+    """
+    out = [title]
+    if ENTRY_ID.match(title) or title == game_id:
+        words = title.split(".", 1)[-1]
+        out.append(re.sub(r"_(rev\d+|v\d+(_\d+)*)$", "", words).replace("_", " "))
+    rest = COMPILATION.sub("", title)
+    if " + " in rest:
+        first = rest.split(" + ", 1)[0].strip()
+        out.append(first)
+        # "Horses 3D - My Foal 3D + ...": the series name leads the first game's.
+        out.append(re.split(r"\s+-\s+", first)[-1])
+    seen: set[str] = set()
+    return [t for t in out if t and not (normalize(t) in seen or seen.add(normalize(t)))]
+
+
+def find(names: list[str], title: str, game_id: str, aliases: tuple[str, ...] | list[str] = ()) -> str | None:
+    """The best release whose name matches this title, or nothing.
+
+    The title first, then each alias, then by the title without its subtitle,
+    which is where romanized Japanese names drift. That last only when it names
+    one game ("Boku wa Koukuu Kanseikan" is three boxes), and never a release
+    with no subtitle for a title that has one: "Tetris - Axis" is not "Tetris".
+    A wrong picture is worse than none.
+    """
+    region = region_of(game_id)
+    for wanted in (normalize(t) for t in (title, *aliases)):
+        candidates = [n for n in names if normalize(n) == wanted]
+        if candidates:
+            return max(candidates, key=lambda n: rank(n, region))
+    short = normalize(main_title(title))
+    if not short:
         return None
-    return max(candidates, key=lambda n: rank(n, region_of(game_id)))
+    subtitled = normalize(title) != short
+    candidates = [n for n in names if normalize(main_title(n)) == short and (not subtitled or normalize(n) != short)]
+    if candidates and len({normalize(n) for n in candidates}) == 1:
+        return max(candidates, key=lambda n: rank(n, region))
+    return None
 
 
 def png_size(body: bytes) -> tuple[int, int] | None:
@@ -337,6 +383,7 @@ def artwork(
     title: str,
     game_id: str,
     cache_dir: Path | None = None,
+    aliases: tuple[str, ...] | list[str] = (),
 ) -> tuple[dict[str, bytes], dict]:
     """Everything libretro has for one game, and why if it has nothing.
 
@@ -352,7 +399,7 @@ def artwork(
     except (urllib.error.URLError, OSError, ValueError) as error:
         return {}, {"skipped": f"libretro unreachable: {error}"}
 
-    matched = find(names, title, game_id)
+    matched = find(names, title, game_id, aliases)
     if not matched:
         return {}, {"skipped": "no match", "system": system}
 

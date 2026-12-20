@@ -65,6 +65,10 @@ DEFAULT_RATE = 0.5
 # grinding through 5000 games writing nothing.
 GIVE_UP_AFTER = 10
 
+# Days a miss stands before a warm asks again: before 2026-12-18 an upstream
+# outage was written down as a miss, which blanked 3DS games libretro has.
+RETRY_MISSES_AFTER = 30
+
 # What a source says when it did not get an answer, as opposed to getting the
 # answer "no". Substrings of artwork.py's and libretro.py's own notes.
 #
@@ -125,9 +129,11 @@ REFUSALS = {
 }
 
 
-def known(service: str, token: str) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
-    """What the service already has: (pictures, misses). One request, so
-    resuming costs nothing."""
+def known(service: str, token: str) -> tuple[set[tuple[str, str]], dict[tuple[str, str], int]]:
+    """What the service already has: (pictures, {miss: when it was written}).
+    One request, so resuming costs nothing. A service too old to date its
+    misses has them all dated now: otherwise every daily run would re-ask
+    every one. --retry-misses still reaches them."""
     status, body, _ = request(f"{service}/art", token)
     if status != 200:
         detail = REFUSALS.get(status) or body[:200].decode(errors="replace")
@@ -137,7 +143,8 @@ def known(service: str, token: str) -> tuple[set[tuple[str, str]], set[tuple[str
     def keys(names) -> set[tuple[str, str]]:
         return {tuple(key.split("/", 1)) for key in names if "/" in key}
 
-    return keys(index.get("art", {})), keys(index.get("misses", []))
+    dated, now = index.get("missed_at", {}), int(time.time())
+    return keys(index.get("art", {})), {miss: dated.get("/".join(miss), now) for miss in keys(index.get("misses", []))}
 
 
 def catalog(service: str, token: str, path: Path | None) -> list[dict]:
@@ -171,6 +178,7 @@ def resolve(
     (None,  True,  why) — nobody has art for this game; write the miss down
     (None,  False, why) — we could not find out; leave it for the next run
     """
+    names = libretro.alternate_titles(game["title"], game["id"])
     sources = [
         # Through the service, which holds the real key and caches the answer
         # for the fleet — so even this run's own questions are asked once. The
@@ -179,7 +187,7 @@ def resolve(
         artwork.SteamGridDBSource(
             os.environ.get("GOTG_STEAMGRIDDB_URL") or f"{service}/steamgriddb",
             token,
-            [game["title"]],
+            names,
             prefer_thumb=True,
         ),
         artwork.LibretroSource(
@@ -189,6 +197,7 @@ def resolve(
             name=game["title"],
             game_id=game["id"],
             cache_dir=names_cache,
+            aliases=names[1:],
         ),
     ]
     facade = artwork.Artwork(sources=sources)
@@ -219,6 +228,10 @@ def store(service: str, token: str, game: dict, body: bytes | None) -> tuple[boo
     return False, "throttled"
 
 
+def key(game: dict) -> tuple[str, str]:
+    return game["platform"], game["id"]
+
+
 def warm(args) -> dict:
     service = args.service.rstrip("/")
     names_cache = Path(args.names_cache)
@@ -229,17 +242,40 @@ def warm(args) -> dict:
     if args.platform:
         games = [game for game in games if game["platform"] in args.platform]
     if args.refresh:
-        skip = set()
+        todo, stale = games, []
     else:
         art, misses = known(service, args.token)
-        skip = art if args.retry_misses else art | misses
-    todo = [game for game in games if (game["platform"], game["id"]) not in skip]
+        todo = [game for game in games if key(game) not in art and key(game) not in misses]
+        cutoff = time.time() - args.retry_misses_after * 86400 if args.retry_misses_after > 0 else None
+        stale = [
+            game
+            for game in games
+            if key(game) in misses and (args.retry_misses or (cutoff is not None and misses[key(game)] < cutoff))
+        ]
+        # Never asked goes first; then the oldest misses, which are the ones
+        # most likely written by an upstream having a bad day.
+        stale.sort(key=lambda game: misses[key(game)])
+    untried = len(todo)
+    todo = todo + stale
+    backlog = len(todo)
     if args.limit:
         todo = todo[: args.limit]
 
-    tally = {"catalog": len(games), "known": len(games) - len(todo), "art": 0, "misses": 0, "deferred": 0, "errors": 0}
+    # `known` counts what the service has an answer for; `backlog` is what is
+    # left to ask, before --limit cut it to this run's share.
+    tally = {
+        "catalog": len(games),
+        "known": len(games) - untried,
+        "backlog": backlog,
+        "untried": untried,
+        "retrying": len(stale),
+        "art": 0,
+        "misses": 0,
+        "deferred": 0,
+        "errors": 0,
+    }
     if args.dry_run:
-        print(f"would warm {len(todo)} of {len(games)} games", file=sys.stderr)
+        print(f"would warm {len(todo)} of {len(games)} games ({backlog} left in all)", file=sys.stderr)
         return tally
 
     # The pace, kept as a deadline rather than a flat sleep so the time a slow
@@ -302,7 +338,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--platform", action="append", help="only this platform; repeatable")
     parser.add_argument("--refresh", action="store_true", help="look again at games the service already knows")
     parser.add_argument(
-        "--retry-misses", action="store_true", help="look again at recorded misses, keeping the pictures"
+        "--retry-misses", action="store_true", help="look again at every recorded miss, keeping the pictures"
+    )
+    parser.add_argument(
+        "--retry-misses-after",
+        type=float,
+        default=RETRY_MISSES_AFTER,
+        metavar="DAYS",
+        help=f"look again at misses older than this, after the untried games (default {RETRY_MISSES_AFTER}; 0 never)",
     )
     parser.add_argument("--dry-run", action="store_true", help="say how much there is to do, ask nobody")
     parser.add_argument("--verbose", action="store_true", help="every game's answer, and why one was deferred")

@@ -38,12 +38,16 @@ usage: gotg admin <command> [args]
                                 the pattern is found in (case-insensitive),
                                 and skips the sweep: seconds, not twenty minutes
   art warm [--rate <n>] [--limit <n>] [--platform <p>] [--retry-misses] [--refresh]
+           [--retry-misses-after <days>]
                                 resolve tile pictures for the whole catalog
                                 and store them in the service, so no client
                                 ever asks SteamGridDB again. Slow on purpose
                                 (default 0.5 games/second) and resumable: a
                                 second run only looks at what is still unknown.
-                                --retry-misses asks again about recorded misses.
+                                --retry-misses asks again about every recorded
+                                miss; misses older than --retry-misses-after
+                                <days> (default 30) are asked again anyway,
+                                after the games nobody has asked about yet.
                                 Needs GOTG_INDEX_TOKEN
   art status                    per platform: games, pictures, recorded misses,
                                 and games never looked at

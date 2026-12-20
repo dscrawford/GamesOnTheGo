@@ -110,15 +110,19 @@ class ArtCache:
         """
         art: dict[str, dict] = {}
         misses: list[str] = []
+        # When each miss was written, so a warmer can re-ask the old ones. A
+        # key of its own because clients read `misses` as a plain list.
+        missed_at: dict[str, int] = {}
         for platform in self._subdirectories(self.root):
             for entry in self._subdirectories(platform, files=True):
                 stem, extension = os.path.splitext(entry.name)
                 key = f"{platform.name}/{stem}"
                 if extension == MISS_SUFFIX:
                     misses.append(key)
+                    missed_at[key] = int(entry.stat().st_mtime)
                 elif extension in CONTENT_TYPES:
                     art[key] = {"ext": extension, "bytes": entry.stat().st_size}
-        return {"version": 1, "art": art, "misses": sorted(misses)}
+        return {"version": 1, "art": art, "misses": sorted(misses), "missed_at": missed_at}
 
     @staticmethod
     def _subdirectories(where, *, files: bool = False) -> list:
