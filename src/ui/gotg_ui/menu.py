@@ -15,7 +15,7 @@ instead of beside them.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from .catalog import Game
 from .layout import COLUMNS
@@ -89,6 +89,7 @@ class Menu:
         streamable: bool = False,
         plain_runs: bool = True,
         default_variant: str | None = None,
+        checking_mods: bool = False,
     ):
         self.game = game
         self.tile_index = tile_index
@@ -104,12 +105,14 @@ class Menu:
         # Newest first, as the client lists them — a version list reads like a
         # changelog, and the one somebody wants is usually at the top.
         self.versions = tuple(versions)
+        # Whether the client has yet to say which of `variants` cannot run here.
+        self.checking_mods = checking_mods and bool(self.variants)
         # Whether vanilla is offered: GTA VI's plain build exits on its own.
+        self._plain_said = plain_runs
         self.plain_runs = plain_runs or not self.variants
+        self.default_variant = default_variant
         # Which variant the verbs act on; None is vanilla.
-        self.variant: str | None = default_variant if default_variant in self.variants else None
-        if not self.plain_runs and self.variant is None:
-            self.variant = self.variants[0]
+        self.variant: str | None = self._starting_variant()
         # Which version; None leaves the choice to the client, which knows
         # what a mod can take.
         self.version: str | None = None
@@ -168,15 +171,61 @@ class Menu:
             current = self.version
         self.selected = names.index(current) + 1 if current in names else 1
 
+    def _starting_variant(self) -> str | None:
+        if self.default_variant in self.variants:
+            return self.default_variant
+        return None if self.plain_runs else self.variants[0]
+
+    def _keeping_row(self, change: Callable[[], None]) -> None:
+        """Rows come or go under the cursor; it stays on the row it was on."""
+        rows = self.actions
+        row = rows[self.selected] if 0 <= self.selected < len(rows) else None
+        change()
+        rows = self.actions
+        if row in rows:
+            self.selected = rows.index(row)
+        else:
+            self.selected = 0 if self.expanded is None else min(self.selected, len(rows) - 1)
+
     def hosts_heard(self, streamable: bool) -> None:
-        """The host list landed while this menu is open: the Stream row comes
-        or goes, and the cursor stays on the row it was on."""
-        if streamable == self.streamable:
+        """The host list landed while this menu is open: the Stream row comes or goes."""
+        if streamable != self.streamable:
+            self._keeping_row(lambda: setattr(self, "streamable", streamable))
+
+    def variants_heard(self, key: str, disabled: frozenset[str]) -> None:
+        """The client said which mods cannot run here: they leave the menu."""
+        if key != self.game.key or not self.checking_mods:
             return
-        row = self.actions[self.selected] if self.expanded is None else None
-        self.streamable = streamable
-        if row is not None:
-            self.selected = next((i for i, r in enumerate(self.actions) if r == row), 0)
+
+        def drop() -> None:
+            self.checking_mods = False
+            self.variants = tuple(v for v in self.variants if v not in disabled)
+            self.plain_runs = self._plain_said or not self.variants
+            if self.variant not in (None, *self.variants) or (self.variant is None and not self.plain_runs):
+                self.variant = self._starting_variant()
+            if self.expanded == MODS and not self.variants:
+                self.expanded = None
+
+        self._keeping_row(drop)
+
+    def versions_heard(self, key: str, versions: Sequence[str]) -> None:
+        """The client listed this game's installed versions: the Version row comes when there is a choice."""
+        if key == self.game.key and tuple(versions) != self.versions:
+            self._keeping_row(lambda: setattr(self, "versions", tuple(versions)))
+
+    def waiting(self, index: int) -> bool:
+        """Whether a row stands for an answer still on its way, drawn with a spinner."""
+        rows = self.actions
+        if not 0 <= index < len(rows):
+            return False
+        verb = rows[index][1]
+        if verb == MODS:
+            return self.checking_mods
+        return verb == ASKING and (self.chooser is None or self.chooser.asking)
+
+    @property
+    def spinning(self) -> bool:
+        return any(self.waiting(i) for i in range(len(self.actions)))
 
     def heard(self, chooser: Chooser) -> None:
         """The machines for this game arrived; the cursor goes to the first that can be chosen."""

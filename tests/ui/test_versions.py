@@ -169,3 +169,11 @@ def test_a_client_that_could_not_answer_is_asked_again(fake_client):
     assert versions_for(game()) == ()
     assert versions_for(game()) == ()
     assert len(fake_client.calls) == 2
+
+
+def test_remembered_is_none_until_the_client_has_answered(client):
+    from gotg_ui.versions import remembered
+
+    assert remembered(game()) is None
+    versions_for(game())
+    assert names(remembered(game())) == ("1.4.3", "1.4.2", "1.2.1")

@@ -168,7 +168,9 @@ async function installRows(game, where, variant, changed) {
 async function chooser(game, where, pick, changed) {
   const key = `${game.platform}/${game.id}`;
   where.querySelector(".chooser")?.remove();
-  const list = h("ul", { class: "machines" }, h("li", { class: "dim" }, "Asking your machines…"));
+  // The first answer can take seconds over Tailscale; a spinner says the page has not stalled.
+  const spin = h("span", { class: "spinner", "aria-hidden": "true" });
+  const list = h("ul", { class: "machines" }, h("li", { class: "dim", id: "asking-machines" }, spin, "Asking your machines…"));
   const close = h("button", { class: "close", "aria-label": "Close" }, "✕");
   const panel = h("div", { class: "card chooser", id: "chooser" },
     h("div", { class: "head" }, h("strong", {}, `Stream ${game.title} from…`), close), list);

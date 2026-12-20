@@ -12,7 +12,7 @@ import json
 import pytest
 
 from gotg_ui.catalog import Game
-from gotg_ui.variants import disabled_for, env_dir, plain_and_default, variants_for
+from gotg_ui.variants import disabled_for, env_dir, listed, plain_and_default, variants_for
 
 
 def game(id="usa.zelda", platform="n64"):
@@ -219,3 +219,16 @@ def test_the_real_gta_vi_starts_on_vodka(monkeypatch):
     monkeypatch.setenv("GOTG_UI_ENV", str(Path(__file__).resolve().parents[2] / "src" / "client" / "env"))
     gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
     assert plain_and_default(gta, ("larp", "vodka")) == (False, "vodka")
+
+
+def test_listing_reads_the_files_and_never_asks(env, tmp_path, monkeypatch):
+    # The menu opens on this, so the client's answer must not be waited for here.
+    for name in ("usa.zelda.rando.nix", "usa.zelda.hd.nix"):
+        (env / name).touch()
+    log = client_saying(tmp_path, monkeypatch, "rando")
+    assert listed(game()) == (("hd", "rando"), True)
+    assert not log.exists()
+
+
+def test_listing_a_game_with_no_variant_files_needs_no_check(env):
+    assert listed(game()) == ((), False)

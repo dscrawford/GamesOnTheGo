@@ -7,8 +7,8 @@ mods — and asks the client rather than reading the disk itself, because
 "installed" and "what a mod can take" are the client's to define and it
 already answers both.
 
-Filesystem-only on the client's side, so the grid can afford to ask when a
-menu opens.
+Filesystem-only on the client's side, but it parses the whole catalog to
+answer (0.8 s on a desk), so a menu asks on a worker and fills the row in.
 """
 
 from __future__ import annotations
@@ -35,6 +35,11 @@ def forget() -> None:
     """Drop what was remembered. Called when an install or an uninstall makes
     it wrong, which is the only thing that can."""
     _answers.clear()
+
+
+def remembered(game: Game, variant: str | None = None) -> tuple[tuple[str, bool], ...] | None:
+    """What the client already answered, without asking it; None when it has not."""
+    return _answers.get((game.key, variant))
 
 
 def versions_for(game: Game, variant: str | None = None) -> tuple[tuple[str, bool], ...]:

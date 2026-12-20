@@ -7,14 +7,15 @@ the text gridview.py's, what is selected the models'.
 from __future__ import annotations
 
 import math
+import time
 
 import pygame
 
-from . import display
+from . import display, spinner
 from .browser import SHELF
 from .gridview import GridView, row_under_text, status_line
 from .layout import corner, grid, mark, shelf, shelf_at, tile_at
-from .menu import Menu
+from .menu import ASKING, MODS, Menu
 from .recent import Recent
 from .theme import ATTENTION, BACKGROUND, TEXT, TEXT_DIM, TEXT_GREYED, TILE, TILE_SELECTED
 
@@ -403,7 +404,10 @@ def menu_rects(menu: Menu, tiles, font_at, bounds=None) -> list[tuple[int, int, 
     # television.
     tile = tiles[min(menu.tile_index, len(tiles) - 1)]
     row_h = font_at(22).get_height() + 14
-    width = max(font_at(22).size(label)[0] for label, _ in menu.actions) + 32
+    # Room for a spinner kept on the rows that can have one, so the panel does not narrow when it stops.
+    spin = spinner_room(font_at)
+    width = max(font_at(22).size(label)[0] + (spin if verb in (MODS, ASKING) else 0) for label, verb in menu.actions)
+    width += 32
     height = row_h * len(menu.actions) + 8
     gap = 10
     x = tile.x + tile.width + gap if menu.side == "right" else tile.x - gap - width
@@ -432,5 +436,21 @@ def draw_menu(screen, menu: Menu, tiles, font_at) -> None:
             colour = TEXT if index == menu.selected else TEXT_DIM
         text = font_at(22).render(label, True, colour)
         screen.blit(text, (rx + 16, ry + (rh - text.get_height()) // 2 - 2))
+        if menu.waiting(index):
+            behind = TILE_SELECTED if index == menu.selected else TILE
+            centre = (rx + 16 + text.get_width() + spinner_room(font_at) // 2, ry + (rh - 4) // 2)
+            draw_spinner(screen, centre, font_at(22).get_height() * 0.5, behind, colour, time.monotonic())
+
+
+def spinner_room(font_at) -> int:
+    return font_at(22).get_height() + 8
+
+
+def draw_spinner(screen, centre, radius: float, behind, colour, now: float) -> None:
+    """The ring of dots from spinner.py, faded towards the panel behind it."""
+    dot = max(1.5, radius / 3)
+    for x, y, weight in spinner.dots(now):
+        at = (centre[0] + x * (radius - dot), centre[1] + y * (radius - dot))
+        pygame.draw.circle(screen, spinner.blend(behind, colour, 0.15 + 0.85 * weight), at, dot)
 
 
