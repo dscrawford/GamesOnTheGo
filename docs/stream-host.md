@@ -1,5 +1,7 @@
 # Cluster host (Wolf on the GPU node)
 
+> **Setting a device up to stream?** Start at [streaming-onboarding.md](streaming-onboarding.md).
+
 A person opens Moonlight, picks **GOTG &lt;user&gt;**, and gets a desktop of
 their own with the picker on it, run on the cluster's GPU. The plan is
 `docs/streaming-plan.md` ("Cluster host"); this is what was built and how it

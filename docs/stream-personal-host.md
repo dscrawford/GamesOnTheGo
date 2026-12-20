@@ -1,5 +1,7 @@
 # A personal stream host
 
+> **Setting a device up to stream?** Start at [streaming-onboarding.md](streaming-onboarding.md).
+
 A person's own computer, streamable from Moonlight whenever it is on and
 logged in. Nothing GOTG runs until a Moonlight client connects; the
 connection starts the picker (`gotg-stream-session`). The shared plan is

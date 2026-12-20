@@ -1,5 +1,7 @@
 # Streaming one game ("Stream", then a machine)
 
+> **Setting a device up to stream?** Start at [streaming-onboarding.md](streaming-onboarding.md).
+
 The owner's pattern, Steam Remote Play's, in his words: "I go to a game,
 click Stream, then choose that machine, and it streams from that PC." On the
 device in your hands you pick a game in **your own** picker (or on the
