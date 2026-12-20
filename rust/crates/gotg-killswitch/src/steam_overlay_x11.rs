@@ -1,6 +1,6 @@
-//! Seeing Steam's overlay from gamescope's X server: the socket half of
-//! `steam_overlay`, which says what the properties add up to. Untested --
-//! it needs gamescope -- so it only reads and feeds `Windows`.
+//! Seeing Steam's overlay and menu from gamescope's X servers: the socket
+//! half of `steam_overlay`, which says what the properties add up to.
+//! Untested -- it needs gamescope -- so it only reads and feeds `Screen`.
 //!
 //! Never blocks the chord's loop on anything but the server's own replies to
 //! a few property reads, and every failure is one stderr line and no watcher:
@@ -19,7 +19,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::steam_overlay::{Props, Windows};
+use crate::steam_overlay::{Props, Screen, displays};
 
 #[derive(Debug)]
 pub enum Watcher {
@@ -28,15 +28,18 @@ pub enum Watcher {
 }
 
 impl Watcher {
-    /// The file if one is named, else the X display under gamescope, else
-    /// nothing watched.
+    /// The file if one is named, else gamescope's X servers, else nothing
+    /// watched.
     pub fn from_env() -> Option<Self> {
         if let Some(path) = std::env::var_os("GOTG_OVERLAY_STEAM_FILE").filter(|p| !p.is_empty()) {
             return Some(Self::File(path.into()));
         }
         std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY")?;
         match XWatcher::open() {
-            Ok(watcher) => Some(Self::X(Box::new(watcher))),
+            Ok(watcher) => {
+                eprintln!("gotg-killswitch: watching Steam on {}", watcher.names().join(" "));
+                Some(Self::X(Box::new(watcher)))
+            }
             Err(error) => {
                 eprintln!("gotg-killswitch: not watching Steam's overlay: {error}");
                 None
@@ -44,7 +47,8 @@ impl Watcher {
         }
     }
 
-    /// Whether Steam's overlay is up, after taking in whatever X has said.
+    /// Whether Steam's overlay or menu is up, after taking in whatever X has
+    /// said.
     pub fn up(&mut self) -> bool {
         match self {
             Self::File(path) => path.exists(),
@@ -53,51 +57,141 @@ impl Watcher {
     }
 }
 
-impl std::fmt::Debug for XWatcher {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("XWatcher")
-            .field("windows", &self.windows)
-            .finish_non_exhaustive()
+type Failure = Box<dyn std::error::Error>;
+
+#[derive(Debug)]
+pub struct XWatcher {
+    servers: Vec<Server>,
+}
+
+impl XWatcher {
+    /// The game's display, and every other one whose root gamescope keeps its
+    /// focus on -- Steam's, when the game has an Xwayland of its own.
+    fn open() -> Result<Self, Failure> {
+        let own = std::env::var("DISPLAY").ok();
+        let sockets: Vec<String> = std::fs::read_dir("/tmp/.X11-unix")
+            .map(|dir| {
+                dir.flatten()
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut servers = Vec::new();
+        let mut first_error = None;
+        for (i, name) in displays(own.as_deref(), sockets.iter().map(String::as_str))
+            .into_iter()
+            .enumerate()
+        {
+            let is_own = i == 0 && own.as_deref().is_some_and(|d| !d.is_empty());
+            match Server::open(&name) {
+                Ok(server) if is_own || server.is_gamescope_root() => servers.push(server),
+                Ok(_) => {}
+                Err(error) if is_own => first_error = Some(error),
+                Err(_) => {}
+            }
+        }
+        if servers.is_empty() {
+            return Err(first_error.unwrap_or_else(|| "no gamescope X server".into()));
+        }
+        Ok(Self { servers })
+    }
+
+    fn names(&self) -> Vec<&str> {
+        self.servers.iter().map(|s| s.name.as_str()).collect()
+    }
+
+    fn up(&mut self) -> bool {
+        // Every server drained each time, so none of them queues events.
+        let ups: Vec<bool> = self.servers.iter_mut().map(Server::up).collect();
+        ups.contains(&true)
     }
 }
 
-type Failure = Box<dyn std::error::Error>;
+/// `STEAM_OVERLAY`, `STEAM_INPUT_FOCUS`, `_NET_WM_WINDOW_OPACITY`, then the
+/// root's `GAMESCOPE_FOCUSED_APP` and `GAMESCOPE_FOCUSED_WINDOW`.
+const NAMES: [&[u8]; 5] = [
+    b"STEAM_OVERLAY",
+    b"STEAM_INPUT_FOCUS",
+    b"_NET_WM_WINDOW_OPACITY",
+    b"GAMESCOPE_FOCUSED_APP",
+    b"GAMESCOPE_FOCUSED_WINDOW",
+];
+const FOCUSED_APP: usize = 3;
+const FOCUSED_WINDOW: usize = 4;
 
-pub struct XWatcher {
+struct Server {
+    name: String,
     connection: RustConnection,
-    atoms: [Atom; 3],
-    windows: Windows,
+    root: Window,
+    atoms: [Atom; 5],
+    screen: Screen,
     /// The server went away: not read again.
     dead: bool,
 }
 
-/// `STEAM_OVERLAY`, `STEAM_INPUT_FOCUS`, `_NET_WM_WINDOW_OPACITY`.
-const NAMES: [&[u8]; 3] = [b"STEAM_OVERLAY", b"STEAM_INPUT_FOCUS", b"_NET_WM_WINDOW_OPACITY"];
+impl std::fmt::Debug for Server {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Server")
+            .field("name", &self.name)
+            .field("screen", &self.screen)
+            .finish_non_exhaustive()
+    }
+}
 
-impl XWatcher {
-    fn open() -> Result<Self, Failure> {
-        let (connection, screen) = RustConnection::connect(None)?;
+impl Server {
+    fn open(name: &str) -> Result<Self, Failure> {
+        let (connection, screen) = RustConnection::connect(Some(name))?;
         let root = connection.setup().roots[screen].root;
-        let mut atoms = [0; 3];
-        for (slot, name) in atoms.iter_mut().zip(NAMES) {
-            *slot = connection.intern_atom(false, name)?.reply()?.atom;
+        let mut atoms = [0; 5];
+        for (slot, atom_name) in atoms.iter_mut().zip(NAMES) {
+            *slot = connection.intern_atom(false, atom_name)?.reply()?.atom;
         }
         connection.change_window_attributes(
             root,
-            &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY),
+            &ChangeWindowAttributesAux::new()
+                .event_mask(EventMask::SUBSTRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE),
         )?;
-        let mut watcher = Self {
+        let mut server = Self {
+            name: name.to_owned(),
             connection,
+            root,
             atoms,
-            windows: Windows::default(),
+            screen: Screen::default(),
             dead: false,
         };
-        let children = watcher.connection.query_tree(root)?.reply()?.children;
+        let children = server.connection.query_tree(root)?.reply()?.children;
         for child in children {
-            watcher.watch(child);
+            server.watch(child);
         }
-        watcher.connection.flush()?;
-        Ok(watcher)
+        server.read_focus();
+        server.connection.flush()?;
+        Ok(server)
+    }
+
+    /// gamescope writes its focus on the root of its first Xwayland alone,
+    /// even when nothing is focused.
+    fn is_gamescope_root(&self) -> bool {
+        self.connection
+            .get_property(false, self.root, self.atoms[FOCUSED_WINDOW], AtomEnum::ANY, 0, 1)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|reply| reply.type_ != u32::from(AtomEnum::NONE))
+    }
+
+    fn read_focus(&mut self) {
+        self.screen.focused_app = self
+            .connection
+            .get_property(
+                false,
+                self.root,
+                self.atoms[FOCUSED_APP],
+                AtomEnum::CARDINAL,
+                0,
+                1,
+            )
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .and_then(|reply| reply.value32().and_then(|mut v| v.next()));
     }
 
     /// Property changes on `id` from now on, and what it carries now.
@@ -111,17 +205,17 @@ impl XWatcher {
 
     fn read(&mut self, id: Window) {
         match self.props(id) {
-            Ok(props) => self.windows.note(id, props),
+            Ok(props) => self.screen.windows.note(id, props),
             // Gone between the event and the read.
-            Err(_) => self.windows.gone(id),
+            Err(_) => self.screen.windows.gone(id),
         }
     }
 
     fn props(&self, id: Window) -> Result<Props, Failure> {
         let attributes = self.connection.get_window_attributes(id)?;
-        let cardinals = self.atoms.map(|atom| {
+        let cardinals = [0, 1, 2].map(|i| {
             self.connection
-                .get_property(false, id, atom, AtomEnum::CARDINAL, 0, 1)
+                .get_property(false, id, self.atoms[i], AtomEnum::CARDINAL, 0, 1)
         });
         // A window with no opacity property is opaque to gamescope; Steam hides
         // its overlay by setting 0, so missing must not read as hidden.
@@ -145,22 +239,28 @@ impl XWatcher {
                 Ok(Some(event)) => self.take(event),
                 Ok(None) => break,
                 Err(error) => {
-                    eprintln!("gotg-killswitch: no longer watching Steam's overlay: {error}");
+                    eprintln!(
+                        "gotg-killswitch: no longer watching Steam on {}: {error}",
+                        self.name
+                    );
                     self.dead = true;
-                    self.windows = Windows::default();
+                    self.screen = Screen::default();
                 }
             }
         }
-        self.windows.up()
+        self.screen.up()
     }
 
     fn take(&mut self, event: Event) {
         match event {
             Event::CreateNotify(e) => self.watch(e.window),
-            Event::DestroyNotify(e) => self.windows.gone(e.window),
+            Event::DestroyNotify(e) => self.screen.windows.gone(e.window),
             Event::MapNotify(e) => self.read(e.window),
             Event::UnmapNotify(e) => self.read(e.window),
-            Event::PropertyNotify(e) if self.atoms.contains(&e.atom) => self.read(e.window),
+            Event::PropertyNotify(e) if e.window == self.root && e.atom == self.atoms[FOCUSED_APP] => {
+                self.read_focus()
+            }
+            Event::PropertyNotify(e) if self.atoms[..3].contains(&e.atom) => self.read(e.window),
             _ => {}
         }
     }
