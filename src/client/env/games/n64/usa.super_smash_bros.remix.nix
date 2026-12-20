@@ -1,5 +1,8 @@
 # Smash Remix (`gotg play usa.super_smash_bros remix`): an xdelta on the USA .z64.
 # A ROM hack, so it runs on ares, not the plain game's BattleShip port.
+#
+# `gotg qa` fails audio here: the title screen is silent until Start (~36s into
+# a desktop run), and a longer --boot-wait cannot fix that. Listen past it.
 {
   pkgs,
   lib,
