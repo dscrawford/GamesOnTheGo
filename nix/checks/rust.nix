@@ -1,37 +1,9 @@
-# The Rust workspace -- gotg-pads and gotg-killswitch -- tested, linted and
-# formatted in one pass: `cargo test` for every crate, clippy with warnings
-# as errors, and rustfmt's check. The packages also run their own crate's
-# tests as they build; this is the gate that covers both and the style.
-{ pkgs }:
-
-pkgs.rustPlatform.buildRustPackage {
-  pname = "check-rust";
-  version = "0.3.0";
-  src = import ../../rust/source.nix { inherit (pkgs) lib; };
-  cargoLock.lockFile = ../../rust/Cargo.lock;
-  GOTG_THEME = ../../config/theme.yaml;
-  GOTG_ICON_RULES = ../../config/icons.yaml;
-  GOTG_ICON_ART = ../../src/ui/assets/icons;
-  GOTG_CONTROLLER_ART = ../../src/ui/assets/controllers;
-  GOTG_CONTROLLER_CONFIG = ../../config/controllers;
-  GOTG_FONT = "${pkgs.freefont_ttf}/share/fonts/truetype/FreeSansBold.ttf";
-  nativeBuildInputs = [
-    pkgs.pkg-config
-    pkgs.clippy
-    pkgs.rustfmt
-  ];
-  buildInputs = [
-    pkgs.sdl3
-    pkgs.wayland
-  ];
-  buildPhase = ''
-    runHook preBuild
-    cargo fmt --all --check
-    cargo clippy --offline --all-targets -- -D warnings
-    cargo test --offline --workspace
-    runHook postBuild
-  '';
-  # The default check and install phases both want binaries this does not make.
-  doCheck = false;
-  installPhase = "touch $out";
-}
+# The Rust workspace -- gotg-pads, gotg-killswitch, gotg-kwin-output -- in one
+# pass: rustfmt's check, clippy with warnings as errors, and every crate's
+# tests, over dependencies built once per Cargo.lock (rust/default.nix). The
+# packages themselves run no tests; this is the gate.
+{ pkgs, crane }:
+let
+  inherit (import ../tools.nix { inherit pkgs; }) sdl3s;
+in
+(import ../../rust { inherit pkgs crane sdl3s; }).check

@@ -1,21 +1,10 @@
 {
   lib,
-  rustPlatform,
-  pkg-config,
-  wayland,
+  # rust/default.nix: crane, with the workspace's dependencies prebuilt.
+  rustWorkspace,
 }:
 
-rustPlatform.buildRustPackage {
-  pname = "gotg-kwin-output";
-  version = "0.3.0";
-  src = import ./source.nix { inherit lib; };
-  cargoLock.lockFile = ./Cargo.lock;
-  cargoBuildFlags = [ "-p" "gotg-kwin-output" ];
-  cargoTestFlags = [ "-p" "gotg-kwin-output" ];
-
-  nativeBuildInputs = [ pkg-config ];
-  buildInputs = [ wayland ];
-
+rustWorkspace.crate "gotg-kwin-output" {
   meta = {
     description = "Make and hold a KWin virtual output for a streamed game's session";
     mainProgram = "gotg-kwin-output";

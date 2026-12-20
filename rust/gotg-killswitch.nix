@@ -1,7 +1,7 @@
 {
   lib,
-  rustPlatform,
-  pkg-config,
+  # rust/default.nix: crane, with the workspace's dependencies prebuilt.
+  rustWorkspace,
   sdl3,
   wayland,
   mesa,
@@ -28,13 +28,7 @@ let
   # Only where the host has no /run/opengl-driver; see foreign-gl.nix.
   foreignGl = (import ../src/client/env/foreign-gl.nix { inherit mesa; }).guarded;
 in
-rustPlatform.buildRustPackage {
-  pname = "gotg-killswitch";
-  version = "0.3.0";
-  src = import ./source.nix { inherit lib; };
-  cargoLock.lockFile = ./Cargo.lock;
-  cargoBuildFlags = [ "-p" "gotg-killswitch" ];
-  cargoTestFlags = [ "-p" "gotg-killswitch" ];
+rustWorkspace.crate "gotg-killswitch" {
   GOTG_THEME = theme;
   GOTG_ICON_RULES = iconRules;
   GOTG_ICON_ART = iconArt;
@@ -42,7 +36,6 @@ rustPlatform.buildRustPackage {
   GOTG_CONTROLLER_CONFIG = controllerConfig;
   GOTG_FONT = font;
 
-  nativeBuildInputs = [ pkg-config ];
   # SDL for the pads and the window; libwayland for layer-shell on SDL's own
   # surface. X11 is spoken by x11rb, in Rust, over its own connection.
   buildInputs = [

@@ -1,21 +1,13 @@
 {
   lib,
-  rustPlatform,
-  pkg-config,
+  # rust/default.nix: crane, with the workspace's dependencies prebuilt.
+  rustWorkspace,
   sdl3,
 }:
 
-rustPlatform.buildRustPackage {
-  pname = "gotg-pads";
-  version = "0.3.0";
-  src = import ./source.nix { inherit lib; };
-  # The lock file is in the repo: nothing to keep in step by hand, and no
-  # hash to go stale the next time a dependency is added.
-  cargoLock.lockFile = ./Cargo.lock;
-  cargoBuildFlags = [ "-p" "gotg-pads" ];
-  cargoTestFlags = [ "-p" "gotg-pads" ];
-
-  nativeBuildInputs = [ pkg-config ];
+rustWorkspace.crate "gotg-pads" {
+  # The workspace's dependencies link the overlay's SDL; against this
+  # joystick-only one, sdl3-sys's build script runs again and nothing else does.
   buildInputs = [ sdl3 ];
 
   meta = {

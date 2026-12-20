@@ -1,5 +1,20 @@
 {
   "nodes": {
+    "crane": {
+      "locked": {
+        "lastModified": 1797626930,
+        "narHash": "sha256-nyuiKlVSUR0uSPxoChkjRiOyr9zib9OAqIDFeCLYntU=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "d34be037e76a38deabf3b0e5605781e667f806f0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
     "danstick": {
       "inputs": {
         "flake-utils": "flake-utils",
@@ -104,6 +119,7 @@
     },
     "root": {
       "inputs": {
+        "crane": "crane",
         "danstick": "danstick",
         "nixpkgs": "nixpkgs",
         "pyproject-build-systems": "pyproject-build-systems",
