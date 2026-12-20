@@ -279,7 +279,7 @@ last_line() { tail -n 1 <<<"$output"; }
   printf '1920x1080\n1280x720\n' >"$drm/card0-DP-1/modes"
   paired_conf
   gotg stream play desk "$GAME"
-  grep -q -- '--resolution 800x1280 ' "$EVENTS"
+  grep -q -- '--resolution 1280x800 ' "$EVENTS"
   echo connected >"$drm/card0-DP-1/status"
   gotg stream play desk "$GAME"
   grep -q -- '--resolution 1920x1080 ' "$EVENTS"

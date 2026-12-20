@@ -133,7 +133,13 @@ stream_screen() {
     mode="$(first_line <"$dir/modes" 2>/dev/null)"
     [[ "$mode" =~ ^[0-9]+x[0-9]+$ ]] || continue
     case "$(basename "$dir")" in
-      *-eDP-* | *-LVDS-* | *-DSI-*) [[ -n "$panel" ]] || panel="$mode" ;;
+      # A built-in panel can be mounted portrait (the Deck's is 800x1280) and
+      # shown rotated: a portrait stream would fill a third of it.
+      *-eDP-* | *-LVDS-* | *-DSI-*)
+        [[ "$mode" =~ ^([0-9]+)x([0-9]+)$ ]] && ((BASH_REMATCH[2] > BASH_REMATCH[1])) &&
+          mode="${BASH_REMATCH[2]}x${BASH_REMATCH[1]}"
+        [[ -n "$panel" ]] || panel="$mode"
+        ;;
       *) [[ -n "$external" ]] || external="$mode" ;;
     esac
   done
