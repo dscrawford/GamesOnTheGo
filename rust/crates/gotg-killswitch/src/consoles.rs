@@ -283,6 +283,25 @@ mod tests {
     }
 
     #[test]
+    fn every_consoles_drawing_fills_its_canvas() {
+        // The layout fits a drawing's canvas, so a canvas with empty margins
+        // (the ES-DE PS2 pad filled half its height) draws a smaller pad.
+        for (at, console) in CONSOLES.iter().enumerate() {
+            let (width, pixels) = picture(at, 100).expect("renders");
+            let on = |x: u32, y: u32| pixels[((y * width + x) * 4 + 3) as usize] > 8;
+            // From the first inked line to the last: a pair of Joy-Cons has a gap.
+            let span = |v: Vec<u32>| v.last().map_or(0, |last| last + 1 - v[0]) as f32;
+            let rows = span((0..100).filter(|&y| (0..width).any(|x| on(x, y))).collect()) / 100.0;
+            let cols = span((0..width).filter(|&x| (0..100).any(|y| on(x, y))).collect()) / width as f32;
+            assert!(
+                rows > 0.88 && cols > 0.88,
+                "{}: the pad fills {cols:.2} x {rows:.2} of its canvas",
+                console.name
+            );
+        }
+    }
+
+    #[test]
     fn every_consoles_drawing_renders_in_colour() {
         for (at, console) in CONSOLES.iter().enumerate() {
             let (width, pixels) =
