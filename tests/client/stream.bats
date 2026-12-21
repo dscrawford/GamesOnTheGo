@@ -443,9 +443,9 @@ stop_watcher() {
   stop_watcher
 }
 
-# A request of dan's for a game on desk, claimed and playing: its id.
+# A request of dan's (or [token]'s) for a game on desk, claimed and playing: its id.
 playing_request() {
-  local id auth="Authorization: Bearer $DAN_TOKEN"
+  local id auth="Authorization: Bearer ${1:-$DAN_TOKEN}"
   jq -nc '{name: "desk", backend: "sunshine", address: "192.168.0.42", port: 47989, gpu: "", capacity: 1,
     protocol: 1, platforms: ["n64"], busy: "", games_hash: ""}' |
     curl -fsS -H "$auth" -X POST --data-binary @- "$GOTG_SERVICE_URL/stream/hosts" >/dev/null
@@ -474,6 +474,28 @@ playing_request() {
   kill -0 "$SESSION_PID"
   wait_for 10 gone "$SESSION_PID"
   [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
+@test "on a host --as another user, the watcher reads the hold as that user" {
+  # The request is the owner's; the desk's login got a 404 and the game ended mid-reconnect.
+  owner_api
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0 --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  local id
+  id="$(playing_request "$OWNER_TOKEN")"
+  live_session s1 game
+  make_stub "$BACKEND/bin/gotg-stream-session" \
+    'case "$1" in --list) kill -0 '"$SESSION_PID"' 2>/dev/null && echo "{\"id\": \"s1\", \"pid\": '"$SESSION_PID"', \"request\": \"'"$id"'\"}" ;; esac; true'
+  # As `stream run` has it under the backend's unit: no GOTG_API_FILE.
+  unset GOTG_API_FILE
+  start_watcher
+  curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" -X POST -d '{"hold": 4}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
+  kill -0 "$SESSION_PID"
   stop_watcher
 }
 
@@ -1793,6 +1815,24 @@ metroid_on_desk() {
   # The desk's own login installs, not the owner's file the inbox reads with.
   grep -qx 'install gba/usa.metroid_fusion GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
   [ ! -e "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.pid" ]
+}
+
+@test "on a host --as another user, the heartbeat's inbox still installs as the desk's login" {
+  # The heartbeat's unit sets GOTG_API_FILE to the owner's file; the install took it for the desk's.
+  owner_api
+  game_host
+  gotg stream host --name desk --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0
+  local id
+  id="$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
+    -d '{"host": "desk", "game": "gba/usa.metroid_fusion", "client": "deck", "install": true}' | jq -r .id)"
+  run --separate-stderr env GOTG_API_FILE="$OWNER_API" "$GOTG_BIN" stream inbox
+  [ "$status" -eq 0 ]
+  wait_for 10 grep -q '^install gba/usa.metroid_fusion ' "$TEST_TMP/install.log"
+  grep -qx 'install gba/usa.metroid_fusion GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
+  wait_for 10 eval '[ "$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" "$GOTG_SERVICE_URL/stream/requests/'"$id"'" | jq -r .state)" = ended ]'
 }
 
 @test "a second request for a game installing joins it, and both hear the end" {

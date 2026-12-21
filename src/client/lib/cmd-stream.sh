@@ -1109,7 +1109,8 @@ stream_session_held() {
   local id record
   id="$(stream_live_sessions | jq -r '.request // empty' 2>/dev/null | first_line)"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || return 1
-  record="$(service_curl -sS --max-time 5 "$(service_url)/stream/requests/$id" 2>/dev/null)" || return 1
+  # The service shows a request only to its user, the host's owner: `run` is not.
+  record="$(stream_as_owner && service_curl -sS --max-time 5 "$(service_url)/stream/requests/$id" 2>/dev/null)" || return 1
   jq -er '.hold_until | numbers' <<<"$record" 2>/dev/null
 }
 
