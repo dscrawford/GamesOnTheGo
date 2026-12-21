@@ -49,6 +49,26 @@ stream_install_refusal() {
   fi
 }
 
+# Installs whose job is gone (it was a child of the heartbeat unit, stopped or
+# restarted under it): their requests said "claimed: downloading" for a day.
+stream_install_reap_cut() {
+  local dir ids key name
+  dir="$(stream_installs_dir)"
+  [[ -d "$dir" ]] || return 0
+  name="$(jq -r .name "$(stream_file)")"
+  for ids in "$dir"/*.ids; do
+    [[ -f "$ids" ]] || continue
+    key="$(basename "$ids" .ids)"
+    (
+      flock 7
+      ! kill -0 "$(cat "$dir/$key.pid" 2>/dev/null || echo x)" 2>/dev/null || exit 0
+      log "the install of $key was cut off; telling its requests"
+      stream_install_tell "$key" refused "the install on $name was cut off (its host restarted); ask again"
+      rm -f "$dir/$key.ids" "$dir/$key.pid" "$dir/$key.last"
+    ) 7>"$dir/$key.lock"
+  done
+}
+
 # <key> <state> [reason]: every request waiting on this install told at once.
 stream_install_tell() {
   local key="$1" state="$2" reason="${3:-}" id

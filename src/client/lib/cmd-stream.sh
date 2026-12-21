@@ -805,6 +805,7 @@ stream_beat() {
   esac
   [[ -f "$(stream_file)" ]] || die "this machine is not a stream host; run: gotg stream host"
   stream_need_service
+  stream_install_reap_cut
   while :; do
     rc=0
     stream_post_once || rc=$?
