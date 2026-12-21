@@ -1,5 +1,7 @@
 //! Save states: the emulator's own slots, filled and loaded by pressing its
-//! hotkeys on `keyboard.rs`. The spec: `slots=8;save=LEFTSHIFT+F{slot};load=F{slot}`.
+//! hotkeys on `keyboard.rs`. The spec: `slots=8;save=LEFTSHIFT+F{slot};load=F{slot}`,
+//! or `slots=4;save=F2;load=F4;up=F7;down=F6` for an emulator that has one
+//! current slot, at 0 when the game starts, stepped with `up` and `down`.
 
 use std::path::Path;
 
@@ -99,6 +101,8 @@ pub struct Spec {
     pub slots: u32,
     save: Vec<Key>,
     load: Vec<Key>,
+    /// The emulator's slot +/- hotkeys, both or neither.
+    step: Option<(u16, u16)>,
 }
 
 impl Spec {
@@ -106,20 +110,50 @@ impl Spec {
     /// does nothing.
     pub fn parse(text: &str) -> Option<Self> {
         let (mut slots, mut save, mut load) = (None, None, None);
+        let (mut up, mut down) = (None, None);
         for field in text.split(';') {
             let (name, value) = field.split_once('=')?;
             match name {
                 "slots" => slots = value.parse().ok().filter(|n| (1..=SLOTS_MAX).contains(n)),
                 "save" => save = chord(value),
                 "load" => load = chord(value),
+                "up" => up = Some(single(value)?),
+                "down" => down = Some(single(value)?),
                 _ => return None,
             }
         }
+        let step = match (up, down) {
+            (Some(up), Some(down)) => Some((up, down)),
+            (None, None) => None,
+            _ => return None,
+        };
         Some(Self {
             slots: slots?,
             save: save?,
             load: load?,
+            step,
         })
+    }
+
+    /// The chords to press one after another to save into or load `slot`.
+    /// With slot hotkeys: up `slot` times, the chord, and down as many, so the
+    /// emulator is back on 0 for the next pick -- RetroArch sets it to 0
+    /// whenever content loads, whatever its config says.
+    pub fn presses(&self, save: bool, slot: u32) -> Vec<Vec<u16>> {
+        let chord = self.chord(save, slot);
+        if chord.is_empty() {
+            return Vec::new();
+        }
+        match self.step {
+            None => vec![chord],
+            Some((up, down)) => {
+                let steps = slot as usize;
+                let mut presses = vec![vec![up]; steps];
+                presses.push(chord);
+                presses.extend(vec![vec![down]; steps]);
+                presses
+            }
+        }
     }
 
     /// The codes to press, in order, to save into or load `slot` (1-based).
@@ -138,10 +172,19 @@ impl Spec {
         let mut codes: Vec<u16> = (1..=self.slots)
             .flat_map(|slot| [self.chord(true, slot), self.chord(false, slot)])
             .flatten()
+            .chain(self.step.into_iter().flat_map(|(up, down)| [up, down]))
             .collect();
         codes.sort_unstable();
         codes.dedup();
         codes
+    }
+}
+
+/// A slot hotkey: one key of the table, not the slot's F-key.
+fn single(text: &str) -> Option<u16> {
+    match key(text)? {
+        Key::Code(code) => Some(code),
+        Key::SlotF => None,
     }
 }
 
@@ -237,9 +280,40 @@ mod tests {
             "slots=1;save=F5;load=F7;",
             "slots=1;save=F5;load=F7;x=1",
             "slots=1;save=A+B+C+D+E;load=F7",
+            "slots=4;save=F2;load=F4;up=F7",
+            "slots=4;save=F2;load=F4;down=F6",
+            "slots=4;save=F2;load=F4;up=F7+F8;down=F6",
+            "slots=4;save=F2;load=F4;up=F{slot};down=F6",
+            "slots=4;save=F2;load=F4;up=;down=F6",
         ] {
             assert_eq!(Spec::parse(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn slot_hotkeys_step_to_the_slot_and_back_around_the_chord() {
+        let ra = Spec::parse("slots=4;save=F2;load=F4;up=F7;down=F6").expect("a spec");
+        let (f2, f4, f6, f7) = (60, 62, 64, 65);
+        assert_eq!(ra.presses(true, 1), [vec![f7], vec![f2], vec![f6]]);
+        assert_eq!(
+            ra.presses(false, 3),
+            [
+                vec![f7],
+                vec![f7],
+                vec![f7],
+                vec![f4],
+                vec![f6],
+                vec![f6],
+                vec![f6]
+            ]
+        );
+        assert_eq!(ra.codes(), [f2, f4, f6, f7]);
+        let ares = Spec::parse("slots=1;save=F5;load=F7").expect("a spec");
+        assert_eq!(
+            ares.presses(true, 1),
+            [vec![63]],
+            "no slot hotkeys: the chord alone"
+        );
     }
 
     #[test]

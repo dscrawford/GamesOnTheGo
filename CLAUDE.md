@@ -144,7 +144,11 @@ nix run .#controllers-cluster -- -k "full_room"                                 
   that cannot run it. Set it anywhere the requirement is meant to be enforced.
 - After changing `src/ui/gotg_ui/{pads,clones,keys,hush,danstick}.py`,
   `src/client/lib/danstick.sh`, gotg-killswitch's `seating`/`rebind`, or the
-  danstick pin: run the e2e.
+  danstick pin: run the e2e. CI runs it on such a PR too (status `e2e ok`,
+  `.github/scripts/e2e-needed.sh` lists the paths), on the cluster's
+  `gotg-cluster` runner once the repository variable `E2E_RUNNER` is
+  `gotg-cluster` (until then `e2e ok` only warns: run it yourself); `E2E alarm`
+  fails when master has had no green controller run in 24 h.
 - **Never while the user is playing.** The fake pads are real devices, and
   a real daemon in seating mode seats them: one landed as player two in the
   user's game. The suite fails fast if the real socket
@@ -292,6 +296,23 @@ what somebody paired in the picker is what they play with, and still have when
 they come back to it, and a daemon from another evening is still forgotten. Enforced
 by `tests/e2e`; the picker's half of the rule is `clones.py` (match the GUID's
 name-CRC, because SDL renames clones) and `keys.py`.
+
+**UI controls are fixed; only the game's can be changed.** The picker and the
+overlay are driven by each pad's own controls (its standard layout: d-pad or
+left stick, A to confirm, B for back, the shoulders, L+R+Select for the menu,
+L+R+Start to stop the game), and no walk, second input, reset or per-console
+scope can move or remove one. A walk changes what the *game* hears, per console
+or per game, and nothing else; there is no way to rebind or unbind a UI
+control. danstick enforces it: with nothing being played the clone is the pad's
+own controls, and `focus` (the menu) and `native` (the chords) never read a
+walk. The one exception is a pad with no gamepad buttons of its own (an N64
+adapter), which steers by its generic walk, and only one that binds A, B
+and four directions. A walk thinner than that is never saved (a finish
+hold before then keeps nothing) and a stored one is passed over as unwalked and
+reported as `thin`, so the overlay walks that seat again over the game. This
+came from the Deck on 2026-12-20: a three-button walk became the pad's whole
+profile and the picker went dead but for the stick
+(`docs/controllers-usability.md`, decision 6).
 
 ## Boundaries / Do Not Touch
 

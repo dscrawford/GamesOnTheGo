@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
-# Decide what CI builds: each check (all the flake has but `environments`,
-# unless some are listed), and each env-* package, whose drvPath differs from
-# <base>'s. The same drvPath is the same build, so its
+# Decide what CI builds: every flake check, and each env-* package, whose
+# drvPath differs from <base>'s. The same drvPath is the same build, so its
 # result is already known from the base's run. Evaluating every check,
 # package and devShell here is also the "flake evaluates" gate.
 #
-#   ci-plan.sh <base-rev|""> [<check>...]    prints {"checks":[…],"envs":[…]}
+#   ci-plan.sh <base-rev|"">      prints {"checks":[…],"envs":[…]}
 #
-# No usable base (empty, all zeros, not fetchable, does not evaluate) means
-# build everything listed. Import-from-derivation is off so planning takes
-# seconds, not minutes: a listed check that needs it is built (its job
+# The checks come from the flake, not from a list here: a hand-kept list ran
+# 10 of 32. `environments` is left out; it is built per changed env-* package.
+#
+# No usable base (empty, all zeros, not fetchable, does not evaluate, planned
+# by other rules) means build everything. Import-from-derivation is off so
+# planning takes seconds, not minutes: a check that needs it is built (its job
 # evaluates it), anything else that needs it is evaluated here with it on.
 set -euo pipefail
 
+# Skipping a check on an equal drvPath is sound only if the base's CI built
+# that check. Bump this whenever runs start building more, so the next runs
+# build everything once instead of trusting a base that never built it.
+PLAN_RULES=2
+ELSEWHERE='["environments"]'
+
 base="${1:-}"
-shift
-listed="$(jq -nc '$ARGS.positional' --args "$@")"
+all_checks=false
 system="${SYSTEM:-x86_64-linux}"
 nej="${NIX_EVAL_JOBS:-nix-eval-jobs}"
 read -ra nej_flags <<<"${NIX_EVAL_JOBS_FLAGS:-}"
@@ -54,6 +61,10 @@ base_pid=""
 if [[ -n "$base" && ! "$base" =~ ^0+$ ]] &&
   { git cat-file -e "$base^{commit}" 2>/dev/null ||
     git fetch --quiet --no-tags --depth=1 origin "$base" 2>/dev/null; }; then
+  git show "$base:.github/scripts/ci-plan.sh" 2>/dev/null | grep -qx "PLAN_RULES=$PLAN_RULES" || {
+    log "base $base was planned by other rules; building every check"
+    all_checks=true
+  }
   tree="$work/base-tree"
   git worktree add --quiet --detach "$tree" "$base"
   evaluate "$tree" base &
@@ -64,32 +75,25 @@ fi
 
 evaluate "$PWD" head || { log "the flake does not evaluate at HEAD"; exit 1; }
 
-# checks.environments is every launcher at once; the changed ones are built
-# on their own below.
-[[ "$listed" != "[]" ]] || listed="$(jq -sc '[.[].key | select(startswith("checks."))
-  | ltrimstr("checks.") | select(. != "environments")] | unique' "$work/head.jsonl")"
-
 if [[ -n "$base_pid" ]] && ! wait "$base_pid"; then
   log "base $base does not evaluate; building everything"
   : >"$work/base.jsonl"
 fi
 
-# What failed without IFD and is not a listed check gets one more try with it;
-# a real evaluation error fails the plan, as `flake evaluates` used to.
-jq -r --argjson listed "$listed" '
-  select(.error) | .key
-  | . as $k | select(($k | startswith("checks.")) and ($listed | index($k | ltrimstr("checks."))) | not)' \
-  "$work/head.jsonl" >"$work/retry"
+# What failed without IFD and is not a check gets one more try with it; a
+# real evaluation error fails the plan, as `flake evaluates` used to.
+jq -r 'select(.error) | .key | select(startswith("checks.") | not)' "$work/head.jsonl" >"$work/retry"
 while read -r attr; do
   log "evaluating $attr with import-from-derivation"
   nix eval --raw ".#${attr%%.*}.$system.${attr#*.}.drvPath" >/dev/null
 done <"$work/retry"
 
-jq -sc --argjson listed "$listed" --slurpfile base "$work/base.jsonl" '
+jq -sc --argjson elsewhere "$ELSEWHERE" --argjson all "$all_checks" --slurpfile base "$work/base.jsonl" '
   from_entries as $head | ($base | from_entries) as $base
   | def changed(k): $head[k] == null or $head[k] != $base[k];
   {
-    checks: [$listed[] | select(changed("checks." + .))],
+    checks: [$head | keys[] | select(startswith("checks.")) | ltrimstr("checks.")
+             | select(. as $c | $elsewhere | index($c) | not) | select($all or changed("checks." + .))],
     envs: [$head | keys[] | select(startswith("packages.env-")) | select(changed(.))
            | ltrimstr("packages.")]
   }' "$work/head.jsonl"

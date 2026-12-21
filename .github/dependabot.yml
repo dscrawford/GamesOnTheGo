@@ -1,6 +1,8 @@
 version: 2
 updates:
+  # Actions are pinned by commit; this moves the pins. The composite action
+  # is not under "/", so it is listed too.
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/.github/actions/nix"]
     schedule:
       interval: weekly

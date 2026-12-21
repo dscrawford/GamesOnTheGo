@@ -12,6 +12,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..hosts import allow_networks
 from ..tokens import NAME_RE
 
 USER_AGENT = "gotg-proxy/0.5.5"
@@ -53,6 +54,9 @@ class Config:
     # What a cluster streaming host posts its heartbeat with: the reserved
     # "stream" principal, whose hosts every user is offered. Nothing else.
     stream_token: str = ""
+    # CIDRs a host may register in although hosts.REFUSED_NETWORKS covers them:
+    # a LAN on 10.0.0.0/8, say.
+    stream_allow_networks: tuple[str, ...] = ()
     # Where /steamgriddb answers are kept, so a fleet of clients costs one
     # upstream question per asset against the shared key's quota. Empty means
     # no cache, which is every deployment before the volume existed.
@@ -210,6 +214,7 @@ class Config:
                 "the stream token equals another credential. Refusing to start: "
                 "a streaming host must not hold any other power."
             )
+        allow_networks(self.stream_allow_networks)
         if self.web_dir and not Path(self.web_dir).is_dir():
             raise ValueError(f"GOTG_WEB_DIR is not a directory: {self.web_dir!r}")
         self._validate_oidc()

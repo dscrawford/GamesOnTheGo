@@ -1,0 +1,34 @@
+name: danstick main
+
+# GOTG against danstick's main, not its pin: a danstick change that breaks the
+# client, the picker or the bats suite fails here the night it lands, not on
+# the day somebody bumps the pin. A failed scheduled run emails.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }} on danstick main
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [checks.x86_64-linux.client-tests, gotg, gotg-ui]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/nix
+      - name: Build with danstick main
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          main="$(git ls-remote https://github.com/dscrawford/danstick.git refs/heads/main | cut -f1)"
+          echo "danstick main: $main" | tee -a "$GITHUB_STEP_SUMMARY"
+          nix build ".#$TARGET" --override-input danstick "github:dscrawford/danstick/$main" \
+            --max-jobs 2 --cores 4 --print-build-logs

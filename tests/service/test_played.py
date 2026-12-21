@@ -12,6 +12,7 @@ from test_stream_hosts import ADMIN, STREAM
 from gotg.played import PlayedStore, from_saves, game_of_attr
 from gotg.saves import SavesStore
 from gotg.service.app import Config
+from gotg.service.play_page import save_attr
 from gotg.tokens import TokenStore
 
 
@@ -112,6 +113,11 @@ def test_an_attr_is_its_game_or_nothing():
     assert game_of_attr("env-xboxseries-world_grand_theft_auto_vi") == ("xboxseries", "world.grand_theft_auto_vi")
     assert game_of_attr("env-n64") is None
     assert game_of_attr("env-n64-mario") is None
+    # A browser's battery saves seed /played too; before, browser-only games never did.
+    assert game_of_attr("env-web-gba-usa_metroid_fusion") == ("gba", "usa.metroid_fusion")
+    assert game_of_attr("env-web-gba-usa_pokemon_emerald-randomizer") == ("gba", "usa.pokemon_emerald")
+    assert game_of_attr(save_attr("snes", "usa.super_metroid")) == ("snes", "usa.super_metroid")
+    assert game_of_attr("env-web-gba") is None
     listing = [{"attr": "env-gba-usa_x", "head": {"written_at": "2026-01-01T00:00:00Z"}}, {"attr": "env-gba"}]
     assert from_saves(listing) == [("gba", "usa.x", 1767225600)]
 

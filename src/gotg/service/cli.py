@@ -114,6 +114,9 @@ def config_from_env(env: Mapping[str, str] | None = None) -> Config:
         admin_token=env.get("GOTG_ADMIN_TOKEN", ""),
         library_token=env.get("GOTG_LIBRARY_TOKEN", ""),
         stream_token=env.get("GOTG_STREAM_TOKEN", ""),
+        stream_allow_networks=tuple(
+            n.strip() for n in env.get("GOTG_STREAM_ALLOW_NETWORKS", "").split(",") if n.strip()
+        ),
         auth_url=env.get("GOTG_AUTH_URL", "").rstrip("/"),
         files_url=env.get("GOTG_FILES_URL", "").rstrip("/"),
         files_port_file=env.get("GOTG_FILES_PORT_FILE", ""),

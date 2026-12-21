@@ -118,6 +118,23 @@ envs
   # .#test-controllers` on a Deck, over ssh, with no checkout to set
   # up first. Its own python because the picker's needs pygame and the
   # dev venv has none.
+  # The N64 platform's RetroArch, its settings and save-state keys, and the
+  # 2048 core, which runs headless with no content: test_save_states.py.
+  retroarch-states-e2e =
+    let
+      inherit (pkgs) lib;
+      helpers = import ../src/client/env/machinery/helpers.nix { inherit pkgs lib; };
+      n64 = import ../src/client/env/n64.nix { inherit pkgs lib helpers; };
+    in
+    pkgs.runCommand "gotg-retroarch-states-e2e" { } ''
+      mkdir -p $out
+      ln -s ${n64.retroarch.cfg} $out/gotg.cfg
+      cp ${pkgs.writeText "states.json" (builtins.toJSON n64.saveStates)} $out/states.json
+      ln -s ${pkgs.retroarch-bare}/bin/retroarch $out/retroarch
+      ln -s ${pkgs.bubblewrap}/bin/bwrap $out/bwrap
+      ln -s ${pkgs.libretro.twenty-fortyeight}/lib/retroarch/cores/2048_libretro.so $out/core.so
+    '';
+
   gotg-test-controllers =
     let
       testPython = pkgs.python3.withPackages (ps: [
@@ -141,6 +158,7 @@ envs
         ]
       }:$PATH"
       export PYTHONPATH="$root/src/ui''${PYTHONPATH:+:$PYTHONPATH}"
+      export GOTG_E2E_RETROARCH="''${GOTG_E2E_RETROARCH:-${retroarch-states-e2e}}"
       export SDL_VIDEODRIVER="''${SDL_VIDEODRIVER:-dummy}"
       # Nothing here plays a sound; without this every test's
       # pygame.init() probed ALSA, and in a pod logged a screenful of

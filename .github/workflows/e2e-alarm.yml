@@ -1,0 +1,43 @@
+name: E2E alarm
+
+# Fails, and so emails, when the controller e2e has not passed on master in
+# the last 24 hours: its runner went away once and nobody noticed for 7 weeks.
+# GitHub mails a scheduled run's failure to whoever last changed the cron line.
+on:
+  schedule:
+    - cron: "30 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  fresh:
+    name: last green e2e on master is under 24 h old
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A run is green with the suite skipped (no runner yet), so ask for the
+          # suite's own job, not the run.
+          last=""
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow e2e.yml --branch master \
+                        --status success --limit 50 --json databaseId -q '.[].databaseId'); do
+            last="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" \
+                      -q '.jobs[] | select(.name == "controller e2e (cluster)" and .conclusion == "success")
+                          | {completed_at, html_url}')"
+            [[ -z "$last" ]] || break
+          done
+          if [[ -z "$last" ]]; then
+            echo "::error title=e2e not green::the controller e2e has not passed on master in its last 50 green runs. Is the gotg-cluster runner registered and E2E_RUNNER set (KubeServer docs/actions-runners.md)?"
+            exit 1
+          fi
+          at="$(jq -r .completed_at <<<"$last")"
+          age=$(( ($(date +%s) - $(date -d "$at" +%s)) / 3600 ))
+          echo "last green controller e2e on master: $at (${age} h ago) $(jq -r .html_url <<<"$last")"
+          if (( age >= 24 )); then
+            echo "::error title=e2e stale::the controller e2e last passed on master ${age} h ago. Queued runs: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/e2e.yml?query=is%3Aqueued"
+            exit 1
+          fi
