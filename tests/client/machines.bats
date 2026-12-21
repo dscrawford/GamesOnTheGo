@@ -199,7 +199,7 @@ status_of() {
 
 @test "a cluster stream host reports itself as a machine everybody sees and nobody asks" {
   export GOTG_STREAM_FILE="$TEST_TMP/stream.json"
-  jq -n '{name: "pod", backend: "wolf", address: "10.0.0.5", port: 47989, gpu: "x", capacity: 2}' >"$GOTG_STREAM_FILE"
+  jq -n '{name: "pod", backend: "wolf", address: "192.168.1.5", port: 47989, gpu: "x", capacity: 2}' >"$GOTG_STREAM_FILE"
   as stream-token
   load_client_libs
   stream_post_once
