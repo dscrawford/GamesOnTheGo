@@ -263,13 +263,63 @@ jobs:
           [ "$HEAD" = "$OWNER:development" ] ||
             { echo "::error::master takes only the development -> master promotion; open this against development"; exit 1; }
 
+  # A PR's changed bats tests, 4 copies beside 4 busy loops: a flaky test is
+  # found before it merges, not by luck afterwards. Fast tier: the @tests a PR
+  # changed, as many of 20 rounds as fit in 4 min. Full tier (a promotion):
+  # whole files when a change is outside any @test, all 20 rounds as 10 runners
+  # of 2 (a whole stream.bats under load is 17 min a round).
+  bats-stress:
+    name: bats stress (${{ needs.plan.outputs.tier }}, ${{ matrix.part }})
+    needs: plan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ needs.plan.outputs.tier == 'full' && 75 || 20 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.tier == 'full' && '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]' || '[1]') }}
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      STRESS_SCOPE: ${{ needs.plan.outputs.tier == 'full' && 'files' || 'tests' }}
+      STRESS_ROUNDS: ${{ needs.plan.outputs.tier == 'full' && 2 || 20 }}
+      STRESS_BUDGET: ${{ needs.plan.outputs.tier == 'full' && 3000 || 240 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Any to stress?
+        id: changed
+        shell: bash
+        run: |
+          # The script comes with the stress gate's own PR (#232); until then, nothing to run.
+          [[ -x .github/scripts/bats-stress.sh ]] || { echo "any=false" >>"$GITHUB_OUTPUT"; exit 0; }
+          plan="$(STRESS_PLAN_ONLY=1 .github/scripts/bats-stress.sh "$BASE" tests/client=- tests/stream=- tests/stream-host=-)"
+          echo "$plan"
+          echo "any=$([[ "$plan" == *$'\t'* ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/nix
+        if: steps.changed.outputs.any == 'true'
+      - name: Stress them
+        if: steps.changed.outputs.any == 'true'
+        shell: bash
+        run: |
+          # Ubuntu's AppArmor refuses unprivileged user namespaces; each copy needs one.
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true # absent: no such rule
+          # One runner per suite: the check's own tools and stand-ins, outside its sandbox.
+          # shellcheck disable=SC2086
+          nix build $NIX_FLAGS -o runner .#checks.x86_64-linux.client-tests.runner \
+            .#checks.x86_64-linux.stream-session.runner .#checks.x86_64-linux.stream-host.runner
+          .github/scripts/bats-stress.sh "$BASE" \
+            "tests/client=$PWD/runner/bin/gotg-bats" \
+            "tests/stream=$PWD/runner-1/bin/gotg-bats" \
+            "tests/stream-host=$PWD/runner-2/bin/gotg-bats"
+
   # The one status to require, `ci ok` on development and `ci ok (full)` on
   # master: matrix entries that never start report nothing, so their names
   # cannot be required. Skipped counts as passed.
   ci-ok:
     name: ${{ needs.plan.outputs.tier == 'full' && 'ci ok (full)' || 'ci ok' }}
     if: always()
-    needs: [plan, nix-check, environments, packages, promotion, picker-lint, k8s-manifests, install-script]
+    needs: [plan, nix-check, environments, packages, promotion, picker-lint, k8s-manifests, install-script, bats-stress]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
