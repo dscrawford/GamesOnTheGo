@@ -12,14 +12,6 @@ on:
   pull_request:
   push:
     branches: [master, development]
-    paths:
-      - src/ui/**
-      - src/client/**
-      - tests/e2e/**
-      - rust/**
-      - config/**
-      - k8s/controllers/**
-      - flake.lock
   schedule:
     - cron: "0 7 * * *"
   workflow_dispatch:
@@ -56,13 +48,31 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [[ "$EVENT" != pull_request ]]; then
-            echo "needed=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "fork=$([[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' >files
+          case "$EVENT" in
+            pull_request)
+              echo "fork=$([[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+              gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' >files
+              ;;
+            # The compare API lists at most 300 files; a bigger push, or a new
+            # branch (no before), runs the suite.
+            push)
+              n=0
+              if [[ ! "$BEFORE" =~ ^0+$ ]]; then
+                gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" -q '.files[].filename' >files
+                n="$(wc -l <files)"
+              fi
+              if [[ "$n" -eq 0 || "$n" -ge 300 ]]; then
+                echo "needed=true" >>"$GITHUB_OUTPUT"
+                exit 0
+              fi
+              ;;
+            *)
+              echo "needed=true" >>"$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
           if .github/scripts/e2e-needed.sh <files; then
             echo "needed=true" >>"$GITHUB_OUTPUT"
           else

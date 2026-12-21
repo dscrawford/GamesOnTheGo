@@ -142,10 +142,10 @@ nix run .#controllers-cluster -- -k "full_room"                                 
   use the Nix check.
 - `GOTG_E2E_REQUIRE=1` makes the e2e **fail** rather than skip on a machine
   that cannot run it. Set it anywhere the requirement is meant to be enforced.
-- After changing `src/ui/gotg_ui/{pads,clones,keys,hush,danstick}.py`,
-  `src/client/lib/danstick.sh`, gotg-killswitch's `seating`/`rebind`, or the
-  danstick pin: run the e2e. CI runs it on such a PR too (status `e2e ok`,
-  `.github/scripts/e2e-needed.sh` lists the paths), on the cluster's
+- After changing what the e2e exercises (the picker, `danstick.sh`,
+  `killswitch.sh`, `cmd-play.sh`, gotg-killswitch, gotg-pads, the danstick
+  pin; `.github/scripts/e2e-paths.sh` traces the full list from tests/e2e):
+  run the e2e. CI runs it on such a PR or push too (status `e2e ok`), on the cluster's
   `gotg-cluster` runner once the repository variable `E2E_RUNNER` is
   `gotg-cluster` (until then `e2e ok` only warns: run it yourself); `E2E alarm`
   fails when development has had no green controller run in 24 h.
