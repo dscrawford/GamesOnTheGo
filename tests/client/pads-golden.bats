@@ -14,7 +14,7 @@ setup() {
 }
 
 @test "every environment with bindings has a golden, and no golden outlives its environment" {
-  run diff <(jq -r 'keys[] | . + ".txt"' "$GOTG_PADS_MANIFESTS") <(cd "$GOLDEN" && ls)
+  run diff <(jq -r 'keys[] | . + ".txt"' "$GOTG_PADS_MANIFESTS") <(cd "$GOLDEN" && ls | LC_ALL=C sort)
   [ "$status" -eq 0 ] || {
     echo "$output (< no golden yet, > no such environment): nix run .#pads-golden"
     false
@@ -22,7 +22,7 @@ setup() {
 }
 
 @test "every environment's bindings are what its golden says" {
-  "$BATS_TEST_DIRNAME/pads-golden.sh" "$GOTG_PADS_MANIFESTS" "$BATS_TEST_TMPDIR/now"
+  bash "$BATS_TEST_DIRNAME/pads-golden.sh" "$GOTG_PADS_MANIFESTS" "$BATS_TEST_TMPDIR/now"
   run diff -ru "$GOLDEN" "$BATS_TEST_TMPDIR/now"
   [ "$status" -eq 0 ] || {
     echo "$output"
