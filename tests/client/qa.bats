@@ -873,6 +873,13 @@ fake_checkout() {
   [ "$status" -eq 1 ]
 }
 
+@test "a qa run still has the service, so it can download a game it has not got" {
+  mkdir -p "$GOTG_CONFIG_DIR"
+  echo '{"url": "https://example.invalid", "token": "t"}' >"$GOTG_CONFIG_DIR/api.json"
+  GOTG_SAVES_OFFLINE=1 run service_have
+  [ "$status" -eq 0 ]
+}
+
 @test "a gotg started under a qa run keeps the run's saves directory, not the real journal's" {
   run env GOTG_SAVES_DIR="$TEST_TMP/run/saves" bash -c '. "$GOTG_LIB/common.sh" && printf %s "$GOTG_SAVES_DIR"'
   [ "$status" -eq 0 ]
