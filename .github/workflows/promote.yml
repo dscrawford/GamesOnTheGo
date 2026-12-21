@@ -1,0 +1,80 @@
+name: Promote
+
+# Opens (or refreshes) the development -> master PR when development is ahead
+# and its fast tier is green, then starts the full tier on development's head:
+# a PR this workflow's token opens starts no workflow by itself.
+# docs/ci-flow.md has the owner settings it needs.
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions:
+  contents: write       # gh pr merge --auto
+  pull-requests: write
+  actions: write        # dispatch ci.yml
+  checks: read
+
+jobs:
+  promote:
+    name: development -> master
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - name: Is there anything to promote, and is it green?
+        id: state
+        run: |
+          cmp="$(gh api "repos/$R/compare/master...development")"
+          ahead="$(jq -r .ahead_by <<<"$cmp")"
+          head="$(gh api "repos/$R/branches/development" -q .commit.sha)"
+          master="$(gh api "repos/$R/branches/master" -q .commit.sha)"
+          echo "development is $ahead ahead of master, at ${head:0:7}"
+          [ "$ahead" -gt 0 ] || { echo "nothing to promote"; exit 0; }
+          fast="$(gh run list -R "$R" --workflow ci.yml --branch development --event push --commit "$head" \
+                    --json conclusion -q '.[0].conclusion // "none"')"
+          if [ "$fast" != success ]; then
+            echo "::notice::development ${head:0:7}: fast tier is '$fast', not promoting yet"; exit 0
+          fi
+          # The bisect list a failing full run starts from.
+          jq -r '.commits[] | "- \(.sha[:7]) \(.commit.message | split("\n")[0])"' <<<"$cmp" >commits.md
+          { echo "head=$head"; echo "master=$master"; echo "go=true"; } >>"$GITHUB_OUTPUT"
+      - name: Open or refresh the promotion PR
+        if: steps.state.outputs.go == 'true'
+        id: pr
+        run: |
+          {
+            echo "Promotes development to master. Full CI runs on this head (\`ci ok (full)\`)."
+            echo "Merge with **Create a merge commit**, so master and development keep the same commits."
+            echo
+            echo "Since master, oldest first (bisect here if full CI fails):"
+            cat commits.md
+          } >body.md
+          n="$(gh pr list -R "$R" --base master --head development --state open --json number -q '.[0].number')"
+          if [ -n "$n" ]; then
+            gh pr edit -R "$R" "$n" --body-file body.md
+          else
+            n="$(gh pr create -R "$R" --base master --head development \
+                   --title "Promote development to master" --body-file body.md | grep -o '[0-9]*$')"
+          fi
+          echo "number=$n" >>"$GITHUB_OUTPUT"
+          echo "promotion PR: #$n" >>"$GITHUB_STEP_SUMMARY"
+      - name: Run the full tier on development's head
+        if: steps.state.outputs.go == 'true'
+        env:
+          MASTER: ${{ steps.state.outputs.master }}
+        run: gh workflow run ci.yml -R "$R" --ref development -f tier=full -f base="$MASTER"
+      # Only when the repository allows auto-merge; otherwise the owner clicks.
+      - name: Merge when green
+        if: steps.state.outputs.go == 'true'
+        env:
+          N: ${{ steps.pr.outputs.number }}
+        run: |
+          gh pr merge -R "$R" "$N" --auto --merge ||
+            echo "::notice::auto-merge is off for this repository; merge #$N by hand once ci ok (full) is green"

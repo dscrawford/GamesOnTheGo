@@ -50,7 +50,10 @@ clientTests.shards
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
-  inheritsPlatform = import ./inherits-platform.nix { inherit pkgs packages; };
+  # Full tier only (docs/ci-flow.md): built on promotion to master, not per PR.
+  inheritsPlatform = pkgs.lib.addMetaAttrs { ciTier = "full"; } (
+    import ./inherits-platform.nix { inherit pkgs packages; }
+  );
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };

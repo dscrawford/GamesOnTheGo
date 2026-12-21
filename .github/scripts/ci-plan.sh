@@ -4,10 +4,13 @@
 # result is already known from the base's run. Evaluating every check,
 # package and devShell here is also the "flake evaluates" gate.
 #
-#   ci-plan.sh <base-rev|"">      prints {"checks":[…],"envs":[…],"env_groups":[{name,envs}…]}
+#   TIER=fast|full ci-plan.sh <base-rev|"">      prints {"checks":[…],"envs":[…],"env_groups":[{name,envs}…]}
 #
 # The checks come from the flake, not from a list here: a hand-kept list ran
 # 10 of 32. `environments` is left out; it is built per changed env-* package.
+#
+# TIER=fast (docs/ci-flow.md) leaves out the environments and every check
+# whose meta.ciTier is "full"; master's runs build them.
 #
 # No usable base (empty, all zeros, not fetchable, does not evaluate, planned
 # by other rules) means build everything. Import-from-derivation is off so
@@ -22,6 +25,7 @@ PLAN_RULES=2
 ELSEWHERE='["environments", "client-tests"]'
 
 base="${1:-}"
+tier="${TIER:-full}"
 all_checks=false
 system="${SYSTEM:-x86_64-linux}"
 nej="${NIX_EVAL_JOBS:-nix-eval-jobs}"
@@ -42,7 +46,7 @@ trap cleanup EXIT
 evaluate() {
   local dir="$1" name="$2" rev
   rev="$(git -C "$dir" rev-parse HEAD)"
-  "$nej" "${nej_flags[@]}" --workers 1 \
+  "$nej" "${nej_flags[@]}" --workers 1 --meta \
     --option allow-import-from-derivation false \
     --expr "let
       f = builtins.getFlake \"git+file://$dir?shallow=1&rev=$rev\";
@@ -52,7 +56,7 @@ evaluate() {
       packages = r f.packages.$system;
       devShells = r f.devShells.$system;
     }" 2>"$work/$name.err" |
-    jq -c '{key: (.attrPath | join(".")), value: (.drvPath // null), error}' >"$work/$name.jsonl" || true
+    jq -c '{key: (.attrPath | join(".")), value: (.drvPath // null), error, full: (.meta.ciTier == "full")}' >"$work/$name.jsonl" || true
   [[ -s "$work/$name.jsonl" ]] || { grep -v 'evaluation warning' "$work/$name.err" | tail -20 >&2; return 1; }
 }
 
@@ -88,13 +92,16 @@ while read -r attr; do
   nix eval --raw ".#${attr%%.*}.$system.${attr#*.}.drvPath" >/dev/null
 done <"$work/retry"
 
-jq -sc --argjson elsewhere "$ELSEWHERE" --argjson all "$all_checks" --slurpfile base "$work/base.jsonl" '
-  from_entries as $head | ($base | from_entries) as $base
+jq -sc --argjson elsewhere "$ELSEWHERE" --argjson all "$all_checks" --arg tier "$tier" \
+  --slurpfile base "$work/base.jsonl" '
+  ([.[] | select(.full) | .key]) as $fullOnly
+  | from_entries as $head | ($base | from_entries) as $base
   | def changed(k): $head[k] == null or $head[k] != $base[k];
   {
     checks: [$head | keys[] | select(startswith("checks.")) | ltrimstr("checks.")
-             | select(. as $c | $elsewhere | index($c) | not) | select($all or changed("checks." + .))],
-    envs: [$head | keys[] | select(startswith("packages.env-")) | select(changed(.))
+             | select(. as $c | $elsewhere | index($c) | not) | select($all or changed("checks." + .))
+             | select(. as $c | $tier == "full" or ($fullOnly | index("checks." + $c) | not))],
+    envs: [$head | keys[] | select($tier == "full") | select(startswith("packages.env-")) | select(changed(.))
            | ltrimstr("packages.")]
   }
   # A runner per platform, whose launchers share an emulator, and per 8 of

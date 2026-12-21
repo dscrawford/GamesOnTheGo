@@ -1,18 +1,30 @@
 name: CI
 
+# Two tiers (docs/ci-flow.md). Fast: PRs into development and pushes to it.
+# Full: anything that reaches master, and a dispatch (promote.yml's nightly one).
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [master, development]
   workflow_dispatch:
+    inputs:
+      tier:
+        type: choice
+        options: [full, fast]
+        default: full
+      base:
+        description: "Build only what differs from this commit; empty builds everything"
+        default: ""
 
+# A PR's newer push replaces its run; a branch's runs all finish, or the base
+# the next push compares with is never a success.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
-  actions: read   # plan: find the last master commit CI passed on
+  actions: read   # plan: find the last commit CI passed on
 
 env:
   # AGENTS.md's caps are for the shared desktop. A hosted runner is 4 cores and
@@ -30,6 +42,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
+      tier: ${{ steps.tier.outputs.tier }}
       envs: ${{ steps.plan.outputs.envs }}
       env_groups: ${{ steps.plan.outputs.env_groups }}
     steps:
@@ -37,61 +50,69 @@ jobs:
       - uses: ./.github/actions/nix
         with:
           cache: false
+      - name: Pick the tier
+        id: tier
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          DISPATCH_TIER: ${{ inputs.tier }}
+        run: |
+          case "$EVENT/$PR_BASE_REF/$GITHUB_REF_NAME" in
+            pull_request/master/*|push//master) tier=full ;;
+            workflow_dispatch/*) tier="${DISPATCH_TIER:-full}" ;;
+            *) tier=fast ;;
+          esac
+          echo "tier=$tier" | tee -a "$GITHUB_OUTPUT"
       - name: Pick the base
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DISPATCH_BASE: ${{ inputs.base }}
         run: |
           case "$EVENT" in
             pull_request) base="$PR_BASE" ;;
             # The last commit CI passed on, not the push's `before`: a cancelled or
             # failed run would otherwise leave its changes unbuilt for good.
             push) base="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml \
-                    --branch master --event push --status success --limit 1 \
+                    --branch "$GITHUB_REF_NAME" --event push --status success --limit 1 \
                     --json headSha -q '.[0].headSha' || true)" ;;
-            *) base="" ;;   # workflow_dispatch builds everything
+            *) base="$DISPATCH_BASE" ;;   # empty builds everything
           esac
           echo "base=$base" | tee -a "$GITHUB_OUTPUT"
       # A PR builds only what differs from its base, so what is already broken
-      # on master never fails it; say so rather than let it merge unnoticed.
-      - name: Is master red?
+      # on that branch never fails it; say so rather than let it merge unnoticed.
+      - name: Is the base branch red?
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.base_ref }}
         run: |
-          last="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch master --event push \
+          last="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$BRANCH" --event push \
                     --status completed --limit 20 --json databaseId,conclusion,headSha \
                     -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0]' || true)"
           [[ "$(jq -r '.conclusion // empty' <<<"$last")" == failure ]] || exit 0
           id="$(jq -r .databaseId <<<"$last")"
           jobs="$(gh run view -R "$GITHUB_REPOSITORY" "$id" --json jobs \
                     -q '[.jobs[] | select(.conclusion == "failure" and .name != "ci ok") | .name] | join(", ")' || true)"
-          msg="master is red at $(jq -r '.headSha[:7]' <<<"$last") ($jobs): this PR does not build what broke there. $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
-          echo "::warning title=master is red::$msg"
-          echo "**master is red**: $msg" >>"$GITHUB_STEP_SUMMARY"
+          msg="$BRANCH is red at $(jq -r '.headSha[:7]' <<<"$last") ($jobs): this PR does not build what broke there. $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+          echo "::warning title=$BRANCH is red::$msg"
+          echo "**$BRANCH is red**: $msg" >>"$GITHUB_STEP_SUMMARY"
       - name: Evaluate, and compare with the base
         id: plan
         env:
           BASE: ${{ steps.base.outputs.base }}
-          EVENT: ${{ github.event_name }}
-          ATTIC_ENDPOINT: ${{ vars.ATTIC_ENDPOINT }}
+          TIER: ${{ steps.tier.outputs.tier }}
         run: |
           nej="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#nix-eval-jobs)"
           export NIX_EVAL_JOBS="$nej/bin/nix-eval-jobs"
           # Every flake check (nix/checks/default.nix) is a gate; the plan
           # reads them from the flake, so a new one cannot be left out.
           .github/scripts/ci-plan.sh "$BASE" > plan.json
-          # An hour a PR on a cold runner with no binary cache: these two wait
-          # for master's push until the cache is on (vars.ATTIC_ENDPOINT).
-          if [ "$EVENT" = pull_request ] && [ -z "$ATTIC_ENDPOINT" ]; then
-            jq '.checks -= ["inheritsPlatform"] | .envs = [] | .env_groups = []' plan.json > plan.fast.json
-            mv plan.fast.json plan.json
-          fi
           jq -r '"checks=\(.checks | tojson)", "envs=\(.envs | tojson)", "env_groups=\(.env_groups | tojson)"' plan.json >> "$GITHUB_OUTPUT"
           {
-            echo "Base: \`${BASE:-none, building everything}\`"
+            echo "Tier: $TIER. Base: \`${BASE:-none, building everything}\`"
             jq -r '"Checks to build: \(.checks | join(", ") | if . == "" then "none" else . end)",
                    "Environments to build: \(.envs | length)"' plan.json
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -100,9 +121,9 @@ jobs:
     name: ${{ matrix.check }}
     needs: plan
     if: needs.plan.outputs.checks != '[]'
-    # ATTIC_TOKEN is a secret of this environment alone, and only master may use
-    # it (docs/build-speed.md): a PR cannot read it, even by editing this file.
-    environment: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && 'attic-push' || '' }}
+    # ATTIC_TOKEN is a secret of this environment alone, which only master and
+    # development may use (docs/build-speed.md): a PR cannot read it, even by editing this file.
+    environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -115,8 +136,8 @@ jobs:
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          attic-token: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
-          attic-push: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' }}
+          attic-token: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') }}
       - env:
           CHECK: ${{ matrix.check }}
         shell: bash   # -o pipefail, so the tee keeps nix's failure
@@ -132,8 +153,8 @@ jobs:
     name: environments (${{ matrix.group.name }})
     needs: plan
     if: needs.plan.outputs.envs != '[]'
-    # As in nix-check: only master holds ATTIC_TOKEN.
-    environment: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && 'attic-push' || '' }}
+    # As in nix-check: only master and development hold ATTIC_TOKEN.
+    environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -147,8 +168,8 @@ jobs:
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          attic-token: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
-          attic-push: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' }}
+          attic-token: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') }}
       - name: Build them
         env:
           ENVS: ${{ toJSON(matrix.group.envs) }}
@@ -166,9 +187,9 @@ jobs:
   packages:
     name: packages (cache)
     needs: plan
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && vars.ATTIC_ENDPOINT != ''
-    # As in nix-check: only master holds ATTIC_TOKEN.
-    environment: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && 'attic-push' || '' }}
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && vars.ATTIC_ENDPOINT != ''
+    # As in nix-check: only master and development hold ATTIC_TOKEN.
+    environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -177,8 +198,8 @@ jobs:
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          attic-token: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
-          attic-push: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' }}
+          attic-token: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') }}
       - shell: bash
         run: |
           # shellcheck disable=SC2086
@@ -224,12 +245,27 @@ jobs:
       - run: bash -n install.sh && bash -n uninstall.sh
       - run: bash install.sh --server https://gotg.example.org --dry-run
 
-  # The one status to require: matrix entries that never start report nothing,
-  # so their names cannot be required. Skipped counts as passed.
+  # master moves only by promoting development (docs/ci-flow.md).
+  promotion:
+    name: promotion only
+    if: github.event_name == 'pull_request' && github.base_ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          HEAD: ${{ github.event.pull_request.head.label }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          [ "$HEAD" = "$OWNER:development" ] ||
+            { echo "::error::master takes only the development -> master promotion; open this against development"; exit 1; }
+
+  # The one status to require, `ci ok` on development and `ci ok (full)` on
+  # master: matrix entries that never start report nothing, so their names
+  # cannot be required. Skipped counts as passed.
   ci-ok:
-    name: ci ok
+    name: ${{ needs.plan.outputs.tier == 'full' && 'ci ok (full)' || 'ci ok' }}
     if: always()
-    needs: [plan, nix-check, environments, packages, picker-lint, k8s-manifests, install-script]
+    needs: [plan, nix-check, environments, packages, promotion, picker-lint, k8s-manifests, install-script]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -238,3 +274,15 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null
+      # A full run fails on what a batch of fast-tier PRs let through: name them.
+      - name: What came in since master
+        if: failure() && needs.plan.outputs.tier == 'full'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          {
+            echo "**Full CI failed.** The PRs since master, oldest first; bisect among them:"
+            gh api "repos/$GITHUB_REPOSITORY/compare/master...$SHA" \
+              -q '.commits[] | "- \(.sha[:7]) \(.commit.message | split("\n")[0])"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

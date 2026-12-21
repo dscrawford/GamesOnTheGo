@@ -45,7 +45,7 @@ Status: implemented in #173 (GOTG), danstick#18 and KubeServer#181. The cache is
    nodes substitute from it. Paths signed by cache.nixos.org are never
    stored twice.
 3. **CI** (`.github/actions/nix`): `fallback = true`, so no cache problem
-   can fail a job. Attic when `vars.ATTIC_ENDPOINT` is set: master's runs
+   can fail a job. Attic when `vars.ATTIC_ENDPOINT` is set: pushes to master and development
    pull and push with `ATTIC_TOKEN`, which only the `attic-push` environment
    holds, and PRs pull with `ATTIC_PULL_TOKEN`. Without it, magic-nix-cache,
    which cannot hold this repository: GitHub's cache is 10 GB, it held 11.3 GB
@@ -121,7 +121,7 @@ mint --sub gotg-ci-pr --validity 1y --pull gotg               # -> ATTIC_PULL_TO
 ### 2. GitHub: GamesOnTheGo settings, in this order
 
 1. **Environments, New environment `attic-push`.** Under deployment branches
-   and tags, pick "Selected branches and tags" and add `master`. Do this before
+   and tags, pick "Selected branches and tags" and add `master` and `development`. Do this before
    step 2: a workflow that names an environment that does not exist creates it
    with no branch rule.
 2. **In that environment, the secret `ATTIC_TOKEN`** = the `gotg-ci` token.
