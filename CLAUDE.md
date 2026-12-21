@@ -337,8 +337,14 @@ profile and the picker went dead but for the stick
   commit there. Its CI is the fast tier. `master` moves only by the
   development -> master promotion, whose full tier builds every environment
   (`docs/ci-flow.md`). Never open a PR into master. Commit only when asked.
-- The Deck and the desktop follow development (`gotg library --branch
-  development`); server images and the public install build from master.
+- Promote early and often: once development's fast tier is green, open or
+  merge "Promote development to master" (a merge commit) without waiting for
+  the full tier, which is too slow to gate on until the binary cache is on.
+  The full tier still runs on master's push; a failure there is fixed forward
+  on development and promoted again.
+- The Deck, the desktop, server images and the public install all follow
+  master. `gotg library --branch development` is for trying something before
+  it is promoted, not the normal setting.
 - Every commit should leave the unit suites and ruff green; run the client
   check and the e2e when the change touches what they cover.
 
