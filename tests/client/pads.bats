@@ -702,6 +702,32 @@ assert_ares_follows_drawing() {
   [ "$(jq -r '.A' <<<"$output")" = "ID/0/3/0;;" ]
 }
 
+@test "every ares console's walked controls reach the inputs they are drawn as" {
+  # GB, GBC, GBA and NES bound A to the bottom face's B, Nintendo's place for
+  # it, while the overlay draws that button as A: the A a person rebinds or
+  # tries in the menu was B in the game.
+  local file controller console failed=0 checked=0
+  for file in "$BATS_TEST_DIRNAME"/../../config/controllers/*.yaml; do
+    controller="$(basename "$file" .yaml)"
+    [[ -n "$(anchors_of "$controller")" ]] || continue
+    for console in $(sed -n 's/^ares: \[\(.*\)\]$/\1/p' "$file" | tr -d ' ' | tr ',' ' '); do
+      assert_ares_follows_drawing "$controller" "$console" || failed=1
+      checked=$((checked + 1))
+    done
+  done
+  # n64, snes, nes, gameboy (GB and GBC), gba.
+  [ "$checked" -eq 6 ]
+  [ "$failed" -eq 0 ]
+}
+
+@test "the Mega Drive and PlayStation follow the letters their drawings name" {
+  # No anchors: the drawing's own labels carry the console's names.
+  run pads_ares_bindings MegaDrive ID 0 "$CLONE_MAP"
+  [ "$(jq -c '[.A, .B, .C]' <<<"$output")" = '["ID/0/3/2;;","ID/0/3/0;;","ID/0/3/1;;"]' ]
+  run pads_ares_bindings PlayStation ID 0 "$CLONE_MAP"
+  [ "$(jq -c '[.Cross, .Circle, .Square, .Triangle]' <<<"$output")" = '["ID/0/3/0;;","ID/0/3/1;;","ID/0/3/2;;","ID/0/3/3;;"]' ]
+}
+
 # --- danstick's order is the order ---------------------------------------------
 
 @test "once danstick has published, the seats are its clones by player, found by GUID" {
