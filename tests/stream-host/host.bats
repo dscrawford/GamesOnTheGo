@@ -280,11 +280,11 @@ wait_for() {
   netrc="$(sed -n 's/^netrc-file = //p' "$SESSION_OUT")"
   [ "$netrc" = "$XDG_RUNTIME_DIR/gotg-stream-host/alice-stream-000000.netrc" ]
   grep -q "netrc-file = $netrc" "$GOTG_CALLS"
-  [ "$(cat "$netrc")" = "machine 127.0.0.1 login gotg password gotg_session-token" ]
-  [ "$(stat -c %a "$netrc")" = 600 ]
+  # Read by the session as it started: the watcher may already have removed it.
+  grep -qx "NETRC_AT_START=machine 127.0.0.1 login gotg password gotg_session-token 600" "$SESSION_OUT"
   # Exited: the watcher revokes the token and takes the netrc with it.
   wait_for DELETE /stream/sessions/alice-stream-000000
-  sleep 0.2
+  for _ in $(seq 50); do [ ! -e "$netrc" ] && break; sleep 0.1; done
   [ ! -e "$netrc" ]
 }
 
