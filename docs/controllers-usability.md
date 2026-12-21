@@ -24,6 +24,19 @@ picks this up next:
 5. **Binding is drawn on the console's diagram, not the player's model.** The
    anchored artwork under `src/ui/assets/controllers/` is the picture; no
    per-model art.
+6. **UI controls can never be unbound; the game's can be changed.**
+   (2026-12-21.) The picker and the overlay menu always answer a seated pad's
+   own standard layout: d-pad and left stick to move, A to confirm, B for
+   back, the shoulders, L+R+Select for the menu and L+R+Start to stop the game.
+   Walks, second inputs (Y), resets (X) and forgets apply to game scopes only,
+   per console or per game. A broken, partial or missing game profile never
+   costs the menu, so the menu is always there to fix it. Why: on 2026-12-20 a
+   walk ended three presses in became the Deck's whole profile (A, B, X), and
+   because the picker read the clone through that walk, nothing but the stick
+   moved it. danstick enforces it (`ui_mapping`, `Mapping::steers_a_menu`,
+   `MappingRun::worth_keeping`, `Mapping::add_beside`); a pad with no gamepad
+   buttons of its own (an N64 adapter) is the one exception, and steers by its
+   generic walk only once that walk binds A, B and four directions.
 
 ## Phases
 

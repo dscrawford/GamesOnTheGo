@@ -32,12 +32,20 @@ pub struct Seat {
 /// mapping, and a daemon that says neither is taken at its word that the pad
 /// works -- asking every pad to be walked because the fields are missing
 /// would be worse than asking none.
+///
+/// A walk danstick calls `thin` (too few controls to drive a menu, passed
+/// over by danstick) is no walk: the seat is walked again over the game.
 fn mapped(seat: &Map<String, Value>) -> bool {
+    let thin: Vec<&Value> = seat
+        .get("thin")
+        .and_then(Value::as_array)
+        .map(|thin| thin.iter().collect())
+        .unwrap_or_default();
     let scopes = seat.get("mappings").and_then(Value::as_array);
     let configured = seat.get("configured").and_then(Value::as_bool);
     flag(seat, "keyboard")
         || configured == Some(true)
-        || scopes.is_some_and(|scopes| !scopes.is_empty())
+        || scopes.is_some_and(|scopes| scopes.iter().any(|scope| !thin.contains(&scope)))
         || (configured.is_none() && scopes.is_none())
 }
 
@@ -520,6 +528,16 @@ mod tests {
                 {"player":5}]}"#
             ),
             [false, true, true, true, true]
+        );
+        // The Deck's walk ended three presses in: danstick says thin, and the seat is unwalked.
+        assert_eq!(
+            seats(
+                r#"{"event":"state","players":[
+                {"player":1,"configured":false,"mappings":[],"thin":["","console:generic"]},
+                {"player":2,"configured":false,"mappings":["","console:n64"],"thin":["","console:n64"]},
+                {"player":3,"configured":false,"mappings":["console:n64"],"thin":[""]}]}"#
+            ),
+            [false, false, true]
         );
     }
 
