@@ -9,8 +9,9 @@ use std::fmt;
 pub struct Props {
     /// `STEAM_OVERLAY` is set: this window is Steam's overlay.
     pub overlay: bool,
-    /// `STEAM_INPUT_FOCUS` is set: the overlay has taken input.
-    pub input_focus: bool,
+    /// `STEAM_INPUT_FOCUS`; nonzero: the overlay has taken input. Kept as
+    /// read, because the log says which value a hold came from.
+    pub input_focus: u32,
     /// `_NET_WM_WINDOW_OPACITY`; nothing drawn at zero.
     pub opacity: u32,
     pub mapped: bool,
@@ -39,36 +40,61 @@ impl Windows {
 
     /// The most any mapped overlay window shows.
     pub fn shown(&self) -> Option<Shown> {
-        self.0
-            .values()
-            .filter(|w| w.mapped && w.overlay)
-            .filter_map(|w| {
-                if w.input_focus {
-                    Some(Shown::Input)
-                } else {
-                    (w.opacity != 0).then_some(Shown::Drawn)
-                }
-            })
-            .max()
+        self.top().map(|(shown, _)| shown)
     }
+
+    /// The overlay window showing the most, and what it carries.
+    pub fn top(&self) -> Option<(Shown, Overlay)> {
+        self.0
+            .iter()
+            .filter(|(_, w)| w.mapped && w.overlay)
+            .filter_map(|(&id, w)| {
+                let shown = if w.input_focus != 0 {
+                    Shown::Input
+                } else if w.opacity != 0 {
+                    Shown::Drawn
+                } else {
+                    return None;
+                };
+                let seen = Overlay {
+                    id,
+                    input_focus: w.input_focus,
+                    opacity: w.opacity,
+                };
+                Some((shown, seen))
+            })
+            .max_by_key(|&(shown, seen)| (shown, std::cmp::Reverse(seen.id)))
+    }
+}
+
+/// The overlay window a reading came from, for the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Overlay {
+    pub id: u32,
+    pub input_focus: u32,
+    pub opacity: u32,
 }
 
 /// The app id gamescope gives Steam's own windows.
 pub const STEAM_APP: u32 = 769;
 
 /// One gamescope X server: its windows and, on the server Steam runs on, the
-/// root's `GAMESCOPE_FOCUSED_APP`.
+/// root's `GAMESCOPE_FOCUSED_APP` and `GAMESCOPE_FOCUSED_WINDOW`.
 #[derive(Debug, Default)]
 pub struct Screen {
     pub windows: Windows,
     pub focused_app: Option<u32>,
+    pub focused_window: Option<u32>,
 }
 
 impl Screen {
     pub fn reading(&self) -> Reading {
+        let top = self.windows.top();
         Reading {
-            window: self.windows.shown(),
+            window: top.map(|(shown, _)| shown),
             focused_app: self.focused_app,
+            focused_window: self.focused_window,
+            overlay: top.map(|(_, seen)| seen),
         }
     }
 }
@@ -79,13 +105,24 @@ pub struct Reading {
     pub window: Option<Shown>,
     /// gamescope's focused app, from whichever server has it.
     pub focused_app: Option<u32>,
+    /// Only for the log.
+    pub focused_window: Option<u32>,
+    /// Only for the log: the window `window` was read from.
+    pub overlay: Option<Overlay>,
 }
 
 impl Reading {
     pub fn with(self, other: Reading) -> Reading {
+        let (window, overlay) = if other.window > self.window {
+            (other.window, other.overlay)
+        } else {
+            (self.window, self.overlay)
+        };
         Reading {
-            window: self.window.max(other.window),
+            window,
             focused_app: self.focused_app.or(other.focused_app),
+            focused_window: self.focused_window.or(other.focused_window),
+            overlay,
         }
     }
 
@@ -101,6 +138,26 @@ impl Reading {
             (_, Some(STEAM_APP)) => Some(Why::Steam),
             (Some(Shown::Drawn), _) if !self.game_has_input() => Some(Why::Drawn),
             _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Reading {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.focused_app {
+            Some(app) => write!(f, "focused app {app}")?,
+            None => f.write_str("focused app none")?,
+        }
+        if let Some(window) = self.focused_window {
+            write!(f, " window {window:#x}")?;
+        }
+        match self.overlay {
+            Some(o) => write!(
+                f,
+                "; overlay {:#x} STEAM_INPUT_FOCUS {} opacity {:#x}",
+                o.id, o.input_focus, o.opacity
+            ),
+            None => f.write_str("; no overlay window shown"),
         }
     }
 }
@@ -177,11 +234,16 @@ enum Starting {
     Since(f64),
 }
 
+/// How long Steam must keep the input before the pads are held back. A toast
+/// can take it for a moment; the Steam button's menu and QAM stay open.
+pub const STEADY_SECONDS: f64 = 0.5;
+
 /// What the loop is to do and say.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Say {
     Nothing,
-    Hold(Why),
+    /// Up and steady this long: hold.
+    Hold(Why, f64),
     Release,
     /// Held this long with Steam still up: let go anyway.
     Capped(f64),
@@ -189,20 +251,23 @@ pub enum Say {
     Ignored(Why, Because),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Because {
     /// The game is not there yet.
     Starting,
     /// The overlay's own window has just come or gone.
     OwnWindow,
+    /// Gone again after this many seconds, too soon to be a menu.
+    Brief(f64),
 }
 
 impl fmt::Display for Because {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Because::Starting => "the game is (re)starting",
-            Because::OwnWindow => "the overlay's own window just came or went",
-        })
+        match self {
+            Because::Starting => f.write_str("the game is (re)starting"),
+            Because::OwnWindow => f.write_str("the overlay's own window just came or went"),
+            Because::Brief(up) => write!(f, "gone after {:.0} ms, a toast or a flick", up * 1000.0),
+        }
     }
 }
 
@@ -213,6 +278,8 @@ pub struct Gate {
     hold_seconds: f64,
     starting: Option<Starting>,
     was_up: bool,
+    /// Up since then and not yet held: waiting to see that it stays.
+    pending: Option<(f64, Why)>,
     held: Option<f64>,
     own_window_at: Option<f64>,
 }
@@ -223,6 +290,7 @@ impl Gate {
             hold_seconds,
             starting: Some(Starting::Since(now)),
             was_up: false,
+            pending: None,
             held: None,
             own_window_at: None,
         }
@@ -268,23 +336,41 @@ impl Gate {
                 Some(_) => Say::Nothing,
             };
         }
-        match why {
-            Some(why) if rising && self.starting.is_some() => Say::Ignored(why, Because::Starting),
-            // Steam's overlay taking the input is Steam's doing whatever ours does.
-            Some(why)
-                if rising
-                    && why != Why::Window
-                    && self
-                        .own_window_at
-                        .is_some_and(|at| now - at <= OWN_WINDOW_SECONDS) =>
-            {
-                Say::Ignored(why, Because::OwnWindow)
+        match (why, self.pending) {
+            (None, Some((since, why))) => {
+                self.pending = None;
+                Say::Ignored(why, Because::Brief(now - since))
             }
-            Some(why) if rising => {
-                self.held = Some(now);
-                Say::Hold(why)
+            // A save began loading while it was being waited on.
+            (Some(_), Some(_)) if self.starting.is_some() => {
+                self.pending = None;
+                Say::Nothing
+            }
+            (Some(why), _) if rising && self.starting.is_some() => Say::Ignored(why, Because::Starting),
+            (Some(why), pending) if rising || pending.is_some() => {
+                let since = pending.map_or(now, |(since, _)| since);
+                // Steam's overlay taking the input is Steam's doing whatever ours does.
+                let ours = self
+                    .own_window_at
+                    .is_some_and(|at| (since - at).abs() <= OWN_WINDOW_SECONDS);
+                if why != Why::Window && ours {
+                    self.pending = None;
+                    return Say::Ignored(why, Because::OwnWindow);
+                }
+                self.steady(why, since, now)
             }
             _ => Say::Nothing,
+        }
+    }
+
+    fn steady(&mut self, why: Why, since: f64, now: f64) -> Say {
+        if now - since >= STEADY_SECONDS {
+            self.pending = None;
+            self.held = Some(now);
+            Say::Hold(why, now - since)
+        } else {
+            self.pending = Some((since, why));
+            Say::Nothing
         }
     }
 }
@@ -295,7 +381,7 @@ mod tests {
 
     const SHOWN: Props = Props {
         overlay: true,
-        input_focus: true,
+        input_focus: 1,
         opacity: 0,
         mapped: true,
     };
@@ -307,11 +393,18 @@ mod tests {
         Reading {
             window: None,
             focused_app: Some(app),
+            ..Reading::default()
         }
     }
 
     fn steam() -> Reading {
         focused(STEAM_APP)
+    }
+
+    /// Steps once on `reading` at `at` (nothing yet) and again once it has been steady.
+    fn holds(gate: &mut Gate, reading: Reading, at: f64) -> Say {
+        assert_eq!(gate.step(reading, false, at), Say::Nothing, "not at once");
+        gate.step(reading, false, at + STEADY_SECONDS)
     }
 
     /// A gate whose game has started and has the input.
@@ -333,7 +426,7 @@ mod tests {
     fn opacity_alone_is_drawn_and_nothing_drawn_or_taken_is_nothing() {
         let mut windows = Windows::default();
         let drawn = Props {
-            input_focus: false,
+            input_focus: 0,
             opacity: 0xffff_ffff,
             ..SHOWN
         };
@@ -342,7 +435,7 @@ mod tests {
         windows.note(
             7,
             Props {
-                input_focus: false,
+                input_focus: 0,
                 ..SHOWN
             },
         );
@@ -388,7 +481,7 @@ mod tests {
         windows.note(
             9,
             Props {
-                input_focus: false,
+                input_focus: 0,
                 ..SHOWN
             },
         );
@@ -431,6 +524,7 @@ mod tests {
         let toast = |app| Reading {
             window: Some(Shown::Drawn),
             focused_app: app,
+            ..Reading::default()
         };
         assert_eq!(toast(Some(GAME)).why(), None, "a toast over the game");
         assert_eq!(toast(Some(STEAM_APP)).why(), Some(Why::Steam));
@@ -442,13 +536,15 @@ mod tests {
         let game_display = Reading {
             window: Some(Shown::Drawn),
             focused_app: None,
+            ..Reading::default()
         };
         let steams = focused(STEAM_APP);
         assert_eq!(
             game_display.with(steams),
             Reading {
                 window: Some(Shown::Drawn),
-                focused_app: Some(STEAM_APP)
+                focused_app: Some(STEAM_APP),
+                ..Reading::default()
             }
         );
     }
@@ -456,7 +552,10 @@ mod tests {
     #[test]
     fn the_steam_button_holds_and_letting_go_releases() {
         let mut gate = playing();
-        assert_eq!(gate.step(steam(), false, T + 2.0), Say::Hold(Why::Steam));
+        assert_eq!(
+            holds(&mut gate, steam(), T + 2.0),
+            Say::Hold(Why::Steam, STEADY_SECONDS)
+        );
         assert!(gate.held());
         assert_eq!(gate.step(steam(), false, T + 3.0), Say::Nothing, "said once");
         assert_eq!(gate.step(focused(GAME), false, T + 4.0), Say::Release);
@@ -481,8 +580,8 @@ mod tests {
         assert_eq!(gate.step(focused(GAME), false, T + 21.0), Say::Nothing);
         assert!(!gate.held());
         assert_eq!(
-            gate.step(steam(), false, T + 30.0),
-            Say::Hold(Why::Steam),
+            holds(&mut gate, steam(), T + 30.0),
+            Say::Hold(Why::Steam, STEADY_SECONDS),
             "the Steam button after the game is back holds again"
         );
     }
@@ -495,7 +594,10 @@ mod tests {
             Say::Ignored(Why::Steam, Because::Starting)
         );
         assert_eq!(gate.step(focused(GAME), false, T + 5.0), Say::Nothing);
-        assert_eq!(gate.step(steam(), false, T + 6.0), Say::Hold(Why::Steam));
+        assert_eq!(
+            holds(&mut gate, steam(), T + 6.0),
+            Say::Hold(Why::Steam, STEADY_SECONDS)
+        );
     }
 
     #[test]
@@ -515,14 +617,21 @@ mod tests {
         let window = Reading {
             window: Some(Shown::Input),
             focused_app: None,
+            ..Reading::default()
         };
-        assert_eq!(gate.step(window, false, T + 3.0), Say::Hold(Why::Window));
+        assert_eq!(
+            holds(&mut gate, window, T + 3.0),
+            Say::Hold(Why::Window, STEADY_SECONDS)
+        );
     }
 
     #[test]
     fn a_hold_with_no_word_of_steam_going_is_let_go() {
         let mut gate = playing();
-        assert_eq!(gate.step(steam(), false, T + 2.0), Say::Hold(Why::Steam));
+        assert_eq!(
+            holds(&mut gate, steam(), T + 2.0 - STEADY_SECONDS),
+            Say::Hold(Why::Steam, STEADY_SECONDS)
+        );
         assert_eq!(
             gate.step(steam(), false, T + 2.0 + HOLD_SECONDS - 0.1),
             Say::Nothing
@@ -543,8 +652,8 @@ mod tests {
             "nothing to release"
         );
         assert_eq!(
-            gate.step(steam(), false, T + 202.0),
-            Say::Hold(Why::Steam),
+            holds(&mut gate, steam(), T + 202.0),
+            Say::Hold(Why::Steam, STEADY_SECONDS),
             "a new opening holds"
         );
     }
@@ -568,8 +677,8 @@ mod tests {
         assert!(!gate.held());
         assert_eq!(gate.step(focused(GAME), false, walked + 11.0), Say::Nothing);
         assert_eq!(
-            gate.step(steam(), false, walked + 20.0),
-            Say::Hold(Why::Steam),
+            holds(&mut gate, steam(), walked + 20.0),
+            Say::Hold(Why::Steam, STEADY_SECONDS),
             "the Steam button later still holds"
         );
     }
@@ -581,8 +690,12 @@ mod tests {
         let taken = Reading {
             window: Some(Shown::Input),
             focused_app: Some(STEAM_APP),
+            ..Reading::default()
         };
-        assert_eq!(gate.step(taken, false, T + 5.5), Say::Hold(Why::Window));
+        assert_eq!(
+            holds(&mut gate, taken, T + 5.5),
+            Say::Hold(Why::Window, STEADY_SECONDS)
+        );
     }
 
     #[test]
@@ -591,13 +704,139 @@ mod tests {
         let toast = Reading {
             window: Some(Shown::Drawn),
             focused_app: Some(GAME),
+            ..Reading::default()
         };
         assert_eq!(gate.step(toast, false, T + 2.0), Say::Nothing);
         let quick_access = Reading {
             window: Some(Shown::Input),
             focused_app: Some(GAME),
+            ..Reading::default()
         };
-        assert_eq!(gate.step(quick_access, false, T + 3.0), Say::Hold(Why::Window));
+        assert_eq!(
+            holds(&mut gate, quick_access, T + 3.0),
+            Say::Hold(Why::Window, STEADY_SECONDS)
+        );
+    }
+
+    #[test]
+    fn a_notification_drawn_without_focus_moving_holds_nobody() {
+        let mut gate = playing();
+        let toast = Reading {
+            window: Some(Shown::Drawn),
+            focused_app: Some(GAME),
+            ..Reading::default()
+        };
+        for tenth in 0..60 {
+            let at = T + 2.0 + f64::from(tenth) / 10.0;
+            assert_eq!(gate.step(toast, false, at), Say::Nothing, "{at}");
+        }
+        assert_eq!(gate.step(focused(GAME), false, T + 9.0), Say::Nothing);
+        assert!(!gate.held());
+    }
+
+    #[test]
+    fn focus_flicking_to_steam_with_a_notification_holds_nobody() {
+        // Seen on a Deck 25 s into Mario Party 3 with nobody near the Steam
+        // button: "steam overlay up (its window has the input; focused app
+        // 769); 1 pad(s) held back".
+        let mut gate = Gate::new(T, HOLD_SECONDS);
+        assert_eq!(
+            gate.step(steam(), false, T + 0.5),
+            Say::Ignored(Why::Steam, Because::Starting)
+        );
+        assert_eq!(gate.step(focused(GAME), false, T + 3.0), Say::Nothing);
+        let toast = Reading {
+            window: Some(Shown::Input),
+            focused_app: Some(STEAM_APP),
+            ..Reading::default()
+        };
+        let at = T + 25.0;
+        assert_eq!(gate.step(toast, false, at), Say::Nothing);
+        assert_eq!(gate.step(toast, false, at + 0.3), Say::Nothing);
+        match gate.step(focused(GAME), false, at + 0.4) {
+            Say::Ignored(Why::Window, Because::Brief(up)) => assert!((up - 0.4).abs() < 1e-6, "{up}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(!gate.held());
+        assert_eq!(gate.step(focused(GAME), false, at + 1.0), Say::Nothing);
+        assert_eq!(
+            holds(&mut gate, steam(), T + 40.0),
+            Say::Hold(Why::Steam, STEADY_SECONDS),
+            "the Steam button still holds"
+        );
+    }
+
+    #[test]
+    fn steam_taking_the_input_holds_once_it_has_kept_it() {
+        let mut gate = playing();
+        let at = T + 10.0;
+        assert_eq!(gate.step(steam(), false, at), Say::Nothing);
+        assert_eq!(
+            gate.step(steam(), false, at + STEADY_SECONDS - 0.01),
+            Say::Nothing
+        );
+        assert!(!gate.held());
+        // The reason it holds with is the latest: Steam's overlay took the input.
+        let taken = Reading {
+            window: Some(Shown::Input),
+            focused_app: Some(STEAM_APP),
+            ..Reading::default()
+        };
+        assert_eq!(
+            gate.step(taken, false, at + STEADY_SECONDS),
+            Say::Hold(Why::Window, STEADY_SECONDS)
+        );
+    }
+
+    #[test]
+    fn a_save_loading_while_steam_is_waited_on_holds_nobody() {
+        let mut gate = playing();
+        assert_eq!(gate.step(steam(), false, T + 5.0), Say::Nothing);
+        assert_eq!(gate.step(steam(), true, T + 5.2), Say::Nothing);
+        assert_eq!(gate.step(steam(), true, T + 9.0), Say::Nothing);
+        assert!(!gate.held());
+    }
+
+    #[test]
+    fn our_window_coming_while_steam_is_waited_on_is_ours() {
+        let mut gate = playing();
+        assert_eq!(gate.step(steam(), false, T + 5.0), Say::Nothing);
+        gate.own_window(T + 5.2);
+        assert_eq!(
+            gate.step(steam(), false, T + 5.0 + STEADY_SECONDS),
+            Say::Ignored(Why::Steam, Because::OwnWindow)
+        );
+        assert_eq!(gate.step(steam(), false, T + 9.0), Say::Nothing);
+        assert!(!gate.held());
+    }
+
+    #[test]
+    fn a_reading_says_what_it_was_read_from() {
+        let mut screen = Screen {
+            focused_app: Some(STEAM_APP),
+            focused_window: Some(0x0060_0003),
+            ..Screen::default()
+        };
+        assert_eq!(
+            screen.reading().to_string(),
+            "focused app 769 window 0x600003; no overlay window shown"
+        );
+        screen.windows.note(
+            0x0040_0007,
+            Props {
+                opacity: 0xffff_ffff,
+                input_focus: 2,
+                ..SHOWN
+            },
+        );
+        assert_eq!(
+            screen.reading().to_string(),
+            "focused app 769 window 0x600003; overlay 0x400007 STEAM_INPUT_FOCUS 2 opacity 0xffffffff"
+        );
+        assert_eq!(
+            Reading::default().to_string(),
+            "focused app none; no overlay window shown"
+        );
     }
 
     #[test]

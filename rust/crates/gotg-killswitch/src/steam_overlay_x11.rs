@@ -54,7 +54,7 @@ impl Watcher {
         match self {
             Self::File(path) => Reading {
                 window: path.exists().then_some(Shown::Input),
-                focused_app: None,
+                ..Reading::default()
             },
             Self::X(watcher) => watcher.read(),
         }
@@ -185,19 +185,16 @@ impl Server {
     }
 
     fn read_focus(&mut self) {
-        self.screen.focused_app = self
-            .connection
-            .get_property(
-                false,
-                self.root,
-                self.atoms[FOCUSED_APP],
-                AtomEnum::CARDINAL,
-                0,
-                1,
-            )
+        self.screen.focused_app = self.root_cardinal(FOCUSED_APP);
+        self.screen.focused_window = self.root_cardinal(FOCUSED_WINDOW);
+    }
+
+    fn root_cardinal(&self, atom: usize) -> Option<u32> {
+        self.connection
+            .get_property(false, self.root, self.atoms[atom], AtomEnum::ANY, 0, 1)
             .ok()
             .and_then(|cookie| cookie.reply().ok())
-            .and_then(|reply| reply.value32().and_then(|mut v| v.next()));
+            .and_then(|reply| reply.value32().and_then(|mut v| v.next()))
     }
 
     /// Property changes on `id` from now on, and what it carries now.
@@ -233,7 +230,7 @@ impl Server {
         }
         Ok(Props {
             overlay: value[0] != 0,
-            input_focus: value[1] != 0,
+            input_focus: value[1],
             opacity: value[2],
             mapped: attributes.reply()?.map_state == MapState::VIEWABLE,
         })
@@ -260,7 +257,12 @@ impl Server {
             Event::DestroyNotify(e) => self.screen.windows.gone(e.window),
             Event::MapNotify(e) => self.read(e.window),
             Event::UnmapNotify(e) => self.read(e.window),
-            Event::PropertyNotify(e) if e.window == self.root && e.atom == self.atoms[FOCUSED_APP] => {
+            Event::PropertyNotify(e)
+                if e.window == self.root
+                    && [FOCUSED_APP, FOCUSED_WINDOW]
+                        .iter()
+                        .any(|&i| e.atom == self.atoms[i]) =>
+            {
                 self.read_focus()
             }
             Event::PropertyNotify(e) if self.atoms[..3].contains(&e.atom) => self.read(e.window),
