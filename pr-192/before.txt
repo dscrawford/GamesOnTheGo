@@ -1,0 +1,3 @@
+$ bats tests/client/stream.bats -f 'heartbeat is started again'    # master 4403e4d + the PR's tests
+not ok 1 the heartbeat is started again whenever the backend is, as the bridge is
+      `sed -n '/^\[Install\]/,$p' "$unit" | grep -qx 'WantedBy=gotg-stream-backend.service'' failed

@@ -1,0 +1,30 @@
+# tests/client/stream.bats
+  ...
+  catches_usr1() {
+    local mask
+    mask="$(sed -n 's/^SigCgt:[[:space:]]*//p' "/proc/$1/status" 2>/dev/null)"
+    [[ -n "$mask" ]] && (((16#$mask >> 9) & 1))
+  }
+  
+  ...
+    # Its USR1 handler set (SigCgt bit 10): sent sooner, the default action killed it.
+    wait_for 10 catches_usr1 "$watcher"
+  ...
+    # Waited for by its ready file: its cmdline names gotg-killswitch before the exec too.
+    GOTG_STREAM_SESSION="$sid" B1="$big" B2="$big" B3="$big" real_killswitch "$BASHPID"
+    [ "$(GOTG_PROC=/proc stream_session_killswitch "$sid")" = "$KS_REAL" ]
+    kill "$KS_REAL"
+# tests/stream-host/host.bats
+  ...
+    # A grace the Resume cannot miss; 0.5 s raced it.
+    GOTG_STREAM_END_AFTER=3 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  ...
+    for _ in $(seq 50); do grep -q "session 8: its client came back" "$T/inputs.log" && break; sleep 0.1; done
+  ...
+    sleep 3.5
+  ...
+    # Once the pause is heard, the next beat says what it made of it.
+    for _ in $(seq 50); do [ -e "$T/shared/gotg-stream-host/clientless/8" ] && break; sleep 0.1; done
+    local n
+    n="$(requests POST /stream/hosts | wc -l)"
+    for _ in $(seq 30); do (($(requests POST /stream/hosts | wc -l) > n)) && break; sleep 0.1; done

@@ -1,0 +1,5 @@
+# as every other stream.bats test runs: no catalog here, so the real push fails
+$ bats tests/client/stream.bats -f 'really go up'
+request reason: the game exited; saves not pushed: error: nothing to push  no environment is built here
+not ok 1 a streamed game's saves really go up, and the request says pushed
+      `[ "$(request_record "$id" | jq -r .reason)" = "the game exited; saves pushed as dan" ]' failed

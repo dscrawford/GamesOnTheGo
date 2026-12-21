@@ -1,0 +1,11 @@
+# nix/packages.nix on the PR branch:
+  57-  # wlroots' Vulkan renderer says a screencopy is ready before its GPU copy is
+  58-  # done, and NVIDIA's import ignores the dma-buf fence: the stream flashed black.
+  59-  # What helps is the wait (up to 100 ms, on the capture thread). Its "repeat the
+  60-  # last frame" branch cannot run on NVENC: wl_vram's snapshot takes the fds.
+  61-  # Noted here, not in the patch, so the CUDA build is not redone; drop at v2026.1216.
+  62:  fenced =
+  63-    sunshine:
+$ nix eval --raw .#packages.x86_64-linux.stream-backend-nvidia.drvPath   # the branch's base, then the branch
+  /nix/store/8m6j5yjswcga6366p3nwvby8r3xwi3f8-gotg-stream-backend-2026.914.233613.drv   # 1b36d3d
+  /nix/store/8m6j5yjswcga6366p3nwvby8r3xwi3f8-gotg-stream-backend-2026.914.233613.drv   # 830bf60

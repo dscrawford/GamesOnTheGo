@@ -1,0 +1,15 @@
+# nix/packages.nix on master, beside fenced:
+  57-  # wlroots' Vulkan renderer says a screencopy is ready before its GPU copy is
+  58-  # done, and NVIDIA's import ignores the dma-buf fence: the stream flashed black.
+  59:  fenced =
+  60-    sunshine:
+  61-    sunshine.overrideAttrs (old: {
+  62-      patches = (old.patches or [ ]) ++ [ ./patches/sunshine-dmabuf-fence.patch ];
+# Sunshine v2026.914.233613 src/platform/linux/wlgrab.cpp (wl_vram_t::snapshot): the fds leave current_frame every frame
+     426	      img->sequence = sequence;
+     427	
+     428	      img->sd = current_frame->sd;
+     429	      img->frame_timestamp = current_frame->frame_timestamp;
+     430	
+     431	      // Prevent dmabuf from closing the file descriptors.
+     432	      std::fill_n(current_frame->sd.fds, 4, -1);

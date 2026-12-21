@@ -1,0 +1,4 @@
+$ bats tests/stream-host/host.bats -f 'saves push the session left|past a pipe|stopped from the menu'    # the PR's host.sh (0f7f4bf)
+ok 1 a saves push the session left is waited for, not ended, before its token goes
+ok 2 a leftover whose environment is past a pipe's buffer is still found
+ok 3 a game stopped from the menu gets its saves pushed with the session's token

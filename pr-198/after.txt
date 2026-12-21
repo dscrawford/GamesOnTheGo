@@ -1,0 +1,3 @@
+$ bats tests/client/stream-client.bats -f 'overlay's Exit|Moonlight failing after'    # PR branch 2fc165b
+ok 1 Moonlight failing after the host claimed the request is its failure, not a game played
+ok 2 the overlay's Exit leaves stream play time to see the host end and pull the saves

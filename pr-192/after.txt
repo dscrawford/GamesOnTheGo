@@ -1,0 +1,2 @@
+$ bats tests/client/stream.bats -f 'heartbeat is started again'    # PR branch f019e3d
+ok 1 the heartbeat is started again whenever the backend is, as the bridge is

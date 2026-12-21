@@ -1,0 +1,4 @@
+# the PR's test: the game in the catalog, a save in its environment
+$ bats tests/client/stream.bats -f 'really go up'
+request reason: the game exited; saves pushed as dan
+ok 1 a streamed game's saves really go up, and the request says pushed
