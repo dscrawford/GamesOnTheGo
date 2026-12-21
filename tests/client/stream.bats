@@ -2169,14 +2169,15 @@ real_killswitch() {
   load_client_libs
   set -o pipefail
   # Past a pipe's buffer, `tr <environ | grep -q` lost tr to SIGPIPE once grep had its match.
-  local big
+  # Its own id: the lookup reads all of /proc, where parallel runs keep kill switches too.
+  local big sid="s$BASHPID"
   big="$(head -c 60000 /dev/zero | tr '\0' x)"
-  env -i GOTG_STREAM_SESSION=s1 B1="$big" B2="$big" B3="$big" PATH="$PATH" \
+  env -i GOTG_STREAM_SESSION="$sid" B1="$big" B2="$big" B3="$big" PATH="$PATH" \
     "$(command -v bash)" -c 'exec -a /x/libexec/gotg-killswitch bash -c "while :; do sleep 0.1; done"' &
   local ks=$!
   KS_REAL=$ks
   wait_for 5 grep -q gotg-killswitch "/proc/$ks/cmdline"
-  [ "$(GOTG_PROC=/proc stream_session_killswitch s1)" = "$ks" ]
+  [ "$(GOTG_PROC=/proc stream_session_killswitch "$sid")" = "$ks" ]
   kill "$ks"
 }
 
