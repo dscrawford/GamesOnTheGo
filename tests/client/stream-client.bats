@@ -88,8 +88,10 @@ paired_conf() {
 # Moonlight, and the host behind it. `pair` reads the host's inbox, as the
 # host's loop would, and holds the certificate once the PIN is there (never,
 # with PAIR_NEVER); then it waits on its success dialog until it is closed.
-# `stream` claims the request and plays it to $OUTCOME (ended, refused, none),
-# or says the host does not know it, once, with UNKNOWN_ONCE. A second
+# `stream` claims the request and plays it to $OUTCOME (ended, refused, none;
+# broke fails once it has claimed),
+# or says the host does not know it, once, with UNKNOWN_ONCE. `quit` ends the
+# request QUIT_ENDS_AFTER seconds later, when set. A second
 # `stream` resumes the request the first claimed, as Moonlight resumes a
 # running app; OUTCOME=left leaves it playing, as a closed Moonlight does.
 fake_moonlight() {
@@ -117,6 +119,7 @@ fake_moonlight() {
     '    id="$(curl -fsS -H "$auth" -X POST -d "{\"host\": \"desk\"}" "$url/stream/requests/claim" | jq -r .id)"' \
     '    echo "$id" >"$TEST_TMP/claimed-id"' \
     '    echo "claimed $(curl -fsS -H "$auth" "$url/stream/requests/$id" | jq -r .game)" >>"$EVENTS"; fi' \
+    '    [ "${OUTCOME:-ended}" != broke ] || { echo "Failed to start video stream"; exit 1; }' \
     '    shift 3; while [ $# -gt 0 ]; do case "$1" in --resolution) r="$2" ;; --fps) f="$2" ;; esac; shift; done' \
     '    echo "00:00:01 - SDL Info (0): Video stream is ${r}x${f} (format 0x100)"' \
     '    if [ "${OUTCOME:-ended}" = refused ]; then' \
@@ -125,7 +128,9 @@ fake_moonlight() {
     '    while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' \
     '    [ "${OUTCOME:-ended}" != left ] || exit 0' \
     '    curl -fsS -H "$auth" -X POST -d "{\"state\": \"ended\", \"reason\": \"the game exited; saves pushed\"}" "$url/stream/requests/$id" >/dev/null ;;' \
-    '  quit) echo "moonlight quit $2" >>"$EVENTS" ;;' \
+    '  quit) echo "moonlight quit $2" >>"$EVENTS"' \
+    '    [ -z "${QUIT_ENDS_AFTER:-}" ] || { id="$(cat "$TEST_TMP/claimed-id")"' \
+    '      (sleep "$QUIT_ENDS_AFTER"; curl -fsS -H "$auth" -X POST -d "{\"state\": \"ended\"}" "$url/stream/requests/$id" >/dev/null) & } ;;' \
     'esac'
 }
 
@@ -288,6 +293,13 @@ s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
   [[ "$(last_line)" == "Moonlight could not stream from desk ("* ]]
 }
 
+@test "Moonlight failing after the host claimed the request is its failure, not a game played" {
+  paired_conf
+  OUTCOME=broke GOTG_STREAM_SETTLE=1 gotg stream play desk "$GAME"
+  [ "$status" -eq 11 ]
+  [ "$(last_line)" = "Moonlight could not stream from desk (Failed to start video stream)" ]
+}
+
 @test "saves that did not come back are exit 12" {
   export PULL_RC=1
   gotg stream play desk "$GAME"
@@ -406,12 +418,42 @@ deck_here() {
     >"$XDG_RUNTIME_DIR/danstick/env.sh"
   SDL_GAMECONTROLLER_IGNORE_DEVICES=0x045e/0x028e,0x28de/0x1205 gotg stream play desk "$GAME"
   [ "$status" -eq 0 ]
-  grep -q "^overlay --pid [0-9]* --hold-ms 3000 --stream-seats 4 --platform n64" "$EVENTS"
+  grep -q "^overlay --pid [0-9]* --hold-ms 3000 --grace-ms [0-9]* --stream-seats 4 --platform n64" "$EVENTS"
   grep -qx 'moonlight hides nothing' "$EVENTS"
   # Steam's list names the clones' ids too; Moonlight is not handed it.
   grep -qx 'moonlight sees only 0x045e/0x028e; steam ignores unset' "$EVENTS"
   # The overlay first, so the clones are 360 pads by the time Moonlight looks.
   [ "$(grep -n '^overlay ' "$EVENTS" | cut -d: -f1)" -lt "$(grep -n '^moonlight hides' "$EVENTS" | head -1 | cut -d: -f1)" ]
+}
+
+# The overlay's Exit as gotg-killswitch does it: SIGTERM, the grace (5 s
+# unless told), then SIGKILL.
+exiting_overlay() {
+  make_stub "$GOTG_KILLSWITCH_BIN" 'echo "overlay $*" >>"$EVENTS"' \
+    'pid=""; grace=5000; while [ $# -gt 0 ]; do case "$1" in --pid) pid="$2" ;; --grace-ms) grace="$2" ;; esac; shift; done' \
+    'until [ -e "$TEST_TMP/exit" ]; do sleep 0.1; done' \
+    'kill -TERM "$pid" 2>/dev/null' \
+    'for ((t = 0; t < grace / 100; t++)); do kill -0 "$pid" 2>/dev/null || exit 0; sleep 0.1; done' \
+    'echo "overlay killed $pid" >>"$EVENTS"; kill -KILL "$pid" 2>/dev/null'
+}
+
+@test "the overlay's Exit leaves stream play time to see the host end and pull the saves" {
+  # It used to SIGKILL the script 5 s after its TERM, while it waited on the host.
+  paired_conf
+  mkdir -p "$XDG_RUNTIME_DIR/danstick"
+  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/danstick/danstick.sock"
+  exiting_overlay
+  # The host ends the request 6 s after Moonlight's quit: its game's grace, then its push.
+  export HOLD="$TEST_TMP/hold" GOTG_STREAM_SETTLE=15 QUIT_ENDS_AFTER=6
+  : >"$HOLD"
+  "$GOTG_BIN" stream play desk "$GAME" >"$TEST_TMP/out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 10 grep -q '^claimed' "$EVENTS"
+  : >"$TEST_TMP/exit"
+  wait_for 30 eval '! kill -0 '"$pid"' 2>/dev/null'
+  ! grep -q '^overlay killed' "$EVENTS"
+  grep -qx "saves pull env-n64" "$EVENTS"
+  grep -qx "played $GAME on desk" "$TEST_TMP/out"
 }
 
 @test "without danstick, no overlay is started beside Moonlight" {

@@ -236,13 +236,23 @@ stream_client_saves() { "${GOTG_STREAM_SAVES_BIN:-$(stream_gotg)}" saves "$@" </
 
 # The client's overlay beside Moonlight; the host plays the clones it sends (docs/stream-controllers.md).
 STREAM_PAD_SEATS=4
+# Seconds for `moonlight quit`, and for a saves pull.
+STREAM_QUIT_WAIT=20
+STREAM_PULL_WAIT=60
+# How long the host may take to say the request ended: its game's grace (8 s)
+# and its saves push (up to 60 s), with room.
+stream_settle() { printf '%s' "${GOTG_STREAM_SETTLE:-80}"; }
 stream_client_overlay_start() {
   local game="$1" attr="$2" bin console key
   [[ "${GOTG_KILLSWITCH:-1}" != 0 ]] || return 0
   [[ -S "$(danstick_runtime_dir)/danstick.sock" ]] || return 0
   bin="$(killswitch_bin)" || bin=""
   [[ -n "$bin" && -x "$bin" ]] || return 0
-  local -a args=(--pid "$$" --hold-ms "$(killswitch_hold_ms)" --stream-seats "$STREAM_PAD_SEATS")
+  # Its Exit TERMs this script, then kills it after the grace: long enough for
+  # the quit, the host's end and the saves pull that follow, or they are cut.
+  local grace=$((STREAM_QUIT_WAIT + $(stream_settle) + STREAM_PULL_WAIT))
+  local -a args=(--pid "$$" --hold-ms "$(killswitch_hold_ms)" --grace-ms "$((grace * 1000))"
+    --stream-seats "$STREAM_PAD_SEATS")
   console="$(killswitch_console "$attr" "${game%%/*}")"
   [[ ! "$console" =~ ^[A-Za-z0-9_-]+$ ]] || args+=(--platform "$console")
   key="$(killswitch_game "$attr")"
@@ -468,7 +478,8 @@ stream_play() {
     }
   done
 
-  local state reason settle="${GOTG_STREAM_SETTLE:-20}" t
+  local state reason settle t
+  settle="$(stream_settle)"
   for ((t = 0; ; t++)); do
     record="$(stream_request_get "$id")"
     state="$(jq -r '.state // empty' <<<"$record" 2>/dev/null || true)"
@@ -489,7 +500,15 @@ stream_play() {
         status="$STREAM_PLAY_UNCLAIMED" sentence="$host never started $game: its \"$STREAM_GAME_APP\" did not take the request"
       fi
       ;;
-    claimed | playing) status="$STREAM_PLAY_OK" sentence="the stream from $host closed; $host is still ending $game" ;;
+    claimed)
+      # Never playing: Moonlight failed after the host's prep claimed it.
+      if ((rc)); then
+        status="$STREAM_PLAY_MOONLIGHT" sentence="Moonlight could not stream from $host ($(stream_moonlight_said))"
+      else
+        status="$STREAM_PLAY_OK" sentence="the stream from $host closed; $host is still ending $game"
+      fi
+      ;;
+    playing) status="$STREAM_PLAY_OK" sentence="the stream from $host closed; $host is still ending $game" ;;
     *) status="$STREAM_PLAY_UNREACHABLE" sentence="the stream ended, but the GOTG service did not say how" ;;
   esac
   if [[ -n "$attr" && "$state" != pending ]] && ! stream_client_saves pull "$attr"; then
@@ -668,7 +687,7 @@ stream_quit_if_playing() {
   [[ "$state" == claimed || "$state" == playing ]] || return 0
   stream_run_moonlight quit "$target"
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && ((waited++ < 200)); do sleep 0.1; done
+  while kill -0 "$pid" 2>/dev/null && ((waited++ < STREAM_QUIT_WAIT * 10)); do sleep 0.1; done
   kill -TERM "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
 }
