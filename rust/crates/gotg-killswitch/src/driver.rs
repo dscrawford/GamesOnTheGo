@@ -15,8 +15,8 @@ use crate::frame::Saying;
 use crate::hover::Target;
 use crate::leaving::Leave;
 use crate::loading::{self, Listing, SaveLine, Session};
-use crate::menu::{Action, Menu, Row, StreamOffer, View};
-use crate::settings::{self, Layer, Read, Session as Backends, Table};
+use crate::menu::{Action, Menu, Row, View};
+use crate::settings::{self, Layer, Read, Session as Backends, StreamField, Table};
 use crate::settings_apply::{Job, Outcome};
 use crate::settings_menu::Settings;
 use crate::states::{self, StateLine};
@@ -60,9 +60,6 @@ pub enum Step {
         save: bool,
         line: Option<StateLine>,
     },
-    /// Let go of `owner`'s pad, bring the bar up, and hand the client this
-    /// pick: it reconnects the stream at it.
-    Stream { owner: i32, choice: Choice },
     /// The menu closed with the pad at `node` asking danstick for a seat.
     Seat { owner: i32, node: String },
     /// Hand the settings worker this; the menu stays down.
@@ -121,6 +118,7 @@ pub struct MenuDriver {
     stream_saying: Option<(Saying, f64)>,
     /// The settings table, what this session can carry out, and the values
     /// the menu opens on: the last applied or read back, else remembered.
+    /// The Stream rows are added to it while there is a stream (`table`).
     settings: Option<(Table, Backends)>,
     setting_values: BTreeMap<String, (String, Layer)>,
     /// Rows the menu asked for and the worker has not answered: what to remember.
@@ -158,9 +156,31 @@ impl MenuDriver {
         backends: Backends,
         resolved: BTreeMap<String, (String, Layer)>,
     ) -> Self {
-        self.settings = table.map(|table| (table, backends));
+        self.settings = Some((table.unwrap_or_default(), backends));
         self.setting_values = resolved;
         self
+    }
+
+    /// The table with the Stream section while this machine streams, and
+    /// what this session can carry out.
+    fn table(&self) -> Option<(Table, Backends)> {
+        let (table, backends) = self.settings.clone().unwrap_or_default();
+        let Some(live) = &self.stream else {
+            return Some((table, backends));
+        };
+        let rows = stream::rows(live, &stream::fps_choices(self.refresh));
+        Some((
+            table.with_rows(rows),
+            Backends {
+                stream: true,
+                ..backends
+            },
+        ))
+    }
+
+    /// Auto-balance's suggestion, for the Stream section.
+    pub fn suggested(&self) -> Option<Preset> {
+        self.suggested.filter(|_| self.stream.is_some())
     }
 
     /// The remembered values that are not the defaults, carried out as the
@@ -189,7 +209,7 @@ impl MenuDriver {
     /// Reads of every row that has one, for the loop to send as the menu
     /// opens: what the program does now, rather than what was last said.
     pub fn setting_reads(&self) -> Vec<Job> {
-        let Some((table, backends)) = &self.settings else {
+        let Some((table, backends)) = &self.table() else {
             return Vec::new();
         };
         table
@@ -209,7 +229,7 @@ impl MenuDriver {
     /// the next menu opens on. A choice the menu made and the program took
     /// is returned, for the loop to have the client remember it.
     pub fn setting_done(&mut self, outcome: &Outcome, now: f64) -> Option<(String, String)> {
-        let (table, _) = self.settings.as_ref()?;
+        let (table, _) = self.table()?;
         match outcome {
             Outcome::Applied { id, value, now: raw } => {
                 let row = table.row(id)?;
@@ -222,9 +242,12 @@ impl MenuDriver {
                 if let Some(open) = self.menu.as_mut() {
                     open.setting_applied(id, value, read);
                 }
-                // Only a choice from the menu, and only once the program took it.
-                (self.setting_asked.remove(id) && taken == Some(value.as_str()))
-                    .then(|| (id.clone(), value.clone()))
+                // Only a choice from the menu, and only once the program took
+                // it; the stream client keeps its own (client-settings.json).
+                (self.setting_asked.remove(id)
+                    && taken == Some(value.as_str())
+                    && row.needs() != Some(settings::Backend::Stream))
+                .then(|| (id.clone(), value.clone()))
             }
             Outcome::Failed { id, .. } => {
                 self.setting_asked.remove(id);
@@ -319,9 +342,6 @@ impl MenuDriver {
             Advice::Suggest(preset) => {
                 self.suggested = Some(preset);
                 self.stream_saying = Some((Saying::StreamSlow(preset), now + STREAM_SAYING_SECONDS));
-                if let Some(open) = self.menu.as_mut() {
-                    open.stream_suggested(Some(preset));
-                }
                 None
             }
             Advice::Step(preset) => {
@@ -403,18 +423,19 @@ impl MenuDriver {
         if self.can_state(client, saves) {
             opened = opened.with_states();
         }
-        if let Some(live) = &self.stream {
-            let mut offer = StreamOffer::new(
-                live.preset.unwrap_or(Preset::Auto),
-                stream::fps_choices(self.refresh),
-                live.pick_fps,
-                live.pick_bitrate,
-            );
-            offer.suggested = self.suggested;
-            opened = opened.with_stream(offer);
-        }
-        if let Some((table, backends)) = &self.settings {
-            opened = opened.with_settings(Settings::new(table, *backends, &self.setting_values));
+        if let Some((table, backends)) = self.table() {
+            let mut values = self.setting_values.clone();
+            if let Some(live) = &self.stream {
+                let pick = Choice::of(live);
+                for (id, field) in [
+                    (stream::PRESET_ID, StreamField::Preset),
+                    (stream::FPS_ID, StreamField::Fps),
+                    (stream::BITRATE_ID, StreamField::Bitrate),
+                ] {
+                    values.insert(id.to_owned(), (pick.value(field), Layer::Machine));
+                }
+            }
+            opened = opened.with_settings(Settings::new(&table, backends, &values));
         }
         if self.offer_back {
             opened = opened.with_back();
@@ -518,13 +539,8 @@ impl MenuDriver {
                 }
                 None
             }
-            Action::Stream(choice) => {
-                self.menu = None;
-                self.suggested = None;
-                Some(Step::Stream { owner, choice })
-            }
             Action::Setting { id, value } => {
-                let (table, _) = self.settings.as_ref()?;
+                let (table, _) = self.table()?;
                 let row = table.row(&id)?;
                 let read = row.read.clone();
                 match settings::plan(row, &value) {
@@ -748,31 +764,66 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_row_is_offered_while_the_client_streams_with_what_was_picked() {
+    fn a_stream_section_is_offered_while_the_client_streams_at_what_was_picked() {
         let mut driver = MenuDriver::new(None).with_refresh(Some(120));
         driver.stream_seen(Some(live("sharp", false)), None, 10_000.0);
         driver.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
         let view = driver.view(10_000.0).expect("present");
-        assert!(view.stream_row);
+        let [section] = &view.settings.sections[..] else {
+            panic!("one section: {:?}", view.settings.sections);
+        };
+        assert_eq!(section.name, "Stream");
+        let said: Vec<_> = section
+            .lines
+            .iter()
+            .map(|l| (l.id.as_str(), l.values[l.now].as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("stream.preset", "sharp"),
+                ("stream.fps", "90"),
+                ("stream.bitrate", "0")
+            ],
+            "the picks in effect, 0 for the preset's own"
+        );
         let mut none = MenuDriver::new(None);
         none.stream_seen(None, None, 10_000.0);
         none.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
-        assert!(!none.view(10_000.0).expect("present").stream_row);
+        assert!(none.view(10_000.0).expect("present").settings.sections.is_empty());
     }
 
     #[test]
-    fn a_pick_closes_the_menu_for_the_loop_to_hand_the_client() {
-        let mut driver = opened(1);
-        let choice = Choice {
-            preset: Preset::Low,
-            fps: 30,
-            bitrate: 0,
+    fn a_stream_pick_is_a_job_the_menu_stays_down_for_and_the_client_remembers() {
+        let mut driver = MenuDriver::new(None).with_refresh(Some(60));
+        driver.stream_seen(Some(live("sharp", false)), None, 10_000.0);
+        driver.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
+        let pick = Action::Setting {
+            id: "stream.preset".into(),
+            value: "low".into(),
+        };
+        let Some(Step::Setting(job)) = driver.apply(pick, 1, "", "", 0.0) else {
+            panic!("a job");
         };
         assert_eq!(
-            driver.apply(Action::Stream(choice), 1, "", "", 0.0),
-            Some(Step::Stream { owner: 1, choice })
+            job.steps,
+            [settings::Step::Stream {
+                field: StreamField::Preset,
+                value: "low".into()
+            }]
         );
-        assert!(!driver.is_open());
+        assert!(job.read.settles(), "waited on until Moonlight says so");
+        assert!(driver.is_open());
+        let taken = Outcome::Applied {
+            id: "stream.preset".into(),
+            value: "low".into(),
+            now: Some(vec![0]),
+        };
+        assert_eq!(
+            driver.setting_done(&taken, 0.1),
+            None,
+            "client-settings.json, not gotg settings"
+        );
     }
 
     #[test]
@@ -832,7 +883,11 @@ mod tests {
             Saying::Nothing,
             "the menu is the one saying it now"
         );
-        assert!(driver.view(t0 + 72.0).is_some_and(|v| v.stream_row));
+        assert_eq!(
+            driver.suggested(),
+            Some(Preset::Balanced),
+            "for the Stream section"
+        );
         assert!(driver.stream_due(t0 + 73.0) && !driver.stream_due(t0 + 71.5));
     }
 

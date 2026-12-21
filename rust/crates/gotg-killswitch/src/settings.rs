@@ -25,8 +25,19 @@ pub enum Apply {
     },
     /// One network command to RetroArch per choice (`command.h`).
     Retroarch { commands: BTreeMap<String, String> },
+    /// The stream this machine plays: `apply.json`, which reconnects
+    /// Moonlight (stream.rs builds these rows from `stream.json`).
+    Stream(StreamField),
     /// A backend a later slice adds: the row is shown as "set", not applied.
     Later(String),
+}
+
+/// Which of a stream's choices a Stream row is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamField {
+    Preset,
+    Fps,
+    Bitrate,
 }
 
 /// Where the value in effect is read from.
@@ -44,21 +55,28 @@ pub enum Read {
         after: String,
         names: Vec<(String, String)>,
     },
+    /// What Moonlight says the stream is (`stats.json`), as the choice
+    /// among `values` that made it.
+    Stream {
+        field: StreamField,
+        values: Vec<String>,
+    },
 }
 
 impl Read {
     /// A log only says what took effect once the program gets to it, so its
     /// read-back is waited on until it names the choice applied.
     pub fn settles(&self) -> bool {
-        matches!(self, Self::Log { .. })
+        matches!(self, Self::Log { .. } | Self::Stream { .. })
     }
 
     /// What a read-back of `value` would be.
     pub fn raw_of(&self, value: &str) -> Option<Vec<u32>> {
-        let Self::Log { names, .. } = self else {
-            return None;
+        let at = match self {
+            Self::Log { names, .. } => names.iter().position(|(choice, _)| choice == value)?,
+            Self::Stream { values, .. } => values.iter().position(|v| v == value)?,
+            _ => return None,
         };
-        let at = names.iter().position(|(choice, _)| choice == value)?;
         Some(vec![u32::try_from(at).ok()?])
     }
 
@@ -95,6 +113,7 @@ impl Row {
         match self.apply {
             Apply::Gamescope { .. } => Some(Backend::Gamescope),
             Apply::Retroarch { .. } => Some(Backend::Retroarch),
+            Apply::Stream(_) => Some(Backend::Stream),
             Apply::Later(_) => None,
         }
     }
@@ -104,6 +123,11 @@ impl Row {
         if let Read::Log { names, .. } = &self.read {
             let at = usize::try_from(*raw.first()?).ok()?;
             return names.get(at).map(|(choice, _)| choice.as_str());
+        }
+        if let Read::Stream { values, .. } = &self.read {
+            return values
+                .get(usize::try_from(*raw.first()?).ok()?)
+                .map(String::as_str);
         }
         let Apply::Gamescope { values, .. } = &self.apply else {
             return None;
@@ -119,6 +143,7 @@ impl Row {
 pub enum Backend {
     Gamescope,
     Retroarch,
+    Stream,
 }
 
 /// What this session has: a row whose backend is missing is not shown.
@@ -126,6 +151,7 @@ pub enum Backend {
 pub struct Session {
     pub gamescope: bool,
     pub retroarch: bool,
+    pub stream: bool,
 }
 
 impl Session {
@@ -133,6 +159,7 @@ impl Session {
         match backend {
             Some(Backend::Gamescope) => self.gamescope,
             Some(Backend::Retroarch) => self.retroarch,
+            Some(Backend::Stream) => self.stream,
             None => true,
         }
     }
@@ -316,6 +343,13 @@ impl Table {
             .ok()
     }
 
+    /// With `rows` after this table's own: the Stream section, while there
+    /// is a stream.
+    pub fn with_rows(mut self, rows: Vec<Row>) -> Self {
+        self.rows.extend(rows);
+        self
+    }
+
     pub fn row(&self, id: &str) -> Option<&Row> {
         self.rows.iter().find(|r| r.id == id)
     }
@@ -351,6 +385,23 @@ pub enum Step {
     },
     /// One datagram to RetroArch's command port.
     Command(String),
+    /// One of the stream's choices, the others kept: Moonlight reconnects.
+    Stream {
+        field: StreamField,
+        value: String,
+    },
+}
+
+impl Step {
+    /// How long it may take: a reconnect is a Moonlight quit and a new
+    /// stream, about 8 s (docs/stream-settings.md).
+    pub fn time(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(if matches!(self, Self::Stream { .. }) {
+            20
+        } else {
+            2
+        })
+    }
 }
 
 /// What choosing `value` on `row` does, in order.
@@ -366,6 +417,10 @@ pub fn plan(row: &Row, value: &str) -> Result<Vec<Step>, String> {
         Apply::Retroarch { commands } => Ok(vec![Step::Command(
             commands.get(value).cloned().unwrap_or_default(),
         )]),
+        Apply::Stream(field) => Ok(vec![Step::Stream {
+            field: *field,
+            value: value.to_owned(),
+        }]),
         Apply::Later(via) => Err(format!("{}: {via} is not built yet", row.id)),
     }
 }

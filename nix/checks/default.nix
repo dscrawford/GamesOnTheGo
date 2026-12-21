@@ -70,4 +70,5 @@ clientTests.shards
   stream-host = import ./stream-host.nix { inherit pkgs; };
   settings-gamescope = import ./settings-gamescope.nix { inherit pkgs packages; };
   settings-retroarch = import ./settings-retroarch.nix { inherit pkgs packages; };
+  settings-stream = import ./settings-stream.nix { inherit pkgs packages; };
 }

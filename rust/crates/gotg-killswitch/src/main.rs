@@ -641,7 +641,7 @@ fn apply_settings(args: &[String]) -> i32 {
         eprint!("{USAGE}");
         return 2;
     };
-    let table = match std::fs::read_to_string(path)
+    let mut table = match std::fs::read_to_string(path)
         .map_err(|e| e.to_string())
         .and_then(|t| Table::parse(&t))
     {
@@ -651,6 +651,13 @@ fn apply_settings(args: &[String]) -> i32 {
             return 2;
         }
     };
+    // The Stream rows, as the menu has them, while `gotg stream play` runs.
+    if let Some(live) = stream::Dir::from_env().and_then(|dir| dir.live()) {
+        let refresh = stream::display_refresh(std::path::Path::new(
+            &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
+        ));
+        table = table.with_rows(stream::rows(&live, &stream::fps_choices(refresh)));
+    }
     let display = std::env::var("DISPLAY").ok();
     let port = table.retroarch_port;
     let mut worker = Worker::spawn(move || Ok(Backends::open(display.as_deref(), port)));
@@ -876,6 +883,8 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             gotg_killswitch::settings::Session {
                 gamescope: std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some(),
                 retroarch: retroarch_port.is_some(),
+                // While there is a stream: the menu driver's to say.
+                stream: false,
             },
             settings_resolved,
         );
@@ -1181,12 +1190,6 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 }
                 close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
             }
-            Some(Step::Stream { owner, choice }) => {
-                if let Some(Err(error)) = stream_dir.as_ref().map(|dir| dir.apply(choice, true)) {
-                    say!("could not hand the stream its settings: {error}");
-                }
-                close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
-            }
             Some(Step::Setting(job)) => settings_worker.send(job, std::time::Instant::now()),
             Some(Step::Exit { owner }) => send_focus(&mut link, &listeners.focused, owner, false),
             Some(Step::Rebind { owner, player }) => {
@@ -1347,7 +1350,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                         &held,
                         listeners.forgetting.can(),
                         paddles,
-                        stream_stamp,
+                        gotg_killswitch::frame::StreamWords {
+                            suggested: menu.suggested(),
+                            stamp: stream_stamp,
+                        },
                     )
                 }))
                 .with_saying(menu.saying(clock))
