@@ -77,13 +77,9 @@ jobs:
         run: |
           nej="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#nix-eval-jobs)"
           export NIX_EVAL_JOBS="$nej/bin/nix-eval-jobs"
-          # Each gate is a flake check (nix/checks/*), so CI runs exactly what
-          # AGENTS.md says "must pass before a change is done".
-          #   ruff: lint + format of src/gotg and tests; shellcheck: the client;
-          #   rust: test, clippy -D warnings, fmt; client-tests: bats.
-          .github/scripts/ci-plan.sh "$BASE" \
-            ruff shellcheck rust python-tests client-tests \
-            catalog library resolver recipes platforms > plan.json
+          # Every flake check (nix/checks/default.nix) is a gate, read from
+          # the flake so a new one is built without being listed here.
+          .github/scripts/ci-plan.sh "$BASE" > plan.json
           jq -r '"checks=\(.checks | tojson)", "envs=\(.envs | tojson)"' plan.json >> "$GITHUB_OUTPUT"
           {
             echo "Base: \`${BASE:-none, building everything}\`"
