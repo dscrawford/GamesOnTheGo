@@ -524,7 +524,7 @@ _qa_resolve_game() {
 _qa_preflight() {
   QA_PAD="$(qa_pad_mode)" || exit 1
   if [[ "$QA_PAD" == none ]]; then
-    warn "no $(qa_uinput) here (a container?): running with no virtual pad; controller and overlay are skipped"
+    warn "no $(qa_uinput) here (a container?): running with no virtual pad; controller and overlay are skipped; check them on a desktop"
   fi
 
   QA_KILLSWITCH=""

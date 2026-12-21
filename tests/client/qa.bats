@@ -691,7 +691,7 @@ judge() {
   run -0 qa_verdict "$TEST_TMP/run" 1 6
   [ "$(jq .pass "$TEST_TMP/run/verdict.json")" = true ]
   [ "$(jq .checks.controller.pass "$TEST_TMP/run/verdict.json")" = null ]
-  [ "$(jq -r .checks.controller.why "$TEST_TMP/run/verdict.json")" = "no virtual pad" ]
+  [ "$(jq -r .checks.controller.why "$TEST_TMP/run/verdict.json")" = "no virtual pad: run gotg qa on a desktop" ]
   [ "$(jq .checks.overlay.pass "$TEST_TMP/run/verdict.json")" = null ]
 }
 

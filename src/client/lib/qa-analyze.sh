@@ -256,7 +256,7 @@ qa_verdict() {
   # A run with no virtual pad pressed nothing, so a still screen says nothing
   # about the controls, and the overlay's exit chord was never held.
   pad="$(jq -r 'if .pad == false then "none" else "uinput" end' "$rundir/run.json" 2>/dev/null || echo uinput)"
-  [[ "$pad" != none ]] || overlay='{"pass": null, "why": "no virtual pad"}'
+  [[ "$pad" != none ]] || overlay='{"pass": null, "why": "no virtual pad: run gotg qa on a desktop"}'
 
   jq -n \
     --argjson boots "$boots" --argjson status "$status" \
@@ -285,7 +285,7 @@ qa_verdict() {
         video: ($video + {expected_duration: $expected, black_frac: $black_frac,
                           pass: ($captured and $black_frac <= $black_frac_max)}),
         controller: ({freeze_in_window: $video.freeze_in_window, freeze_frac: $freeze_frac} +
-                     if $pad == "none" then {pass: null, why: "no virtual pad"}
+                     if $pad == "none" then {pass: null, why: "no virtual pad: run gotg qa on a desktop"}
                      else {pass: ($captured and $freeze_frac <= $freeze_frac_max)} end),
         graphics: $graphics,
         overlay: $overlay
