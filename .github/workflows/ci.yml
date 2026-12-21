@@ -91,6 +91,9 @@ jobs:
     name: ${{ matrix.check }}
     needs: plan
     if: needs.plan.outputs.checks != '[]'
+    # ATTIC_TOKEN is a secret of this environment alone, and only master may use
+    # it (docs/build-speed.md): a PR cannot read it, even by editing this file.
+    environment: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && 'attic-push' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -103,9 +106,8 @@ jobs:
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          # PR code must not hold a token that writes what desks substitute.
-          attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
-          attic-push: ${{ github.event_name == 'push' }}
+          attic-token: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' }}
       - env:
           CHECK: ${{ matrix.check }}
         shell: bash   # -o pipefail, so the tee keeps nix's failure
@@ -120,6 +122,8 @@ jobs:
     name: environments (changed)
     needs: plan
     if: needs.plan.outputs.envs != '[]'
+    # As in nix-check: only master holds ATTIC_TOKEN.
+    environment: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && 'attic-push' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -128,9 +132,8 @@ jobs:
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          # PR code must not hold a token that writes what desks substitute.
-          attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
-          attic-push: ${{ github.event_name == 'push' }}
+          attic-token: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' }}
       - name: Build them
         env:
           ENVS: ${{ needs.plan.outputs.envs }}
@@ -148,7 +151,9 @@ jobs:
   packages:
     name: packages (cache)
     needs: plan
-    if: github.event_name == 'push' && vars.ATTIC_ENDPOINT != ''
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && vars.ATTIC_ENDPOINT != ''
+    # As in nix-check: only master holds ATTIC_TOKEN.
+    environment: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && 'attic-push' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -157,9 +162,8 @@ jobs:
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          # PR code must not hold a token that writes what desks substitute.
-          attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
-          attic-push: ${{ github.event_name == 'push' }}
+          attic-token: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' }}
       - shell: bash
         run: |
           # shellcheck disable=SC2086
