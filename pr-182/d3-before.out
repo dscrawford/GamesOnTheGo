@@ -1,0 +1,3 @@
+$ run.sh <test> 50 8   # 8 copies at once, beside 4 busy loops
+38/50 failed, each with:
+#   `[ "$(GOTG_PROC=/proc stream_session_killswitch s1)" = "$ks" ]' failed

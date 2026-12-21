@@ -1,0 +1,2 @@
+$ run.sh <test> 50 8   # 8 copies at once, beside 4 busy loops
+0/50 failed
