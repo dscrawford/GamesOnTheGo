@@ -70,7 +70,7 @@ while [[ $# -gt 0 ]]; do
     --list)
       for v in "${variants[@]}"; do IFS='|' read -r n s d <<<"$v"; printf '%-10s %-45s %s\n' "$n" "${s:--}" "$d"; done
       exit 0 ;;
-    -h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument $1 (see --help)" ;;
   esac
 done
