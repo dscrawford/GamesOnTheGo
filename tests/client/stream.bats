@@ -2165,6 +2165,21 @@ real_killswitch() {
   ! grep -q "warning: could not tell" "$TEST_TMP/game.err"
 }
 
+@test "a session's kill switch is found under pipefail however large its environment" {
+  load_client_libs
+  set -o pipefail
+  # Past a pipe's buffer, `tr <environ | grep -q` lost tr to SIGPIPE once grep had its match.
+  local big
+  big="$(head -c 60000 /dev/zero | tr '\0' x)"
+  env -i GOTG_STREAM_SESSION=s1 B1="$big" B2="$big" B3="$big" PATH="$PATH" \
+    "$(command -v bash)" -c 'exec -a /x/libexec/gotg-killswitch bash -c "while :; do sleep 0.1; done"' &
+  local ks=$!
+  KS_REAL=$ks
+  wait_for 5 grep -q gotg-killswitch "/proc/$ks/cmdline"
+  [ "$(GOTG_PROC=/proc stream_session_killswitch s1)" = "$ks" ]
+  kill "$ks"
+}
+
 @test "once the game the kill switch watches has gone, the session's plumbing is reaped at once" {
   game_host
   gotg stream request desk "$GAME"
