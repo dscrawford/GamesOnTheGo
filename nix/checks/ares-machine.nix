@@ -2,8 +2,9 @@
 # `--setting` arguments, after the pins it overrides, and only on the machines
 # it names. Run like ares-system.nix: the generated launcher with ares swapped
 # for an argv printer (GOTG_ARES_BIN), once per machine. The Mario Party
-# combos (the game the profile was measured on) build their own command line
-# from the platform's, so theirs is checked for the placeholder surviving.
+# combos on ares (the game the profile was measured on) build their own
+# command line from the platform's, so theirs is checked for the placeholder
+# surviving.
 { pkgs, packages }:
 let
   argvPrinter = pkgs.writeShellScript "print-argv" ''
@@ -42,7 +43,7 @@ pkgs.runCommand "check-ares-machine" { } ''
     ! settings $run | grep -q '^Video/' || fail "an unknown machine got a profile: $(settings $run)"
   done
 
-  for env in ${packages.env-n64-usa_mario_party_3-combo} ${packages.env-n64-usa_mario_party_3-combo-mp2}; do
+  for env in ${packages.env-n64-usa_mario_party_3-combo} ${packages.env-n64-usa_mario_party_3-combo-mp2-ares}; do
     gp=$(readlink -f $env/bin/gotg-play)
     grep -q "deck:\*) gotg_machine_args=(.*'Video/Quality=HD'" "$gp" \
       || fail "$env: no Deck profile"
