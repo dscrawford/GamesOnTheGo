@@ -6,6 +6,7 @@
 //! seconds while it is not there, which picks up a daemon that starts (or
 //! restarts) mid-game.
 
+use crate::say;
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -313,10 +314,10 @@ fn tell(event: &events::Event, told: &mut String) {
             name,
             player,
         } if *frac <= 0.05 => {
-            eprintln!("gotg-killswitch: danstick: {name} ({node}) is holding to join as player {player}");
+            say!("danstick: {name} ({node}) is holding to join as player {player}");
         }
         events::Event::Claim { node, name, player } => {
-            eprintln!("gotg-killswitch: danstick: {name} ({node}) took seat {player}");
+            say!("danstick: {name} ({node}) took seat {player}");
         }
         events::Event::State { seated, .. } => {
             let now: Vec<String> = seated
@@ -325,7 +326,7 @@ fn tell(event: &events::Event, told: &mut String) {
                 .collect();
             let now = now.join(", ");
             if now != *told {
-                eprintln!("gotg-killswitch: danstick: seats [{now}]");
+                say!("danstick: seats [{now}]");
                 *told = now;
             }
         }

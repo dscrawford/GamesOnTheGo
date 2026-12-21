@@ -43,8 +43,9 @@ use gotg_killswitch::painter::{self, Painter};
 use gotg_killswitch::pressing::Held;
 use gotg_killswitch::procstat;
 use gotg_killswitch::rebind::Rebind;
+use gotg_killswitch::say;
 use gotg_killswitch::states::Spec;
-use gotg_killswitch::steam_overlay::{Seen, Transition};
+use gotg_killswitch::steam_overlay::{self, Gate, Say};
 use gotg_killswitch::steam_overlay_x11::Watcher;
 use gotg_killswitch::stream;
 use gotg_killswitch::views;
@@ -118,7 +119,9 @@ above Exit, the stop chord means Back, and the way out taken (`back` or
 
 While Steam's overlay or menu is up (under gamescope; GOTG_OVERLAY_STEAM_FILE=PATH
 stands in for it: the file existing is the overlay up) every seated pad is
-held back from the game (danstick's `hold`) and none of the above answers.
+held back from the game (danstick's `hold`) and none of the above answers --
+not while the game starts or a save is loaded (no game window gives Steam
+the input), and for no more than GOTG_STEAM_HOLD_SECONDS (60) at a time.
 
 A bar comes down over the game while the hold runs, and while a
 controller is holding a button to join danstick -- unless --no-overlay
@@ -246,7 +249,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 let text = args.next().ok_or_else(|| format!("bad argument: {arg}"))?;
                 options.states = Spec::parse(text);
                 if options.states.is_none() {
-                    eprintln!("gotg-killswitch: save states not understood ({text}); the menu offers none");
+                    say!("save states not understood ({text}); the menu offers none");
                 }
                 continue;
             }
@@ -346,10 +349,7 @@ impl Game {
     /// Not enough on its own -- see `stop`.
     fn signal(&self, signal: libc::c_int) {
         if !self.same() {
-            eprintln!(
-                "gotg-killswitch: {} is not the game any more; signalling nobody",
-                self.pid
-            );
+            say!("{} is not the game any more; signalling nobody", self.pid);
             return;
         }
         // SAFETY: getpgid and kill take plain integers.
@@ -377,7 +377,7 @@ impl Game {
     /// forked out of the tree, where the pid leads one. A launch that put
     /// itself in a game scope is stopped by the scope (contain.rs).
     fn stop(&self, grace_ms: u64, poll_ms: u64) {
-        eprintln!("gotg-killswitch: kill switch held; stopping {}", self.pid);
+        say!("kill switch held; stopping {}", self.pid);
         if !self.same() {
             return;
         }
@@ -385,25 +385,19 @@ impl Game {
         let stopped = match Scope::of(self.pid) {
             Some(scope) => contain::stop_scope_unless(&scope, self.pid, grace_ms, poll_ms, &abort),
             None => {
-                eprintln!(
-                    "gotg-killswitch: {} is in no game scope; stopping its process tree",
-                    self.pid
-                );
+                say!("{} is in no game scope; stopping its process tree", self.pid);
                 self.signal(libc::SIGTERM);
                 loading::stop_tree_unless(self.pid, grace_ms, poll_ms, &abort)
             }
         };
         match stopped {
-            loading::Stopped::Gently => eprintln!("gotg-killswitch: stopped"),
+            loading::Stopped::Gently => say!("stopped"),
             // Asked to go ourselves -- a launcher tidying up, a session
             // ending -- while the game is still writing its save: it keeps
             // its SIGTERM, and is not killed for our leaving.
-            loading::Stopped::LeftToIt => eprintln!(
-                "gotg-killswitch: asked to go mid-grace; leaving {} its SIGTERM",
-                self.pid
-            ),
+            loading::Stopped::LeftToIt => say!("asked to go mid-grace; leaving {} its SIGTERM", self.pid),
             loading::Stopped::Killed => {
-                eprintln!("gotg-killswitch: it did not go; killed");
+                say!("it did not go; killed");
                 self.signal(libc::SIGKILL);
             }
         }
@@ -441,8 +435,8 @@ impl Pads {
             } else {
                 printable(unsafe { CStr::from_ptr(name) }.to_bytes())
             };
-            eprintln!(
-                "gotg-killswitch: watching {}",
+            say!(
+                "watching {}",
                 if name.is_empty() { "a controller" } else { &name }
             );
         }
@@ -588,7 +582,7 @@ fn main() {
     let options = match parse(&args) {
         Ok(options) => options,
         Err(why) => {
-            eprintln!("gotg-killswitch: {why}");
+            say!("{why}");
             eprint!("{USAGE}");
             std::process::exit(2);
         }
@@ -608,10 +602,7 @@ fn run(options: &Options) -> i32 {
     }
     if game.started.is_none() {
         // No /proc to pin it by: a recycled pid would not be told apart.
-        eprintln!(
-            "gotg-killswitch: cannot read when {} started; guarding it by pid alone",
-            game.pid
-        );
+        say!("cannot read when {} started; guarding it by pid alone", game.pid);
     }
     // SAFETY: process-wide setup before any thread exists; the handler only
     // stores to an atomic.
@@ -632,7 +623,7 @@ fn run(options: &Options) -> i32 {
             // must stay running: no kill switch is a worse session, not a
             // failed one.
             let why = CStr::from_ptr(SDL_GetError()).to_string_lossy();
-            eprintln!("gotg-killswitch: no controller support here ({why}); carrying on without it");
+            say!("no controller support here ({why}); carrying on without it");
             return 0;
         }
     }
@@ -640,18 +631,19 @@ fn run(options: &Options) -> i32 {
     // launch whose watcher died on the first line must not look the same.
     if options.overlay_only {
         if !options.quiet {
-            eprintln!("gotg-killswitch: the bar alone, beside {}", game.pid);
+            say!("the bar alone, beside {}", game.pid);
         }
     } else if options.relay {
         // Said even when quiet: a stream host's log is the only place to see it.
-        eprintln!(
-            "gotg-killswitch: relaying for {}; the client's overlay seats and maps the pads",
+        say!(
+            "relaying for {}; the client's overlay seats and maps the pads",
             game.pid
         );
     } else if !options.quiet {
-        eprintln!(
-            "gotg-killswitch: watching {}; both shoulders and Start, held {}ms",
-            game.pid, options.hold_ms
+        say!(
+            "watching {}; both shoulders and Start, held {}ms",
+            game.pid,
+            options.hold_ms
         );
     }
     let mut pads = Pads::default();
@@ -692,13 +684,14 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut painter = Painter::default();
     // Asked once: without a window there is no walking a pad's buttons, and a
     // walk holds the pad back from the game until it ends.
-    let walkable = !options.draw || overlay::drawable().map_or_else(
-        |why| {
-            eprintln!("gotg-killswitch: {why}; no walk will hold a pad back here, an unmapped one plays as danstick maps it");
-            false
-        },
-        |_| true,
-    );
+    let walkable = !options.draw
+        || overlay::drawable().map_or_else(
+            |why| {
+                say!("{why}; no walk will hold a pad back here, an unmapped one plays as danstick maps it");
+                false
+            },
+            |_| true,
+        );
     // The overlay's own controls, per seated player, and each player's two
     // holds timed on them -- the exit's and the menu's.
     let mut native_holds = NativeHolds::default();
@@ -716,7 +709,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         .and_then(|spec| match Keyboard::create(&spec.codes()) {
             Ok(keyboard) => Some(Arc::new(keyboard)),
             Err(error) => {
-                eprintln!("gotg-killswitch: no keyboard for save states ({error}); the menu offers none");
+                say!("no keyboard for save states ({error}); the menu offers none");
                 None
             }
         });
@@ -741,7 +734,8 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     } else {
         Watcher::from_env()
     };
-    let mut steam_seen = Seen::default();
+    let hold_seconds = steam_overlay::hold_seconds(std::env::var("GOTG_STEAM_HOLD_SECONDS").ok().as_deref());
+    let mut steam_gate = Gate::new(seconds_now(), hold_seconds);
     let mut steam_up = false;
     while !STOP.load(Ordering::Relaxed) {
         // SAFETY: SDL is initialised; the event is plain data SDL fills.
@@ -789,13 +783,18 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         listeners.pump(&mut link, clock);
         listeners.settle(link.fd().is_some(), |line| link.send(line));
         if let Some(watcher) = steam.as_mut() {
-            match steam_seen.edge(watcher.up()) {
-                Transition::Up => {
+            let reading = watcher.read();
+            let word = steam_gate.step(reading, menu.reloading(), clock);
+            let app = reading
+                .focused_app
+                .map_or_else(|| "none".to_owned(), |app| app.to_string());
+            match word {
+                Say::Hold(why) => {
                     steam_up = true;
                     listeners.hold.want(true);
                     if !options.quiet {
-                        eprintln!(
-                            "gotg-killswitch: steam overlay up; {} pad(s) held back",
+                        say!(
+                            "steam overlay up ({why}; focused app {app}); {} pad(s) held back",
                             listeners.rebind.seated().len()
                         );
                     }
@@ -805,15 +804,24 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                         close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
                     }
                 }
-                Transition::Down => {
+                Say::Release | Say::Capped(_) => {
                     steam_up = false;
                     forget_holds(&mut native_holds, pads, options.hold_ms);
                     listeners.hold.want(false);
-                    if !options.quiet {
-                        eprintln!("gotg-killswitch: steam overlay down");
+                    if let Say::Capped(held) = word {
+                        say!(
+                            "steam overlay still up after {held:.0}s (focused app {app}); letting the pads through"
+                        );
+                    } else if !options.quiet {
+                        say!("steam overlay down (focused app {app})");
                     }
                 }
-                Transition::None => {}
+                Say::Ignored(why) => {
+                    if !options.quiet {
+                        say!("steam overlay up ignored ({why}; focused app {app}): the game is (re)starting");
+                    }
+                }
+                Say::Nothing => {}
             }
         }
         if link.fd().is_some()
@@ -823,20 +831,16 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             listeners.hold.lost();
         }
         if listeners.hold.take_refused() {
-            eprintln!(
-                "gotg-killswitch: danstick cannot hold every seat; Steam's overlay presses reach the game"
-            );
+            say!("danstick cannot hold every seat; Steam's overlay presses reach the game");
         }
         if listeners.forgetting.take_refused() {
-            eprintln!(
-                "gotg-killswitch: danstick cannot forget a binding; the menu's reset needs a newer one"
-            );
+            say!("danstick cannot forget a binding; the menu's reset needs a newer one");
             menu.refused_reset(clock);
         }
         // A pad that went away takes its seat with it, in the picker too.
         while let Some(line) = listeners.departures.wanted() {
             if !options.quiet {
-                eprintln!("gotg-killswitch: a controller went away; {line}");
+                say!("a controller went away; {line}");
             }
             link.send(&line);
         }
@@ -846,7 +850,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             .filter(|_| options.draw && !options.overlay_only && walkable)
         {
             if !options.quiet {
-                eprintln!("gotg-killswitch: player {player}'s pad has no buttons yet; walking them");
+                say!("player {player}'s pad has no buttons yet; walking them");
             }
             ask_for_rebind(
                 Some(player),
@@ -901,13 +905,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     listeners.focused.clear();
                     send_focus(&mut link, &listeners.focused, owner, true);
                     if !options.quiet || painter::streamed() {
-                        eprintln!(
-                            "gotg-killswitch: menu down for player {owner}: both shoulders and Select held"
-                        );
+                        say!("menu down for player {owner}: both shoulders and Select held");
                     }
                 }
                 Opening::Unseated if !options.quiet || painter::streamed() => {
-                    eprintln!("gotg-killswitch: menu held on a pad danstick has not seated; nothing to show");
+                    say!("menu held on a pad danstick has not seated; nothing to show");
                 }
                 Opening::Unseated => {}
             }
@@ -930,13 +932,13 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         if let Some(Step::Close { owner }) = step
             && (!options.quiet || painter::streamed())
         {
-            eprintln!("gotg-killswitch: menu up for player {owner}");
+            say!("menu up for player {owner}");
         }
         match step {
             Some(Step::Close { owner }) => close_menu(owner, &mut link, &listeners.focused, &mut bar, clock),
             Some(Step::Stream { owner, choice }) => {
                 if let Some(Err(error)) = stream_dir.as_ref().map(|dir| dir.apply(choice, true)) {
-                    eprintln!("gotg-killswitch: could not hand the stream its settings: {error}");
+                    say!("could not hand the stream its settings: {error}");
                 }
                 close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
             }
@@ -970,11 +972,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 match asked {
                     Some((id, line)) if link.send(&line) => {
                         if !options.quiet {
-                            eprintln!("gotg-killswitch: binding player {player}'s {id} (add: {add})");
+                            say!("binding player {player}'s {id} (add: {add})");
                         }
                     }
                     Some(_) => {
-                        eprintln!("gotg-killswitch: danstick is not listening; cannot bind player {player}");
+                        say!("danstick is not listening; cannot bind player {player}");
                         listeners.rebind.unsent(clock);
                     }
                     // No such control, or a walk already on screen: the menu
@@ -1023,12 +1025,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         if let Some(dir) = stream_dir.as_ref().filter(|_| menu.stream_due(clock)) {
             stream_stamp = dir.stamp();
             if let Some(step) = menu.stream_seen(dir.live(), dir.stats(), clock) {
-                eprintln!(
-                    "gotg-killswitch: the stream struggles; stepping down to {}",
-                    step.preset.label()
-                );
+                say!("the stream struggles; stepping down to {}", step.preset.label());
                 if let Err(error) = dir.apply(step, false) {
-                    eprintln!("gotg-killswitch: could not step the stream down: {error}");
+                    say!("could not step the stream down: {error}");
                 }
             }
         }
@@ -1177,7 +1176,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
 /// this way says why.
 fn announce(sample: &gotg_killswitch::chords::Sample, options: &Options) {
     if !options.quiet && sample.started {
-        eprintln!("gotg-killswitch: kill switch held; {}ms to go", options.hold_ms);
+        say!("kill switch held; {}ms to go", options.hold_ms);
     }
 }
 
@@ -1223,14 +1222,11 @@ fn load_save(
     let (session, line) = (session?, line?);
     let game = session.game_pid()?;
     if let Err(error) = session.request(&line.id) {
-        eprintln!("gotg-killswitch: could not ask for {}: {error}", line.id);
+        say!("could not ask for {}: {error}", line.id);
         return None;
     }
     if !options.quiet {
-        eprintln!(
-            "gotg-killswitch: loading {} ({}); stopping {game}",
-            line.id, line.when
-        );
+        say!("loading {} ({}); stopping {game}", line.id, line.when);
     }
     let (grace_ms, poll_ms) = (options.grace_ms, options.poll_ms);
     std::thread::spawn(move || loading::stop_tree(game, grace_ms, poll_ms));
@@ -1259,11 +1255,11 @@ fn press_state(
         } else {
             "loading the state in"
         };
-        eprintln!("gotg-killswitch: {what} slot {}", line.slot);
+        say!("{what} slot {}", line.slot);
     }
     std::thread::spawn(move || {
         if let Err(error) = keyboard.press(&chord) {
-            eprintln!("gotg-killswitch: could not press the emulator's hotkey: {error}");
+            say!("could not press the emulator's hotkey: {error}");
         }
     });
 }
@@ -1272,7 +1268,7 @@ fn press_state(
 /// is stopped, or the picker could look before it is there.
 fn say_leaving(options: &Options, leave: Leave) -> Option<std::fs::File> {
     if !options.quiet {
-        eprintln!("gotg-killswitch: leaving: {}", leave.word());
+        say!("leaving: {}", leave.word());
     }
     if options.leave.is_empty() {
         return None;
@@ -1280,10 +1276,7 @@ fn say_leaving(options: &Options, leave: Leave) -> Option<std::fs::File> {
     match leaving::say(&options.leave, leave) {
         Ok(file) => Some(file),
         Err(error) => {
-            eprintln!(
-                "gotg-killswitch: could not tell the picker {}: {error}",
-                leave.word()
-            );
+            say!("could not tell the picker {}: {error}", leave.word());
             None
         }
     }
@@ -1296,7 +1289,7 @@ fn push_saves(options: &Options, painter: &mut Painter, bar: &Bar) {
         return;
     }
     if !options.quiet {
-        eprintln!("gotg-killswitch: pushing the saves for {}", options.saves);
+        say!("pushing the saves for {}", options.saves);
     }
     let child = std::process::Command::new(&options.client)
         .args(["saves", "push", &options.saves])
@@ -1305,7 +1298,7 @@ fn push_saves(options: &Options, painter: &mut Painter, bar: &Bar) {
     let mut child = match child {
         Ok(child) => child,
         Err(error) => {
-            eprintln!("gotg-killswitch: could not push the saves: {error}");
+            say!("could not push the saves: {error}");
             return;
         }
     };
@@ -1321,13 +1314,13 @@ fn push_saves(options: &Options, painter: &mut Painter, bar: &Bar) {
         match child.try_wait() {
             Ok(Some(status)) => {
                 if !status.success() {
-                    eprintln!("gotg-killswitch: the saves push said {status}");
+                    say!("the saves push said {status}");
                 }
                 break;
             }
             Ok(None) if clock - started < SAVE_SECONDS => std::thread::sleep(Duration::from_millis(FRAME_MS)),
             _ => {
-                eprintln!("gotg-killswitch: the saves push took too long; leaving it to finish on its own");
+                say!("the saves push took too long; leaving it to finish on its own");
                 break;
             }
         }
@@ -1348,7 +1341,7 @@ fn ask_for_rebind(
         // A raw pad: danstick has published no clone for it, so there is no
         // seat of danstick's to rebind. Seat it first, then rebind it.
         if !quiet {
-            eprintln!("gotg-killswitch: rebind held on a pad danstick has not seated; nothing to rebind");
+            say!("rebind held on a pad danstick has not seated; nothing to rebind");
         }
         return;
     };
@@ -1357,13 +1350,10 @@ fn ask_for_rebind(
     };
     if link.send(&line) {
         if !quiet {
-            eprintln!(
-                "gotg-killswitch: rebinding player {player} ({} layout)",
-                console.layout
-            );
+            say!("rebinding player {player} ({} layout)", console.layout);
         }
     } else {
-        eprintln!("gotg-killswitch: danstick is not listening; cannot rebind player {player}");
+        say!("danstick is not listening; cannot rebind player {player}");
         rebind.unsent(clock);
     }
 }

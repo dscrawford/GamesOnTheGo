@@ -7,6 +7,7 @@
 //! a pause that grows each time; one that is told to go is reaped on later
 //! ticks and killed if it has not gone by then.
 
+use crate::say;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
@@ -108,7 +109,7 @@ impl Painter {
         match spawn() {
             Ok(mut child) => {
                 if streamed() {
-                    eprintln!("gotg-killswitch: painter {} started", child.id());
+                    say!("painter {} started", child.id());
                 }
                 self.pipe = child.stdin.take();
                 if let Some(pipe) = &self.pipe {
@@ -155,13 +156,10 @@ impl Painter {
         let Some(child) = &mut self.child else { return };
         if let Ok(Some(status)) = child.try_wait() {
             if streamed() {
-                eprintln!("gotg-killswitch: painter {} exited ({status})", child.id());
+                say!("painter {} exited ({status})", child.id());
             }
             if status.signal().is_some() && !self.software {
-                eprintln!(
-                    "gotg-killswitch: painter {} crashed; the next draws in software",
-                    child.id()
-                );
+                say!("painter {} crashed; the next draws in software", child.id());
                 self.software = true;
             }
             self.child = None;
@@ -230,14 +228,14 @@ pub fn paint() -> i32 {
     let mut overlay = match Overlay::open() {
         Ok(overlay) => overlay,
         Err(why) => {
-            eprintln!("gotg-killswitch: {why}");
+            say!("{why}");
             return 1;
         }
     };
     let (width, bar, _) = overlay.size();
     // What QA reads to find the bar in a recording: the size it actually drew.
-    eprintln!(
-        "gotg-killswitch: overlay up ({}, {}) width={width} bar={bar:.0}{}",
+    say!(
+        "overlay up ({}, {}) width={width} bar={bar:.0}{}",
         overlay.kind(),
         overlay.renderer_name(),
         overlay.where_shown()
@@ -321,7 +319,7 @@ pub fn paint() -> i32 {
         }
     }
     if streamed() {
-        eprintln!("gotg-killswitch: overlay down");
+        say!("overlay down");
     }
     0
 }
