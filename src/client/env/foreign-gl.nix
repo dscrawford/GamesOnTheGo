@@ -31,7 +31,8 @@ let
     export LIBGL_DRIVERS_PATH=${gl}/lib/dri
     export GBM_BACKENDS_PATH=${gl}/lib/gbm
     export __EGL_VENDOR_LIBRARY_FILENAMES=${gl}/share/glvnd/egl_vendor.d/50_mesa.json
-    export VK_DRIVER_FILES=${gl}/share/vulkan/icd.d/radeon_icd.x86_64.json:${gl}/share/vulkan/icd.d/intel_icd.x86_64.json
+    # GOTG_VK_DRIVER_FILES: a check with no GPU names lavapipe.
+    export VK_DRIVER_FILES=''${GOTG_VK_DRIVER_FILES:-${gl}/share/vulkan/icd.d/radeon_icd.x86_64.json:${gl}/share/vulkan/icd.d/intel_icd.x86_64.json}
     export LD_LIBRARY_PATH=${gl}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
   '';
 in
