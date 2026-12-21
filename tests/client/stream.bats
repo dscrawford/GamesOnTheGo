@@ -378,7 +378,16 @@ start_watcher() {
   load_client_libs
   stream_watch "$SUNSHINE_PID" 2>"$TEST_TMP/watch.err" &
   WATCH_PID=$!
-  sleep 0.5
+  # It tails from the end, so a line said before tail is up is never heard:
+  # say "connected" until it is counted, then put the count back to none.
+  wait_for 10 watcher_hears
+  sunshine_says "App exited with code [0]"
+  wait_for 10 clients_are 0
+}
+clients_are() { [ "$(jq -r .clients "$GOTG_STATE_DIR/stream-clients.json" 2>/dev/null)" = "$1" ]; }
+watcher_hears() {
+  sunshine_says "CLIENT CONNECTED"
+  [[ "$(jq -r .clients "$GOTG_STATE_DIR/stream-clients.json" 2>/dev/null)" =~ ^[1-9] ]]
 }
 sunshine_says() { echo "[2026-12-17 22:05:20.000]: Info: $1" >>"$GOTG_STATE_DIR/stream-sunshine.log"; }
 stop_watcher() {
@@ -447,8 +456,8 @@ playing_request() {
   # The live session names its request, as stream_game_play writes it.
   make_stub "$BACKEND/bin/gotg-stream-session" \
     'case "$1" in --list) kill -0 '"$SESSION_PID"' 2>/dev/null && echo "{\"id\": \"s1\", \"pid\": '"$SESSION_PID"', \"request\": \"'"$id"'\"}" ;; esac; true'
-  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST -d '{"hold": 4}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
   start_watcher
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST -d '{"hold": 4}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
   sunshine_says "CLIENT CONNECTED"
   sunshine_says "CLIENT DISCONNECTED"
   wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
@@ -525,7 +534,7 @@ playing_request() {
   start_watcher
   sunshine_says "CLIENT CONNECTED"
   sunshine_says "CLIENT DISCONNECTED"
-  sleep 1.5
+  wait_for 10 grep -q '"since": "[0-9]' "$GOTG_STATE_DIR/stream-clients.json"
   kill -0 "$SESSION_PID"
   gotg stream status
   [[ "$output" == *"app        s1, the picker, playing a game, no client for "*"s; kept (--end-after never)"* ]]

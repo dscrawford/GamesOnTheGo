@@ -146,7 +146,9 @@ _start_saves_service_once() {
     if ! kill -0 "$SERVICE_PID" 2>/dev/null; then
       return 1
     fi
-    if curl -s -o /dev/null "$GOTG_SERVICE_URL/healthz" 2>/dev/null; then return 0; fi
+    # Its own word that it holds the port: a healthz could be another job's
+    # service that won the port, and this one dies on the bind a moment later.
+    if grep -q "^gotg service on :$SERVICE_PORT," "$TEST_TMP/service.log" 2>/dev/null; then return 0; fi
     sleep 0.1
   done
   echo "the gotg service did not start" >&2
