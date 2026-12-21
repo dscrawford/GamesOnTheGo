@@ -39,7 +39,7 @@ stream_headless() {
   fi
   swaymsg="$(stream_swaymsg)"
   [[ -n "$swaymsg" ]] || return 0
-  if stream_output_names "$swaymsg" | grep -qxF "$name"; then
+  if grep -qxF "$name" < <(stream_output_names "$swaymsg"); then
     printf '%s' "$name"
   fi
 }

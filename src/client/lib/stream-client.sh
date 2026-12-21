@@ -229,7 +229,7 @@ stream_played_here() {
     env_attr "$(manifest_find "$game")" "$variant"
   )" || return 1
   [[ -n "$attr" ]] || return 1
-  if env_built_attrs | grep -qxF "$attr"; then printf '%s' "$attr"; fi
+  if grep -qxF "$attr" < <(env_built_attrs); then printf '%s' "$attr"; fi
 }
 
 stream_client_saves() { "${GOTG_STREAM_SAVES_BIN:-$(stream_gotg)}" saves "$@" </dev/null >&2; }
@@ -652,7 +652,7 @@ stream_play_moonlight() {
   trap - TERM INT HUP
   stream_latency_summary "$from"
   [[ -z "$host" ]] || stream_live_clear
-  if tail -n "+$((from + 1))" "$(stream_client_log)" 2>/dev/null | grep -q 'has not been paired'; then
+  if grep -q 'has not been paired' < <(tail -n "+$((from + 1))" "$(stream_client_log)" 2>/dev/null); then
     return 2
   fi
   stream_quit_if_playing "$target" "$id"

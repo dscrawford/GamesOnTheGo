@@ -236,7 +236,7 @@ stream_has_nvidia() {
   for v in "${GOTG_SYS:-/sys}"/class/drm/card*/device/vendor; do
     [[ -f "$v" && "$(<"$v")" == 0x10de ]] && return 0
   done
-  "${GOTG_LSPCI:-lspci}" 2>/dev/null | grep -E 'VGA|3D controller' | grep -qi nvidia
+  grep -qiE '(VGA|3D controller).*nvidia' < <("${GOTG_LSPCI:-lspci}" 2>/dev/null)
 }
 
 # An AMD or Intel GPU, which the plain backend encodes on through VA-API.
@@ -1144,7 +1144,9 @@ stream_session_killswitch() {
     argv="$(tr '\0' ' ' 2>/dev/null <"$p/cmdline")" || continue
     [[ "${argv%% *}" == */gotg-killswitch || "${argv%% *}" == gotg-killswitch ]] || continue
     [[ "$argv" != *" --overlay-only "* ]] || continue
-    tr '\0' '\n' 2>/dev/null <"$p/environ" | grep -qxF "GOTG_STREAM_SESSION=$id" || continue
+    # Not `tr | grep -q`: under pipefail, grep leaving early kills tr on a
+    # large environ, and the session's own kill switch was skipped.
+    grep -qxF "GOTG_STREAM_SESSION=$id" < <(tr '\0' '\n' 2>/dev/null <"$p/environ") || continue
     printf '%s\n' "${p##*/}"
   done
 }
