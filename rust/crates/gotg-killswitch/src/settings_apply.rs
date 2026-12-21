@@ -21,6 +21,38 @@ pub fn deadline_of(steps: &[Step]) -> Duration {
     steps.iter().map(Step::time).sum::<Duration>().max(STEP_DEADLINE)
 }
 
+/// The longest `job` may take: its steps, and a screenshot for each time
+/// it looks (`run`).
+fn deadline_of_job(job: &Job) -> Duration {
+    let shot = if matches!(job.read, Read::Screenshot { .. }) {
+        SHOT_DEADLINE * looks(&job.steps)
+    } else {
+        Duration::ZERO
+    };
+    deadline_of(&job.steps) + shot
+}
+
+/// How many times `run` may look at what `steps` did: a ring once per place
+/// on it, presses twice.
+fn looks(steps: &[Step]) -> u32 {
+    match steps {
+        [Step::Ring { length, .. }] => *length,
+        [Step::Press { .. }, ..] => 2,
+        _ => 1,
+    }
+}
+
+/// How long a screenshot may take to be saved.
+const SHOT_DEADLINE: Duration = Duration::from_secs(5);
+
+/// How long a screenshot is waited for before its button is pressed again.
+const SHOT_AGAIN: Duration = Duration::from_millis(2500);
+
+/// How long a pipe button is held, and then left up. Dolphin's hotkey thread
+/// reads its devices every 5 ms (`HotkeyScheduler::Run`), but other threads
+/// read the same FIFO, and a press and release taken in one go is no press.
+const PRESS_HOLD: Duration = Duration::from_millis(100);
+
 pub trait Backend {
     fn apply(&self, step: &Step, deadline: Instant) -> Result<(), String>;
     /// The raw value in effect, or `None` where it cannot be read.
@@ -142,19 +174,130 @@ impl Backends {
         }
     }
 
+    /// `file` with `{state}` filled in, where this launch has a state directory.
+    fn path(&self, file: &str) -> Option<String> {
+        match (file.contains("{state}"), &self.state) {
+            (false, _) => Some(file.to_owned()),
+            (true, Some(state)) => Some(file.replace("{state}", state)),
+            (true, None) => None,
+        }
+    }
+
     fn log_tail(&self, file: &str) -> Option<String> {
         use std::io::{Read as _, Seek as _, SeekFrom};
-        let path = match (file.contains("{state}"), &self.state) {
-            (false, _) => file.to_owned(),
-            (true, Some(state)) => file.replace("{state}", state),
-            (true, None) => return None,
-        };
-        let mut log = std::fs::File::open(path).ok()?;
+        let mut log = std::fs::File::open(self.path(file)?).ok()?;
         let len = log.metadata().ok()?.len();
         log.seek(SeekFrom::Start(len.saturating_sub(LOG_TAIL))).ok()?;
         let mut tail = Vec::new();
         log.read_to_end(&mut tail).ok()?;
         Some(String::from_utf8_lossy(&tail).into_owned())
+    }
+
+    /// Dolphin's FIFO, once it reads it: it opens every file in its Pipes
+    /// directory as it starts, and a write before that has no reader.
+    fn fifo(&self, fifo: &str, deadline: Instant) -> Result<std::fs::File, String> {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let path = self.path(fifo).ok_or("no state directory")?;
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&path)
+            {
+                Ok(file) => return Ok(file),
+                Err(e) if e.raw_os_error() == Some(libc::ENXIO) && Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                Err(e) => return Err(format!("{path}: {e}")),
+            }
+        }
+    }
+
+    fn press(&self, fifo: &str, buttons: &[String], deadline: Instant) -> Result<(), String> {
+        use std::io::Write as _;
+        let mut pipe = self.fifo(fifo, deadline)?;
+        for button in buttons {
+            for (word, hold) in [("PRESS", PRESS_HOLD), ("RELEASE", PRESS_HOLD)] {
+                pipe.write_all(format!("{word} {button}\n").as_bytes())
+                    .map_err(|e| format!("{fifo}: {e}"))?;
+                std::thread::sleep(hold);
+            }
+        }
+        Ok(())
+    }
+
+    /// Presses the screenshot button and measures the picture it saves
+    /// under `dir` (a directory per game), which is then removed.
+    fn screenshot(&self, read: &Read, deadline: Instant) -> Option<u32> {
+        let Read::Screenshot {
+            fifo,
+            button,
+            dir,
+            measure,
+            ..
+        } = read
+        else {
+            return None;
+        };
+        let dir = self.path(dir)?;
+        let before = pictures(&dir);
+        let mut pressed = Instant::now();
+        self.press(fifo, std::slice::from_ref(button), deadline).ok()?;
+        while Instant::now() < deadline {
+            if pressed.elapsed() > SHOT_AGAIN {
+                pressed = Instant::now();
+                self.press(fifo, std::slice::from_ref(button), deadline).ok()?;
+            }
+            if let Some(new) = pictures(&dir).into_iter().find(|p| !before.contains(p))
+                && let Some((w, h)) = png_size(&new)
+            {
+                std::fs::remove_file(&new).ok();
+                return Some(measure.of(w, h));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        None
+    }
+}
+
+/// The PNGs in `dir`'s directories, a level down (`ScreenShots/<game id>/`).
+fn pictures(dir: &str) -> Vec<std::path::PathBuf> {
+    let Ok(games) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    games
+        .flatten()
+        .filter_map(|g| std::fs::read_dir(g.path()).ok())
+        .flatten()
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "png"))
+        .collect()
+}
+
+/// Width and height from a PNG's header, once that much of it is written.
+fn png_size(path: &std::path::Path) -> Option<(u32, u32)> {
+    use std::io::Read as _;
+    let mut head = [0u8; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    (head[..8] == *b"\x89PNG\r\n\x1a\n" && head[12..16] == *b"IHDR").then(|| {
+        (
+            u32::from_be_bytes([head[16], head[17], head[18], head[19]]),
+            u32::from_be_bytes([head[20], head[21], head[22], head[23]]),
+        )
+    })
+}
+
+impl Backends {
+    /// For the tests: no display, no RetroArch, only a state directory.
+    #[cfg(test)]
+    fn bare(state: &str) -> Self {
+        Self {
+            gamescope: Err("none".into()),
+            retroarch: Err("none".into()),
+            state: Some(state.to_owned()),
+            stream: None,
+        }
     }
 }
 
@@ -183,6 +326,9 @@ impl Backend for Backends {
                 dir.apply(pick.with(*field, value)?, true)
                     .map_err(|e| format!("stream: {e}"))
             }
+            Step::Press { fifo, buttons } => self.press(fifo, buttons, deadline),
+            // Only that Dolphin reads its FIFO: `run` steps the ring.
+            Step::Ring { fifo, .. } => self.fifo(fifo, deadline).map(drop),
         }
     }
 
@@ -196,6 +342,7 @@ impl Backend for Backends {
                 let at = values.iter().position(|v| *v == said)?;
                 Some(vec![u32::try_from(at).ok()?])
             }
+            Read::Screenshot { .. } => self.screenshot(read, deadline).map(|n| vec![n]),
             Read::Stored => None,
         }
     }
@@ -267,7 +414,7 @@ impl Worker {
     }
 
     pub fn send(&mut self, job: Job, now: Instant) {
-        let deadline = now + deadline_of(&job.steps);
+        let deadline = now + deadline_of_job(&job);
         self.next += 1;
         self.pending.push((self.next, job.id.clone(), deadline));
         if self.jobs.send((self.next, job)).is_err() {
@@ -303,7 +450,7 @@ impl Worker {
 }
 
 fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
-    let deadline = Instant::now() + deadline_of(&job.steps);
+    let deadline = Instant::now() + deadline_of_job(&job);
     for step in &job.steps {
         if let Err(why) = backend.apply(step, deadline) {
             return Outcome::Failed { id: job.id, why };
@@ -313,14 +460,55 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
     // Short of the poll's own deadline, so a log that never names the choice
     // still comes back as what it does say.
     let settled = deadline - Duration::from_millis(300);
-    let now = loop {
-        let now = backend.read(&job.read, deadline);
+    let settle = |until: Instant| loop {
+        let now = backend.read(&job.read, until);
         // A plain read (no value) takes what is said now: nothing to wait for.
-        if !job.read.settles() || job.value.is_empty() || now == want || Instant::now() >= settled {
+        if !job.read.settles() || job.value.is_empty() || now == want || Instant::now() >= until {
             break now;
         }
         std::thread::sleep(Duration::from_millis(50));
     };
+    // Twice at most: the first screenshot can be of the frame before.
+    let look = || {
+        let once = || backend.read(&job.read, settled.min(Instant::now() + SHOT_DEADLINE));
+        Some(once()).filter(|now| *now == want).unwrap_or_else(once)
+    };
+    let mut now = if looks(&job.steps) > 1 {
+        look()
+    } else {
+        settle(settled)
+    };
+    if !job.value.is_empty() && now != want {
+        match job.steps.as_slice() {
+            // Pressed until it is seen, once round at most.
+            [Step::Ring { fifo, button, length }] => {
+                let press = Step::Press {
+                    fifo: fifo.clone(),
+                    buttons: vec![button.clone()],
+                };
+                for _ in 1..*length {
+                    if let Err(why) = backend.apply(&press, deadline) {
+                        return Outcome::Failed { id: job.id, why };
+                    }
+                    now = look();
+                    if now == want {
+                        break;
+                    }
+                }
+            }
+            // A press a busy Dolphin missed: they land on the choice from
+            // anywhere, so they are made again.
+            steps @ [Step::Press { .. }, ..] => {
+                for step in steps {
+                    if let Err(why) = backend.apply(step, deadline) {
+                        return Outcome::Failed { id: job.id, why };
+                    }
+                }
+                now = settle(settled);
+            }
+            _ => {}
+        }
+    }
     Outcome::Applied {
         now,
         id: job.id,
@@ -626,5 +814,201 @@ mod tests {
             None
         );
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A FIFO under a fresh state directory, and a thread standing in for
+    /// Dolphin: it reads `lines` presses and releases and, on `Y`, saves a
+    /// picture of `size`. Like Dolphin it keeps the FIFO open between writers.
+    fn dolphin(name: &str, size: (u32, u32), lines: usize) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::BufRead as _;
+        let state = std::env::temp_dir().join(format!("gotg-pipe-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&state).ok();
+        std::fs::create_dir_all(state.join("shots/GAME01")).expect("dirs");
+        let fifo = state.join("gotg");
+        let c = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).expect("path");
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let shots = state.join("shots/GAME01");
+        let reader = std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let pipe = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&fifo)
+                .expect("open");
+            let lines = std::io::BufReader::new(pipe)
+                .lines()
+                .map_while(Result::ok)
+                .take(lines);
+            for (n, line) in lines.enumerate() {
+                if line == "PRESS Y" {
+                    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+                    png.extend(size.0.to_be_bytes());
+                    png.extend(size.1.to_be_bytes());
+                    std::fs::write(shots.join(format!("GAME01-{n}.png")), png).expect("png");
+                }
+                said.push(line);
+            }
+            said
+        });
+        (state.to_string_lossy().into_owned(), reader)
+    }
+
+    #[test]
+    fn presses_reach_the_fifo_in_order() {
+        let (state, reader) = dolphin("press", (640, 480), 4);
+        let backends = Backends::bare(&state);
+        let soon = Instant::now() + Duration::from_secs(5);
+        let press = Step::Press {
+            fifo: "{state}/gotg".into(),
+            buttons: vec!["X".into(), "B".into()],
+        };
+        backends.apply(&press, soon).expect("press");
+        drop(backends);
+        let pressed: Vec<String> = reader
+            .join()
+            .expect("reader")
+            .into_iter()
+            .filter_map(|l| l.strip_prefix("PRESS ").map(str::to_owned))
+            .collect();
+        assert_eq!(pressed, ["X", "B"]);
+        std::fs::remove_dir_all(state).ok();
+    }
+
+    #[test]
+    fn a_screenshot_is_taken_measured_and_cleared_away() {
+        let (state, reader) = dolphin("shot", (1280, 1054), 2);
+        let backends = Backends::bare(&state);
+        let read = Read::Screenshot {
+            fifo: "{state}/gotg".into(),
+            button: "Y".into(),
+            dir: "{state}/shots".into(),
+            measure: crate::settings::Measure::Scale,
+            values: vec![("1".into(), 1), ("2".into(), 2)],
+        };
+        let soon = Instant::now() + Duration::from_secs(5);
+        assert_eq!(backends.read(&read, soon), Some(vec![2]));
+        assert!(
+            pictures(&format!("{state}/shots")).is_empty(),
+            "removed once read"
+        );
+        drop(backends);
+        reader.join().expect("reader");
+        std::fs::remove_dir_all(state).ok();
+    }
+
+    #[test]
+    fn no_dolphin_reading_fails_the_press_at_its_deadline() {
+        let state = std::env::temp_dir().join(format!("gotg-pipe-none-{}", std::process::id()));
+        std::fs::create_dir_all(&state).expect("dir");
+        let fifo = state.join("gotg");
+        let c = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).expect("path");
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let backends = Backends::bare(&state.to_string_lossy());
+        let press = Step::Press {
+            fifo: "{state}/gotg".into(),
+            buttons: vec!["A".into()],
+        };
+        let started = Instant::now();
+        assert!(
+            backends
+                .apply(&press, started + Duration::from_millis(500))
+                .is_err()
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+        std::fs::remove_dir_all(state).ok();
+    }
+
+    /// Dolphin's aspect ring as the worker sees it: a press steps it, and a
+    /// screenshot says only wide (16:9, place 1) or not. `miss` presses are
+    /// lost first, as a busy Dolphin loses them.
+    #[derive(Debug, Default)]
+    struct Ring {
+        at: Mutex<u32>,
+        miss: Mutex<u32>,
+        presses: Mutex<u32>,
+    }
+
+    impl Backend for Ring {
+        fn apply(&self, step: &Step, _: Instant) -> Result<(), String> {
+            let Step::Press { buttons, .. } = step else {
+                return Ok(());
+            };
+            for _ in buttons {
+                *self.presses.lock().map_err(|e| e.to_string())? += 1;
+                let mut miss = self.miss.lock().map_err(|e| e.to_string())?;
+                if *miss > 0 {
+                    *miss -= 1;
+                    continue;
+                }
+                let mut at = self.at.lock().map_err(|e| e.to_string())?;
+                *at = (*at + 1) % 4;
+            }
+            Ok(())
+        }
+        fn read(&self, _: &Read, _: Instant) -> Option<Vec<u32>> {
+            Some(vec![u32::from(*self.at.lock().ok()? == 1)])
+        }
+    }
+
+    fn shape_job(value: &str, steps: Vec<Step>) -> Job {
+        Job {
+            id: "video.aspect".into(),
+            value: value.into(),
+            steps,
+            read: Read::Screenshot {
+                fifo: "f".into(),
+                button: "Y".into(),
+                dir: "d".into(),
+                measure: crate::settings::Measure::Shape,
+                values: vec![("4:3".into(), 0), ("16:9".into(), 1)],
+            },
+        }
+    }
+
+    #[test]
+    fn a_ring_is_pressed_until_it_reads_as_the_choice() {
+        let ring = || {
+            vec![Step::Ring {
+                fifo: "f".into(),
+                button: "A".into(),
+                length: 4,
+            }]
+        };
+        let fake = Ring {
+            at: Mutex::new(2),
+            ..Default::default()
+        };
+        let done = run(&fake, shape_job("16:9", ring()));
+        assert!(
+            matches!(done, Outcome::Applied { now: Some(ref n), .. } if *n == [1]),
+            "{done:?}"
+        );
+        assert_eq!(*fake.presses.lock().expect("lock"), 3, "4:3, Stretch, Auto, 16:9");
+        let done = run(&fake, shape_job("16:9", ring()));
+        assert!(matches!(done, Outcome::Applied { now: Some(ref n), .. } if *n == [1]));
+        assert_eq!(*fake.presses.lock().expect("lock"), 3, "already there");
+        *fake.miss.lock().expect("lock") = 1;
+        let done = run(&fake, shape_job("4:3", ring()));
+        assert!(matches!(done, Outcome::Applied { now: Some(ref n), .. } if *n == [0]));
+        assert_eq!(*fake.presses.lock().expect("lock"), 5, "one lost, one taken");
+    }
+
+    #[test]
+    fn presses_a_busy_dolphin_missed_are_made_again() {
+        let fake = Ring {
+            at: Mutex::new(0),
+            miss: Mutex::new(1),
+            ..Default::default()
+        };
+        let press = vec![Step::Press {
+            fifo: "f".into(),
+            buttons: vec!["A".into()],
+        }];
+        let done = run(&fake, shape_job("16:9", press));
+        assert!(
+            matches!(done, Outcome::Applied { now: Some(ref n), .. } if *n == [1]),
+            "{done:?}"
+        );
+        assert_eq!(*fake.presses.lock().expect("lock"), 2);
     }
 }

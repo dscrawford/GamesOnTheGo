@@ -885,6 +885,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 retroarch: retroarch_port.is_some(),
                 // While there is a stream: the menu driver's to say.
                 stream: false,
+                pipe: std::env::var_os("GOTG_ENV_STATE").is_some(),
             },
             settings_resolved,
         );

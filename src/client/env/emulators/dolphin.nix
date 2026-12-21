@@ -74,6 +74,77 @@
         "-e"
         "{target}"
       ];
+
+      # The overlay's Video rows for Dolphin, live through its hotkeys: a FIFO
+      # in its Pipes directory is an input device (Pipes.cpp), and preLaunch
+      # binds the hotkeys below to its buttons. Read back from Dolphin's own
+      # screenshot, which it saves at the internal resolution and shaped by
+      # the aspect (Present.cpp, FrameDumpsResolutionType's default).
+      overlaySettings.rows =
+        let
+          fifo = "{state}/data/dolphin-emu/Pipes/gotg";
+          screenshot = measure: values: {
+            via = "screenshot";
+            button = "Y";
+            dir = "{state}/data/dolphin-emu/ScreenShots";
+            inherit measure values;
+          };
+          choice = value: label: { inherit value label; };
+        in
+        [
+          {
+            id = "video.resolution";
+            section = "Video";
+            label = "Resolution";
+            choices = [
+              (choice "1" "Native")
+              (choice "2" "2x (720p)")
+              (choice "3" "3x (1080p)")
+              (choice "4" "4x (1440p)")
+            ];
+            default = "1";
+            # "Decrease IR" stops at Auto (0) and "Increase IR" steps one
+            # (HotkeyScheduler.cpp), so down past 8x and up N lands on N from
+            # anywhere.
+            apply = {
+              via = "pipe";
+              inherit fifo;
+              reset = lib.replicate 8 "X";
+              presses = lib.genAttrs [ "1" "2" "3" "4" ] (n: lib.replicate (lib.toInt n) "B");
+            };
+            read = screenshot "scale" {
+              "1" = 1;
+              "2" = 2;
+              "3" = 3;
+              "4" = 4;
+            };
+          }
+          {
+            id = "video.aspect";
+            section = "Video";
+            label = "Aspect";
+            # Auto and Stretch are not offered: neither has a shape of its
+            # own to read back (Stretch screenshots as Auto).
+            choices = [
+              (choice "4:3" "4:3")
+              (choice "16:9" "16:9")
+            ];
+            default = "4:3";
+            # "Toggle Aspect Ratio" steps Auto, 16:9, 4:3, Stretch and round
+            # again, and nothing says where it is: pressed until the
+            # screenshot has the shape chosen.
+            apply = {
+              via = "pipe";
+              inherit fifo;
+              cycle = "A";
+              length = 4;
+            };
+            read = screenshot "shape" {
+              "4:3" = 0;
+              "16:9" = 1;
+            };
+          }
+        ];
       preLaunch = ''
         # Dolphin writes these files itself and records only what differs from a
         # default, so there is usually no line to replace and often no section
@@ -171,6 +242,35 @@
             Settings ShaderCompilationMode 2
           gotg_ini_set "$XDG_CONFIG_HOME/dolphin-emu/GFX.ini" \
             Settings WaitForShadersBeforeStarting True
+
+          # The overlay's Video rows (overlaySettings above): a FIFO Dolphin
+          # opens as an input device, its buttons bound to the hotkeys, and
+          # hotkeys taken without focus, since the overlay is on top.
+          gotg_dolphin_data="''${XDG_DATA_HOME:-$state/data}/dolphin-emu"
+          mkdir -p "$gotg_dolphin_data/Pipes"
+          [ -p "$gotg_dolphin_data/Pipes/gotg" ] || mkfifo "$gotg_dolphin_data/Pipes/gotg"
+          gotg_ini_set "$XDG_CONFIG_HOME/dolphin-emu/Dolphin.ini" \
+            General HotkeysRequireFocus False
+          gotg_hotkeys="$XDG_CONFIG_HOME/dolphin-emu/Hotkeys.ini"
+          # A Hotkeys.ini replaces every default binding (InputConfig.cpp), so
+          # a first one carries the defaults GOTG uses: save states, F9.
+          if [ ! -f "$gotg_hotkeys" ]; then
+            {
+              echo "[Hotkeys]"
+              echo "Device = XInput2/0/Virtual core pointer"
+              echo "General/Toggle Pause = F10"
+              echo "General/Toggle Fullscreen = @(Alt+Return)"
+              for n in 1 2 3 4 5 6 7 8; do
+                echo "Load State/Load State Slot $n = F$n"
+                echo "Save State/Save State Slot $n = @(Shift+F$n)"
+              done
+            } >"$gotg_hotkeys"
+          fi
+          gotg_pipe() { echo "\`Pipe/0/gotg:Button $1\`"; }
+          gotg_ini_set "$gotg_hotkeys" Hotkeys "General/Take Screenshot" "F9 | $(gotg_pipe Y)"
+          gotg_ini_set "$gotg_hotkeys" Hotkeys "Graphics Toggles/Toggle Aspect Ratio" "$(gotg_pipe A)"
+          gotg_ini_set "$gotg_hotkeys" Hotkeys "Internal Resolution/Increase IR" "$(gotg_pipe B)"
+          gotg_ini_set "$gotg_hotkeys" Hotkeys "Internal Resolution/Decrease IR" "$(gotg_pipe X)"
 
           # Internal resolution, from the player's own preference rather than
           # this flake: what looks right depends on the screen in front of you,

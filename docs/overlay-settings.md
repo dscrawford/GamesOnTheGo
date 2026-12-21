@@ -103,7 +103,7 @@ rendered to `share/gotg/settings.json` in each environment. A row:
 | `gamescopectl` | a ConVar through gamescope_control | the same |
 | `retroarch` | one UDP datagram, `{command}` with `{value}` substituted, optional reply | `network_cmd_enable` |
 | `keys` | presses on the overlay's uinput keyboard (`keyboard.rs`); `{press: {value: chord}}` or `{cycle: chord, order: [...]}`, where the press count comes from the value in effect | focus (Dolphin uses `pipe` instead) |
-| `pipe` | `PRESS X` / `RELEASE X` into Dolphin's FIFO, also cycled | the FIFO made before launch |
+| `pipe` | `PRESS X` / `RELEASE X` into Dolphin's FIFO: `{fifo, reset, presses: {value: [buttons]}}`, or `{fifo, cycle: button, length}` for a ring, pressed until its screenshot reads as the choice; presses a busy Dolphin missed are made again | the FIFO made before launch, and Dolphin reading it (a press waits up to 20 s for that, so a remembered choice is restored as the game starts) |
 | `pactl` | volume, mute or sink of the game's sink-inputs, by pid | a pulse server |
 | `stream` | `apply.json`, as #155 does | the stream directory |
 | `danstick` | a socket command | the overlay's connection |
@@ -114,7 +114,11 @@ listens and SoH connects) and `ipc` for shadPS4 (the launcher would own its
 stdin).
 
 `read.via` is `stored`, `gamescope`, `pactl`, `log {file, regex}`,
-`stream`, `danstick` or `retroarch {command, regex}`.
+`stream`, `danstick`, `retroarch {command, regex}` or `screenshot {button,
+dir, measure, values}`: the button pressed on the row's FIFO, the PNG that
+appears under `dir/<game id>/` measured (`scale`, height over 480 rounded;
+`shape`, 1 when wider than 3:2) and then deleted. It is retaken until it
+says the choice, since the first can be of the frame before.
 
 A row is shown only when its backend is present in this session: no
 gamescope display means no gamescope rows, and no stream directory means no
@@ -233,7 +237,7 @@ not "now".
 | `settings-gamescope` (NixOS VM test, `udmabuf` loaded) | gamescope `--backend headless` -W1280 -H800 -w640 -h480 with a solid window | `video.scaler`, `video.filter`, `video.fps_limit` | `xprop -root` | `gamescopectl screenshot`: bbox 4:3 versus full; edge colors |
 | `settings-audio` | pulseaudio `-n`, two null sinks, a tone client | `audio.volume`, `audio.mute`, `audio.output` | `pactl -f json list sink-inputs` | RMS of each sink's monitor (a move silences one and fills the other) |
 | `settings-pcsx2` (slice d) | cage, pcsx2-qt `-batch -nogui` on a homebrew ELF | aspect cycle, upscale | `emulog.txt` OSD lines | screenshot size |
-| `settings-dolphin` (slice d) | cage, Dolphin `-b -e` on a homebrew DOL | aspect, IR through the FIFO | F9 screenshot size | the same |
+| `settings-dolphin` | cage, pixman, lavapipe at `/run/opengl-driver` in a user namespace (with a 3 GB `/dev/shm` for Dolphin's memory); env-gamecube's launch on `tests/fixtures/gx-dol`, our GPU-only homebrew | `video.resolution` (Decrease IR x8, then Increase IR x N), `video.aspect` (the aspect ring) | the screenshot's measure | each screenshot's size, and its two halves' colours |
 
 The test ROMs are ours, a few dozen bytes of 6502 kept as hex in `tests/`,
 so nothing copyrighted is in CI. Every check is listed in
