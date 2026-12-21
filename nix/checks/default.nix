@@ -58,6 +58,7 @@ clientTests.shards
   marioParty4Pc = import ./mario-party-4-pc.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
+  pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
     inherit (flake.inputs) crane;

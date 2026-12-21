@@ -35,6 +35,7 @@ usage: gotg steam <command> [args]
   remove <id> [variant]  take it out again; `remove picker` takes GOTG out
   art <id> [variant]     fetch its artwork again, --force to replace
                          --from <file|url> to choose the picture yourself
+                         `art picker` puts GOTG's own artwork back
   list                   every non-Steam game Steam knows about
   pending                what is waiting for Steam to close, if anything
 
@@ -236,6 +237,16 @@ steam_flush() {
       jq -r '[.op, .id, (.variant // "")] | @tsv' <<<"$row"
     )
 
+    # GOTG's own entry, which no catalog id names.
+    if [[ "$op" == picker || "$id" == picker ]]; then
+      case "$op" in
+        picker) (steam_picker) || warn "queued picker shortcut failed" ;;
+        remove) (steam_remove picker) || warn "queued remove of the picker failed" ;;
+        art) (steam_picker_art) || warn "queued art for the picker failed" ;;
+      esac
+      continue
+    fi
+
     if ! (manifest_find "$id" >/dev/null 2>&1); then
       warn "queued $(printable "$op") of $(printable "$id"): not in the catalog any more, so it was dropped"
       continue
@@ -354,10 +365,16 @@ steam_display_name() {
 # whichever way the shortcut spelled it. The vdf is another tool's to write
 # too, so what came out of it is validated before bash arithmetic sees it.
 steam_icon_path() {
+  local appid
+  appid="$(steam_unsigned "$1")"
+  [[ -z "$appid" ]] || printf '%s/%s_icon.ico' "$(steam_grid_dir)" "$appid"
+}
+
+steam_unsigned() {
   local appid="$1"
   [[ "$appid" =~ ^-?[0-9]+$ ]] || return 0
   ((appid < 0)) && appid=$((appid + 4294967296))
-  printf '%s/%s_icon.ico' "$(steam_grid_dir)" "$appid"
+  printf '%s' "$appid"
 }
 
 # Point the shortcut's own icon field at the fetched icon. Grid art Steam
@@ -548,6 +565,11 @@ _steam_art_report() {
 
 steam_art() {
   local want="${1:-}" variant="" opts=()
+  if [[ "$want" == picker ]]; then
+    shift
+    steam_picker_art "$@"
+    return
+  fi
   [[ -n "$want" ]] || die "usage: gotg steam art <id> [variant] [--force] [--from <file|url> [--as tile|capsule|hero|logo|icon]]"
   shift
   if [[ $# -gt 0 && "$1" != -* ]]; then
@@ -610,7 +632,8 @@ steam_art() {
 # `gotg sync`, in Game Mode, where there is nothing to read the error.
 steam_picker() {
   local name="${GOTG_PICKER_NAME:-Games On The Go}"
-  local launcher="$GOTG_STATE_DIR/launchers/gotg-ui.sh"
+  local launcher
+  launcher="$(steam_picker_launcher)"
 
   # Overridable like every other tool this shells out to: a test needs to be
   # able to say there is no picker on a machine that has one.
@@ -634,7 +657,14 @@ steam_picker() {
   # every fix to it sat in the queue.
   steam_write_picker_launcher "$launcher"
 
-  ! steam_defer picker "" "" || return 0
+  # The pictures are files Steam only reads, so an entry that is already
+  # there gets them now; the shortcut and its icon field wait with the rest.
+  if steam_running; then
+    local appid
+    appid="$(steam_picker_appid)"
+    [[ -z "$appid" ]] || steam_install_picker_art "$appid"
+  fi
+  ! steam_defer picker picker "" || return 0
 
   local result
   result="$(steam_helper --file "$(steam_shortcuts_file)" add \
@@ -644,9 +674,90 @@ steam_picker() {
 
   log "$(jq -r '"\(.action): \(.name)"' <<<"$result")"
   log "  $launcher -> $picker"
+  steam_install_picker_art "$(steam_unsigned "$(jq -r '.appid' <<<"$result")")"
+  steam_attach_icon "$launcher" "$(steam_icon_path "$(jq -r '.appid' <<<"$result")")"
   log ""
   log "Restart Steam and it will be in your library — it reads its shortcut"
   log "file once, at startup, so a Steam that is already open will not see it."
+}
+
+steam_picker_launcher() { printf '%s/launchers/gotg-ui.sh' "$GOTG_STATE_DIR"; }
+
+# The picker entry's unsigned appid, or nothing when Steam has no such entry.
+steam_picker_appid() {
+  local appid
+  appid="$(steam_helper --file "$(steam_shortcuts_file)" list 2>/dev/null |
+    jq -r --arg e "$(steam_picker_launcher)" 'first(.[] | select(.exe == $e) | .appid) // empty')" || return 0
+  steam_unsigned "$appid"
+}
+
+# GOTG's own artwork (src/client/art), built with this client, and the name
+# Steam reads each piece under: <appid><suffix> in the grid directory.
+steam_picker_art_dir() { printf '%s' "${GOTG_PICKER_ART:-$GOTG_ROOT/art}"; }
+STEAM_PICKER_ART=(
+  "p.png capsule.png"
+  ".png wide.png"
+  "_hero.png hero.png"
+  "_logo.png logo.png"
+  "_icon.ico icon.ico"
+)
+
+# Copied rather than linked: a link into the store breaks at the next garbage
+# collection, and Steam shows a broken picture as no picture.
+steam_install_picker_art() {
+  local appid="$1" src grid pair
+  src="$(steam_picker_art_dir)"
+  [[ -n "$appid" ]] || return 0
+  if [[ ! -f "$src/capsule.png" ]]; then
+    warn "no GOTG artwork in $src; the entry stays without pictures"
+    return 0
+  fi
+  grid="$(steam_grid_dir)"
+  mkdir -p "$grid"
+  for pair in "${STEAM_PICKER_ART[@]}"; do
+    install -m 0644 "$src/${pair#* }" "$grid/$appid${pair%% *}"
+  done
+  log "artwork: GOTG's own, as $grid/$appid*"
+}
+
+steam_remove_picker_art() {
+  local appid="$1" pair grid
+  [[ -n "$appid" ]] || return 0
+  grid="$(steam_grid_dir)"
+  for pair in "${STEAM_PICKER_ART[@]}"; do
+    rm -f "$grid/$appid${pair%% *}"
+  done
+}
+
+# `gotg steam art picker`: the pictures now, the icon field when Steam allows.
+# --if-present is the update's: quiet, and nothing at all on a machine
+# without Steam or without the entry.
+steam_picker_art() {
+  local quiet=0 appid launcher
+  case "${1:-}" in
+    --if-present) quiet=1 ;;
+    "") ;;
+    *) die "usage: gotg steam art picker" ;;
+  esac
+  if ((quiet)); then
+    (steam_shortcuts_file >/dev/null 2>&1) || return 0
+  fi
+  appid="$(steam_picker_appid)"
+  if [[ -z "$appid" ]]; then
+    ((quiet)) && return 0
+    die "GOTG is not in Steam yet — run: gotg steam picker"
+  fi
+  steam_install_picker_art "$appid"
+
+  launcher="$(steam_picker_launcher)"
+  if steam_running; then
+    local current
+    current="$(steam_helper --file "$(steam_shortcuts_file)" list |
+      jq -r --arg e "$launcher" 'first(.[] | select(.exe == $e) | .icon) // empty')"
+    [[ "$current" == "$(steam_icon_path "$appid")" ]] || steam_defer art picker ""
+    return 0
+  fi
+  steam_attach_icon "$launcher" "$(steam_icon_path "$appid")"
 }
 
 # What `gotg steam picker` writes for Steam to press. Its own function so the
@@ -814,7 +925,7 @@ steam_remove() {
   if [[ "$want" == picker ]]; then
     # The picker's own entry, which `gotg steam picker` wrote and no game id
     # names. What uninstall.sh asks for.
-    launcher="$GOTG_STATE_DIR/launchers/gotg-ui.sh"
+    launcher="$(steam_picker_launcher)"
   else
     manifest_ensure
     steam_variant_ok "$variant"
@@ -824,8 +935,11 @@ steam_remove() {
 
   ! steam_defer remove "$want" "$variant" || return 0
 
+  local picker_appid=""
+  [[ "$want" != picker ]] || picker_appid="$(steam_picker_appid)"
   result="$(steam_helper --file "$(steam_shortcuts_file)" remove --exe "$launcher")" ||
     die "could not rewrite the Steam shortcuts"
+  steam_remove_picker_art "$picker_appid"
 
   case "$(jq -r '.action' <<<"$result")" in
     removed) log "removed: $(jq -r '.name' <<<"$result")" ;;

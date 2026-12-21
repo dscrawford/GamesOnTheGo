@@ -887,3 +887,11 @@ record_inhibit() {
   [[ "$stderr" == *"set its gotg.url by hand"* ]]
   grep -qF 'path:/src/gotg' "$GOTG_LIBRARY/flake.nix"
 }
+
+@test "update self refreshes the picker's Steam artwork with the client it placed" {
+  prep_self_update
+  make_stub "$TEST_TMP/store/gotg-out/bin/gotg" 'printf "%s\n" "$*" >"'"$TEST_TMP"'/new-client.log"'
+  gotg update self
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_TMP/new-client.log")" = "steam art picker --if-present" ]
+}

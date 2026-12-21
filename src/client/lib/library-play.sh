@@ -284,6 +284,15 @@ library_update_self() {
   with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_locked "$library" 0 "$results"
   rm -f "$results"
   foreign_gl_sync
+  library_refresh_picker_art
+}
+
+# The picker's Steam artwork from the client just placed, which is the one
+# that has the new pictures; nothing on a machine without the Steam entry.
+library_refresh_picker_art() {
+  local app="$GOTG_APP_ROOT/bin/gotg"
+  [[ -x "$app" ]] || return 0
+  "$app" steam art picker --if-present >&2 || warn "could not refresh GOTG's artwork in Steam"
 }
 
 library_writable() {
@@ -794,6 +803,7 @@ cmd_update() {
   rm -f "$results"
   ((same == 0)) || log "$same game(s) already up to date; nothing built for them"
   foreign_gl_sync
+  library_refresh_picker_art
   machines_offer "$offer"
   ((failed == 0)) || die "$failed game(s) did not rebuild"
 }
