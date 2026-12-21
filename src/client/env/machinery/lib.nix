@@ -22,7 +22,13 @@
   # ROM, {install} the directory it was downloaded into, {state} this
   # environment's writable directory, and {fullscreen} the flag below — or
   # nothing, when the launch is not one that should take the whole screen.
+  # {machine} is machineArgs' answer for this machine, also possibly nothing.
   args ? [ "{target}" ],
+  # Arguments that belong to the machine rather than the game, by GOTG_MACHINE
+  # (machine.sh): `deck` on a Deck, and `deck-external`, when given, on a Deck
+  # with a television or monitor connected. Only reached through {machine}, so
+  # where that sits in `args` decides what these override.
+  machineArgs ? { },
   # What this emulator calls "full screen" on its command line. Only reached
   # through {fullscreen}; an emulator that takes the setting from a config file
   # instead reads $gotg_fullscreen in its preLaunch.
@@ -192,6 +198,27 @@
 }:
 
 let
+  # {machine}, chosen once the machine is known: `deck-external` on a Deck with
+  # a television when there is one, `deck` otherwise.
+  machineCase =
+    let
+      machines = lib.filter (m: !lib.hasSuffix "-external" m) (lib.attrNames machineArgs);
+      arm =
+        pattern: list:
+        "  ${pattern}) gotg_machine_args=(${lib.concatMapStringsSep " " render list}) ;;";
+    in
+    lib.concatLines (
+      [
+        "gotg_machine_args=()"
+        ''case "''${GOTG_MACHINE:-}:''${GOTG_EXTERNAL_DISPLAY:-0}" in''
+      ]
+      ++ lib.concatMap (m: [
+        (arm "${m}:1" (machineArgs."${m}-external" or machineArgs.${m}))
+        (arm "${m}:*" machineArgs.${m})
+      ]) machines
+      ++ [ "esac" ]
+    );
+
   exe = if bin == null then lib.getExe emulator else "${emulator}/bin/${bin}";
 
   # Quote for the shell, then reopen the quoting around each placeholder: the
@@ -211,13 +238,14 @@ let
   render =
     s:
     lib.replaceStrings
-      [ "{target}" "{install}" "{state}" "{saves}" "'{fullscreen}'" ]
+      [ "{target}" "{install}" "{state}" "{saves}" "'{fullscreen}'" "'{machine}'" ]
       [
         "'\"$target\"'"
         "'\"$install\"'"
         "'\"$state\"'"
         "'\"${savesRef}\"'"
         "$gotg_fullscreen"
+        "\${gotg_machine_args[@]+\"\${gotg_machine_args[@]}\"}"
       ]
       (lib.escapeShellArg s);
 
@@ -439,6 +467,7 @@ let
       # embedded so the launcher stays one self-contained script.
       ${builtins.readFile ../machine.sh}
       gotg_machine_detect
+      ${lib.optionalString (lib.elem "{machine}" args) machineCase}
 
       ${checkRequires}
       ${preLaunch}
