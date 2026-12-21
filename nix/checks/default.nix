@@ -56,6 +56,7 @@
   };
   ruff = import ./ruff.nix { inherit pkgs; };
   web-e2e = import ./web-e2e.nix { inherit pkgs; };
+  test-waits = import ./test-waits.nix { inherit pkgs; };
   stream-session = import ./stream-session.nix { inherit pkgs; };
   stream-host = import ./stream-host.nix { inherit pkgs; };
 }

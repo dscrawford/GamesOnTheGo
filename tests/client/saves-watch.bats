@@ -110,11 +110,11 @@ second_device() {
   export GOTG_SAVES_WATCH_QUIET_MS=1500
   start_watching
   write_save zelda.ram "a"
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok writes paced inside the 1.5 s quiet time
   write_save zelda.ram "ab"
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok writes paced inside the 1.5 s quiet time
   write_save zelda.ram "abc"
-  sleep 0.7
+  sleep 0.7 # lint: sleep-ok still inside the quiet time: nothing pushed yet
   remote_is 0
   wait_for 10 remote_is 1
 }
@@ -123,7 +123,7 @@ second_device() {
   export GOTG_SAVES_WATCH_QUIET_MS=60000
   start_watching
   write_save zelda.ram "last words"
-  sleep 0.3
+  sleep 0.3 # lint: sleep-ok a push must not start before the game ends
   remote_is 0
   kill "$FOLLOWED"
   wait_for 10 remote_is 1
@@ -133,7 +133,7 @@ second_device() {
 @test "the watcher asks the service on a clock, so a push that failed is tried again" {
   export GOTG_SAVES_WATCH_QUIET_MS=60000 GOTG_SAVES_WATCH_EVERY_MS=500
   start_watching
-  sleep 0.2
+  sleep 0.2 # lint: sleep-ok the write lands after the watcher's first look
   write_save zelda.ram "on the clock"
   wait_for 10 remote_is 1
 }
@@ -170,7 +170,7 @@ second_device() {
 
 @test "a game that wrote nothing pushes nothing when it ends" {
   start_watching
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok a game that runs a while and writes nothing
   kill "$FOLLOWED"
   wait_for 10 watcher_gone
   remote_is 0
@@ -185,7 +185,7 @@ second_device() {
     sleep 0.15
   done
   wait_for 10 remote_is 1
-  sleep 1.5
+  sleep 1.5 # lint: sleep-ok no second push may follow; this is how long it is given
   remote_is 1
   kill "$FOLLOWED"
   wait_for 10 watcher_gone
@@ -212,7 +212,7 @@ second_device() {
   GOTG_SERVICE_URL="http://127.0.0.1:9" write_api_config
   start_watching
   write_save zelda.ram "offline"
-  sleep 1.5
+  sleep 1.5 # lint: sleep-ok the watcher must survive failed pushes this long
   kill -0 "$WATCHER"
   [ "$(cat "$STATE/saves/zelda.ram")" = "offline" ]
   kill "$FOLLOWED"
@@ -272,7 +272,7 @@ watchers_following() {
   sleep 60 &
   FOLLOWED=$!
   GOTG_SAVES_WATCH=0 saves_watch_start "$FOLLOWED" env-n64
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok no watcher may start; this is how long it is given
   [ "$(watchers_following "$FOLLOWED")" = 0 ]
   saves_watch_start "$FOLLOWED" env-n64
   wait_for 5 test "$(watchers_following "$FOLLOWED")" = 1 || [ "$(watchers_following "$FOLLOWED")" = 1 ]

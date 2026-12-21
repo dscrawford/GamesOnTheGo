@@ -162,7 +162,7 @@ stream_needs_first_run() {
   grep -q 'gotg-extract.z64' "$bin" 2>/dev/null || return 1
   [[ "$attr" =~ $GOTG_ATTR_RE ]] || return 0
   state="$(env_state_dir "$attr")"
-  find "$state" -name '*.o2r' -print -quit 2>/dev/null | grep -q . || return 0
+  find "$state" -name '*.o2r' -print -quit 2>/dev/null | grep . >/dev/null || return 0
   # The launcher removes an archive stamped by another version of the port.
   want="$(sed -n 's/.*harkinian_stamp" 2>\/dev\/null)" != "\([^"]*\)".*/\1/p' "$bin" | first_line)"
   [[ -n "$want" ]] || return 1

@@ -518,7 +518,7 @@ tools_current() {
   export GOTG_UPDATE_JOBS=3
   gotg update
   [ "$status" -eq 0 ]
-  grep -- '\^out' "$NIX_LOG" | grep -q -- '--max-jobs 3'
+  grep -- '\^out' "$NIX_LOG" | grep -- '--max-jobs 3' >/dev/null
 }
 
 # The owner's desktop: 15 nix calls and 35 s for an update that changed
@@ -565,7 +565,7 @@ tools_current() {
   [ "$(jq -c '.games | sort' "$NIX_LOG.args")" = '["n64.usa.zelda","n64.usa.zelda.rando"]' ]
   [[ "$(jq -r .ref "$NIX_LOG.args")" == "path:$GOTG_LIBRARY" ]]
   # Moonlight moved with the others, in the same build.
-  grep -- '\^out' "$NIX_LOG" | grep -q '/stream-client-out.drv^out'
+  grep -- '\^out' "$NIX_LOG" | grep '/stream-client-out.drv^out' >/dev/null
   [ "$(readlink -f "$GOTG_STATE_DIR/stream-client")" = "$TEST_TMP/store/stream-client-out" ]
 }
 
@@ -680,7 +680,7 @@ tools_current() {
   [ "$status" -eq 0 ]
   grep -qF "build $GOTG_LIBRARY#n64.usa.zelda -o $(GAMES)/n64.usa.zelda" "$NIX_LOG"
   ! grep -qF "#n64.usa.mario" "$NIX_LOG"
-  ! grep -- '\^out' "$NIX_LOG" | grep -q mario
+  ! grep -- '\^out' "$NIX_LOG" | grep mario >/dev/null
 }
 
 # --- one game brought up to date -------------------------------------------------
@@ -833,7 +833,7 @@ record_inhibit() {
   [[ "$(cat "$INHIBIT_CALLS")" == "--what=idle:sleep "*"--mode=block tail --pid="* ]]
   : >"$INHIBIT_CALLS"
   gotg update --check
-  sleep 0.2
+  sleep 0.2 # lint: sleep-ok a hold must not start; this is how long it is given
   [ ! -s "$INHIBIT_CALLS" ]
 }
 
@@ -842,6 +842,6 @@ record_inhibit() {
   prep_self_update
   GOTG_AWAKE=1 gotg update self
   [ "$status" -eq 0 ]
-  sleep 0.2
+  sleep 0.2 # lint: sleep-ok a hold must not start; this is how long it is given
   [ ! -e "$INHIBIT_CALLS" ]
 }

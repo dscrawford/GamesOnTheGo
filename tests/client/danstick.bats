@@ -135,7 +135,7 @@ EOF
   export GOTG_DANSTICK_RUNTIME="$TEST_TMP/danstick-rt-stale"
   mkdir -p "$GOTG_DANSTICK_RUNTIME"
   echo 'export STALE=1' >"$GOTG_DANSTICK_RUNTIME/env.sh"
-  sleep 0.05
+  touch -d '1 minute ago' "$GOTG_DANSTICK_RUNTIME/env.sh"
   printf '#!%s\necho "daemon up, build test"\n' "$BASH" >"$FAKE_BIN/danstick"
   chmod +x "$FAKE_BIN/danstick"
   GOTG_DANSTICK_PUBLISH_WAIT=3 run --separate-stderr danstick_ensure
@@ -198,8 +198,9 @@ EOF
   sleep 1.2 &
   local game=$!
   GOTG_DANSTICK_KEEPER_INTERVAL=0.2 danstick_keeper_start "$game"
+  local keeper=$!
   wait "$game"
-  sleep 0.6
+  wait_for 5 has_exited "$keeper"
   # Following the game's pid, and not fresh: the seats it had are the ones
   # the level is being played with.
   [ "$(grep -c "^ensure-daemon --follow $game\$" "$DANSTICK_LOG")" -eq 1 ]
@@ -228,8 +229,9 @@ EOF
   sleep 1.2 &
   local game=$!
   DANSTICK_FOLLOW="$PPID" GOTG_DANSTICK_KEEPER_INTERVAL=0.2 danstick_keeper_start "$game"
+  local keeper=$!
   wait "$game"
-  sleep 0.6
+  wait_for 5 has_exited "$keeper"
   [ "$(grep -c "^ensure-daemon --follow $PPID\$" "$DANSTICK_LOG")" -eq 1 ]
 }
 
@@ -240,8 +242,9 @@ EOF
   sleep 1.0 &
   local game=$!
   GOTG_DANSTICK_KEEPER_INTERVAL=0.2 danstick_keeper_start "$game"
+  local keeper=$!
   wait "$game"
-  sleep 0.6
+  wait_for 5 has_exited "$keeper"
   [ "$(grep -c '^ensure-daemon --follow' "$DANSTICK_LOG")" -eq 0 ]
   [ "$(grep -c 'ensure-daemon --check' "$DANSTICK_LOG")" -ge 1 ]
 }
@@ -253,7 +256,6 @@ EOF
   GOTG_DANSTICK_KEEPER_INTERVAL=0.2 danstick_keeper_start "$game"
   local keeper=$!
   wait "$game"
-  has_exited() { ! kill -0 "$1" 2>/dev/null; }
   wait_for 5 has_exited "$keeper"
 }
 
@@ -262,8 +264,10 @@ EOF
   sleep 0.6 &
   local game=$!
   GOTG_DANSTICK_KEEPER=0 GOTG_DANSTICK_KEEPER_INTERVAL=0.2 danstick_keeper_start "$game"
+  # No keeper: $! is still the game, so this waits on nothing.
+  local keeper=$!
   wait "$game"
-  sleep 0.5
+  wait_for 5 has_exited "$keeper"
   [ ! -s "$DANSTICK_LOG" ]
 }
 
@@ -426,7 +430,7 @@ ryujinx_env() {
   ! grep -q "$HOME/.config" "$EMIT_ARGS"
   # RetroArch is danstick's sixth: on a machine where it has ever run, an
   # unnamed one is ~/.config/retroarch. gotg runs no RetroArch, so scratch.
-  grep -A1 -xF -- "--retroarch-dir" "$EMIT_ARGS" | grep -qxF "$state/danstick-scratch/retroarch"
+  grep -A1 -xF -- "--retroarch-dir" "$EMIT_ARGS" | grep -xF "$state/danstick-scratch/retroarch" >/dev/null
   [ ! -e "$state/danstick-scratch" ]
   [ "$(jq 'length' "$EMIT_STDIN")" = 2 ]
   [ "$(jq -r '.[0].name' "$EMIT_STDIN")" = "danstick Player 1" ]
@@ -440,7 +444,7 @@ ryujinx_env() {
   EMIT_WRITES='printf "%s\n" "$GOTG_STATE_DIR/env/env-gamecube/config/dolphin-emu/DSUClient.ini"' \
     run danstick_emit env-gamecube
   [ "$status" -eq 0 ]
-  grep -A1 -xF -- "--dolphin-dir" "$EMIT_ARGS" | grep -qxF "$GOTG_STATE_DIR/env/env-gamecube/config/dolphin-emu"
+  grep -A1 -xF -- "--dolphin-dir" "$EMIT_ARGS" | grep -xF "$GOTG_STATE_DIR/env/env-gamecube/config/dolphin-emu" >/dev/null
 }
 
 @test "an isolated Cemu environment gets its own profiles directory" {
@@ -451,7 +455,7 @@ ryujinx_env() {
   EMIT_WRITES='printf "%s\n" "$GOTG_STATE_DIR/env/env-wiiu/config/Cemu/controllerProfiles/controller0.xml"' \
     run danstick_emit env-wiiu
   [ "$status" -eq 0 ]
-  grep -A1 -xF -- "--cemu-dir" "$EMIT_ARGS" | grep -qxF "$GOTG_STATE_DIR/env/env-wiiu/config/Cemu/controllerProfiles"
+  grep -A1 -xF -- "--cemu-dir" "$EMIT_ARGS" | grep -xF "$GOTG_STATE_DIR/env/env-wiiu/config/Cemu/controllerProfiles" >/dev/null
 }
 
 @test "an emulator danstick does not write for is left to gotg" {

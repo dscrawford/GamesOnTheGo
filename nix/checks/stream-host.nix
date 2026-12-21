@@ -47,19 +47,17 @@ let
       inherit nvrtc;
     };
   };
-in
-pkgs.runCommand "check-stream-host"
-  {
-    nativeBuildInputs = with pkgs; [
-      bats
-      jq
-      coreutils
-      gnused
-      gnugrep
-      python3
-      util-linux
-      glibc.bin
-    ];
+  tools = with pkgs; [
+    bats
+    jq
+    coreutils
+    gnused
+    gnugrep
+    python3
+    util-linux
+    glibc.bin
+  ];
+  testEnv = {
     GOTG_STREAM_HOST_BIN = pkgs.lib.getExe host;
     NVRTC_LIB = "${nvrtc}/lib/libnvrtc.so";
     # A driver library as node3's pod sees one: its RUNPATH names a store the
@@ -69,7 +67,30 @@ pkgs.runCommand "check-stream-host"
       chmod u+w $out
       patchelf --set-rpath /nonexistent --add-needed libnvidia-nowhere.so.1 $out
     '';
-  }
+  };
+  # bats as this check runs it, outside the sandbox: CI's stress gate.
+  runner = pkgs.writeShellApplication {
+    name = "gotg-bats";
+    runtimeInputs = tools;
+    text =
+      pkgs.lib.concatStrings (
+        pkgs.lib.mapAttrsToList (k: v: "export ${k}=${pkgs.lib.escapeShellArg "${v}"}\n") testEnv
+      )
+      + ''
+        HOME="$(mktemp -d)"
+        export HOME STUB="$PWD/tests/stream-host/stub.py"
+        exec bats "$@"
+      '';
+  };
+in
+pkgs.runCommand "check-stream-host"
+  (
+    {
+      nativeBuildInputs = tools;
+      passthru = { inherit runner; };
+    }
+    // testEnv
+  )
   ''
     cp -r ${../../tests/stream-host} tests
     chmod -R u+w tests

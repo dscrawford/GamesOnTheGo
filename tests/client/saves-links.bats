@@ -168,7 +168,7 @@ vodka_behind_a_link() {
   [ "$(remote_generation "$LARP")" = 1 ]
   # The settings ride along with the save.
   find "$SAVES_DATA_DIR" -path "*/$LARP/*" -type f -print0 |
-    xargs -0 -n1 tar --zstd -tf 2>/dev/null | grep -qx 'larp/data/settings.ini'
+    xargs -0 -n1 tar --zstd -tf 2>/dev/null | grep -x 'larp/data/settings.ini' >/dev/null
 }
 
 @test "a variant with savesOf pushes the owner's set, with only itself built" {

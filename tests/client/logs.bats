@@ -298,7 +298,7 @@ pushed() { [ -s "$CURL_ARGS" ]; }
   wait_for 10 pushed
   grep -q "/logs/2" "$CURL_ARGS"
   # The tar in the upload has what the player saw.
-  tar --zstd -xOf "$CURL_BODY" console.log | grep -q "env-n64 launched with"
+  tar --zstd -xOf "$CURL_BODY" console.log | grep "env-n64 launched with" >/dev/null
   tar --zstd -xOf "$CURL_BODY" session.json | jq -e '.id == "usa.zelda" and .platform == "n64" and .ended != null'
   wait_for 5 test -z "$(ls -A "$GOTG_STATE_DIR/sessions" 2>/dev/null)"
 }
@@ -315,7 +315,7 @@ pushed() { [ -s "$CURL_ARGS" ]; }
   gotg play usa.zelda
   [ "$status" -eq 0 ]
   [ ! -e "$GOTG_STATE_DIR/sessions" ]
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok an upload must not start; this is how long it is given
   [ ! -s "$CURL_ARGS" ]
 }
 
