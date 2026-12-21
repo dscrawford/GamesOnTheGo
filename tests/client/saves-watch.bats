@@ -422,6 +422,41 @@ watchers_following() {
   [ "$output" = "slots=8;save=LEFTSHIFT+F{slot};load=F{slot}" ]
 }
 
+@test "slot hotkeys go to the overlay as up and down, one key each" {
+  load_client_libs
+  fake_env env-n64 '["saves/**"]' '[]' "" \
+    '{"files": "states/{game}.state{slot}", "slots": 4, "save": ["F2"], "load": ["F4"], "up": ["F7"], "down": ["F6"]}'
+  run saves_states_spec env-n64
+  [ "$output" = "slots=4;save=F2;load=F4;up=F7;down=F6" ]
+  local block
+  for block in '"up": ["F7"]' '"down": ["F6"]' '"up": ["F7", "F8"], "down": ["F6"]' \
+    '"up": ["F{slot}"], "down": ["F6"]' '"up": ["F13"], "down": ["F6"]'; do
+    fake_env env-n64 '["saves/**"]' '[]' "" \
+      "{\"files\": \"x\", \"slots\": 4, \"save\": [\"F2\"], \"load\": [\"F4\"], $block}"
+    run saves_states_spec env-n64
+    [ -z "$output" ] || {
+      echo "$block -> $output"
+      return 1
+    }
+  done
+}
+
+@test "RetroArch slots in a shared env: slot N is the game's .stateN, never another game's or slot 0" {
+  fake_env env-n64 '["saves/**"]' '[]' "" \
+    '{"files": "states/{game}.state{slot}", "slots": 4, "save": ["F2"], "load": ["F4"], "up": ["F7"], "down": ["F6"]}'
+  mkdir -p "$STATE/states"
+  # RetroArch's slot 0, what F2 wrote before the overlay stepped the slot.
+  printf zero >"$STATE/states/usa.mario_party_3.state"
+  printf two >"$STATE/states/usa.mario_party_3.state2"
+  printf other >"$STATE/states/usa.mario_party_2.state1"
+  GOTG_PLAY_TARGET="/games/n64/usa.mario_party_3.z64" gotg saves states env-n64 --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.slots | length' <<<"$output")" = 4 ]
+  [ "$(jq -r '.slots[0].written_at' <<<"$output")" = "" ]
+  [ "$(jq -r '.slots[1].name' <<<"$output")" = "usa.mario_party_3" ]
+  [ "$(jq -r '.slots[2].written_at' <<<"$output")" = "" ]
+}
+
 @test "a key the overlay's table lacks keeps the whole spec from being sent" {
   load_client_libs
   local key
