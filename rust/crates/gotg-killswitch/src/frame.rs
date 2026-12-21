@@ -11,10 +11,10 @@
 //!
 //! Encoded field by field in native byte order: both ends are this binary.
 
-use crate::menu::{Browse, Listed, StreamPanel};
+use crate::menu::{Browse, Listed};
 use crate::pairing::{HOLDS_MAX, Hold, JOINED_MAX, Shown};
 use crate::settings_menu::{self, LINES_MAX, SECTIONS_MAX, Settings, State};
-use crate::stream::{self, Choice, Preset};
+use crate::stream::{self, Preset};
 
 /// "GOSV", so a torn or foreign read is refused.
 pub const MAGIC: u32 = 0x5653_4f47;
@@ -33,9 +33,9 @@ const SETTINGS_WORDS: usize = 2 + LINES_MAX / 2;
 // Past PIPE_BUF a write to the painter can be torn.
 const _: () = assert!(SIZE <= 4096);
 
-/// Flags, the preset, fps, bitrate, and a stamp of the client's files: the
-/// words themselves (the stats, each preset's size) the painter reads there.
-const STREAM_WORDS: usize = 5;
+/// Auto-balance's suggestion, and a stamp of the client's files: the words
+/// themselves (the stats, each preset's size) the painter reads there.
+const STREAM_WORDS: usize = 2;
 
 /// Owner, rows, focus, carried, two fills, the icons, the off mask, the
 /// console, each seat's presses in two words and sticks in one, testing, the
@@ -164,67 +164,28 @@ impl SettingsWords {
 
 const _: () = assert!(settings_menu::SECTIONS_MAX <= 15 && LINES_MAX.is_multiple_of(2));
 
-/// The Stream row and section as the bar draws them.
+/// What the Stream section says besides its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StreamWords {
-    pub row: bool,
-    /// The section, while it is open.
-    pub panel: Option<(usize, Choice)>,
+    /// Auto-balance would step down to this.
     pub suggested: Option<Preset>,
     /// Changes when the client's files do, so the painter reads them again.
     pub stamp: u32,
 }
 
-const STREAM_ROW: u32 = 1;
-const STREAM_OPEN: u32 = 2;
-
 impl StreamWords {
-    pub fn new(row: bool, panel: Option<&StreamPanel>, stamp: u32) -> Self {
-        Self {
-            row,
-            panel: panel.map(|p| (p.field, p.choice)),
-            suggested: panel.and_then(|p| p.suggested),
-            stamp,
-        }
-    }
-
     fn put(self, out: &mut Writer) {
-        let (field, choice) = self.panel.unwrap_or((
-            0,
-            Choice {
-                preset: Preset::Auto,
-                fps: 0,
-                bitrate: 0,
-            },
-        ));
-        let bit = |on: bool, mask: u32| if on { mask } else { 0 };
-        out.put_u32(
-            bit(self.row, STREAM_ROW)
-                | bit(self.panel.is_some(), STREAM_OPEN)
-                | (field as u32 & 0xf) << 4
-                | self.suggested.map_or(0, |p| p.index() as u32 + 1) << 8,
-        );
-        out.put_u32(choice.preset.index() as u32);
-        out.put_u32(choice.fps);
-        out.put_u32(choice.bitrate);
+        out.put_u32(self.suggested.map_or(0, |p| p.index() as u32 + 1));
         out.put_u32(self.stamp);
     }
 
     fn get(from: &mut Reader) -> Self {
-        let flags = from.get_u32();
-        let preset = stream::PRESETS[(from.get_u32() as usize).min(stream::PRESETS.len() - 1)];
-        let (fps, bitrate, stamp) = (from.get_u32(), from.get_u32(), from.get_u32());
-        let suggested = ((flags >> 8) & 0xf)
+        let suggested = (from.get_u32() & 0xf)
             .checked_sub(1)
             .and_then(|at| stream::PRESETS.get(at as usize).copied());
         Self {
-            row: flags & STREAM_ROW != 0,
-            panel: (flags & STREAM_OPEN != 0).then_some((
-                ((flags >> 4) & 0xf).min(2) as usize,
-                Choice { preset, fps, bitrate },
-            )),
             suggested,
-            stamp,
+            stamp: from.get_u32(),
         }
     }
 }
@@ -556,8 +517,6 @@ impl MenuFrame {
             browse: None,
         },
         stream: StreamWords {
-            row: false,
-            panel: None,
             suggested: None,
             stamp: 0,
         },
@@ -593,8 +552,8 @@ impl MenuFrame {
         Self {
             owner: from.get_i32(),
             rows: from.get_u32().min(ROWS_MAX as u32),
-            // A seat, the tester, saves, states, Stream, the sections, Back, or Exit.
-            focus: from.get_u32().min((ROWS_MAX + 5 + SECTIONS_MAX) as u32),
+            // A seat, the tester, saves, states, the sections, Back, or Exit.
+            focus: from.get_u32().min((ROWS_MAX + 4 + SECTIONS_MAX) as u32),
             carried: from.get_i32(),
             a_fill: from.get_f32_within(0.0, 1.0),
             b_fill: from.get_f32_within(0.0, 1.0),
@@ -902,7 +861,7 @@ mod tests {
             Frame::decode(&past.encode())
                 .and_then(|f| f.menu)
                 .map(|m| m.focus),
-            Some((ROWS_MAX + 5 + SECTIONS_MAX) as u32),
+            Some((ROWS_MAX + 4 + SECTIONS_MAX) as u32),
             "a cursor past Exit is drawn on Exit"
         );
     }
@@ -977,8 +936,8 @@ mod tests {
         0x00000006, 0x00000080, 0x00000007, 0x00000100, 0x7f408100, 0x7f408110, 0x7f408120, 0x7f408130,
         0x7f408140, 0x7f40814f, 0x7f40815f, 0x7f40816f, 0x00000001, 0xffffffff, 0x00000003, 0x00000303,
         0x00000007, 0x00000003, 0x00000001, 0x00000000, 0x00000000,
-        // The Stream section's, with none: flags, Auto, fps, bitrate, stamp.
-        0x00000000, 0x00000003, 0x00000000, 0x00000000, 0x00000000,
+        // The Stream section's, with none: no suggestion, no stamp.
+        0x00000000, 0x00000000,
         // The settings', with none: no sections, no rows, each line "set".
         0x00000000, 0x00000000, 0x10001000, 0x10001000, 0x10001000, 0x10001000,
     ];
@@ -1011,21 +970,10 @@ mod tests {
         for words in [
             StreamWords::default(),
             StreamWords {
-                row: true,
-                panel: None,
                 suggested: None,
                 stamp: 7,
             },
             StreamWords {
-                row: true,
-                panel: Some((
-                    2,
-                    Choice {
-                        preset: Preset::Low,
-                        fps: 120,
-                        bitrate: 80_000,
-                    },
-                )),
                 suggested: Some(Preset::Balanced),
                 stamp: u32::MAX,
             },

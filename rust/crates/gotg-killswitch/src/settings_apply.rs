@@ -13,8 +13,13 @@ use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode, Window};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-/// The longest one step may take before the menu says it failed.
+/// The longest one plain step may take before the menu says it failed.
 pub const STEP_DEADLINE: Duration = Duration::from_secs(2);
+
+/// The longest a job of `steps` may take.
+pub fn deadline_of(steps: &[Step]) -> Duration {
+    steps.iter().map(Step::time).sum::<Duration>().max(STEP_DEADLINE)
+}
 
 pub trait Backend {
     fn apply(&self, step: &Step, deadline: Instant) -> Result<(), String>;
@@ -122,6 +127,8 @@ pub struct Backends {
     pub retroarch: Result<Retroarch, String>,
     /// `{state}` in a log read: the launch's `GOTG_ENV_STATE`.
     pub state: Option<String>,
+    /// The stream this machine plays, where `gotg stream play` runs.
+    pub stream: Option<crate::stream::Dir>,
 }
 
 impl Backends {
@@ -131,6 +138,7 @@ impl Backends {
             gamescope: Gamescope::open(display),
             retroarch: port.map_or_else(|| Err("RetroArch: no command port".into()), Retroarch::open),
             state: std::env::var("GOTG_ENV_STATE").ok().filter(|s| !s.is_empty()),
+            stream: crate::stream::Dir::from_env(),
         }
     }
 
@@ -166,6 +174,15 @@ impl Backend for Backends {
                 .as_ref()
                 .map_err(Clone::clone)?
                 .apply(step, deadline),
+            Step::Stream { field, value } => {
+                use crate::stream::Choice;
+                let dir = self.stream.as_ref().ok_or("no stream directory")?;
+                let live = dir.live().ok_or("no stream is playing")?;
+                // A pick not yet taken is the one to change, so two quick picks both count.
+                let pick = dir.pending().unwrap_or_else(|| Choice::of(&live));
+                dir.apply(pick.with(*field, value)?, true)
+                    .map_err(|e| format!("stream: {e}"))
+            }
         }
     }
 
@@ -173,6 +190,12 @@ impl Backend for Backends {
         match read {
             Read::Gamescope { .. } => self.gamescope.as_ref().ok()?.read(read, deadline),
             Read::Log { file, .. } => read.from_log(&self.log_tail(file)?),
+            Read::Stream { field, values } => {
+                let dir = self.stream.as_ref()?;
+                let said = crate::stream::read_back(&dir.live()?, &dir.stats()?, *field)?;
+                let at = values.iter().position(|v| *v == said)?;
+                Some(vec![u32::try_from(at).ok()?])
+            }
             Read::Stored => None,
         }
     }
@@ -244,7 +267,7 @@ impl Worker {
     }
 
     pub fn send(&mut self, job: Job, now: Instant) {
-        let deadline = now + STEP_DEADLINE * u32::try_from(job.steps.len().max(1)).unwrap_or(1);
+        let deadline = now + deadline_of(&job.steps);
         self.next += 1;
         self.pending.push((self.next, job.id.clone(), deadline));
         if self.jobs.send((self.next, job)).is_err() {
@@ -280,7 +303,7 @@ impl Worker {
 }
 
 fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
-    let deadline = Instant::now() + STEP_DEADLINE;
+    let deadline = Instant::now() + deadline_of(&job.steps);
     for step in &job.steps {
         if let Err(why) = backend.apply(step, deadline) {
             return Outcome::Failed { id: job.id, why };
@@ -292,7 +315,8 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
     let settled = deadline - Duration::from_millis(300);
     let now = loop {
         let now = backend.read(&job.read, deadline);
-        if !job.read.settles() || now == want || Instant::now() >= settled {
+        // A plain read (no value) takes what is said now: nothing to wait for.
+        if !job.read.settles() || job.value.is_empty() || now == want || Instant::now() >= settled {
             break now;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -350,6 +374,7 @@ mod tests {
             gamescope: Err("X: no display".into()),
             retroarch: Retroarch::open(port),
             state: Some(dir.display().to_string()),
+            stream: None,
         };
         let writer = {
             let log = log.clone();
@@ -396,6 +421,7 @@ mod tests {
             gamescope: Err("X: no display".into()),
             retroarch: Retroarch::open(port),
             state: None,
+            stream: None,
         };
         let soon = Instant::now() + STEP_DEADLINE;
         backends
@@ -480,5 +506,125 @@ mod tests {
         assert!(matches!(&out[..], [Outcome::Failed { why, .. }] if why == "no answer"));
         std::thread::sleep(Duration::from_millis(400));
         assert!(worker.poll(Instant::now()).is_empty(), "the late answer");
+    }
+
+    /// A stream directory as `gotg stream play` keeps it, with this process
+    /// as the client: Moonlight at `said`, the client at `asked`.
+    fn stream_dir(name: &str, asked: &str, said: &str) -> (std::path::PathBuf, Backends) {
+        let dir = std::env::temp_dir().join(format!("gotg-stream-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("stream.json"),
+            format!(
+                r#"{{"pid": {}, "preset": "balanced", {asked}, "reconnecting": false,
+                    "presets": {{"low": {{"resolution": "1280x720"}}, "balanced": {{"resolution": "1920x1080"}},
+                                 "sharp": {{"resolution": "2560x1440"}}, "auto": {{"resolution": "1920x1080"}}}}}}"#,
+                std::process::id()
+            ),
+        )
+        .expect("stream.json");
+        std::fs::write(dir.join("stats.json"), said).expect("stats.json");
+        let backends = Backends {
+            gamescope: Err("X: no display".into()),
+            retroarch: Err("no port".into()),
+            state: None,
+            stream: Some(crate::stream::Dir::at(&dir)),
+        };
+        (dir, backends)
+    }
+
+    #[test]
+    fn a_stream_pick_keeps_the_others_and_a_second_builds_on_the_first() {
+        use crate::settings::StreamField;
+        let (dir, backends) = stream_dir(
+            "apply",
+            r#""resolution": "1920x1080", "fps": 60, "bitrate": 20000, "pick_fps": 30, "pick_bitrate": 0"#,
+            "{}",
+        );
+        let soon = Instant::now() + STEP_DEADLINE;
+        let pick = |field, value: &str| Step::Stream {
+            field,
+            value: value.into(),
+        };
+        backends
+            .apply(&pick(StreamField::Preset, "low"), soon)
+            .expect("handed over");
+        let handed = || -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(dir.join("apply.json")).expect("apply.json"))
+                .expect("json")
+        };
+        assert_eq!(
+            handed(),
+            serde_json::json!({"preset": "low", "fps": 30, "bitrate": 0, "save": true})
+        );
+        backends
+            .apply(&pick(StreamField::Bitrate, "5000"), soon)
+            .expect("handed over");
+        assert_eq!(
+            handed(),
+            serde_json::json!({"preset": "low", "fps": 30, "bitrate": 5000, "save": true}),
+            "the first pick, not yet taken, kept"
+        );
+        assert!(backends.apply(&pick(StreamField::Fps, "fast"), soon).is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_stream_read_is_what_moonlight_says_against_what_was_asked() {
+        use crate::settings::{Read, StreamField};
+        let read = |field, values: &[&str]| Read::Stream {
+            field,
+            values: values.iter().map(|v| (*v).to_owned()).collect(),
+        };
+        let asked =
+            r#""resolution": "1920x1080", "fps": 30, "bitrate": 5000, "pick_fps": 30, "pick_bitrate": 5000"#;
+        let soon = Instant::now() + STEP_DEADLINE;
+        let (dir, backends) = stream_dir(
+            "read",
+            asked,
+            r#"{"resolution": "1920x1080", "fps": 30, "bitrate": 5000}"#,
+        );
+        let presets = read(StreamField::Preset, &["low", "balanced", "sharp", "auto"]);
+        assert_eq!(backends.read(&presets, soon), Some(vec![1]));
+        assert_eq!(
+            backends.read(&read(StreamField::Fps, &["0", "30", "60"]), soon),
+            Some(vec![1])
+        );
+        assert_eq!(
+            backends.read(&read(StreamField::Bitrate, &["0", "5000"]), soon),
+            Some(vec![1])
+        );
+        let started = Instant::now();
+        let menu_opened = Job {
+            id: "stream.fps".into(),
+            value: String::new(),
+            steps: Vec::new(),
+            read: read(StreamField::Fps, &["0", "30", "60"]),
+        };
+        assert!(matches!(
+            run(&backends, menu_opened),
+            Outcome::Applied { now: Some(_), .. }
+        ));
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "a read alone is not waited on"
+        );
+        std::fs::remove_dir_all(dir).ok();
+        let (dir, backends) = stream_dir(
+            "other",
+            asked,
+            r#"{"resolution": "1280x720", "fps": 60, "bitrate": 20000}"#,
+        );
+        assert_eq!(
+            backends.read(&presets, soon),
+            None,
+            "Moonlight streams another size"
+        );
+        assert_eq!(backends.read(&read(StreamField::Fps, &["0", "30"]), soon), None);
+        assert_eq!(
+            backends.read(&read(StreamField::Bitrate, &["0", "5000"]), soon),
+            None
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 }

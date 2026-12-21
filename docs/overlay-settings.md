@@ -201,9 +201,12 @@ re-execs. The relaunch reads the new values.
 
 ### Stream
 
-Stream (#155) becomes a section whose rows are `via: stream`, built from
-`stream.json`'s presets. Auto-balance stays in `stream.rs`, and only its
-words move.
+Stream (#155) is a section whose rows are `via: stream`, built from
+`stream.json`'s presets (`stream::rows`). A pick writes `apply.json` with the
+other rows kept; the read-back is Moonlight's own words in `stats.json`, waited
+on through the reconnect (20 s). The client keeps the choice per display, as
+before, so these rows are not `gotg settings`'. Auto-balance stays in
+`stream.rs`; its suggestion is a line in the section.
 
 ## 3. Picker
 

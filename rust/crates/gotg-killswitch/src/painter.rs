@@ -250,7 +250,11 @@ pub fn paint() -> i32 {
     let mut states_for: Option<usize> = None;
     let stream_dir = crate::stream::Dir::from_env();
     let (mut stream_live, mut stream_stats, mut stream_for) = (None, None, None);
-    let settings = crate::settings::Table::from_env();
+    let table = crate::settings::Table::from_env();
+    let mut settings = table.clone();
+    let fps = crate::stream::fps_choices(crate::stream::display_refresh(std::path::Path::new(
+        &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
+    )));
     loop {
         // Asleep until the kill switch sends something new: it sends only
         // when the picture changed, so an unchanged bar costs no redraws.
@@ -282,12 +286,22 @@ pub fn paint() -> i32 {
             || session.as_ref().map(Session::state_lines).unwrap_or_default(),
         );
         // The stream's words, read again whenever the client's files changed.
-        if let Some(words) = frame.menu.map(|menu| menu.stream).filter(|w| w.row)
+        // The Stream section's rows are built from them as the killswitch's are.
+        if let Some(words) = frame.menu.map(|menu| menu.stream)
             && stream_for != Some(words.stamp)
         {
             stream_for = Some(words.stamp);
             stream_live = stream_dir.as_ref().and_then(crate::stream::Dir::live);
             stream_stats = stream_dir.as_ref().and_then(crate::stream::Dir::stats);
+            settings = match &stream_live {
+                Some(live) => Some(
+                    table
+                        .clone()
+                        .unwrap_or_default()
+                        .with_rows(crate::stream::rows(live, &fps)),
+                ),
+                None => table.clone(),
+            };
         }
         let (width, bar_height, panel_height) = overlay.size();
         let scene = Scene {
