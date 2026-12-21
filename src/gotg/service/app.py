@@ -37,6 +37,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import importlib.metadata
 import json
 import os
 import threading
@@ -49,6 +50,7 @@ from pathlib import Path
 
 from .._http import NO_REDIRECT_OPENER
 from ..catalog import CatalogStore
+from ..contract import HANDLERS
 from ..hosts import HostStore
 from ..logs import LogsStore
 from ..machines import MachineStore
@@ -78,6 +80,14 @@ from .routes_stream import StreamRoutes
 from .routes_stream_play import StreamPlayRoutes
 from .routes_stream_sessions import StreamSessionRoutes
 from .token_cache import TokenCache
+
+
+def package_version() -> str:
+    try:
+        return importlib.metadata.version("gotg")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
 
 # Introspection is an in-cluster hop on every cache miss; a wedged api pod
 # must not pin library threads for the full upstream TIMEOUT.
@@ -251,6 +261,7 @@ class Handler(
     listener: str = "both"
     auth_cache_ttl: float
     auth_neg_ttl: float
+    revision: str = "unknown"
 
     server_version = USER_AGENT
     # A stalled stream must not hold a slot forever: without this the socket
@@ -278,7 +289,10 @@ class Handler(
 
     CORS_METHODS = "GET, HEAD, PUT, POST, DELETE, OPTIONS"
     CORS_HEADERS = "Authorization, Content-Type, Range, If-Range, X-Gotg-Parent, X-Gotg-Device, X-Gotg-Sha256"
-    CORS_EXPOSE = "Content-Length, Content-Range, Accept-Ranges, ETag, Retry-After, X-Gotg-Generation, X-Gotg-Hash"
+    CORS_EXPOSE = (
+        "Content-Length, Content-Range, Accept-Ranges, ETag, Retry-After,"
+        " X-Gotg-Generation, X-Gotg-Hash, X-Gotg-Revision"
+    )
 
     def _cors_origin(self) -> str | None:
         """The Access-Control-Allow-Origin value for this request, or None.
@@ -296,6 +310,8 @@ class Handler(
 
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
+        # Any client's log of a failure can then say which build it talked to.
+        self.send_header("X-Gotg-Revision", self.revision)
         origin = self._cors_origin()
         if origin:
             self.send_header("Access-Control-Allow-Origin", origin)
@@ -686,14 +702,14 @@ class Handler(
             where = f": it is at {self.config.admin_url}/admin/" if self.config.admin_url else ""
             self._problem(404, f"administration is not on this listener{where}", close=True)
             return True
-        if self.listener == "admin" and top not in ("admin", "healthz", "logs", "ui"):
+        if self.listener == "admin" and top not in ("admin", "healthz", "version", "logs", "ui"):
             self._problem(404, "this listener serves administration only", close=True)
             return True
         return False
 
     def _serve_pre_auth(self, clean: str) -> bool:
-        """The three routes answered before anybody is authenticated: the admin
-        page, healthz and a claim. Whether one answered."""
+        """The routes answered before anybody is authenticated: the admin
+        page, healthz, version and a claim. Whether one answered."""
         # The page and its parts: static, and holding no secret -- the token
         # is typed into it -- so before authentication, as healthz is. Not on
         # a deployment that holds no admin token (gotg-library): a page with
@@ -742,6 +758,10 @@ class Handler(
         if clean == "healthz":
             self.close_connection = True
             self._send(200, b'{"ok":true}', "application/json")
+            return True
+        if clean == "version":
+            self.close_connection = True
+            self._json(200, {"version": package_version(), "revision": self.revision, "handlers": sorted(HANDLERS)})
             return True
 
         # The other pre-auth route: the claim code IS the credential, and only
@@ -851,6 +871,7 @@ def make_server(
     hosts: HostStore | None = None,
     machines: MachineStore | None = None,
     played: PlayedStore | None = None,
+    revision: str = "unknown",
 ) -> ThreadingHTTPServer:
     """Threading, because one slow upstream must not block every other client.
 
@@ -892,6 +913,7 @@ def make_server(
             "auth_cache_ttl": auth_cache_ttl,
             "auth_neg_ttl": auth_neg_ttl,
             "listener": listener,
+            "revision": revision,
         },
     )
     return ThreadingHTTPServer((host, port), handler)
