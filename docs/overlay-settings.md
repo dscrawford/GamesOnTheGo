@@ -237,7 +237,7 @@ not "now".
 | `settings-gamescope` (NixOS VM test, `udmabuf` loaded) | gamescope `--backend headless` -W1280 -H800 -w640 -h480 with a solid window | `video.scaler`, `video.filter`, `video.fps_limit` | `xprop -root` | `gamescopectl screenshot`: bbox 4:3 versus full; edge colors |
 | `settings-audio` | pulseaudio `-n`, two null sinks, a tone client | `audio.volume`, `audio.mute`, `audio.output` | `pactl -f json list sink-inputs` | RMS of each sink's monitor (a move silences one and fills the other) |
 | `settings-pcsx2` (slice d) | cage, pcsx2-qt `-batch -nogui` on a homebrew ELF | aspect cycle, upscale | `emulog.txt` OSD lines | screenshot size |
-| `settings-dolphin` | cage, pixman, lavapipe at `/run/opengl-driver` in a user namespace (with a 3 GB `/dev/shm` for Dolphin's memory); env-gamecube's launch on `tests/fixtures/gx-dol`, our GPU-only homebrew | `video.resolution` (Decrease IR x8, then Increase IR x N), `video.aspect` (the aspect ring) | the screenshot's measure | each screenshot's size, and its two halves' colours |
+| `settings-dolphin` | cage, pixman, lavapipe through foreign-gl's `GOTG_VK_DRIVER_FILES`, Dolphin's memory as a memfd (`LD_PRELOAD`, since a build's `/dev/shm` can be 64 MiB); env-gamecube's launch on `tests/fixtures/gx-dol`, our GPU-only homebrew | `video.resolution` (Decrease IR x8, then Increase IR x N), `video.aspect` (the aspect ring) | the screenshot's measure | each screenshot's size, and its two halves' colours |
 
 The test ROMs are ours, a few dozen bytes of 6502 kept as hex in `tests/`,
 so nothing copyrighted is in CI. Every check is listed in
