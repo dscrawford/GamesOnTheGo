@@ -116,6 +116,8 @@ fake_sunshine_api() {
 teardown() {
   # A Plasma test's virtual-output holder, if it failed before letting go.
   kill "$(cat "$GOTG_STATE_DIR/stream-kwin-output.pid" 2>/dev/null)" 2>/dev/null || true
+  # A stand-in kill switch left by a failed close holds bats' output open, and the run hangs.
+  [[ -z "${KS_REAL:-}" ]] || kill "$KS_REAL" 2>/dev/null || true
   stop_saves_service
 }
 
@@ -376,7 +378,16 @@ start_watcher() {
   load_client_libs
   stream_watch "$SUNSHINE_PID" 2>"$TEST_TMP/watch.err" &
   WATCH_PID=$!
-  sleep 0.5
+  # It tails from the end, so a line said before tail is up is never heard:
+  # say "connected" until it is counted, then put the count back to none.
+  wait_for 10 watcher_hears
+  sunshine_says "App exited with code [0]"
+  wait_for 10 clients_are 0
+}
+clients_are() { [ "$(jq -r .clients "$GOTG_STATE_DIR/stream-clients.json" 2>/dev/null)" = "$1" ]; }
+watcher_hears() {
+  sunshine_says "CLIENT CONNECTED"
+  [[ "$(jq -r .clients "$GOTG_STATE_DIR/stream-clients.json" 2>/dev/null)" =~ ^[1-9] ]]
 }
 sunshine_says() { echo "[2026-12-17 22:05:20.000]: Info: $1" >>"$GOTG_STATE_DIR/stream-sunshine.log"; }
 stop_watcher() {
@@ -445,8 +456,8 @@ playing_request() {
   # The live session names its request, as stream_game_play writes it.
   make_stub "$BACKEND/bin/gotg-stream-session" \
     'case "$1" in --list) kill -0 '"$SESSION_PID"' 2>/dev/null && echo "{\"id\": \"s1\", \"pid\": '"$SESSION_PID"', \"request\": \"'"$id"'\"}" ;; esac; true'
-  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST -d '{"hold": 4}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
   start_watcher
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST -d '{"hold": 4}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
   sunshine_says "CLIENT CONNECTED"
   sunshine_says "CLIENT DISCONNECTED"
   wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
@@ -523,7 +534,7 @@ playing_request() {
   start_watcher
   sunshine_says "CLIENT CONNECTED"
   sunshine_says "CLIENT DISCONNECTED"
-  sleep 1.5
+  wait_for 10 grep -q '"since": "[0-9]' "$GOTG_STATE_DIR/stream-clients.json"
   kill -0 "$SESSION_PID"
   gotg stream status
   [[ "$output" == *"app        s1, the picker, playing a game, no client for "*"s; kept (--end-after never)"* ]]
@@ -2079,6 +2090,18 @@ fake_killswitch() {
   printf 'GOTG_STREAM_SESSION=%s\0' "$1" >"$GOTG_PROC/$KS_FAKE/environ"
 }
 
+# A kill switch in the real /proc watching <game pid>, its session from the
+# caller's environment; KS_REAL is its pid. Waited for by the file it writes
+# once its USR1 trap is set: before the exec, bash -c's script names
+# gotg-killswitch too, and a close then found no kill switch at all.
+real_killswitch() {
+  local ready="$TEST_TMP/ks.ready"
+  rm -f "$ready"
+  READY="$ready" bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; : >\"\$READY\"; while :; do sleep 0.1; done" _ --pid "$1"' _ "$1" &
+  KS_REAL=$!
+  wait_for 10 test -e "$ready"
+}
+
 @test "a closed stream says whether the kill switch's exit ended the game, and when" {
   game_host
   gotg stream request desk "$GAME"
@@ -2159,9 +2182,8 @@ fake_killswitch() {
   wait_for 5 test -s "$TEST_TMP/game.pid"
   local watched
   watched="$(cat "$TEST_TMP/game.pid")"
-  GOTG_STREAM_SESSION="g$id" bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$watched" &
-  local ks=$!
-  wait_for 10 grep -q gotg-killswitch "/proc/$ks/cmdline"
+  GOTG_STREAM_SESSION="g$id" real_killswitch "$watched"
+  local ks=$KS_REAL
   kill -TERM "$game_pid"
   wait_for 30 gone "$game_pid"
   [ -e "$FLUSHED" ]
@@ -2204,10 +2226,8 @@ deaf_launch_closed() {
   wait_for 20 test -s "$SESSION/emu.ready"
   local wrapper
   wrapper="$(cat "$TEST_TMP/wrapper.pid")"
-  GOTG_STREAM_SESSION="g$CLOSED_ID" GOTG_SESSION_DIR="$session" \
-    bash -c 'exec -a /x/libexec/gotg-killswitch bash -c "trap \"exit 0\" USR1; while :; do sleep 0.1; done" _ --pid "$1"' _ "$wrapper" &
-  local ks=$!
-  wait_for 10 grep -q gotg-killswitch "/proc/$ks/cmdline"
+  GOTG_STREAM_SESSION="g$CLOSED_ID" GOTG_SESSION_DIR="$session" real_killswitch "$wrapper"
+  local ks=$KS_REAL
   kill -TERM "$game_pid"
   wait_for 30 gone "$game_pid"
   kill "$ks" 2>/dev/null || true
