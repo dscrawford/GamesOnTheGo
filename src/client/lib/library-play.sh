@@ -212,11 +212,17 @@ library_catalog_refresh() {
 
 # `gotg library [ref]`: which library games are played from, or set it.
 cmd_library() {
-  if [[ "${1:-}" == --branch ]]; then
-    shift
-    library_branch "$@"
-    return
-  fi
+  case "${1:-}" in
+    --branch)
+      shift
+      library_branch "$@"
+      return
+      ;;
+    -*)
+      command_help library >&2
+      die "no such option: $1"
+      ;;
+  esac
   local ref="${1:-}"
   if [[ -z "$ref" ]]; then
     local library
@@ -249,6 +255,12 @@ cmd_library() {
 # `update` and the picker's chip compare with it from then on.
 library_branch() {
   local branch="${1:-}" library flake
+  case "$branch" in
+    -h | --help)
+      command_help library
+      return 0
+      ;;
+  esac
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library configured; gotg library <flake ref or directory>"
   flake="$library/flake.nix"
@@ -258,8 +270,8 @@ library_branch() {
     printf '%s\n' "$branch"
     return 0
   fi
-  # A slash would need github:'s ?ref= form.
-  [[ "$branch" =~ ^[A-Za-z0-9._-]+$ ]] || die "not a branch name this can follow: $branch"
+  # A slash would need github:'s ?ref= form; a leading dash is an option.
+  [[ "$branch" =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]] || die "not a branch name this can follow: $branch"
   library_writable "$library" || die "the library at $library is not a directory this can write"
   grep -qE 'gotg\.url = "github:[^/"]+/[^/"]+(/[^"]*)?";' "$flake" ||
     die "$flake does not name gotg as github:<owner>/<repo>; set its gotg.url by hand"
