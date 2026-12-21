@@ -50,9 +50,9 @@ rec {
     f: games:
     lib.mapAttrs (
       _: onPlatform:
-      lib.mapAttrs (_: inRegion: lib.listToAttrs (map (g: lib.nameValuePair (splitId g.id).name (f g)) inRegion)) (
-        lib.groupBy (g: (splitId g.id).region) onPlatform
-      )
+      lib.mapAttrs (
+        _: inRegion: lib.listToAttrs (map (g: lib.nameValuePair (splitId g.id).name (f g)) inRegion)
+      ) (lib.groupBy (g: (splitId g.id).region) onPlatform)
     ) (lib.groupBy (g: g.platform) (builtins.filter wellFormed games));
 
   # region -> name -> f game, for the ids on one platform only: the short
@@ -84,8 +84,17 @@ rec {
       envId = builtins.replaceStrings [ "." ] [ "_" ] id;
       gameFile = name: envDir + "/games/${platform}/${name}.nix";
       platformFile = envDir + "/${platform}.nix";
+      # Another emulator for the platform (env/alternatives/): the game's own
+      # environment's twin, "<attr>-<emulator>".
+      isAlternative =
+        variant != null
+        && builtins.pathExists (envDir + "/alternatives/${platform}/${variant}.nix")
+        && !(builtins.pathExists (gameFile "${id}.${variant}"));
+      own = envFor { inherit envDir platform id; };
     in
-    if variant != null then
+    if isAlternative then
+      if own ? attr then { attr = "${own.attr}-${variant}"; } else own
+    else if variant != null then
       if !(matches variantRe variant) then
         { error = "invalid variant name: ${variant}"; }
       else if builtins.pathExists (gameFile "${id}.${variant}") then
@@ -106,7 +115,8 @@ rec {
     else
       { error = "no environment for platform '${platform}'"; };
 
-  # A game's variants: the files beside its own, `<id>.<variant>.nix`.
+  # A game's variants: the files beside its own, `<id>.<variant>.nix`, and the
+  # platform's other emulators (env/alternatives/<platform>/<name>.nix).
   variantsOf =
     {
       envDir,
@@ -117,10 +127,21 @@ rec {
       dir = envDir + "/games/${platform}";
       prefix = "${id}.";
       names = if builtins.pathExists dir then builtins.attrNames (builtins.readDir dir) else [ ];
+      alternatives =
+        let
+          altDir = envDir + "/alternatives/${platform}";
+        in
+        if builtins.pathExists altDir then
+          map (lib.removeSuffix ".nix") (
+            builtins.filter (lib.hasSuffix ".nix") (builtins.attrNames (builtins.readDir altDir))
+          )
+        else
+          [ ];
+      own = builtins.filter (v: matches variantRe v) (
+        map (n: lib.removeSuffix ".nix" (lib.removePrefix prefix n)) (
+          builtins.filter (n: lib.hasPrefix prefix n && lib.hasSuffix ".nix" n && n != "${id}.nix") names
+        )
+      );
     in
-    builtins.filter (v: matches variantRe v) (
-      map (n: lib.removeSuffix ".nix" (lib.removePrefix prefix n)) (
-        builtins.filter (n: lib.hasPrefix prefix n && lib.hasSuffix ".nix" n && n != "${id}.nix") names
-      )
-    );
+    lib.unique (own ++ builtins.filter (v: matches variantRe v) alternatives);
 }

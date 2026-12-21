@@ -86,6 +86,16 @@ let
       expr = (spec games.n64.usa.donkey_kong_64.emulate).attr;
       expected = "env-n64";
     };
+    # The platform's other emulator is a variant of every game on it: the
+    # game's own environment's twin.
+    testAnAlternativeEmulatorIsAVariantOfAPlainGame = {
+      expr = (spec games.n64.usa.zelda.ares).attr;
+      expected = "env-n64-ares";
+    };
+    testAnAlternativeEmulatorIsAVariantOfAGameWithAFile = {
+      expr = (spec games.n64.usa.donkey_kong_64.ares).attr;
+      expected = "env-n64-usa_donkey_kong_64-ares";
+    };
     testEmulateIsNotOfferedWhereItChangesNothing = {
       expr = games.n64.usa.zelda ? emulate;
       expected = false;

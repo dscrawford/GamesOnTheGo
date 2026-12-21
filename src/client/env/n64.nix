@@ -68,4 +68,7 @@ helpers.retroarchPlatform {
 }
 // {
   expansionPakArgs = [ ];
+  # ares' save states, left from when env-n64 ran ares (its twin takes them):
+  # never part of the save set, as they were not under ares.
+  saveExcludes = [ "saves/*.bs[0-9]" ];
 }
