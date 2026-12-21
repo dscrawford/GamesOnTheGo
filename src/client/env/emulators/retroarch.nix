@@ -4,6 +4,8 @@ let
   cfgLine = k: v: "${k} = \"${toString v}\"";
   # RetroArch's default; only ever one game runs.
   commandPort = 55355;
+  # Also where the overlay's Shader row reads back the preset in effect.
+  logFile = "{state}/config/retroarch/retroarch.log";
   shaders = "${pkgs.libretro-shaders-slang}/share/libretro/shaders/shaders_slang";
   cfgFile =
     name: settings: pkgs.writeText name (lib.concatLines (lib.mapAttrsToList cfgLine settings));
@@ -246,7 +248,7 @@ in
         # appended, its joypad and video drivers, the pads it seated.
         "--verbose"
         "--log-file"
-        "{state}/config/retroarch/retroarch.log"
+        logFile
         "--config"
         "{state}/config/retroarch/retroarch.cfg"
         "--appendconfig"
@@ -268,7 +270,8 @@ in
       };
       recipes = lib.optionalAttrs (recipe != null) recipe;
       # Live through the command port: SET_SHADER (command.c, command_set_shader,
-      # at 1.22.2) loads a preset over the running game. Nothing reads it back.
+      # at 1.22.2) loads a preset over the running game, and RetroArch logs the
+      # preset it applied (video_shader_parse.c, MSG_APPLYING_SHADER).
       overlaySettings = {
         retroarch.port = commandPort;
         rows = [
@@ -302,6 +305,17 @@ in
                 bilinear = "SET_SHADER ${shaders}/bilinear.slangp";
                 crt = "SET_SHADER ${shaders}/crt/crt-easymode.slangp";
                 lcd = "SET_SHADER ${shaders}/handheld/lcd-grid-v2.slangp";
+              };
+            };
+            read = {
+              via = "log";
+              file = logFile;
+              after = "[Shaders] Applying shader:";
+              values = {
+                nearest = "/nearest.slangp";
+                bilinear = "/bilinear.slangp";
+                crt = "/crt-easymode.slangp";
+                lcd = "/lcd-grid-v2.slangp";
               };
             };
           }
