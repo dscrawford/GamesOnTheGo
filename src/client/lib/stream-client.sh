@@ -80,49 +80,64 @@ stream_host_target() {
   printf '%s:%s' "$address" "$port"
 }
 
-# Whether this Moonlight holds a certificate for the host at any of <address>...,
-# written once a pairing completes. Any, since Moonlight knows a host by its id.
-stream_moonlight_paired() {
-  local conf
-  conf="$(stream_moonlight_conf)"
-  [[ -f "$conf" ]] || return 1
-  awk -v want="$*" '
-    BEGIN { split(want, w, " "); for (i in w) wanted[w[i]] = 1 }
-    /^\[/ { inhosts = ($0 == "[hosts]"); next }
-    !inhosts { next }
-    match($0, /^[0-9]+\\(manualaddress|localaddress|remoteaddress)=/) {
-      n = substr($0, 1, index($0, "\\") - 1); v = substr($0, index($0, "=") + 1)
-      if (v in wanted) host[n] = 1
-    }
-    match($0, /^[0-9]+\\srvcert=/) {
-      n = substr($0, 1, index($0, "\\") - 1); v = substr($0, index($0, "=") + 1)
-      if (v != "" && v != "@ByteArray()") cert[n] = 1
-    }
-    END { for (n in host) if (n in cert) exit 0; exit 1 }
-  ' "$conf"
-}
+# Reads Moonlight's [hosts]: each host's addresses with their ports (47989
+# unless it says), and which hosts hold a certificate.
+# shellcheck disable=SC2016 # awk, not shell
+STREAM_MOONLIGHT_HOSTS_AWK='
+  /^\[/ { inhosts = ($0 == "[hosts]"); next }
+  !inhosts { next }
+  match($0, /^[0-9]+\\(manual|local|remote|ipv6)(address|port)=/) {
+    n = substr($0, 1, index($0, "\\") - 1); key = substr($0, index($0, "\\") + 1); key = substr(key, 1, index(key, "=") - 1)
+    v = substr($0, index($0, "=") + 1); kind = key; sub(/(address|port)$/, "", kind)
+    if (key ~ /address$/) addr[n, kind] = v; else at_port[n, kind] = v
+    kinds[n, kind] = 1
+  }
+  match($0, /^[0-9]+\\srvcert=/) {
+    n = substr($0, 1, index($0, "\\") - 1); v = substr($0, index($0, "=") + 1)
+    if (v != "" && v != "@ByteArray()") cert[n] = 1
+  }
+'
 
-# Drop the certificate Moonlight holds for a host at any of <address>...: the
-# host no longer knows it, and a pairing is seen done by the certificate coming back.
-stream_moonlight_forget() {
-  local conf
-  conf="$(stream_moonlight_conf)"
-  [[ -f "$conf" ]] || return 0
-  awk -v want="$*" '
+# The host numbers in Moonlight's [hosts] at <port> and any of <address>...;
+# with <certified>, only those it holds a certificate for. Two hosts on one
+# address (a cluster's slots) differ by port.
+stream_moonlight_hosts() {
+  local certified="$1" port="$2"
+  shift 2
+  awk -v want="$*" -v port="$port" -v certified="$certified" "$STREAM_MOONLIGHT_HOSTS_AWK"'
     BEGIN { split(want, w, " "); for (i in w) wanted[w[i]] = 1 }
-    { line[NR] = $0 }
-    /^\[/ { inhosts = ($0 == "[hosts]") }
-    inhosts && match($0, /^[0-9]+\\(manualaddress|localaddress|remoteaddress)=/) {
-      if (substr($0, index($0, "=") + 1) in wanted) host[substr($0, 1, index($0, "\\") - 1)] = 1
-    }
     END {
-      inhosts = 0
-      for (i = 1; i <= NR; i++) {
-        if (line[i] ~ /^\[/) inhosts = (line[i] == "[hosts]")
-        if (inhosts && match(line[i], /^[0-9]+\\srvcert=/) && (substr(line[i], 1, index(line[i], "\\") - 1) in host)) continue
-        print line[i]
+      for (k in kinds) {
+        split(k, nk, SUBSEP); n = nk[1]; kind = nk[2]
+        p = ((n, kind) in at_port) ? at_port[n, kind] : 47989
+        if (addr[n, kind] in wanted && p == port && (!certified || n in cert)) print n
       }
     }
+  ' "$(stream_moonlight_conf)" | sort -u
+}
+
+# Whether this Moonlight holds a certificate for the host at <port> and any of
+# <address>..., written once a pairing completes. Any address, since Moonlight
+# knows a host by its id.
+stream_moonlight_paired() {
+  [[ -f "$(stream_moonlight_conf)" ]] || return 1
+  [[ -n "$(stream_moonlight_hosts 1 "$@")" ]]
+}
+
+# Drop the certificate Moonlight holds for the host at <port> and any of
+# <address>...: the host no longer knows it, and a pairing is seen done by the
+# certificate coming back. Another host on the same address keeps its own.
+stream_moonlight_forget() {
+  local conf drop
+  conf="$(stream_moonlight_conf)"
+  [[ -f "$conf" ]] || return 0
+  drop="$(stream_moonlight_hosts 0 "$@" | paste -sd' ')"
+  [[ -n "$drop" ]] || return 0
+  awk -v drop="$drop" '
+    BEGIN { split(drop, d, " "); for (i in d) gone[d[i]] = 1 }
+    /^\[/ { inhosts = ($0 == "[hosts]") }
+    inhosts && match($0, /^[0-9]+\\srvcert=/) && (substr($0, 1, index($0, "\\") - 1) in gone) { next }
+    { print }
   ' "$conf" >"$conf.new" && mv "$conf.new" "$conf"
 }
 
@@ -324,7 +339,7 @@ stream_pair_through_service() {
   pid=$!
   # Moonlight stays on "Pairing completed successfully" until OK is pressed;
   # its config gaining the host's certificate is the pairing done.
-  while ! stream_moonlight_paired "$@"; do
+  while ! stream_moonlight_paired "${target##*:}" "$@"; do
     if ! kill -0 "$pid" 2>/dev/null || ((waited >= wait * 10)); then
       kill -TERM "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
@@ -439,7 +454,7 @@ stream_play() {
       stream_play_end "$STREAM_PLAY_SAVES" "this machine's saves of $game did not go up, so $host would play an older one; nothing was started"
   fi
 
-  if ! stream_moonlight_paired "${addresses[@]}"; then
+  if ! stream_moonlight_paired "$port" "${addresses[@]}"; then
     said="$(stream_pair_through_service "$host" "$target" "${addresses[@]}")" || stream_play_end "$STREAM_PLAY_PAIR" "$said"
   fi
 
@@ -471,7 +486,7 @@ stream_play() {
     # A host whose pairing went (its Sunshine state wiped): pair again, once.
     ((rc == 2 && !retried)) || break
     retried=1
-    stream_moonlight_forget "${addresses[@]}"
+    stream_moonlight_forget "$port" "${addresses[@]}"
     said="$(stream_pair_through_service "$host" "$target" "${addresses[@]}")" || {
       stream_request_cancel "$id"
       stream_play_end "$STREAM_PLAY_PAIR" "$said"

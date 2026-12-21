@@ -10,7 +10,15 @@ STREAM_RECONNECT_HOLD="${GOTG_STREAM_RECONNECT_HOLD:-30}"
 
 stream_settings_file() { printf '%s/client-settings.json' "$(stream_conf_dir)"; }
 # Found by the overlay beside the picker, which started before this stream: a fixed place.
-stream_live_dir() { printf '%s/gotg/stream' "${XDG_RUNTIME_DIR:-/tmp/gotg-$(id -u)}"; }
+# Never a guessable /tmp path, which another user could make first; the
+# overlay reads only XDG_RUNTIME_DIR's.
+stream_live_dir() {
+  if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    printf '%s/gotg/stream' "$XDG_RUNTIME_DIR"
+  else
+    printf '%s/stream-live' "$GOTG_STATE_DIR"
+  fi
+}
 
 stream_display_kind() { if stream_external_display; then echo docked; else echo handheld; fi; }
 
