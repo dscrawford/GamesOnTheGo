@@ -22,12 +22,10 @@
 saves_api_file() { printf '%s' "${GOTG_API_FILE:-$GOTG_CONFIG_DIR/api.json}"; }
 
 saves_have_remote() {
-  local file
-  # gotg qa: a scratch state is never a save to pull into or push from.
+  # gotg qa: a scratch state is never a save to pull into or push from. Only
+  # saves: the run still downloads its game from the service.
   [[ -z "${GOTG_SAVES_OFFLINE:-}" ]] || return 1
-  file="$(saves_api_file)"
-  [[ -f "$file" ]] || return 1
-  jq -e '.url and .token' "$file" >/dev/null 2>&1
+  service_have
 }
 
 saves_api_url() {
@@ -86,7 +84,12 @@ service_fetch_file() {
 
 service_url() { saves_api_url; }
 
-service_have() { saves_have_remote; }
+service_have() {
+  local file
+  file="$(saves_api_file)"
+  [[ -f "$file" ]] || return 1
+  jq -e '.url and .token' "$file" >/dev/null 2>&1
+}
 
 saves_api_curl() {
   service_curl -sS --max-time "${GOTG_API_TIMEOUT:-120}" "$@"
