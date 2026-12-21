@@ -1,5 +1,6 @@
 //! Whether Steam's overlay or menu is up over the game, and when that holds the
-//! pads back. The reading of X is `steam_overlay_x11`.
+//! pads back. The reading of X is `steam_overlay_x11`; how gamescope uses these
+//! properties is `pick_primary_focus_and_override` in its `steamcompmgr.cpp`.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -9,19 +10,44 @@ use std::fmt;
 pub struct Props {
     /// `STEAM_OVERLAY` is set: this window is Steam's overlay.
     pub overlay: bool,
-    /// `STEAM_INPUT_FOCUS`; nonzero: the overlay has taken input. Kept as
-    /// read, because the log says which value a hold came from.
+    /// `STEAM_INPUT_FOCUS`, a mode: 0 none, 2 the touch keyboard (the keys
+    /// still go to the game), anything else the overlay has the input.
     pub input_focus: u32,
     /// `_NET_WM_WINDOW_OPACITY`; nothing drawn at zero.
     pub opacity: u32,
+    pub width: u32,
     pub mapped: bool,
 }
 
-/// How much of an overlay window is up: drawn, or drawn and taking the input.
+/// `STEAM_INPUT_FOCUS` while Steam's touch keyboard is up.
+pub const TOUCH_KEYBOARD: u32 = 2;
+
+/// How much of an overlay window is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Shown {
+    /// Drawn while the game keeps the keys and pads: a notification (narrower
+    /// than the screen, no input) or the touch keyboard.
+    Aside,
+    /// Full width and drawn, without the input.
     Drawn,
     Input,
+}
+
+impl Props {
+    /// As gamescope sorts them: full width or asking for input is the
+    /// overlay, anything else a notification.
+    fn shown(&self, root_width: Option<u32>) -> Option<Shown> {
+        if !self.mapped || !self.overlay {
+            return None;
+        }
+        match self.input_focus {
+            TOUCH_KEYBOARD => Some(Shown::Aside),
+            0 if self.opacity == 0 => None,
+            0 if root_width.is_some_and(|root| self.width < root) => Some(Shown::Aside),
+            0 => Some(Shown::Drawn),
+            _ => Some(Shown::Input),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -33,35 +59,35 @@ impl Windows {
         self.0.insert(id, props);
     }
 
+    /// `id` was resized.
+    pub fn resized(&mut self, id: u32, width: u32) {
+        if let Some(props) = self.0.get_mut(&id) {
+            props.width = width;
+        }
+    }
+
     /// `id` was destroyed (or could no longer be read).
     pub fn gone(&mut self, id: u32) {
         self.0.remove(&id);
     }
 
     /// The most any mapped overlay window shows.
-    pub fn shown(&self) -> Option<Shown> {
-        self.top().map(|(shown, _)| shown)
+    pub fn shown(&self, root_width: Option<u32>) -> Option<Shown> {
+        self.top(root_width).map(|(shown, _)| shown)
     }
 
     /// The overlay window showing the most, and what it carries.
-    pub fn top(&self) -> Option<(Shown, Overlay)> {
+    pub fn top(&self, root_width: Option<u32>) -> Option<(Shown, Overlay)> {
         self.0
             .iter()
-            .filter(|(_, w)| w.mapped && w.overlay)
             .filter_map(|(&id, w)| {
-                let shown = if w.input_focus != 0 {
-                    Shown::Input
-                } else if w.opacity != 0 {
-                    Shown::Drawn
-                } else {
-                    return None;
-                };
                 let seen = Overlay {
                     id,
                     input_focus: w.input_focus,
                     opacity: w.opacity,
+                    width: w.width,
                 };
-                Some((shown, seen))
+                Some((w.shown(root_width)?, seen))
             })
             .max_by_key(|&(shown, seen)| (shown, std::cmp::Reverse(seen.id)))
     }
@@ -73,27 +99,34 @@ pub struct Overlay {
     pub id: u32,
     pub input_focus: u32,
     pub opacity: u32,
+    pub width: u32,
 }
 
 /// The app id gamescope gives Steam's own windows.
 pub const STEAM_APP: u32 = 769;
 
 /// One gamescope X server: its windows and, on the server Steam runs on, the
-/// root's `GAMESCOPE_FOCUSED_APP` and `GAMESCOPE_FOCUSED_WINDOW`.
+/// root's focus properties.
 #[derive(Debug, Default)]
 pub struct Screen {
     pub windows: Windows,
+    pub root_width: Option<u32>,
     pub focused_app: Option<u32>,
+    pub focused_gfx: Option<u32>,
     pub focused_window: Option<u32>,
 }
 
 impl Screen {
     pub fn reading(&self) -> Reading {
-        let top = self.windows.top();
+        let top = self.windows.top(self.root_width);
         Reading {
             window: top.map(|(shown, _)| shown),
             focused_app: self.focused_app,
+            focused_gfx: self.focused_gfx,
             focused_window: self.focused_window,
+            focus_aside: self.focused_window.is_some_and(|id| {
+                self.windows.0.get(&id).and_then(|w| w.shown(self.root_width)) == Some(Shown::Aside)
+            }),
             overlay: top.map(|(_, seen)| seen),
         }
     }
@@ -103,10 +136,17 @@ impl Screen {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Reading {
     pub window: Option<Shown>,
-    /// gamescope's focused app, from whichever server has it.
+    /// `GAMESCOPE_FOCUSED_APP`: the app of the window with the input, which
+    /// is Steam whenever its overlay asks for any (a QAM, the touch keyboard).
     pub focused_app: Option<u32>,
+    /// `GAMESCOPE_FOCUSED_APP_GFX`: the app on screen, Steam's own after the
+    /// Steam button.
+    pub focused_gfx: Option<u32>,
     /// Only for the log.
     pub focused_window: Option<u32>,
+    /// The focused window is a notification of Steam's: gamescope keeps
+    /// Steam focused through a toast when it already was.
+    pub focus_aside: bool,
     /// Only for the log: the window `window` was read from.
     pub overlay: Option<Overlay>,
 }
@@ -121,19 +161,35 @@ impl Reading {
         Reading {
             window,
             focused_app: self.focused_app.or(other.focused_app),
+            focused_gfx: self.focused_gfx.or(other.focused_gfx),
             focused_window: self.focused_window.or(other.focused_window),
+            focus_aside: self.focus_aside || other.focus_aside,
             overlay,
         }
     }
 
-    /// Some app other than Steam has the input: the game, in a game's session.
+    /// The app on screen, not counting Steam focused on a toast of its own. A
+    /// gamescope without `_GFX` says only the app with the input, which a
+    /// touch keyboard makes Steam's.
+    fn shown_app(&self) -> Option<u32> {
+        let touch = self.overlay.is_some_and(|o| o.input_focus == TOUCH_KEYBOARD);
+        match self.focused_gfx {
+            Some(STEAM_APP) if self.focus_aside => None,
+            Some(gfx) => Some(gfx),
+            None => self
+                .focused_app
+                .filter(|&app| !((touch || self.focus_aside) && app == STEAM_APP)),
+        }
+    }
+
+    /// Some app other than Steam is on screen: the game, in a game's session.
     pub fn game_has_input(&self) -> bool {
-        self.focused_app.is_some_and(|app| app != 0 && app != STEAM_APP)
+        self.shown_app().is_some_and(|app| app != 0 && app != STEAM_APP)
     }
 
     /// Why this is Steam over the game, if it is; a toast over the game is not.
     pub fn why(&self) -> Option<Why> {
-        match (self.window, self.focused_app) {
+        match (self.window, self.shown_app()) {
             (Some(Shown::Input), _) => Some(Why::Window),
             (_, Some(STEAM_APP)) => Some(Why::Steam),
             (Some(Shown::Drawn), _) if !self.game_has_input() => Some(Why::Drawn),
@@ -144,18 +200,21 @@ impl Reading {
 
 impl fmt::Display for Reading {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.focused_app {
-            Some(app) => write!(f, "focused app {app}")?,
-            None => f.write_str("focused app none")?,
-        }
+        let app = |app: Option<u32>| app.map_or_else(|| "none".to_owned(), |app| app.to_string());
+        write!(
+            f,
+            "focused app {} gfx {}",
+            app(self.focused_app),
+            app(self.focused_gfx)
+        )?;
         if let Some(window) = self.focused_window {
             write!(f, " window {window:#x}")?;
         }
         match self.overlay {
             Some(o) => write!(
                 f,
-                "; overlay {:#x} STEAM_INPUT_FOCUS {} opacity {:#x}",
-                o.id, o.input_focus, o.opacity
+                "; overlay {:#x} STEAM_INPUT_FOCUS {} opacity {:#x} width {}",
+                o.id, o.input_focus, o.opacity, o.width
             ),
             None => f.write_str("; no overlay window shown"),
         }
@@ -383,8 +442,11 @@ mod tests {
         overlay: true,
         input_focus: 1,
         opacity: 0,
+        width: 1280,
         mapped: true,
     };
+    // A Deck's panel, as gamescope's root.
+    const ROOT: Option<u32> = Some(1280);
     const GAME: u32 = 0x8000_1234;
     // Monotonic clocks count from boot: never start a test at zero.
     const T: f64 = 10_000.0;
@@ -417,9 +479,9 @@ mod tests {
     #[test]
     fn the_overlay_window_mapped_with_input_focus_takes_the_input() {
         let mut windows = Windows::default();
-        assert_eq!(windows.shown(), None, "no windows, no overlay");
+        assert_eq!(windows.shown(ROOT), None, "no windows, no overlay");
         windows.note(7, SHOWN);
-        assert_eq!(windows.shown(), Some(Shown::Input));
+        assert_eq!(windows.shown(ROOT), Some(Shown::Input));
     }
 
     #[test]
@@ -431,7 +493,7 @@ mod tests {
             ..SHOWN
         };
         windows.note(7, drawn);
-        assert_eq!(windows.shown(), Some(Shown::Drawn));
+        assert_eq!(windows.shown(ROOT), Some(Shown::Drawn));
         windows.note(
             7,
             Props {
@@ -440,13 +502,17 @@ mod tests {
             },
         );
         assert_eq!(
-            windows.shown(),
+            windows.shown(ROOT),
             None,
             "mapped but invisible and without the input"
         );
         windows.note(7, drawn);
         windows.note(8, SHOWN);
-        assert_eq!(windows.shown(), Some(Shown::Input), "the most any window shows");
+        assert_eq!(
+            windows.shown(ROOT),
+            Some(Shown::Input),
+            "the most any window shows"
+        );
     }
 
     #[test]
@@ -459,7 +525,7 @@ mod tests {
                 ..SHOWN
             },
         );
-        assert_eq!(windows.shown(), None);
+        assert_eq!(windows.shown(ROOT), None);
     }
 
     #[test]
@@ -467,7 +533,7 @@ mod tests {
         let mut windows = Windows::default();
         windows.note(7, SHOWN);
         windows.gone(7);
-        assert_eq!(windows.shown(), None);
+        assert_eq!(windows.shown(ROOT), None);
         windows.gone(7);
     }
 
@@ -477,7 +543,7 @@ mod tests {
         windows.note(7, SHOWN);
         windows.note(9, SHOWN);
         windows.gone(7);
-        assert!(windows.shown().is_some(), "the other is still there");
+        assert!(windows.shown(ROOT).is_some(), "the other is still there");
         windows.note(
             9,
             Props {
@@ -485,7 +551,7 @@ mod tests {
                 ..SHOWN
             },
         );
-        assert_eq!(windows.shown(), None);
+        assert_eq!(windows.shown(ROOT), None);
     }
 
     #[test]
@@ -499,7 +565,7 @@ mod tests {
                 ..SHOWN
             },
         );
-        assert_eq!(windows.shown(), None);
+        assert_eq!(windows.shown(ROOT), None);
     }
 
     #[test]
@@ -813,30 +879,138 @@ mod tests {
     #[test]
     fn a_reading_says_what_it_was_read_from() {
         let mut screen = Screen {
+            root_width: ROOT,
             focused_app: Some(STEAM_APP),
+            focused_gfx: Some(GAME),
             focused_window: Some(0x0060_0003),
             ..Screen::default()
         };
         assert_eq!(
             screen.reading().to_string(),
-            "focused app 769 window 0x600003; no overlay window shown"
+            "focused app 769 gfx 2147488308 window 0x600003; no overlay window shown"
         );
         screen.windows.note(
             0x0040_0007,
             Props {
                 opacity: 0xffff_ffff,
                 input_focus: 2,
+                width: 400,
                 ..SHOWN
             },
         );
         assert_eq!(
             screen.reading().to_string(),
-            "focused app 769 window 0x600003; overlay 0x400007 STEAM_INPUT_FOCUS 2 opacity 0xffffffff"
+            "focused app 769 gfx 2147488308 window 0x600003; \
+             overlay 0x400007 STEAM_INPUT_FOCUS 2 opacity 0xffffffff width 400"
         );
         assert_eq!(
             Reading::default().to_string(),
-            "focused app none; no overlay window shown"
+            "focused app none gfx none; no overlay window shown"
         );
+    }
+
+    /// Steam's server as gamescope leaves it, `overlay` its one overlay window.
+    fn steams(app: u32, gfx: Option<u32>, overlay: Option<Props>) -> Screen {
+        let mut screen = Screen {
+            root_width: ROOT,
+            focused_app: Some(app),
+            focused_gfx: gfx,
+            ..Screen::default()
+        };
+        if let Some(props) = overlay {
+            screen.windows.note(OVERLAY, props);
+        }
+        screen
+    }
+    const OVERLAY: u32 = 0x0040_0007;
+    const TOAST: Props = Props {
+        input_focus: 0,
+        opacity: 0xffff_ffff,
+        width: 400,
+        ..SHOWN
+    };
+
+    #[test]
+    fn a_notification_is_narrower_than_the_screen_and_holds_nobody() {
+        let screen = steams(GAME, Some(GAME), Some(TOAST));
+        assert_eq!(screen.reading().window, Some(Shown::Aside));
+        assert_eq!(screen.reading().why(), None);
+        // Nobody else focused: still a toast, not the overlay drawn.
+        let screen = steams(0, None, Some(TOAST));
+        assert_eq!(screen.reading().why(), None);
+    }
+
+    #[test]
+    fn the_touch_keyboard_leaves_the_keys_with_the_game() {
+        let keyboard = Props {
+            input_focus: TOUCH_KEYBOARD,
+            opacity: 0xffff_ffff,
+            ..SHOWN
+        };
+        // gamescope names Steam as the app with the input for it.
+        assert_eq!(
+            steams(STEAM_APP, Some(GAME), Some(keyboard)).reading().why(),
+            None
+        );
+        assert_eq!(
+            steams(STEAM_APP, None, Some(keyboard)).reading().why(),
+            None,
+            "a gamescope without _GFX"
+        );
+    }
+
+    #[test]
+    fn the_quick_access_menu_and_the_steam_button_hold() {
+        let quick_access = Props {
+            input_focus: 1,
+            opacity: 0xffff_ffff,
+            ..SHOWN
+        };
+        assert_eq!(
+            steams(STEAM_APP, Some(GAME), Some(quick_access)).reading().why(),
+            Some(Why::Window)
+        );
+        assert_eq!(
+            steams(STEAM_APP, Some(STEAM_APP), None).reading().why(),
+            Some(Why::Steam),
+            "Steam's own window on screen"
+        );
+        assert_eq!(steams(STEAM_APP, None, None).reading().why(), Some(Why::Steam));
+    }
+
+    #[test]
+    fn steam_kept_focused_on_its_own_toast_is_not_the_steam_button() {
+        let mut screen = steams(STEAM_APP, Some(STEAM_APP), Some(TOAST));
+        screen.focused_window = Some(OVERLAY);
+        assert!(screen.reading().focus_aside);
+        assert_eq!(screen.reading().why(), None);
+        screen.focused_window = Some(0x0060_0003);
+        assert_eq!(
+            screen.reading().why(),
+            Some(Why::Steam),
+            "another window of Steam's"
+        );
+    }
+
+    #[test]
+    fn a_notification_for_seconds_holds_nobody() {
+        let mut gate = playing();
+        let toast = steams(GAME, Some(GAME), Some(TOAST)).reading();
+        let touchable = steams(
+            STEAM_APP,
+            Some(GAME),
+            Some(Props {
+                input_focus: TOUCH_KEYBOARD,
+                ..TOAST
+            }),
+        )
+        .reading();
+        for tenth in 0..50 {
+            let at = T + 2.0 + f64::from(tenth) / 10.0;
+            let reading = if tenth % 2 == 0 { toast } else { touchable };
+            assert_eq!(gate.step(reading, false, at), Say::Nothing, "{at}");
+        }
+        assert!(!gate.held());
     }
 
     #[test]
