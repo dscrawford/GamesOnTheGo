@@ -1,0 +1,27 @@
+name: PR body
+
+# A PR marked ready whose body still has a placeholder or "Draft until" was
+# merged three times (#178, #181, #188). Runs again on every edit of the body.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  body:
+    name: pr body
+    # A draft may say it is a draft; marking it ready runs this.
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$BODY" >"$RUNNER_TEMP/body.md"
+          .github/scripts/pr-body-check.sh "$RUNNER_TEMP/body.md"
