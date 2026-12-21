@@ -56,6 +56,9 @@ let
   };
   # wlroots' Vulkan renderer says a screencopy is ready before its GPU copy is
   # done, and NVIDIA's import ignores the dma-buf fence: the stream flashed black.
+  # What helps is the wait (up to 100 ms, on the capture thread). Its "repeat the
+  # last frame" branch cannot run on NVENC: wl_vram's snapshot takes the fds.
+  # Noted here, not in the patch, so the CUDA build is not redone; drop at v2026.1216.
   fenced =
     sunshine:
     sunshine.overrideAttrs (old: {
