@@ -618,6 +618,7 @@ pkgs.runCommand "gotg-env-${name}"
     mkdir -p $out/bin $out/share/gotg
     ln -s ${app}/bin/gotg-play $out/bin/gotg-play
     cp ${pkgs.writeText "saves.json" (builtins.toJSON manifest)} $out/share/gotg/saves.json
+    cp ${pkgs.writeText "settings.json" (builtins.toJSON (import ./settings.nix))} $out/share/gotg/settings.json
     # The mesa gotg-play points at on a machine without GL of its own, named
     # rather than depended on: the client fetches it there (foreign-gl.nix).
     echo ${foreignGlParts.path} >$out/share/gotg/foreign-gl

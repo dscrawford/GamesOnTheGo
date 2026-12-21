@@ -1,0 +1,293 @@
+//! Carrying out a choice: one `Backend` per program, called only from here,
+//! on a worker thread so the chord loop never waits on a display or socket.
+//! The loop sends a `Job` and polls; a job past its deadline is reported as
+//! failed by the poll itself, whether or not the worker ever comes back.
+
+use crate::settings::{Read, Step};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode, Window};
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+
+/// The longest one step may take before the menu says it failed.
+pub const STEP_DEADLINE: Duration = Duration::from_secs(2);
+
+pub trait Backend {
+    fn apply(&self, step: &Step, deadline: Instant) -> Result<(), String>;
+    /// The raw value in effect, or `None` where it cannot be read.
+    fn read(&self, read: &Read, deadline: Instant) -> Option<Vec<u32>>;
+}
+
+/// gamescope's root-window properties on one of its Xwayland servers. Every
+/// server's root is watched (`steamcompmgr.cpp` handle_property_notify, per
+/// ctx), so the game's own display is the one to use.
+#[derive(Debug)]
+pub struct Gamescope {
+    conn: RustConnection,
+    root: Window,
+}
+
+impl Gamescope {
+    pub fn open(display: Option<&str>) -> Result<Self, String> {
+        let (conn, screen) = x11rb::connect(display).map_err(|e| format!("X: {e}"))?;
+        let root = conn.setup().roots[screen].root;
+        Ok(Self { conn, root })
+    }
+
+    fn atom(&self, name: &str) -> Result<u32, String> {
+        Ok(self
+            .conn
+            .intern_atom(false, name.as_bytes())
+            .map_err(|e| e.to_string())?
+            .reply()
+            .map_err(|e| e.to_string())?
+            .atom)
+    }
+}
+
+impl Backend for Gamescope {
+    fn apply(&self, step: &Step, _deadline: Instant) -> Result<(), String> {
+        let Step::Atom { atom, values } = step;
+        let atom = self.atom(atom)?;
+        self.conn
+            .change_property32(PropMode::REPLACE, self.root, atom, AtomEnum::CARDINAL, values)
+            .map_err(|e| e.to_string())?
+            .check()
+            .map_err(|e| e.to_string())?;
+        self.conn.flush().map_err(|e| e.to_string())
+    }
+
+    fn read(&self, read: &Read, _deadline: Instant) -> Option<Vec<u32>> {
+        let Read::Gamescope { atom } = read else {
+            return None;
+        };
+        let atom = self.atom(atom).ok()?;
+        let reply = self
+            .conn
+            .get_property(false, self.root, atom, AtomEnum::CARDINAL, 0, 16)
+            .ok()?
+            .reply()
+            .ok()?;
+        let values: Vec<u32> = reply.value32()?.collect();
+        (!values.is_empty()).then_some(values)
+    }
+}
+
+/// One choice to carry out: its row, its value and the steps it plans to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub id: String,
+    pub value: String,
+    pub steps: Vec<Step>,
+    pub read: Read,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// Done; `now` is the read-back, where the backend has one.
+    Applied {
+        id: String,
+        value: String,
+        now: Option<Vec<u32>>,
+    },
+    Failed {
+        id: String,
+        why: String,
+    },
+}
+
+/// The chord loop's end of the worker.
+#[derive(Debug)]
+pub struct Worker {
+    jobs: Sender<(u64, Job)>,
+    done: Receiver<(u64, Outcome)>,
+    pending: Vec<(u64, String, Instant)>,
+    next: u64,
+}
+
+impl Worker {
+    /// `open` makes the backend on the worker thread, so a display that does
+    /// not answer stalls only the worker.
+    pub fn spawn<B, F>(open: F) -> Self
+    where
+        B: Backend,
+        F: FnOnce() -> Result<B, String> + Send + 'static,
+    {
+        let (jobs, inbox) = channel::<(u64, Job)>();
+        let (outbox, done) = channel();
+        std::thread::spawn(move || {
+            let backend = open();
+            for (n, job) in inbox {
+                let outcome = match &backend {
+                    Err(why) => Outcome::Failed {
+                        id: job.id,
+                        why: why.clone(),
+                    },
+                    Ok(backend) => run(backend, job),
+                };
+                if outbox.send((n, outcome)).is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            jobs,
+            done,
+            pending: Vec::new(),
+            next: 0,
+        }
+    }
+
+    pub fn send(&mut self, job: Job, now: Instant) {
+        let deadline = now + STEP_DEADLINE * u32::try_from(job.steps.len().max(1)).unwrap_or(1);
+        self.next += 1;
+        self.pending.push((self.next, job.id.clone(), deadline));
+        if self.jobs.send((self.next, job)).is_err() {
+            // The worker is gone: the poll reports it at the deadline.
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// What has finished, or run out of time, by `now`. Never blocks.
+    pub fn poll(&mut self, now: Instant) -> Vec<Outcome> {
+        let mut out = Vec::new();
+        while let Ok((n, outcome)) = self.done.try_recv() {
+            if let Some(at) = self.pending.iter().position(|(p, ..)| *p == n) {
+                self.pending.remove(at);
+                out.push(outcome);
+            }
+        }
+        self.pending.retain(|(_, id, deadline)| {
+            let late = now >= *deadline;
+            if late {
+                out.push(Outcome::Failed {
+                    id: id.clone(),
+                    why: "no answer".into(),
+                });
+            }
+            !late
+        });
+        out
+    }
+}
+
+fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
+    let deadline = Instant::now() + STEP_DEADLINE;
+    for step in &job.steps {
+        if let Err(why) = backend.apply(step, deadline) {
+            return Outcome::Failed { id: job.id, why };
+        }
+    }
+    Outcome::Applied {
+        now: backend.read(&job.read, deadline),
+        id: job.id,
+        value: job.value,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Default, Clone)]
+    struct Fake {
+        set: Arc<Mutex<Vec<Step>>>,
+        stall: Option<Duration>,
+    }
+
+    impl Backend for Fake {
+        fn apply(&self, step: &Step, _: Instant) -> Result<(), String> {
+            if let Some(stall) = self.stall {
+                std::thread::sleep(stall);
+            }
+            let Step::Atom { values, .. } = step;
+            if values.is_empty() {
+                return Err("nothing to set".into());
+            }
+            self.set.lock().map_err(|e| e.to_string())?.push(step.clone());
+            Ok(())
+        }
+        fn read(&self, _: &Read, _: Instant) -> Option<Vec<u32>> {
+            let set = self.set.lock().ok()?;
+            let Step::Atom { values, .. } = set.last()?;
+            Some(values.clone())
+        }
+    }
+
+    fn job(values: Vec<u32>) -> Job {
+        Job {
+            id: "video.scaler".into(),
+            value: "stretch".into(),
+            steps: vec![Step::Atom {
+                atom: "GAMESCOPE_NEW_SCALING_SCALER".into(),
+                values,
+            }],
+            read: Read::Gamescope {
+                atom: "GAMESCOPE_NEW_SCALING_SCALER".into(),
+            },
+        }
+    }
+
+    fn settle(worker: &mut Worker) -> Vec<Outcome> {
+        let start = Instant::now();
+        loop {
+            let out = worker.poll(Instant::now());
+            if !out.is_empty() || start.elapsed() > Duration::from_secs(5) {
+                return out;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn an_apply_comes_back_with_its_read_back() {
+        let fake = Fake::default();
+        let shared = fake.clone();
+        let mut worker = Worker::spawn(move || Ok(fake));
+        worker.send(job(vec![4]), Instant::now());
+        assert!(worker.busy());
+        assert_eq!(
+            settle(&mut worker),
+            vec![Outcome::Applied {
+                id: "video.scaler".into(),
+                value: "stretch".into(),
+                now: Some(vec![4])
+            }]
+        );
+        assert!(!worker.busy());
+        assert_eq!(shared.set.lock().map(|s| s.len()).ok(), Some(1));
+    }
+
+    #[test]
+    fn a_backend_error_and_a_missing_backend_both_fail_the_row() {
+        let mut worker = Worker::spawn(|| Ok(Fake::default()));
+        worker.send(job(vec![]), Instant::now());
+        assert!(matches!(&settle(&mut worker)[..], [Outcome::Failed { why, .. }] if why == "nothing to set"));
+        let mut gone = Worker::spawn(|| Err::<Fake, _>("X: no display".to_owned()));
+        gone.send(job(vec![4]), Instant::now());
+        assert!(matches!(&settle(&mut gone)[..], [Outcome::Failed { why, .. }] if why == "X: no display"));
+    }
+
+    #[test]
+    fn a_stalled_backend_fails_at_the_deadline_and_its_late_answer_is_dropped() {
+        let fake = Fake {
+            stall: Some(Duration::from_millis(300)),
+            ..Fake::default()
+        };
+        let mut worker = Worker::spawn(move || Ok(fake));
+        let sent = Instant::now();
+        worker.send(job(vec![4]), sent);
+        assert!(worker.poll(sent).is_empty());
+        let out = worker.poll(sent + STEP_DEADLINE);
+        assert!(matches!(&out[..], [Outcome::Failed { why, .. }] if why == "no answer"));
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(worker.poll(Instant::now()).is_empty(), "the late answer");
+    }
+}

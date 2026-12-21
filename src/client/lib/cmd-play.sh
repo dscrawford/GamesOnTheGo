@@ -164,7 +164,12 @@ play_launch() {
   fi
 
   # "$$" survives the exec below, so what the watcher holds is the emulator.
-  killswitch_start "$$" "$(killswitch_console "$PLAY_ATTR" "$(manifest_field "$PLAY_GAME" platform)")" "$PLAY_ATTR"
+  local platform
+  platform="$(manifest_field "$PLAY_GAME" platform)"
+  local -a settings=()
+  mapfile -t settings < <(settings_overlay "$PLAY_ATTR" "$platform")
+  GOTG_SETTINGS="${settings[0]:-}" GOTG_SETTINGS_SCOPE="${settings[1]:-}" \
+    killswitch_start "$$" "$(killswitch_console "$PLAY_ATTR" "$platform")" "$PLAY_ATTR"
   danstick_keeper_start "$$"
   game_contain "$$" "$(manifest_field "$PLAY_GAME" title)"
   # After the watchers start, so only the game holds it.
