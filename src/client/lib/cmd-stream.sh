@@ -239,13 +239,19 @@ stream_has_nvidia() {
   grep -qiE '(VGA|3D controller).*nvidia' < <("${GOTG_LSPCI:-lspci}" 2>/dev/null)
 }
 
-# An AMD or Intel GPU, which the plain backend encodes on through VA-API.
+# An AMD or Intel GPU, which the plain backend encodes on through VA-API, and
+# no NVIDIA one: beside an iGPU, the screen may be the NVIDIA card's, which
+# VA-API cannot encode, and a forced encoder has no fallback.
 stream_has_vaapi_gpu() {
-  local v
+  local v vaapi=1
   for v in "${GOTG_SYS:-/sys}"/class/drm/card*/device/vendor; do
-    [[ -f "$v" && "$(<"$v")" =~ ^0x(1002|8086)$ ]] && return 0
+    [[ -f "$v" ]] || continue
+    case "$(<"$v")" in
+      0x10de) return 1 ;;
+      0x1002 | 0x8086) vaapi=0 ;;
+    esac
   done
-  return 1
+  return "$vaapi"
 }
 
 # The cost of building the NVENC backend here, if no cache has its Sunshine;

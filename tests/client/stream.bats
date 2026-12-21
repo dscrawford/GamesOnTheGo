@@ -210,6 +210,16 @@ nvidia_without_lspci() {
   [ "$output" = 0 ]
 }
 
+@test "an Intel iGPU beside an NVIDIA card does not force VA-API on the plain backend" {
+  mkdir -p "$GOTG_SYS/class/drm/card0/device" "$GOTG_SYS/class/drm/card1/device"
+  echo 0x8086 >"$GOTG_SYS/class/drm/card0/device/vendor"
+  echo 0x10de >"$GOTG_SYS/class/drm/card1/device/vendor"
+  gotg stream host --name desk --encoder default
+  [ "$status" -eq 0 ]
+  run grep -c '^encoder' "$(sunshine_dir)/sunshine.conf"
+  [ "$output" = 0 ]
+}
+
 @test "an AMD or Intel host encodes through VA-API, never Sunshine's Vulkan probe; NVENC and no GPU are left to Sunshine" {
   # The Deck: Sunshine's own probe chose h264_vulkan, and an hevc_vulkan that
   # streamed two green bands.
