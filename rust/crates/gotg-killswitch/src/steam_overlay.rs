@@ -161,8 +161,12 @@ pub fn hold_seconds(env: Option<&str>) -> f64 {
         .filter(|s| s.is_finite() && *s > 0.0)
         .unwrap_or(HOLD_SECONDS)
 }
+
 /// The longest a start or a restart waits for the game to have the input.
 pub const SETTLE_SECONDS: f64 = 30.0;
+/// How long after our own window comes or goes on Steam's X server a
+/// change of focus is put down to it.
+pub const OWN_WINDOW_SECONDS: f64 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Starting {
@@ -181,8 +185,25 @@ pub enum Say {
     Release,
     /// Held this long with Steam still up: let go anyway.
     Capped(f64),
-    /// Up, but only because the game is not there yet.
-    Ignored(Why),
+    /// Up, but not the Steam button.
+    Ignored(Why, Because),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Because {
+    /// The game is not there yet.
+    Starting,
+    /// The overlay's own window has just come or gone.
+    OwnWindow,
+}
+
+impl fmt::Display for Because {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Because::Starting => "the game is (re)starting",
+            Because::OwnWindow => "the overlay's own window just came or went",
+        })
+    }
 }
 
 /// Turns readings into holds. A game (re)starting has no window, so gamescope
@@ -193,6 +214,7 @@ pub struct Gate {
     starting: Option<Starting>,
     was_up: bool,
     held: Option<f64>,
+    own_window_at: Option<f64>,
 }
 
 impl Gate {
@@ -202,11 +224,18 @@ impl Gate {
             starting: Some(Starting::Since(now)),
             was_up: false,
             held: None,
+            own_window_at: None,
         }
     }
 
     pub fn held(&self) -> bool {
         self.held.is_some()
+    }
+
+    /// The bar's window came or went: under gamescope it is on Steam's X
+    /// server, and focus there can move with it.
+    pub fn own_window(&mut self, now: f64) {
+        self.own_window_at = Some(now);
     }
 
     pub fn step(&mut self, reading: Reading, reloading: bool, now: f64) -> Say {
@@ -240,7 +269,17 @@ impl Gate {
             };
         }
         match why {
-            Some(why) if rising && self.starting.is_some() => Say::Ignored(why),
+            Some(why) if rising && self.starting.is_some() => Say::Ignored(why, Because::Starting),
+            // Steam's overlay taking the input is Steam's doing whatever ours does.
+            Some(why)
+                if rising
+                    && why != Why::Window
+                    && self
+                        .own_window_at
+                        .is_some_and(|at| now - at <= OWN_WINDOW_SECONDS) =>
+            {
+                Say::Ignored(why, Because::OwnWindow)
+            }
             Some(why) if rising => {
                 self.held = Some(now);
                 Say::Hold(why)
@@ -431,7 +470,10 @@ mod tests {
         // and every pad was held back.
         let mut gate = playing();
         assert_eq!(gate.step(focused(GAME), true, T + 2.0), Say::Nothing);
-        assert_eq!(gate.step(steam(), true, T + 2.5), Say::Ignored(Why::Steam));
+        assert_eq!(
+            gate.step(steam(), true, T + 2.5),
+            Say::Ignored(Why::Steam, Because::Starting)
+        );
         assert_eq!(gate.step(steam(), true, T + 3.0), Say::Nothing, "said once");
         // The wrapper has started the game again; it is still booting.
         assert_eq!(gate.step(steam(), false, T + 9.0), Say::Nothing);
@@ -448,7 +490,10 @@ mod tests {
     #[test]
     fn a_game_starting_is_not_the_steam_button_either() {
         let mut gate = Gate::new(T, HOLD_SECONDS);
-        assert_eq!(gate.step(steam(), false, T), Say::Ignored(Why::Steam));
+        assert_eq!(
+            gate.step(steam(), false, T),
+            Say::Ignored(Why::Steam, Because::Starting)
+        );
         assert_eq!(gate.step(focused(GAME), false, T + 5.0), Say::Nothing);
         assert_eq!(gate.step(steam(), false, T + 6.0), Say::Hold(Why::Steam));
     }
@@ -502,6 +547,42 @@ mod tests {
             Say::Hold(Why::Steam),
             "a new opening holds"
         );
+    }
+
+    #[test]
+    fn a_walk_ending_after_the_start_is_not_the_steam_button() {
+        // Seen on a Deck: player 3's buttons walked at a combo launch, then
+        // "steam overlay up; 3 pad(s) held back" and a menu deaf to everyone.
+        let mut gate = playing();
+        let walked = T + 45.0;
+        gate.own_window(walked);
+        assert_eq!(
+            gate.step(steam(), false, walked + 0.5),
+            Say::Ignored(Why::Steam, Because::OwnWindow)
+        );
+        assert_eq!(
+            gate.step(steam(), false, walked + 10.0),
+            Say::Nothing,
+            "still no hold"
+        );
+        assert!(!gate.held());
+        assert_eq!(gate.step(focused(GAME), false, walked + 11.0), Say::Nothing);
+        assert_eq!(
+            gate.step(steam(), false, walked + 20.0),
+            Say::Hold(Why::Steam),
+            "the Steam button later still holds"
+        );
+    }
+
+    #[test]
+    fn steams_own_overlay_taking_the_input_holds_even_beside_our_window() {
+        let mut gate = playing();
+        gate.own_window(T + 5.0);
+        let taken = Reading {
+            window: Some(Shown::Input),
+            focused_app: Some(STEAM_APP),
+        };
+        assert_eq!(gate.step(taken, false, T + 5.5), Say::Hold(Why::Window));
     }
 
     #[test]

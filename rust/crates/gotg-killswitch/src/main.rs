@@ -741,6 +741,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let hold_seconds = steam_overlay::hold_seconds(std::env::var("GOTG_STEAM_HOLD_SECONDS").ok().as_deref());
     let mut steam_gate = Gate::new(seconds_now(), hold_seconds);
     let mut steam_up = false;
+    let mut bar_showing = false;
     while !STOP.load(Ordering::Relaxed) {
         // SAFETY: SDL is initialised; the event is plain data SDL fills.
         unsafe {
@@ -820,9 +821,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                         say!("steam overlay down (focused app {app})");
                     }
                 }
-                Say::Ignored(why) => {
+                Say::Ignored(why, because) => {
                     if !options.quiet {
-                        say!("steam overlay up ignored ({why}; focused app {app}): the game is (re)starting");
+                        say!("steam overlay up ignored ({why}; focused app {app}): {because}");
                     }
                 }
                 Say::Nothing => {}
@@ -1060,6 +1061,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             clock,
         );
         let showing = !bar.gone(clock);
+        if showing != bar_showing {
+            bar_showing = showing;
+            steam_gate.own_window(clock);
+        }
         let mut moving = false;
         if showing {
             let holds = listeners.pairing.now(clock);
