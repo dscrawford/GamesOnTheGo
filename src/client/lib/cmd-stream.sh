@@ -1042,7 +1042,7 @@ stream_unlist() {
 # a client went (docs/stream-personal-host.md, "Closing Moonlight").
 # Its "active sessions: N" is logged only as one starts, so the count is ours.
 stream_watch() {
-  local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0 held
+  local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0 held lonely=0 looked=0
   stream_clients_record 0 "" ""
   while kill -0 "$sunshine" 2>/dev/null; do
     rc=0
@@ -1050,13 +1050,13 @@ stream_watch() {
     if ((rc == 0)); then
       case "$line" in
         *"CLIENT CONNECTED"*)
-          clients=$((clients + 1)) since="" deadline=""
+          clients=$((clients + 1)) since="" deadline="" lonely=0
           stream_clients_record "$clients" "" ""
           ;;
         *"App exited with code ["* | *"Process terminated"*)
           # Sunshine drops every client with the app and logs no DISCONNECTED
           # for them: counted on, three such exits kept a crashed client's game alive.
-          clients=0 since="" deadline=""
+          clients=0 since="" deadline="" lonely=0
           stream_clients_record 0 "" ""
           ;;
         *"Setting default sink to: ["*)
@@ -1075,7 +1075,7 @@ stream_watch() {
               after=$STREAM_GAME_END_AFTER
             # Nor a picker with no game in it: a resume would get a fresh one, and while
             # it runs Sunshine refuses the owner's next launch ("already running").
-            idle=0
+            idle=0 lonely=0
             ! stream_idle_picker || { after=0 idle=1; }
             [[ "$after" == never ]] || deadline=$((since + after))
             stream_clients_record 0 "$since" "$deadline"
@@ -1086,6 +1086,17 @@ stream_watch() {
       break
     fi
     now="$(date +%s)"
+    # A launch whose client never connects ("Initial Ping Timeout") logs no
+    # disconnect either: without this its app kept the host busy for good.
+    if ((clients == 0)) && [[ -z "$since" ]] && ((now - looked >= STREAM_WATCH_LOOK)); then
+      looked=$now
+      after="$(stream_end_after)"
+      if [[ "$after" != never && -n "$(stream_live_sessions)" ]]; then
+        ((after >= STREAM_CONNECT_GRACE)) || after=$STREAM_CONNECT_GRACE
+        since=$now deadline=$((now + after)) idle=0 lonely=1
+        stream_clients_record 0 "$since" "$deadline"
+      fi
+    fi
     if [[ -n "$deadline" ]] && ((now >= deadline)) && held="$(stream_session_held)" && ((held > now)); then
       deadline=$((held < now + STREAM_HOLD_MAX ? held : now + STREAM_HOLD_MAX))
       log "the client is reconnecting: the session is kept $((deadline - now)) s more"
@@ -1096,7 +1107,9 @@ stream_watch() {
       stream_clients_record 0 "$since" "$deadline"
       deadline=""
       if [[ -n "$(stream_live_sessions)" ]]; then
-        if ((idle)); then
+        if ((lonely)); then
+          log "no client connected in $after s: ending the session"
+        elif ((idle)); then
           log "the client left: ending the session"
         else
           log "nobody has watched for $after s: ending the session"
@@ -1109,6 +1122,9 @@ stream_watch() {
 
 # A client changing its stream settings reconnects; it asks the service to hold the game.
 STREAM_HOLD_MAX=30
+# How long a launch may wait for its first client, and how often that is looked at.
+STREAM_CONNECT_GRACE="${GOTG_STREAM_CONNECT_GRACE:-60}"
+STREAM_WATCH_LOOK="${GOTG_STREAM_WATCH_LOOK:-5}"
 
 # When the live session's request is held until (epoch seconds), or fails.
 stream_session_held() {
