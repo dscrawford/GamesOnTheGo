@@ -211,6 +211,23 @@ SHIM
   [[ "$stderr" == *"no flake.nix"* ]]
 }
 
+@test "gotg library --help prints usage, and an option is never taken for a library" {
+  unset GOTG_LIBRARY
+  mkdir -p "$(dirname "$GOTG_CONFIG_FILE")"
+  echo '{"library": "/kept"}' >"$GOTG_CONFIG_FILE"
+  gotg library --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "usage: gotg library"* ]]
+  gotg library --branch --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "usage: gotg library"* ]]
+  gotg library -x
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"usage: gotg library"* && "$stderr" == *"no such option: -x"* ]]
+  [ "$(jq -r .library "$GOTG_CONFIG_FILE")" = /kept ]
+  run ! grep -q registry "$NIX_LOG"
+}
+
 @test "update rebuilds every game that has a root, and only those" {
   gotg play usa.zelda
   : >"$NIX_LOG"

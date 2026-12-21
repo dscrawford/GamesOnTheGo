@@ -119,7 +119,7 @@ main() {
 
   # Every leaf command answers -h/--help. The group commands handle their own.
   case "$cmd" in
-    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions)
+    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions | library)
       case "${1:-}" in
         -h | --help) command_help "$cmd"; return 0 ;;
       esac
