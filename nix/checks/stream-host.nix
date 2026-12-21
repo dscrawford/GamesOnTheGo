@@ -4,6 +4,9 @@
 let
   session = pkgs.writeShellScriptBin "gotg-stream-session" ''
     { echo "ARGS=$*"; echo "NODES_AT_START=$(ls "$GOTG_STREAM_INPUT_DIR" 2>/dev/null | sort | paste -sd' ')"; env; } >"$SESSION_OUT"
+    # The netrc as the session found it: once it exits the watcher removes it.
+    netrc="$(sed -n 's/^netrc-file = //p' <<<"''${NIX_CONFIG:-}")"
+    [ -z "$netrc" ] || echo "NETRC_AT_START=$(cat "$netrc") $(stat -c %a "$netrc")" >>"$SESSION_OUT"
     [ -z "''${SESSION_SLEEP:-}" ] || exec sleep "$SESSION_SLEEP"
     [ -z "''${SESSION_RUNS_PICKER:-}" ] || exec "$GOTG_PICKER"
   '';
