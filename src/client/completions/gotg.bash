@@ -95,7 +95,11 @@ _gotg() {
                 2) mapfile -t COMPREPLY < <(compgen -W "add remove art list" -- "$cur") ;;
                 3)
                     case "$sub" in
-                        add | remove | art) mapfile -t COMPREPLY < <(_gotg_ids "$cur") ;;
+                        add) mapfile -t COMPREPLY < <(_gotg_ids "$cur") ;;
+                        remove | art) mapfile -t COMPREPLY < <(
+                            compgen -W picker -- "$cur"
+                            _gotg_ids "$cur"
+                        ) ;;
                     esac
                     ;;
                 *)

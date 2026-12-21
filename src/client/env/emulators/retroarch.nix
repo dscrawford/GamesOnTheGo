@@ -2,6 +2,11 @@
 { pkgs, lib }:
 let
   cfgLine = k: v: "${k} = \"${toString v}\"";
+  # RetroArch's default; only ever one game runs.
+  commandPort = 55355;
+  # Also where the overlay's Shader row reads back the preset in effect.
+  logFile = "{state}/config/retroarch/retroarch.log";
+  shaders = "${pkgs.libretro-shaders-slang}/share/libretro/shaders/shaders_slang";
   cfgFile =
     name: settings: pkgs.writeText name (lib.concatLines (lib.mapAttrsToList cfgLine settings));
 
@@ -43,7 +48,9 @@ let
     assets_directory = "${pkgs.retroarch-assets}/share/retroarch/assets";
     libretro_info_path = "${pkgs.libretro-core-info}/share/retroarch/cores";
     global_core_options = "true";
-    network_cmd_enable = "false";
+    # The overlay's Shader row (overlaySettings below) sends SET_SHADER here.
+    network_cmd_enable = "true";
+    network_cmd_port = toString commandPort;
     menu_show_core_updater = "false";
     menu_show_online_updater = "false";
   };
@@ -241,7 +248,7 @@ in
         # appended, its joypad and video drivers, the pads it seated.
         "--verbose"
         "--log-file"
-        "{state}/config/retroarch/retroarch.log"
+        logFile
         "--config"
         "{state}/config/retroarch/retroarch.cfg"
         "--appendconfig"
@@ -262,6 +269,58 @@ in
         cfg = cfgFor "default";
       };
       recipes = lib.optionalAttrs (recipe != null) recipe;
+      # Live through the command port: SET_SHADER (command.c, command_set_shader,
+      # at 1.22.2) loads a preset over the running game, and RetroArch logs the
+      # preset it applied (video_shader_parse.c, MSG_APPLYING_SHADER).
+      overlaySettings = {
+        retroarch.port = commandPort;
+        rows = [
+          {
+            id = "video.shader";
+            section = "Video";
+            label = "Shader";
+            choices = [
+              {
+                value = "nearest";
+                label = "Sharp";
+              }
+              {
+                value = "bilinear";
+                label = "Smooth";
+              }
+              {
+                value = "crt";
+                label = "CRT";
+              }
+              {
+                value = "lcd";
+                label = "LCD";
+              }
+            ];
+            default = "nearest";
+            apply = {
+              via = "retroarch";
+              commands = {
+                nearest = "SET_SHADER ${shaders}/nearest.slangp";
+                bilinear = "SET_SHADER ${shaders}/bilinear.slangp";
+                crt = "SET_SHADER ${shaders}/crt/crt-easymode.slangp";
+                lcd = "SET_SHADER ${shaders}/handheld/lcd-grid-v2.slangp";
+              };
+            };
+            read = {
+              via = "log";
+              file = logFile;
+              after = "[Shaders] Applying shader:";
+              values = {
+                nearest = "/nearest.slangp";
+                bilinear = "/bilinear.slangp";
+                crt = "/crt-easymode.slangp";
+                lcd = "/lcd-grid-v2.slangp";
+              };
+            };
+          }
+        ];
+      };
       saves = [ "saves/**" ];
       # Slot N is RetroArch's slot N (.stateN); its slot 0 (.state, no
       # digit) is never one of ours.

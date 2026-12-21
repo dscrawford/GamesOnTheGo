@@ -60,6 +60,7 @@
 use std::collections::BTreeSet;
 
 use crate::hover::{self, Hover, Target, Way};
+use crate::settings_menu::{Ask, Edges, Settings};
 use crate::stream::{self, Choice, Preset};
 
 /// Held this long on a seated controller, A picks it up rather than rebinding.
@@ -139,6 +140,11 @@ pub enum Action {
     },
     /// Reconnect the stream at this.
     Stream(Choice),
+    /// Carry out a setting (settings_apply); the menu stays down.
+    Setting {
+        id: String,
+        value: String,
+    },
 }
 
 /// The Stream section's choices: a preset, and fps and a bitrate cap as
@@ -216,6 +222,8 @@ enum Stop {
     Saves,
     States,
     Stream,
+    /// A settings section, by its place among them.
+    Section(usize),
     Back,
     Exit,
 }
@@ -271,6 +279,8 @@ pub struct Menu {
     stream: Option<StreamOffer>,
     /// The Stream section is open, on this line.
     stream_field: Option<usize>,
+    /// The settings sections, and the one open.
+    settings: Settings,
     /// A bit per listed slot that holds a state: what Y can load.
     loadable_slots: u64,
     browse: Option<Browse>,
@@ -310,6 +320,8 @@ pub struct View {
     pub stream_row: bool,
     /// The Stream section, while it is open.
     pub stream: Option<StreamPanel>,
+    /// The settings sections, a row each after Stream, and the open one.
+    pub settings: Settings,
     /// And Back to GOTG, just above Exit.
     pub back_row: bool,
     /// The saves list or the slots, while one is open.
@@ -366,6 +378,7 @@ impl Menu {
             offer_back: false,
             stream: None,
             stream_field: None,
+            settings: Settings::default(),
             loadable_slots: 0,
             browse: None,
             targets: Vec::new(),
@@ -395,6 +408,21 @@ impl Menu {
     pub fn with_stream(mut self, offer: StreamOffer) -> Self {
         self.stream = Some(offer);
         self
+    }
+
+    /// With the settings sections, a row each.
+    pub fn with_settings(mut self, settings: Settings) -> Self {
+        self.settings = settings;
+        self
+    }
+
+    /// The worker carried a setting out; `read` is its read-back.
+    pub fn setting_applied(&mut self, id: &str, value: &str, read: Option<&str>) {
+        self.settings.applied(id, value, read);
+    }
+
+    pub fn setting_failed(&mut self, id: &str, now: f64) {
+        self.settings.failed(id, now);
     }
 
     /// Auto-balance's word on the stream, while the menu is down.
@@ -485,6 +513,7 @@ impl Menu {
             Stop::Saves => self.saves_row(),
             Stop::States => self.states_row(),
             Stop::Stream => self.stream_row(),
+            Stop::Section(n) => self.stream_row() + usize::from(self.stream.is_some()) + n,
             Stop::Back => self.back_row(),
             Stop::Exit => self.exit_row(),
         }
@@ -515,6 +544,7 @@ impl Menu {
         if self.stream.is_some() {
             stops.push(Stop::Stream);
         }
+        stops.extend((0..self.settings.sections.len()).map(Stop::Section));
         if self.offer_back {
             stops.push(Stop::Back);
         }
@@ -547,7 +577,7 @@ impl Menu {
     }
 
     fn back_row(&self) -> usize {
-        self.stream_row() + usize::from(self.stream.is_some())
+        self.stream_row() + usize::from(self.stream.is_some()) + self.settings.sections.len()
     }
 
     fn exit_row(&self) -> usize {
@@ -583,6 +613,9 @@ impl Menu {
         }
         if self.stream_field.is_some() {
             return self.stream_tick(down, now);
+        }
+        if self.settings.open.is_some() {
+            return self.settings_tick(down, now);
         }
         let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
         let pressed = |names: &[&str], last: &BTreeSet<String>| {
@@ -739,6 +772,12 @@ impl Menu {
                             add: false,
                         },
                     });
+                }
+                if let (false, Stop::Section(n)) = (self.a_used, self.stop) {
+                    self.a_since = None;
+                    self.b_since = None;
+                    self.settings.open_section(n);
+                    return action;
                 }
                 if !self.a_used && self.stop == Stop::Stream {
                     self.a_since = None;
@@ -921,6 +960,34 @@ impl Menu {
         None
     }
 
+    /// An open settings section: its own presses, B back to the rows. Like
+    /// the saves list, B's hold to close is not read here.
+    fn settings_tick(&mut self, down: &BTreeSet<String>, now: f64) -> Option<Action> {
+        let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
+        let pressed = |names: &[&str]| {
+            names
+                .iter()
+                .any(|name| live.iter().any(|c| c == name) && !self.last.contains(*name))
+        };
+        let edges = Edges {
+            up: pressed(&UP),
+            down: pressed(&DOWN),
+            left: pressed(&LEFT),
+            right: pressed(&RIGHT),
+            a: pressed(&["a"]),
+            x: pressed(&["x"]),
+            b: pressed(&["b"]),
+        };
+        self.last = down.clone();
+        match self.settings.tick(edges, now)? {
+            Ask::Apply { id, value } => Some(Action::Setting { id, value }),
+            Ask::Leave => {
+                self.a_since = None;
+                None
+            }
+        }
+    }
+
     /// The owner's buttons are theirs to try: nothing is read but Select,
     /// held to stop.
     fn start_test(&mut self, down: &BTreeSet<String>) {
@@ -1015,6 +1082,7 @@ impl Menu {
                     choice: offer.choice(),
                     suggested: offer.suggested,
                 }),
+            settings: self.settings.clone(),
             back_row: self.offer_back,
             saves: self.browse,
             hover: self.hover.control(),
@@ -1264,6 +1332,61 @@ mod tests {
         let full = menu.view(0.2);
         assert_eq!(full.guest, None, "no seat free, none offered");
         assert!(full.rows.iter().all(|row| row.icon != Some(9)));
+    }
+
+    // --- settings ----------------------------------------------------------------
+
+    fn with_video(menu: Menu) -> Menu {
+        let table =
+            crate::settings::Table::parse(include_str!("../tests/settings-table.json")).expect("table");
+        let resolved = crate::settings::resolve(
+            &table,
+            &serde_json::json!({}),
+            &crate::settings::Scope {
+                machine: "deck-handheld".into(),
+                console: "gb".into(),
+                game: "x".into(),
+            },
+        );
+        let session = crate::settings::Session {
+            gamescope: true,
+            ..Default::default()
+        };
+        menu.with_settings(Settings::new(&table, session, &resolved))
+    }
+
+    #[test]
+    fn a_section_row_opens_and_a_choice_is_applied_with_the_menu_still_down() {
+        let mut menu = with_video(opened(1));
+        // Two seats, the tester, then Video, then Exit.
+        for (at, t) in [(2, 0.1), (3, 0.2)] {
+            tap(&mut menu, "dpdown", t);
+            assert_eq!(menu.view(t).focus, at);
+        }
+        tap(&mut menu, "dpdown", 0.3);
+        assert_eq!(menu.view(0.3).focus, 4, "Exit, after the section");
+        tap(&mut menu, "dpup", 0.4);
+        tap(&mut menu, "a", 0.5);
+        assert_eq!(menu.view(0.5).settings.open, Some((0, 0)));
+        tap(&mut menu, "dpright", 0.6);
+        assert_eq!(
+            menu.tick(&held(&["a"]), 0.7),
+            Some(Action::Setting {
+                id: "video.scaler".into(),
+                value: "fit".into()
+            })
+        );
+        menu.tick(&held(&[]), 0.72);
+        menu.setting_applied("video.scaler", "fit", Some("fit"));
+        let line = &menu.view(0.8).settings.sections[0].lines[0];
+        assert_eq!((line.now, line.state), (1, crate::settings_menu::State::Now));
+        tap(&mut menu, "b", 0.9);
+        assert_eq!(menu.view(0.9).settings.open, None, "B steps back to the rows");
+        assert_eq!(menu.view(0.9).focus, 3);
+        assert!(
+            hold(&mut menu, &[], 1.0, 1.5).is_empty(),
+            "and the menu stays down"
+        );
     }
 
     // --- the stream ------------------------------------------------------------

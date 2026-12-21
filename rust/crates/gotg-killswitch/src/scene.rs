@@ -79,6 +79,9 @@ pub struct Scene<'a> {
     /// from the client's files.
     pub stream_live: Option<&'a Live>,
     pub stream_stats: Option<&'a Stats>,
+    /// The settings table, which names the sections and lines the frame
+    /// gives as numbers (`GOTG_SETTINGS`).
+    pub settings: Option<&'a crate::settings::Table>,
 }
 
 /// A controller's drawing, centred at (`cx`, `cy`) and `height` tall: shown
@@ -810,6 +813,13 @@ pub const STREAM_FIELDS: [&str; 3] = ["Preset", "Frame rate", "Bitrate"];
 pub const STREAM_RECONNECTING: &str = "Reconnecting…";
 pub const STREAM_HOLD: &str = "Holding A reconnects: a few seconds of black, and the game keeps running.";
 
+pub const SECTION_ROW_KEYS: &str = "A  open      hold B  close";
+pub const SETTINGS_KEYS: &str =
+    "up / down  choose      left / right  change      A  apply      X  default      B  back";
+/// A section the painter's table does not name.
+pub const SECTION_UNNAMED: &str = "Settings";
+pub const STATE_WORDS: [&str; 4] = ["now", "set", "applying…", "failed"];
+
 /// The way back to a picker waiting on the game, and the way out of it all.
 pub const BACK_ROW: &str = "Back to GOTG";
 pub const EXIT_GAME: &str = "Exit game";
@@ -875,22 +885,26 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         .stream
         .row
         .then_some(seats + 1 + usize::from(menu.saves.row) + usize::from(menu.saves.states_row));
-    let back_row = back.then_some(
-        seats
-            + 1
-            + usize::from(menu.saves.row)
-            + usize::from(menu.saves.states_row)
-            + usize::from(menu.stream.row),
-    );
+    let sections = settings_sections(scene, &menu.settings);
+    let first_section = seats
+        + 1
+        + usize::from(menu.saves.row)
+        + usize::from(menu.saves.states_row)
+        + usize::from(menu.stream.row);
+    let section_at = |focus: usize| focus.checked_sub(first_section).filter(|n| *n < sections.len());
+    let back_row = back.then_some(first_section + sections.len());
     let extra_rows = usize::from(menu.saves.row)
         + usize::from(menu.saves.states_row)
         + usize::from(menu.stream.row)
+        + sections.len()
         + usize::from(back);
     let exit_row = seats + 1 + extra_rows;
     let browse = menu.saves.browse;
     let panel_open = menu.stream.panel;
-    let on_tester =
-        menu.focus as usize == tester_row && !menu.testing && browse.is_none() && panel_open.is_none();
+    let settings_open = menu.settings.open;
+    // Either section panel stands where the tester was.
+    let any_panel = panel_open.is_some() || settings_open.is_some();
+    let on_tester = menu.focus as usize == tester_row && !menu.testing && browse.is_none() && !any_panel;
     let hovered = usize::try_from(menu.hover)
         .ok()
         .filter(|_| on_tester)
@@ -903,6 +917,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         TESTING_KEYS.to_owned()
     } else if panel_open.is_some() {
         STREAM_KEYS.to_owned()
+    } else if settings_open.is_some() {
+        SETTINGS_KEYS.to_owned()
     } else if let Some(browse) = browse {
         (if browse.states {
             SLOTS_KEYS
@@ -920,6 +936,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         STATES_ROW_KEYS.to_owned()
     } else if Some(menu.focus as usize) == stream_row {
         STREAM_ROW_KEYS.to_owned()
+    } else if section_at(menu.focus as usize).is_some() {
+        SECTION_ROW_KEYS.to_owned()
     } else if Some(menu.focus as usize) == back_row {
         BACK_KEYS.to_owned()
     } else if menu.focus as usize == exit_row {
@@ -951,6 +969,10 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     if let Some((field, choice)) = panel_open {
         let area = (top + panel * band.0, top + panel * band.1);
         build_stream_panel(scene, menu, (field, choice), area, (cx, card_w), drawing);
+    } else if let Some((section, at)) = settings_open {
+        let area = (top + panel * band.0, top + panel * band.1);
+        let open = sections.get(section as usize);
+        build_settings_panel(scene, menu, open, at as usize, area, (cx, card_w), drawing);
     } else if let Some(browse) = browse.filter(|b| !b.confirming) {
         // The list stands where the tester was, over the same band. Not under
         // the prompt: words are drawn over every card, so they would show
@@ -999,25 +1021,27 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         }
     }
     if browse.is_none()
-        && panel_open.is_none()
+        && !any_panel
         && let Some(console) = CONSOLES.get(menu.console as usize)
     {
         build_tester(menu, console, &layout, marker, on_tester, drawing);
     }
-    for (at, (row, label)) in [
+    let mut rows: Vec<(Option<usize>, &str)> = vec![
         (saves_row, LOAD_ROW),
         (states_row, STATES_ROW),
         (stream_row, STREAM_ROW),
-        (back_row, BACK_ROW),
-    ]
-    .into_iter()
-    .filter(|(row, _)| row.is_some())
-    .enumerate()
-    {
+    ];
+    rows.extend(
+        sections
+            .iter()
+            .enumerate()
+            .map(|(n, (name, _))| (Some(first_section + n), name.as_str())),
+    );
+    rows.push((back_row, BACK_ROW));
+    for (at, (row, label)) in rows.into_iter().filter(|(row, _)| row.is_some()).enumerate() {
         let size = panel * 0.04;
         let y = top + panel * row_at(at);
-        let on =
-            Some(menu.focus as usize) == row && !menu.testing && browse.is_none() && panel_open.is_none();
+        let on = Some(menu.focus as usize) == row && !menu.testing && browse.is_none() && !any_panel;
         if on {
             let (w, h) = (text::width(label, size) + size * 4.0, size * 1.8);
             drawing
@@ -1046,8 +1070,7 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         }
     }
     let exit_label = if back { EXIT_GOTG } else { EXIT_GAME };
-    let on_exit =
-        menu.focus as usize == exit_row && !menu.testing && browse.is_none() && panel_open.is_none();
+    let on_exit = menu.focus as usize == exit_row && !menu.testing && browse.is_none() && !any_panel;
     let exit_size = panel * 0.045;
     let exit_y = top + panel * EXIT_AT;
     let exit_w = text::width(exit_label, exit_size);
@@ -1084,6 +1107,112 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     if menu.b_fill > 0.0 {
         let x = cx + text::width(keys, keys_size) / 2.0 + keys_size * 1.2;
         fill_ring(&mut drawing.over, x, keys_y, keys_size * 0.55, menu.b_fill, dim);
+    }
+}
+
+/// The sections the frame's `shown` rows make in the painter's table, each
+/// with its rows; numbered sections when the table is missing or another.
+pub fn settings_sections(scene: &Scene, words: &crate::frame::SettingsWords) -> Vec<(String, Vec<usize>)> {
+    let mut found = scene.settings.map_or_else(Vec::new, |table| {
+        table.sections_where(|at, _| at < 32 && words.shown & 1 << at != 0)
+    });
+    found.truncate(words.sections as usize);
+    while found.len() < words.sections as usize {
+        found.push((SECTION_UNNAMED.to_owned(), Vec::new()));
+    }
+    found
+}
+
+/// What a settings line says of its value: the choice's label, and where
+/// the cursor is, the arrows that change it.
+pub fn setting_value(row: &crate::settings::Row, picked: usize, lit: bool) -> String {
+    let label = row.choices.get(picked).map_or("?", |c| c.label.as_str());
+    if lit {
+        format!("‹   {label}   ›")
+    } else {
+        label.to_owned()
+    }
+}
+
+/// An open settings section over `area`: its name, then a line per setting
+/// with its label, its choice and whether that is in effect.
+fn build_settings_panel(
+    scene: &Scene,
+    menu: &MenuFrame,
+    open: Option<&(String, Vec<usize>)>,
+    cursor: usize,
+    area: (f32, f32),
+    (cx, card_w): (f32, f32),
+    drawing: &mut Drawing,
+) {
+    let panel = scene.panel_height;
+    let ink = Colour::rgb(theme::TEXT, 1.0);
+    let dim = Colour::rgb(theme::TEXT_DIM, 1.0);
+    let heading = panel * 0.045;
+    let title = open.map_or(SECTION_UNNAMED, |(name, _)| name.as_str());
+    drawing.labels.push(Label {
+        text: title.to_owned(),
+        x: cx,
+        y: area.0 + heading * 0.6,
+        size: heading,
+        colour: ink,
+        align: Align::Centre,
+    });
+    let rows: Vec<&crate::settings::Row> = match (scene.settings, open) {
+        (Some(table), Some((_, rows))) => rows.iter().filter_map(|&at| table.rows.get(at)).collect(),
+        _ => Vec::new(),
+    };
+    let y = area.0 + heading * 1.6;
+    let row_h =
+        ((area.1 - y) / crate::settings_menu::LINES_MAX.min(rows.len().max(5)) as f32).min(panel * 0.09);
+    let row_w = (card_w * 0.8).min(scene.width as f32 * 0.9);
+    let left = cx - row_w / 2.0;
+    let tint = player_colour(menu.owner);
+    let mut lit_box = None;
+    for (at, (row, (picked, now, state))) in rows.iter().zip(menu.settings.lines).enumerate() {
+        let top = y + row_h * at as f32;
+        let lit = at == cursor;
+        if lit {
+            lit_box = Some((left, top + row_h * 0.08, row_w, row_h * 0.84));
+        }
+        let cy = top + row_h / 2.0;
+        let size = row_h * 0.38;
+        let colour = if lit { ink } else { dim };
+        drawing.labels.push(Label {
+            text: row.label.clone(),
+            x: left + size,
+            y: cy,
+            size,
+            colour,
+            align: Align::Left,
+        });
+        drawing.labels.push(Label {
+            text: setting_value(row, picked as usize, lit),
+            x: left + row_w * 0.6,
+            y: cy,
+            size,
+            colour: ink,
+            align: Align::Centre,
+        });
+        let word = match state {
+            crate::settings_menu::State::Now | crate::settings_menu::State::Set if picked != now => "",
+            _ => STATE_WORDS[state.index() as usize],
+        };
+        drawing.labels.push(Label {
+            text: word.to_owned(),
+            x: left + row_w - size,
+            y: cy,
+            size: size * 0.8,
+            colour: if state == crate::settings_menu::State::Failed {
+                RED
+            } else {
+                dim
+            },
+            align: Align::Right,
+        });
+    }
+    if let Some((x, y, w, h)) = lit_box {
+        drawing.under.rect(x, y, w, h, tint.with_alpha(0.22));
     }
 }
 
@@ -2231,6 +2360,7 @@ mod tests {
                 flags: 0,
                 paddles: 0,
                 stream: Default::default(),
+                settings: Default::default(),
                 saves: crate::frame::Saves::default(),
             }),
             ..down(0.0)
@@ -2612,6 +2742,57 @@ mod tests {
             stream_stats: Some(stream_stats()),
             ..scene
         }
+    }
+
+    fn video_table() -> &'static crate::settings::Table {
+        static TABLE: std::sync::OnceLock<crate::settings::Table> = std::sync::OnceLock::new();
+        TABLE.get_or_init(|| {
+            crate::settings::Table::parse(include_str!("../tests/settings-table.json")).expect("table")
+        })
+    }
+
+    /// Three seats: the tester is 3, Video 4, Exit 5.
+    fn with_video(focus: u32, open: Option<(u32, u32)>) -> Scene<'static> {
+        let mut scene = menu(focus, 0.0);
+        if let Some(frame) = scene.menu.as_mut() {
+            let mut lines = [(0, 0, crate::settings_menu::State::Set); crate::settings_menu::LINES_MAX];
+            lines[0] = (4, 0, crate::settings_menu::State::Applying);
+            lines[1] = (1, 1, crate::settings_menu::State::Now);
+            frame.settings = crate::frame::SettingsWords {
+                sections: 1,
+                shown: 0b11,
+                open,
+                lines,
+            };
+        }
+        Scene {
+            settings: Some(video_table()),
+            ..scene
+        }
+    }
+
+    #[test]
+    fn a_settings_section_is_a_row_and_opens_into_its_lines() {
+        let said = texts(&with_video(4, None));
+        assert!(said.iter().any(|t| t == "Video"), "{said:?}");
+        assert!(said.iter().any(|t| t == SECTION_ROW_KEYS), "{said:?}");
+        let open = texts(&with_video(4, Some((0, 0))));
+        for word in [
+            "Scaling",
+            "‹   Stretch   ›",
+            "applying…",
+            "Filter",
+            "Sharp",
+            "now",
+            SETTINGS_KEYS,
+        ] {
+            assert!(open.iter().any(|t| t == word), "{word} in {open:?}");
+        }
+        let unnamed = texts(&Scene {
+            settings: None,
+            ..with_video(4, None)
+        });
+        assert!(unnamed.iter().any(|t| t == SECTION_UNNAMED), "{unnamed:?}");
     }
 
     #[test]

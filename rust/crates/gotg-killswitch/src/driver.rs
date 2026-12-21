@@ -16,8 +16,12 @@ use crate::hover::Target;
 use crate::leaving::Leave;
 use crate::loading::{self, Listing, SaveLine, Session};
 use crate::menu::{Action, Menu, Row, StreamOffer, View};
+use crate::settings::{self, Layer, Read, Session as Backends, Table};
+use crate::settings_apply::{Job, Outcome};
+use crate::settings_menu::Settings;
 use crate::states::{self, StateLine};
 use crate::stream::{self, Advice, Balancer, Choice, Live, Preset, Stats};
+use std::collections::BTreeMap;
 
 /// The longest the bar says a save is loading: the wrapper pushes, restores
 /// and starts the game again, and a game slow to start is not waited on.
@@ -61,6 +65,8 @@ pub enum Step {
     Stream { owner: i32, choice: Choice },
     /// The menu closed with the pad at `node` asking danstick for a seat.
     Seat { owner: i32, node: String },
+    /// Hand the settings worker this; the menu stays down.
+    Setting(Job),
 }
 
 /// The client's files are looked at this often.
@@ -113,6 +119,12 @@ pub struct MenuDriver {
     /// says of it until when.
     suggested: Option<Preset>,
     stream_saying: Option<(Saying, f64)>,
+    /// The settings table, what this session can carry out, and the values
+    /// the menu opens on: the last applied or read back, else remembered.
+    settings: Option<(Table, Backends)>,
+    setting_values: BTreeMap<String, (String, Layer)>,
+    /// Rows the menu asked for and the worker has not answered: what to remember.
+    setting_asked: BTreeSet<String>,
 }
 
 impl MenuDriver {
@@ -136,6 +148,92 @@ impl MenuDriver {
     pub fn with_states(mut self, offer: bool) -> Self {
         self.offer_states = offer;
         self
+    }
+
+    /// The table, what this session can carry out, and each row's value as
+    /// remembered (`settings::resolve`).
+    pub fn with_settings(
+        mut self,
+        table: Option<Table>,
+        backends: Backends,
+        resolved: BTreeMap<String, (String, Layer)>,
+    ) -> Self {
+        self.settings = table.map(|table| (table, backends));
+        self.setting_values = resolved;
+        self
+    }
+
+    /// The remembered values that are not the defaults, carried out as the
+    /// game starts so it plays as it was left.
+    pub fn setting_restores(&self) -> Vec<Job> {
+        let Some((table, backends)) = &self.settings else {
+            return Vec::new();
+        };
+        table
+            .rows
+            .iter()
+            .filter(|row| backends.has(row.needs()))
+            .filter_map(|row| {
+                let (value, layer) = self.setting_values.get(&row.id)?;
+                (*layer != Layer::Default).then_some(())?;
+                Some(Job {
+                    id: row.id.clone(),
+                    value: value.clone(),
+                    steps: settings::plan(row, value).ok()?,
+                    read: row.read.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Reads of every row that has one, for the loop to send as the menu
+    /// opens: what the program does now, rather than what was last said.
+    pub fn setting_reads(&self) -> Vec<Job> {
+        let Some((table, backends)) = &self.settings else {
+            return Vec::new();
+        };
+        table
+            .rows
+            .iter()
+            .filter(|row| row.read != Read::Stored && backends.has(row.needs()))
+            .map(|row| Job {
+                id: row.id.clone(),
+                value: String::new(),
+                steps: Vec::new(),
+                read: row.read.clone(),
+            })
+            .collect()
+    }
+
+    /// What the worker said of a job: the open menu's line and the value
+    /// the next menu opens on. A choice the menu made and the program took
+    /// is returned, for the loop to have the client remember it.
+    pub fn setting_done(&mut self, outcome: &Outcome, now: f64) -> Option<(String, String)> {
+        let (table, _) = self.settings.as_ref()?;
+        match outcome {
+            Outcome::Applied { id, value, now: raw } => {
+                let row = table.row(id)?;
+                let read = raw.as_deref().and_then(|raw| row.choice_for(raw));
+                let taken = read.or(Some(value.as_str()).filter(|v| !v.is_empty()));
+                if let Some(effect) = taken {
+                    let layer = self.setting_values.get(id).map_or(Layer::Game, |(_, l)| *l);
+                    self.setting_values.insert(id.clone(), (effect.to_owned(), layer));
+                }
+                if let Some(open) = self.menu.as_mut() {
+                    open.setting_applied(id, value, read);
+                }
+                // Only a choice from the menu, and only once the program took it.
+                (self.setting_asked.remove(id) && taken == Some(value.as_str()))
+                    .then(|| (id.clone(), value.clone()))
+            }
+            Outcome::Failed { id, .. } => {
+                self.setting_asked.remove(id);
+                if let Some(open) = self.menu.as_mut() {
+                    open.setting_failed(id, now);
+                }
+                None
+            }
+        }
     }
 
     pub fn with_back(mut self, offer: bool) -> Self {
@@ -315,6 +413,9 @@ impl MenuDriver {
             offer.suggested = self.suggested;
             opened = opened.with_stream(offer);
         }
+        if let Some((table, backends)) = &self.settings {
+            opened = opened.with_settings(Settings::new(table, *backends, &self.setting_values));
+        }
         if self.offer_back {
             opened = opened.with_back();
         }
@@ -422,6 +523,29 @@ impl MenuDriver {
                 self.suggested = None;
                 Some(Step::Stream { owner, choice })
             }
+            Action::Setting { id, value } => {
+                let (table, _) = self.settings.as_ref()?;
+                let row = table.row(&id)?;
+                let read = row.read.clone();
+                match settings::plan(row, &value) {
+                    Ok(steps) => {
+                        self.setting_asked.insert(id.clone());
+                        Some(Step::Setting(Job {
+                            id,
+                            value,
+                            steps,
+                            read,
+                        }))
+                    }
+                    Err(why) => {
+                        crate::say!("{why}");
+                        if let Some(open) = self.menu.as_mut() {
+                            open.setting_failed(&id, now);
+                        }
+                        None
+                    }
+                }
+            }
             Action::State { at, save } => {
                 self.menu = None;
                 self.states_listing = None;
@@ -521,6 +645,87 @@ mod tests {
             Opening::Opened(owner)
         );
         driver
+    }
+
+    fn with_video(store: serde_json::Value) -> MenuDriver {
+        let table = Table::parse(include_str!("../tests/settings-table.json")).expect("table");
+        let scope = settings::Scope {
+            machine: "deck-handheld".into(),
+            console: "gb".into(),
+            game: "env-gb-x".into(),
+        };
+        let resolved = settings::resolve(&table, &store, &scope);
+        MenuDriver::new(None).with_settings(
+            Some(table),
+            Backends {
+                gamescope: true,
+                ..Default::default()
+            },
+            resolved,
+        )
+    }
+
+    #[test]
+    fn remembered_values_are_restored_at_start_and_defaults_are_left_alone() {
+        let driver = with_video(serde_json::json!({
+            "deck-handheld": { "console": { "gb": { "video.filter": "nearest" } } }
+        }));
+        let restores = driver.setting_restores();
+        assert_eq!(restores.len(), 1, "{restores:?}");
+        assert_eq!(
+            (restores[0].id.as_str(), restores[0].value.as_str()),
+            ("video.filter", "nearest")
+        );
+        assert_eq!(driver.setting_reads().len(), 4, "every gamescope row reads back");
+        let none = MenuDriver::new(None).with_settings(
+            None,
+            Backends {
+                gamescope: true,
+                ..Default::default()
+            },
+            BTreeMap::new(),
+        );
+        assert!(none.setting_restores().is_empty());
+    }
+
+    #[test]
+    fn a_menu_choice_is_remembered_once_taken_and_a_restore_or_failure_is_not() {
+        let mut driver = with_video(serde_json::json!({}));
+        driver.open(Some(1), &BTreeSet::new(), || seated(1), "", "");
+        let asked = Action::Setting {
+            id: "video.scaler".into(),
+            value: "stretch".into(),
+        };
+        let Some(Step::Setting(job)) = driver.apply(asked.clone(), 1, "", "", 0.0) else {
+            panic!("a job for the worker");
+        };
+        assert_eq!(job.steps.len(), 1);
+        let applied = |value: &str, raw: u32| Outcome::Applied {
+            id: "video.scaler".into(),
+            value: value.into(),
+            now: Some(vec![raw]),
+        };
+        assert_eq!(
+            driver.setting_done(&applied("stretch", 4), 0.1),
+            Some(("video.scaler".into(), "stretch".into()))
+        );
+        assert_eq!(driver.setting_done(&applied("stretch", 4), 0.2), None, "once");
+        assert_eq!(
+            driver.setting_done(&applied("", 2), 0.3),
+            None,
+            "a read is not a choice"
+        );
+        driver.apply(asked, 1, "", "", 0.4);
+        let failed = Outcome::Failed {
+            id: "video.scaler".into(),
+            why: "no answer".into(),
+        };
+        assert_eq!(driver.setting_done(&failed, 0.5), None);
+        let bad = Action::Setting {
+            id: "video.scaler".into(),
+            value: "sideways".into(),
+        };
+        assert_eq!(driver.apply(bad, 1, "", "", 0.6), None, "not a choice: no job");
     }
 
     fn live(preset: &str, reconnecting: bool) -> Live {

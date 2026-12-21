@@ -96,6 +96,8 @@ const USAGE: &str =
                        [--quiet] [--no-overlay] [--overlay-only] [--relay] [--stream-seats N]
                        [--saves ENV --client PATH] [--states SPEC] [--leave FILE]
        gotg-killswitch --output    the size the overlay takes under gamescope, and why
+       gotg-killswitch --apply <settings.json> <id>=<value>...
+                                   carry settings out as the menu does, and read them back
 
 Watches every controller SDL can see. When both shoulders (or both
 triggers) and Start are held together for the hold time, the process
@@ -610,6 +612,10 @@ fn main() {
     if args.len() == 2 && args[0] == "--press-states" {
         std::process::exit(press_states(&args[1]));
     }
+    // A setting carried out as the menu does, for checks and `gotg qa`.
+    if args.first().is_some_and(|a| a == "--apply") {
+        std::process::exit(apply_settings(&args[1..]));
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{USAGE}");
         return;
@@ -623,6 +629,99 @@ fn main() {
         }
     };
     std::process::exit(run(&options));
+}
+
+/// `--apply <settings.json> <id>=<value>...`: each through the worker the
+/// menu uses, then its read-back. 0 only when every read-back is the choice.
+fn apply_settings(args: &[String]) -> i32 {
+    use gotg_killswitch::settings::{Table, plan};
+    use gotg_killswitch::settings_apply::{Backends, Job, Outcome, Worker};
+    use std::time::{Duration, Instant};
+    let Some((path, pairs)) = args.split_first().filter(|(_, p)| !p.is_empty()) else {
+        eprint!("{USAGE}");
+        return 2;
+    };
+    let table = match std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())
+        .and_then(|t| Table::parse(&t))
+    {
+        Ok(table) => table,
+        Err(why) => {
+            say!("{path}: {why}");
+            return 2;
+        }
+    };
+    let display = std::env::var("DISPLAY").ok();
+    let port = table.retroarch_port;
+    let mut worker = Worker::spawn(move || Ok(Backends::open(display.as_deref(), port)));
+    let mut failed = false;
+    for pair in pairs {
+        let Some((row, value)) = pair
+            .split_once('=')
+            .and_then(|(id, value)| Some((table.row(id)?, value)))
+        else {
+            say!("{pair}: not <row id>=<value>");
+            return 2;
+        };
+        let steps = match plan(row, value) {
+            Ok(steps) => steps,
+            Err(why) => {
+                say!("{why}");
+                return 2;
+            }
+        };
+        let job = Job {
+            id: row.id.clone(),
+            value: value.to_owned(),
+            steps,
+            read: row.read.clone(),
+        };
+        worker.send(job, Instant::now());
+        let outcome = loop {
+            if let Some(outcome) = worker.poll(Instant::now()).pop() {
+                break outcome;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let id = &row.id;
+        match outcome {
+            Outcome::Applied { now: Some(raw), .. } => {
+                let now = row.choice_for(&raw).unwrap_or("?");
+                println!("{id}={value} now={now} raw={raw:?}");
+                failed |= now != value;
+            }
+            Outcome::Applied { now: None, .. } => println!("{id}={value} now=set"),
+            Outcome::Failed { why, .. } => {
+                println!("{id}={value} failed: {why}");
+                failed = true;
+            }
+        }
+    }
+    i32::from(failed)
+}
+
+/// Has the client remember a choice the game took (`gotg settings set`), on
+/// a thread of its own so the loop never waits on it.
+fn remember_setting(scope: &gotg_killswitch::settings::Scope, id: &str, value: &str) {
+    let Some(client) = std::env::var_os("GOTG_SETTINGS_CLIENT").filter(|c| !c.is_empty()) else {
+        return;
+    };
+    let mut command = std::process::Command::new(client);
+    command
+        .args([
+            "settings",
+            "set",
+            &scope.console,
+            &scope.game,
+            &format!("{id}={value}"),
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    std::thread::spawn(move || match command.status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => say!("gotg settings set: {status}"),
+        Err(why) => say!("gotg settings set: {why}"),
+    });
 }
 
 fn run(options: &Options) -> i32 {
@@ -756,13 +855,43 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     if let Some(why) = no_states_row(options, keyboard.is_some(), session.is_some()) {
         eprintln!("gotg-killswitch: the menu has no save states: {why}");
     }
+    let settings_table = gotg_killswitch::settings::Table::from_env().filter(|_| options.draw);
+    let retroarch_port = settings_table.as_ref().and_then(|t| t.retroarch_port);
+    let settings_scope = gotg_killswitch::settings::Scope::from_env();
+    let settings_resolved = match (&settings_table, &settings_scope) {
+        (Some(table), Some(scope)) => {
+            gotg_killswitch::settings::resolve(table, &gotg_killswitch::settings::read_store(), scope)
+        }
+        _ => Default::default(),
+    };
     let mut menu = MenuDriver::new(session)
         .with_targets(views::targets(console))
         .with_states(keyboard.is_some())
         .with_back(!options.leave.is_empty())
         .with_refresh(stream::display_refresh(std::path::Path::new(
             &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
-        )));
+        )))
+        .with_settings(
+            settings_table,
+            gotg_killswitch::settings::Session {
+                gamescope: std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some(),
+                retroarch: retroarch_port.is_some(),
+            },
+            settings_resolved,
+        );
+    // The menu's settings are carried out here, off the loop (settings_apply).
+    let mut settings_worker = {
+        let display = std::env::var("DISPLAY").ok();
+        gotg_killswitch::settings_apply::Worker::spawn(move || {
+            Ok(gotg_killswitch::settings_apply::Backends::open(
+                display.as_deref(),
+                retroarch_port,
+            ))
+        })
+    };
+    for job in menu.setting_restores() {
+        settings_worker.send(job, std::time::Instant::now());
+    }
     // The stream this machine plays, when `gotg stream play` runs (stream.rs).
     // Not beside the picker: the overlay beside Moonlight balances it, and two would both step.
     let stream_dir = stream::Dir::from_env().filter(|_| !options.overlay_only);
@@ -985,6 +1114,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     }
                 }
                 Opening::Opened(owner) => {
+                    for job in menu.setting_reads() {
+                        settings_worker.send(job, std::time::Instant::now());
+                    }
                     listeners.focused.clear();
                     send_focus(&mut link, &listeners.focused, owner, true);
                     if !options.quiet || painter::streamed() {
@@ -995,6 +1127,14 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     say!("menu held on a pad danstick has not seated; nothing to show");
                 }
                 Opening::Unseated => {}
+            }
+        }
+        for outcome in settings_worker.poll(std::time::Instant::now()) {
+            if let gotg_killswitch::settings_apply::Outcome::Failed { id, why } = &outcome {
+                say!("{id}: {why}");
+            }
+            if let (Some((id, value)), Some(scope)) = (menu.setting_done(&outcome, clock), &settings_scope) {
+                remember_setting(scope, &id, &value);
             }
         }
         let step = menu.drive(
@@ -1047,6 +1187,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 }
                 close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
             }
+            Some(Step::Setting(job)) => settings_worker.send(job, std::time::Instant::now()),
             Some(Step::Exit { owner }) => send_focus(&mut link, &listeners.focused, owner, false),
             Some(Step::Rebind { owner, player }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);

@@ -99,6 +99,9 @@
   #
   #   { files = "saves/*/{game}.bs{slot}"; slots = 1; save = [ "F5" ]; load = [ "F7" ]; hotkeys = "ares"; }
   saveStates ? null,
+  # The emulator's rows for the overlay's settings, after gamescope's
+  # (settings.nix), and what its backend needs: { rows; retroarch.port; }.
+  overlaySettings ? { },
   # The newest version of the game this environment was built against, for an
   # environment that is a mod rather than an emulator. A Switch exefs mod is
   # machine code written against one executable: on a newer update it patches
@@ -361,6 +364,12 @@ let
       // lib.optionalAttrs (padController != null) { controller = padController; }
     else
       null;
+  # The overlay's settings table: gamescope's rows, then the emulator's.
+  settingsTable =
+    let
+      common = import ./settings.nix;
+    in
+    common // overlaySettings // { rows = common.rows ++ overlaySettings.rows or [ ]; };
   # Read by the CLI from the built GC root: a file read, never a nix evaluation,
   # the same rule env_attr already obeys so that nothing on the launch or the
   # sync path needs nix to be usable.
@@ -618,6 +627,7 @@ pkgs.runCommand "gotg-env-${name}"
     mkdir -p $out/bin $out/share/gotg
     ln -s ${app}/bin/gotg-play $out/bin/gotg-play
     cp ${pkgs.writeText "saves.json" (builtins.toJSON manifest)} $out/share/gotg/saves.json
+    cp ${pkgs.writeText "settings.json" (builtins.toJSON settingsTable)} $out/share/gotg/settings.json
     # The mesa gotg-play points at on a machine without GL of its own, named
     # rather than depended on: the client fetches it there (foreign-gl.nix).
     echo ${foreignGlParts.path} >$out/share/gotg/foreign-gl

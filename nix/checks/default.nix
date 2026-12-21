@@ -58,6 +58,7 @@ clientTests.shards
   marioParty4Pc = import ./mario-party-4-pc.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
+  pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
     inherit (flake.inputs) crane;
@@ -67,4 +68,6 @@ clientTests.shards
   test-waits = import ./test-waits.nix { inherit pkgs; };
   stream-session = import ./stream-session.nix { inherit pkgs; };
   stream-host = import ./stream-host.nix { inherit pkgs; };
+  settings-gamescope = import ./settings-gamescope.nix { inherit pkgs packages; };
+  settings-retroarch = import ./settings-retroarch.nix { inherit pkgs packages; };
 }

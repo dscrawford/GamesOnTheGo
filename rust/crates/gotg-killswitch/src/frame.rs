@@ -13,6 +13,7 @@
 
 use crate::menu::{Browse, Listed, StreamPanel};
 use crate::pairing::{HOLDS_MAX, Hold, JOINED_MAX, Shown};
+use crate::settings_menu::{self, LINES_MAX, SECTIONS_MAX, Settings, State};
 use crate::stream::{self, Choice, Preset};
 
 /// "GOSV", so a torn or foreign read is refused.
@@ -20,10 +21,14 @@ pub const MAGIC: u32 = 0x5653_4f47;
 
 /// Bytes on the pipe: seven words, the five arrays a word per entry, the
 /// rebind's thirteen words, the menu's, one for what the bar is saying, two
-/// for back buttons (danstick#9), and the Stream section's, each added last so
-/// the words before them stay put.
+/// for back buttons (danstick#9), the Stream section's and the settings', each
+/// added last so the words before them stay put.
 pub const SIZE: usize =
-    4 * (7 + HOLDS_MAX * 3 + JOINED_MAX * 2 + REBIND_WORDS + MENU_WORDS + 3 + STREAM_WORDS);
+    4 * (7 + HOLDS_MAX * 3 + JOINED_MAX * 2 + REBIND_WORDS + MENU_WORDS + 3 + STREAM_WORDS + SETTINGS_WORDS);
+
+/// The section count with the open one, the rows shown, and the open
+/// section's lines two to a word.
+const SETTINGS_WORDS: usize = 2 + LINES_MAX / 2;
 
 // Past PIPE_BUF a write to the painter can be torn.
 const _: () = assert!(SIZE <= 4096);
@@ -82,7 +87,82 @@ pub struct MenuFrame {
     pub paddles: u32,
     pub saves: Saves,
     pub stream: StreamWords,
+    pub settings: SettingsWords,
 }
+
+/// The settings rows and the open section, in numbers: the painter names
+/// them from its own copy of the table (`GOTG_SETTINGS`), by `shown`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SettingsWords {
+    pub sections: u32,
+    /// A bit per row of the table that the menu offers.
+    pub shown: u32,
+    /// The open section and the line the cursor is on.
+    pub open: Option<(u32, u32)>,
+    /// Per line of the open section: the choice picked, the one in effect, its state.
+    pub lines: [(u8, u8, State); LINES_MAX],
+}
+
+impl SettingsWords {
+    pub fn new(settings: &Settings) -> Self {
+        let mut lines = [(0, 0, State::Set); LINES_MAX];
+        let open = settings.open.and_then(|(section, at)| {
+            let section_lines = &settings.sections.get(section)?.lines;
+            for (slot, line) in lines.iter_mut().zip(section_lines) {
+                let byte = |n: usize| u8::try_from(n).unwrap_or(u8::MAX);
+                *slot = (byte(line.picked), byte(line.now), line.state);
+            }
+            Some((section as u32, at as u32))
+        });
+        Self {
+            sections: settings.sections.len().min(SECTIONS_MAX) as u32,
+            shown: settings.shown(),
+            open,
+            lines,
+        }
+    }
+
+    fn put(self, out: &mut Writer) {
+        let (section, at) = self.open.unwrap_or((0, 0));
+        out.put_u32(self.sections | u32::from(self.open.is_some()) << 8 | section << 12 | at << 16);
+        out.put_u32(self.shown);
+        let half = |(picked, now, state): (u8, u8, State)| {
+            u32::from(picked & 0x3f) | u32::from(now & 0x3f) << 6 | state.index() << 12
+        };
+        for pair in self.lines.as_chunks::<2>().0 {
+            out.put_u32(half(pair[0]) | half(pair[1]) << 16);
+        }
+    }
+
+    fn get(from: &mut Reader) -> Self {
+        let head = from.get_u32();
+        let shown = from.get_u32();
+        let sections = (head & 0xff).min(SECTIONS_MAX as u32);
+        let section = (head >> 12) & 0xf;
+        let open = (head & 1 << 8 != 0 && section < sections)
+            .then_some((section, ((head >> 16) & 0xff).min(LINES_MAX as u32 - 1)));
+        let half = |h: u32| {
+            (
+                (h & 0x3f) as u8,
+                (h >> 6 & 0x3f) as u8,
+                State::from_index(h >> 12 & 3),
+            )
+        };
+        let mut lines = [(0, 0, State::Set); LINES_MAX];
+        for pair in lines.as_chunks_mut::<2>().0 {
+            let word = from.get_u32();
+            *pair = [half(word & 0xffff), half(word >> 16)];
+        }
+        Self {
+            sections,
+            shown,
+            open,
+            lines,
+        }
+    }
+}
+
+const _: () = assert!(settings_menu::SECTIONS_MAX <= 15 && LINES_MAX.is_multiple_of(2));
 
 /// The Stream row and section as the bar draws them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -481,6 +561,12 @@ impl MenuFrame {
             suggested: None,
             stamp: 0,
         },
+        settings: SettingsWords {
+            sections: 0,
+            shown: 0,
+            open: None,
+            lines: [(0, 0, State::Set); LINES_MAX],
+        },
     };
 
     fn put(&self, out: &mut Writer) {
@@ -507,8 +593,8 @@ impl MenuFrame {
         Self {
             owner: from.get_i32(),
             rows: from.get_u32().min(ROWS_MAX as u32),
-            // A seat, the tester, the saves row, the states row, Stream, Back, or Exit.
-            focus: from.get_u32().min(ROWS_MAX as u32 + 5),
+            // A seat, the tester, saves, states, Stream, the sections, Back, or Exit.
+            focus: from.get_u32().min((ROWS_MAX + 5 + SECTIONS_MAX) as u32),
             carried: from.get_i32(),
             a_fill: from.get_f32_within(0.0, 1.0),
             b_fill: from.get_f32_within(0.0, 1.0),
@@ -525,6 +611,7 @@ impl MenuFrame {
             paddles: 0,
             saves: Saves::get(from),
             stream: StreamWords::default(),
+            settings: SettingsWords::default(),
         }
     }
 }
@@ -651,6 +738,9 @@ impl Frame {
         self.menu
             .map_or(StreamWords::default(), |menu| menu.stream)
             .put(&mut out);
+        self.menu
+            .map_or(SettingsWords::default(), |menu| menu.settings)
+            .put(&mut out);
         out.finish()
     }
 
@@ -687,6 +777,7 @@ impl Frame {
         rebind.source = from.get_u32();
         menu.paddles = from.get_u32();
         menu.stream = StreamWords::get(&mut from);
+        menu.settings = SettingsWords::get(&mut from);
         from.finish();
         Some(Self {
             position,
@@ -752,6 +843,7 @@ mod tests {
             flags: FLAG_RESET | FLAG_NOTICE | FLAG_BACK,
             paddles: 0,
             stream: Default::default(),
+            settings: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -810,7 +902,7 @@ mod tests {
             Frame::decode(&past.encode())
                 .and_then(|f| f.menu)
                 .map(|m| m.focus),
-            Some(ROWS_MAX as u32 + 5),
+            Some((ROWS_MAX + 5 + SECTIONS_MAX) as u32),
             "a cursor past Exit is drawn on Exit"
         );
     }
@@ -851,6 +943,7 @@ mod tests {
             flags: 0b11,
             paddles: 0,
             stream: Default::default(),
+            settings: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -886,6 +979,8 @@ mod tests {
         0x00000007, 0x00000003, 0x00000001, 0x00000000, 0x00000000,
         // The Stream section's, with none: flags, Auto, fps, bitrate, stamp.
         0x00000000, 0x00000003, 0x00000000, 0x00000000, 0x00000000,
+        // The settings', with none: no sections, no rows, each line "set".
+        0x00000000, 0x00000000, 0x10001000, 0x10001000, 0x10001000, 0x10001000,
     ];
 
     #[test]
@@ -1029,6 +1124,7 @@ mod tests {
             flags: FLAG_RESET,
             paddles: 0x0100_0003,
             stream: Default::default(),
+            settings: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -1156,8 +1252,8 @@ mod tests {
     fn a_saves_list_past_its_end_or_in_no_state_is_drawn_safely() {
         let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(menu_frame()));
         let mut bytes = frame.encode();
-        // Before the saying word, the two back-button words and the stream's.
-        let at = 4 * (SIZE / 4 - 3 - STREAM_WORDS - SAVES_WORDS);
+        // Before the saying word, the two back-button words, the stream's and the settings'.
+        let at = 4 * (SIZE / 4 - 3 - STREAM_WORDS - SETTINGS_WORDS - SAVES_WORDS);
         // Ready, five saves, the cursor on the ninth.
         bytes[at..at + 4].copy_from_slice(&(1u32 | 3 << 8).to_ne_bytes());
         bytes[at + 4..at + 8].copy_from_slice(&5u32.to_ne_bytes());
@@ -1191,6 +1287,7 @@ mod tests {
             flags: 0,
             paddles: 0,
             stream: Default::default(),
+            settings: Default::default(),
             saves: Saves::default(),
         }
     }
@@ -1204,6 +1301,38 @@ mod tests {
         let bytes = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(frame)).encode();
         let menu = Frame::decode(&bytes).and_then(|f| f.menu).expect("a menu");
         assert_eq!((menu.hover, menu.flags), (-1, FLAGS_KNOWN));
+    }
+
+    #[test]
+    fn the_settings_words_cross_the_pipe_and_a_bad_section_is_none() {
+        let mut lines = [(0, 0, State::Set); LINES_MAX];
+        lines[0] = (4, 2, State::Applying);
+        lines[7] = (63, 1, State::Failed);
+        let words = SettingsWords {
+            sections: 2,
+            shown: 0b1011,
+            open: Some((1, 7)),
+            lines,
+        };
+        let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+            settings: words,
+            ..menu_frame()
+        }));
+        let back = Frame::decode(&frame.encode())
+            .and_then(|f| f.menu)
+            .map(|m| m.settings);
+        assert_eq!(back, Some(words));
+        let beyond = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+            settings: SettingsWords {
+                open: Some((2, 0)),
+                ..words
+            },
+            ..menu_frame()
+        }));
+        let back = Frame::decode(&beyond.encode())
+            .and_then(|f| f.menu)
+            .map(|m| m.settings.open);
+        assert_eq!(back, Some(None), "section 2 of 2");
     }
 
     #[test]

@@ -1,0 +1,616 @@
+//! The settings table (docs/overlay-settings.md): what each row offers, the
+//! value in effect, and the steps a choice turns into. Pure: the backends
+//! that carry the steps out are `settings_apply`.
+//!
+//! The table is the environment's `share/gotg/settings.json`; the remembered
+//! values are `~/.config/gotg/settings.json`, which only `gotg settings`
+//! writes.
+
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+}
+
+/// How a choice reaches the running program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Apply {
+    /// CARDINAL values on gamescope's X root, one list per choice.
+    Gamescope {
+        atom: String,
+        values: BTreeMap<String, Vec<u32>>,
+    },
+    /// One network command to RetroArch per choice (`command.h`).
+    Retroarch { commands: BTreeMap<String, String> },
+    /// A backend a later slice adds: the row is shown as "set", not applied.
+    Later(String),
+}
+
+/// Where the value in effect is read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Read {
+    /// What was last applied or remembered.
+    Stored,
+    Gamescope {
+        atom: String,
+    },
+    /// The last line of `file` holding `after`, named by the first choice
+    /// whose text it contains; `{state}` is the environment's state directory.
+    Log {
+        file: String,
+        after: String,
+        names: Vec<(String, String)>,
+    },
+}
+
+impl Read {
+    /// A log only says what took effect once the program gets to it, so its
+    /// read-back is waited on until it names the choice applied.
+    pub fn settles(&self) -> bool {
+        matches!(self, Self::Log { .. })
+    }
+
+    /// What a read-back of `value` would be.
+    pub fn raw_of(&self, value: &str) -> Option<Vec<u32>> {
+        let Self::Log { names, .. } = self else {
+            return None;
+        };
+        let at = names.iter().position(|(choice, _)| choice == value)?;
+        Some(vec![u32::try_from(at).ok()?])
+    }
+
+    /// The choice in effect in `log`'s text, as a raw read-back.
+    pub fn from_log(&self, log: &str) -> Option<Vec<u32>> {
+        let Self::Log { after, names, .. } = self else {
+            return None;
+        };
+        let line = log.lines().rev().find(|l| l.contains(after.as_str()))?;
+        let said = &line[line.find(after.as_str())? + after.len()..];
+        let at = names.iter().position(|(_, text)| said.contains(text.as_str()))?;
+        Some(vec![u32::try_from(at).ok()?])
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub id: String,
+    pub section: String,
+    pub label: String,
+    pub choices: Vec<Choice>,
+    pub default: String,
+    pub apply: Apply,
+    pub read: Read,
+}
+
+impl Row {
+    pub fn index_of(&self, value: &str) -> Option<usize> {
+        self.choices.iter().position(|c| c.value == value)
+    }
+
+    /// The backend this row needs in the session.
+    pub fn needs(&self) -> Option<Backend> {
+        match self.apply {
+            Apply::Gamescope { .. } => Some(Backend::Gamescope),
+            Apply::Retroarch { .. } => Some(Backend::Retroarch),
+            Apply::Later(_) => None,
+        }
+    }
+
+    /// The choice a raw read-back names, by the apply table run backwards.
+    pub fn choice_for(&self, raw: &[u32]) -> Option<&str> {
+        if let Read::Log { names, .. } = &self.read {
+            let at = usize::try_from(*raw.first()?).ok()?;
+            return names.get(at).map(|(choice, _)| choice.as_str());
+        }
+        let Apply::Gamescope { values, .. } = &self.apply else {
+            return None;
+        };
+        self.choices
+            .iter()
+            .find(|c| values.get(&c.value).is_some_and(|v| v.as_slice() == raw))
+            .map(|c| c.value.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Backend {
+    Gamescope,
+    Retroarch,
+}
+
+/// What this session has: a row whose backend is missing is not shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Session {
+    pub gamescope: bool,
+    pub retroarch: bool,
+}
+
+impl Session {
+    pub fn has(&self, backend: Option<Backend>) -> bool {
+        match backend {
+            Some(Backend::Gamescope) => self.gamescope,
+            Some(Backend::Retroarch) => self.retroarch,
+            None => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Table {
+    pub rows: Vec<Row>,
+    /// RetroArch's command port, where the environment runs RetroArch with
+    /// network commands on (`{"retroarch": {"port": 55355}}`).
+    pub retroarch_port: Option<u16>,
+}
+
+fn text<'a>(row: &'a Value, key: &str, at: &str) -> Result<&'a str, String> {
+    row.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("{at}: no {key}"))
+}
+
+fn apply(row: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
+    let apply = row.get("apply").ok_or_else(|| format!("{at}: no apply"))?;
+    let via = text(apply, "via", at)?;
+    if via == "retroarch" {
+        return retroarch(apply, choices, at);
+    }
+    if via != "gamescope" {
+        return Ok(Apply::Later(via.to_owned()));
+    }
+    let atom = text(apply, "atom", at)?.to_owned();
+    let table = apply
+        .get("values")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{at}: gamescope apply has no values"))?;
+    let mut values = BTreeMap::new();
+    for choice in choices {
+        let raw = table
+            .get(&choice.value)
+            .ok_or_else(|| format!("{at}: no gamescope value for {}", choice.value))?;
+        let list: Option<Vec<u32>> = match raw {
+            Value::Array(items) => items
+                .iter()
+                .map(|n| n.as_u64().and_then(|n| u32::try_from(n).ok()))
+                .collect(),
+            n => n.as_u64().and_then(|n| u32::try_from(n).ok()).map(|n| vec![n]),
+        };
+        let list = list
+            .filter(|l| !l.is_empty())
+            .ok_or_else(|| format!("{at}: {} is not CARDINALs", choice.value))?;
+        values.insert(choice.value.clone(), list);
+    }
+    Ok(Apply::Gamescope { atom, values })
+}
+
+fn retroarch(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
+    let table = apply
+        .get("commands")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{at}: retroarch apply has no commands"))?;
+    let mut commands = BTreeMap::new();
+    for choice in choices {
+        let command = table
+            .get(&choice.value)
+            .and_then(Value::as_str)
+            .filter(|c| !c.trim().is_empty())
+            .ok_or_else(|| format!("{at}: no retroarch command for {}", choice.value))?;
+        commands.insert(choice.value.clone(), command.to_owned());
+    }
+    Ok(Apply::Retroarch { commands })
+}
+
+fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read, String> {
+    let Some(read) = row.get("read") else {
+        return Ok(Read::Stored);
+    };
+    match text(read, "via", at)? {
+        "stored" => Ok(Read::Stored),
+        "gamescope" => {
+            let Apply::Gamescope { atom, .. } = apply else {
+                return Err(format!("{at}: a gamescope read needs a gamescope apply"));
+            };
+            Ok(Read::Gamescope { atom: atom.clone() })
+        }
+        "log" => {
+            let said = read
+                .get("values")
+                .and_then(Value::as_object)
+                .ok_or_else(|| format!("{at}: a log read has no values"))?;
+            let names = choices
+                .iter()
+                .map(|c| {
+                    said.get(&c.value)
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.is_empty())
+                        .map(|t| (c.value.clone(), t.to_owned()))
+                        .ok_or_else(|| format!("{at}: no log text for {}", c.value))
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Read::Log {
+                file: text(read, "file", at)?.to_owned(),
+                after: text(read, "after", at)?.to_owned(),
+                names,
+            })
+        }
+        other => Err(format!("{at}: unknown read {other}")),
+    }
+}
+
+impl Table {
+    /// `{"rows": [...]}`, every row checked: a bad table is refused whole,
+    /// so the menu never offers a choice that cannot be carried out.
+    pub fn parse(text_in: &str) -> Result<Self, String> {
+        let root: Value = serde_json::from_str(text_in).map_err(|e| e.to_string())?;
+        let rows = root.get("rows").and_then(Value::as_array).ok_or("no rows")?;
+        let mut out: Vec<Row> = Vec::new();
+        for (n, row) in rows.iter().enumerate() {
+            let at = format!("row {n}");
+            let id = text(row, "id", &at)?.to_owned();
+            let at = format!("row {id}");
+            if out.iter().any(|r| r.id == id) {
+                return Err(format!("{at}: twice"));
+            }
+            let choices: Vec<Choice> = row
+                .get("choices")
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("{at}: no choices"))?
+                .iter()
+                .map(|c| {
+                    let value = text(c, "value", &at)?.to_owned();
+                    let label = c
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&value)
+                        .to_owned();
+                    Ok(Choice { value, label })
+                })
+                .collect::<Result<_, String>>()?;
+            if choices.is_empty() {
+                return Err(format!("{at}: no choices"));
+            }
+            let default = text(row, "default", &at)?.to_owned();
+            if !choices.iter().any(|c| c.value == default) {
+                return Err(format!("{at}: default {default} is not a choice"));
+            }
+            let apply = apply(row, &choices, &at)?;
+            let read = read(row, &apply, &choices, &at)?;
+            out.push(Row {
+                section: text(row, "section", &at)?.to_owned(),
+                label: text(row, "label", &at)?.to_owned(),
+                id,
+                choices,
+                default,
+                apply,
+                read,
+            });
+        }
+        let retroarch_port = match root.get("retroarch") {
+            None => None,
+            Some(ra) => Some(
+                ra.get("port")
+                    .and_then(Value::as_u64)
+                    .and_then(|p| u16::try_from(p).ok())
+                    .filter(|p| *p != 0)
+                    .ok_or("retroarch: no port")?,
+            ),
+        };
+        Ok(Self {
+            rows: out,
+            retroarch_port,
+        })
+    }
+
+    /// The environment's table, `GOTG_SETTINGS`; None, and a line on
+    /// stderr, when it is named but unreadable.
+    pub fn from_env() -> Option<Self> {
+        let path = std::env::var_os("GOTG_SETTINGS").filter(|p| !p.is_empty())?;
+        std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| Self::parse(&text))
+            .inspect_err(|why| crate::say!("{}: {why}", path.to_string_lossy()))
+            .ok()
+    }
+
+    pub fn row(&self, id: &str) -> Option<&Row> {
+        self.rows.iter().find(|r| r.id == id)
+    }
+
+    /// The sections in the table's order, each with the rows this session
+    /// can carry out; empty sections are left out.
+    pub fn sections(&self, session: Session) -> Vec<(String, Vec<usize>)> {
+        self.sections_where(|_, row| session.has(row.needs()))
+    }
+
+    /// The sections of the rows `keep` takes, by their place and row.
+    pub fn sections_where(&self, keep: impl Fn(usize, &Row) -> bool) -> Vec<(String, Vec<usize>)> {
+        let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+        for (n, row) in self.rows.iter().enumerate() {
+            if !keep(n, row) {
+                continue;
+            }
+            match out.iter_mut().find(|(name, _)| *name == row.section) {
+                Some((_, rows)) => rows.push(n),
+                None => out.push((row.section.clone(), vec![n])),
+            }
+        }
+        out
+    }
+}
+
+/// One thing a backend does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    Atom {
+        atom: String,
+        values: Vec<u32>,
+    },
+    /// One datagram to RetroArch's command port.
+    Command(String),
+}
+
+/// What choosing `value` on `row` does, in order.
+pub fn plan(row: &Row, value: &str) -> Result<Vec<Step>, String> {
+    if row.index_of(value).is_none() {
+        return Err(format!("{} has no choice {value}", row.id));
+    }
+    match &row.apply {
+        Apply::Gamescope { atom, values } => Ok(vec![Step::Atom {
+            atom: atom.clone(),
+            values: values.get(value).cloned().unwrap_or_default(),
+        }]),
+        Apply::Retroarch { commands } => Ok(vec![Step::Command(
+            commands.get(value).cloned().unwrap_or_default(),
+        )]),
+        Apply::Later(via) => Err(format!("{}: {via} is not built yet", row.id)),
+    }
+}
+
+/// Which remembered layer a value came from; later wins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Layer {
+    Default,
+    Machine,
+    Console,
+    Game,
+}
+
+/// Where in the store a session's values are: `<machine>-<display>`, the
+/// console and the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scope {
+    pub machine: String,
+    pub console: String,
+    pub game: String,
+}
+
+impl Scope {
+    /// `GOTG_SETTINGS_SCOPE`, "<machine> <console> <game>" as the launcher
+    /// says it (`settings_machine`, the platform, the attr).
+    pub fn from_env() -> Option<Self> {
+        let text = std::env::var("GOTG_SETTINGS_SCOPE").ok()?;
+        let mut words = text.split_whitespace().map(str::to_owned);
+        let scope = Self {
+            machine: words.next()?,
+            console: words.next()?,
+            game: words.next()?,
+        };
+        words.next().is_none().then_some(scope)
+    }
+}
+
+/// `gotg settings`'s file, as it names it; `{}` when there is none or it
+/// is not JSON, so a broken store costs the remembered values and nothing more.
+pub fn read_store() -> Value {
+    let dir = std::env::var_os("GOTG_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(|d| std::path::Path::new(&d).join("gotg")))
+        .or_else(|| std::env::var_os("HOME").map(|d| std::path::Path::new(&d).join(".config/gotg")));
+    dir.and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
+/// Each row's value and its layer. The store is
+/// `{"<machine>": {"machine": {id: v}, "console": {"<console>": {id: v}},
+/// "game": {"<console>/<game>": {id: v}}}}`; a value that is not one of the
+/// row's choices is skipped, so an old store never breaks the menu.
+pub fn resolve(table: &Table, store: &Value, scope: &Scope) -> BTreeMap<String, (String, Layer)> {
+    let machine = store.get(&scope.machine);
+    let layers = [
+        (Layer::Machine, machine.and_then(|m| m.get("machine"))),
+        (
+            Layer::Console,
+            machine.and_then(|m| m.get("console")?.get(&scope.console)),
+        ),
+        (
+            Layer::Game,
+            machine.and_then(|m| m.get("game")?.get(format!("{}/{}", scope.console, scope.game))),
+        ),
+    ];
+    table
+        .rows
+        .iter()
+        .map(|row| {
+            let mut now = (row.default.clone(), Layer::Default);
+            for (layer, values) in &layers {
+                if let Some(v) = values
+                    .and_then(|vs| vs.get(&row.id))
+                    .and_then(Value::as_str)
+                    .filter(|v| row.index_of(v).is_some())
+                {
+                    now = (v.to_owned(), *layer);
+                }
+            }
+            (row.id.clone(), now)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn scaler() -> Value {
+        json!({ "id": "video.scaler", "section": "Video", "label": "Scaling",
+            "choices": [ {"value": "fit", "label": "Fit"},
+                         {"value": "integer", "label": "Integer"},
+                         {"value": "stretch", "label": "Stretch"} ],
+            "default": "fit",
+            "apply": { "via": "gamescope", "atom": "GAMESCOPE_NEW_SCALING_SCALER",
+                       "values": { "fit": 2, "integer": [1], "stretch": 4 } },
+            "read": { "via": "gamescope" } })
+    }
+
+    fn table(rows: Vec<Value>) -> Result<Table, String> {
+        Table::parse(&json!({ "rows": rows }).to_string())
+    }
+
+    #[test]
+    fn a_gamescope_row_plans_its_atom() {
+        let t = table(vec![scaler()]).expect("parses");
+        let row = t.row("video.scaler").expect("row");
+        assert_eq!(
+            plan(row, "stretch"),
+            Ok(vec![Step::Atom {
+                atom: "GAMESCOPE_NEW_SCALING_SCALER".into(),
+                values: vec![4]
+            }])
+        );
+        assert!(plan(row, "fill").is_err(), "not a choice");
+        assert_eq!(row.choice_for(&[1]), Some("integer"));
+        assert_eq!(row.choice_for(&[3]), None);
+        assert_eq!(
+            row.read,
+            Read::Gamescope {
+                atom: "GAMESCOPE_NEW_SCALING_SCALER".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_log_read_names_the_choice_in_the_last_line_that_says_so() {
+        let row = json!({ "id": "video.shader", "section": "Video", "label": "Shader",
+            "choices": [ {"value": "nearest"}, {"value": "bilinear"} ], "default": "nearest",
+            "apply": { "via": "retroarch", "commands": {
+                "nearest": "SET_SHADER /s/nearest.slangp", "bilinear": "SET_SHADER /s/bilinear.slangp" } },
+            "read": { "via": "log", "file": "{state}/ra.log", "after": "[Shaders] Applying shader:",
+                "values": { "nearest": "/nearest.slangp", "bilinear": "/bilinear.slangp" } } });
+        let t = table(vec![row.clone()]).expect("parses");
+        let r = &t.rows[0];
+        let log = "[INFO] [Shaders] Applying shader: \"/s/bilinear.slangp\".\n\
+                   [INFO] [Shaders] Applying shader: \"/s/nearest.slangp\".\n\
+                   [INFO] [Video] bilinear.slangp is a word here\n";
+        assert_eq!(r.read.from_log(log), Some(vec![0]));
+        assert_eq!(r.choice_for(&[0]), Some("nearest"));
+        assert_eq!(r.read.raw_of("bilinear"), Some(vec![1]));
+        assert_eq!(r.read.from_log("[INFO] [Video] nothing yet\n"), None);
+        assert!(r.read.settles());
+        let mut short = row;
+        short["read"]["values"] = json!({ "nearest": "/nearest.slangp" });
+        assert!(table(vec![short]).is_err());
+    }
+
+    #[test]
+    fn a_retroarch_row_plans_its_command_and_needs_retroarch() {
+        let shader = json!({ "id": "video.shader", "section": "Video", "label": "Filter",
+            "choices": [ {"value": "sharp"}, {"value": "smooth"} ], "default": "sharp",
+            "apply": { "via": "retroarch", "commands": {
+                "sharp": "SET_SHADER /s/sharp.slangp", "smooth": "SET_SHADER /s/smooth.slangp" } } });
+        let t = table(vec![shader.clone()]).expect("parses");
+        let row = &t.rows[0];
+        assert_eq!(
+            plan(row, "smooth"),
+            Ok(vec![Step::Command("SET_SHADER /s/smooth.slangp".into())])
+        );
+        assert_eq!(row.read, Read::Stored);
+        assert_eq!(
+            t.sections(Session {
+                gamescope: true,
+                ..Default::default()
+            }),
+            vec![]
+        );
+        let retroarch = Session {
+            retroarch: true,
+            ..Default::default()
+        };
+        assert_eq!(t.sections(retroarch), vec![("Video".into(), vec![0])]);
+        let ported = Table::parse(&json!({ "rows": [], "retroarch": { "port": 55355 } }).to_string());
+        assert_eq!(ported.map(|t| t.retroarch_port), Ok(Some(55355)));
+        assert!(Table::parse(&json!({ "rows": [], "retroarch": {} }).to_string()).is_err());
+        let mut missing = shader;
+        missing["apply"]["commands"]["smooth"] = json!(" ");
+        assert!(table(vec![missing]).is_err());
+    }
+
+    #[test]
+    fn a_bad_row_refuses_the_table() {
+        let mut no_value = scaler();
+        no_value["apply"]["values"]
+            .as_object_mut()
+            .expect("object")
+            .remove("integer");
+        assert!(table(vec![no_value]).is_err());
+        let mut bad_default = scaler();
+        bad_default["default"] = json!("fill");
+        assert!(table(vec![bad_default]).is_err());
+        let mut negative = scaler();
+        negative["apply"]["values"]["fit"] = json!(-1);
+        assert!(table(vec![negative]).is_err());
+        assert!(table(vec![scaler(), scaler()]).is_err(), "an id twice");
+        let mut no_choices = scaler();
+        no_choices["choices"] = json!([]);
+        assert!(table(vec![no_choices]).is_err());
+    }
+
+    #[test]
+    fn sections_keep_the_tables_order_and_drop_absent_backends() {
+        let later = json!({ "id": "audio.volume", "section": "Audio", "label": "Volume",
+            "choices": [{"value": "100"}], "default": "100",
+            "apply": { "via": "pactl" } });
+        let mut filter = scaler();
+        filter["id"] = json!("video.filter");
+        let t = table(vec![scaler(), later, filter]).expect("parses");
+        assert_eq!(
+            t.sections(Session {
+                gamescope: true,
+                ..Default::default()
+            }),
+            vec![("Video".into(), vec![0, 2]), ("Audio".into(), vec![1])]
+        );
+        assert_eq!(t.sections(Session::default()), vec![("Audio".into(), vec![1])]);
+        assert!(plan(&t.rows[1], "100").is_err(), "pactl is a later slice");
+        assert_eq!(t.rows[1].choices[0].label, "100", "label defaults to value");
+    }
+
+    #[test]
+    fn the_game_beats_the_console_beats_the_machine() {
+        let t = table(vec![scaler()]).expect("parses");
+        let scope = Scope {
+            machine: "deck-handheld".into(),
+            console: "gb".into(),
+            game: "Tetris.gb".into(),
+        };
+        let at = |store: Value| resolve(&t, &store, &scope)["video.scaler"].clone();
+        assert_eq!(at(json!({})), ("fit".into(), Layer::Default));
+        let machine = json!({ "deck-handheld": { "machine": { "video.scaler": "integer" } } });
+        assert_eq!(at(machine.clone()), ("integer".into(), Layer::Machine));
+        let mut console = machine.clone();
+        console["deck-handheld"]["console"] = json!({ "gb": { "video.scaler": "stretch" } });
+        assert_eq!(at(console.clone()), ("stretch".into(), Layer::Console));
+        let mut game = console.clone();
+        game["deck-handheld"]["game"] = json!({ "gb/Tetris.gb": { "video.scaler": "fit" } });
+        assert_eq!(at(game), ("fit".into(), Layer::Game));
+        let mut stale = console;
+        stale["deck-handheld"]["game"] = json!({ "gb/Tetris.gb": { "video.scaler": "fill" } });
+        assert_eq!(at(stale), ("stretch".into(), Layer::Console), "not a choice");
+        let other = json!({ "deck-docked": { "machine": { "video.scaler": "integer" } } });
+        assert_eq!(at(other), ("fit".into(), Layer::Default));
+    }
+}

@@ -47,6 +47,7 @@ usage: gotg <command> [args]
   versions <id> [variant]
                      which updates of a game are here, and which one runs
   saves <command>    move saves between machines (saves help for the rest)
+  settings <command> the overlay's remembered settings (settings help for the rest)
   port push <id> [variant]
                      build the game as one file that runs without Nix and keep
                      it on the server, for the web app's Download (port help)
@@ -118,7 +119,7 @@ main() {
 
   # Every leaf command answers -h/--help. The group commands handle their own.
   case "$cmd" in
-    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions)
+    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions | library)
       case "${1:-}" in
         -h | --help) command_help "$cmd"; return 0 ;;
       esac
@@ -143,6 +144,7 @@ main() {
     versions) cmd_versions "$@" ;;
     qa) cmd_qa "$@" ;;
     saves) cmd_saves "$@" ;;
+    settings) cmd_settings "$@" ;;
     port) cmd_port "$@" ;;
     stream) cmd_stream "$@" ;;
     machines) cmd_machines "$@" ;;
