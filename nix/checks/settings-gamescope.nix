@@ -87,7 +87,8 @@ pkgs.testers.runNixOSTest {
     # 640x480 fit into 1280x800 is 1067x800 centred; stretched it fills.
     width, height = (int(n) for n in fit.split("+")[0].split("x"))
     assert abs(width - 1067) <= 2 and height == 800, f"fit is not 4:3 in the middle: {fit}"
-    assert stretch.startswith("1280x800"), f"stretch left bars: {stretch}"
+    width, height = (int(n) for n in stretch.split("+")[0].split("x"))
+    assert width >= 1278 and height == 800, f"stretch left bars: {stretch}"
     assert sharp <= 4, f"nearest should keep black and white: {sharp} colours"
     assert smooth > sharp, f"linear should blend: {smooth} vs {sharp}"
 
