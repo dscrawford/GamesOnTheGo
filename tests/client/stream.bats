@@ -525,6 +525,7 @@ playing_request() {
   kill -0 "$SESSION_PID"
   ! grep -q "ending the session" "$TEST_TMP/watch.err"
   stop_watcher
+  kill "$KS_PID" "$SESSION_PID" 2>/dev/null || true
 }
 
 @test "a game that exits takes its clients with it, so a later client's leaving ends the session" {
