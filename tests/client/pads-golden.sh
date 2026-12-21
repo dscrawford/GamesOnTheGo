@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Every environment's controller bindings, as the client writes them for a room
-# of danstick clones: one file per environment, compared by pads-golden.bats.
-#
-#   pads-golden.sh MANIFESTS OUT   MANIFESTS is {attr: pads.json}, from Nix
-#
-# Needs GOTG_BIN (the client), danstick-rs and jq on PATH. No devices: gotg-pads
-# and the daemon's env.sh are stood in for, so only the writers are under test.
+# pads-golden.sh MANIFESTS OUT: every environment's bindings for a room of
+# danstick clones, one file each (pads-golden.bats). gotg-pads and the daemon
+# are stood in for, so only the writers are under test.
 set -euo pipefail
 
 manifests="$1" out="$2"
