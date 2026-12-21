@@ -655,7 +655,14 @@ mod tests {
             game: "env-gb-x".into(),
         };
         let resolved = settings::resolve(&table, &store, &scope);
-        MenuDriver::new(None).with_settings(Some(table), Backends { gamescope: true }, resolved)
+        MenuDriver::new(None).with_settings(
+            Some(table),
+            Backends {
+                gamescope: true,
+                ..Default::default()
+            },
+            resolved,
+        )
     }
 
     #[test]
@@ -670,7 +677,14 @@ mod tests {
             ("video.filter", "nearest")
         );
         assert_eq!(driver.setting_reads().len(), 4, "every gamescope row reads back");
-        let none = MenuDriver::new(None).with_settings(None, Backends { gamescope: true }, BTreeMap::new());
+        let none = MenuDriver::new(None).with_settings(
+            None,
+            Backends {
+                gamescope: true,
+                ..Default::default()
+            },
+            BTreeMap::new(),
+        );
         assert!(none.setting_restores().is_empty());
     }
 

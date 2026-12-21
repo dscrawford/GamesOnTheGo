@@ -4,6 +4,7 @@
 //! failed by the poll itself, whether or not the worker ever comes back.
 
 use crate::settings::{Read, Step};
+use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -50,7 +51,9 @@ impl Gamescope {
 
 impl Backend for Gamescope {
     fn apply(&self, step: &Step, _deadline: Instant) -> Result<(), String> {
-        let Step::Atom { atom, values } = step;
+        let Step::Atom { atom, values } = step else {
+            return Err(format!("not gamescope's: {step:?}"));
+        };
         let atom = self.atom(atom)?;
         self.conn
             .change_property32(PropMode::REPLACE, self.root, atom, AtomEnum::CARDINAL, values)
@@ -73,6 +76,89 @@ impl Backend for Gamescope {
             .ok()?;
         let values: Vec<u32> = reply.value32()?.collect();
         (!values.is_empty()).then_some(values)
+    }
+}
+
+/// RetroArch's network commands (`network_cmd_enable`, `command.h`): one
+/// datagram each, with no answer for the ones the table uses.
+#[derive(Debug)]
+pub struct Retroarch {
+    socket: UdpSocket,
+}
+
+impl Retroarch {
+    pub const PORT: u16 = 55355;
+
+    pub fn open(port: u16) -> Result<Self, String> {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| format!("udp: {e}"))?;
+        socket
+            .connect((Ipv4Addr::LOCALHOST, port))
+            .map_err(|e| format!("udp {port}: {e}"))?;
+        Ok(Self { socket })
+    }
+}
+
+impl Backend for Retroarch {
+    fn apply(&self, step: &Step, _deadline: Instant) -> Result<(), String> {
+        let Step::Command(command) = step else {
+            return Err(format!("not RetroArch's: {step:?}"));
+        };
+        self.socket
+            .send(command.as_bytes())
+            .map(|_| ())
+            .map_err(|e| format!("RetroArch: {e}"))
+    }
+
+    fn read(&self, _: &Read, _: Instant) -> Option<Vec<u32>> {
+        None
+    }
+}
+
+/// Every backend this session has, each step sent to its own; one that could
+/// not be opened fails only its own rows.
+#[derive(Debug)]
+pub struct Backends {
+    pub gamescope: Result<Gamescope, String>,
+    pub retroarch: Result<Retroarch, String>,
+}
+
+impl Backends {
+    /// gamescope on `display`; RetroArch on `port` when it listens.
+    pub fn open(display: Option<&str>, port: Option<u16>) -> Self {
+        Self {
+            gamescope: Gamescope::open(display),
+            retroarch: port.map_or_else(|| Err("RetroArch: no command port".into()), Retroarch::open),
+        }
+    }
+
+    /// The command port from `GOTG_RETROARCH_PORT`, which the launcher sets
+    /// when it turns network commands on.
+    pub fn retroarch_port() -> Option<u16> {
+        std::env::var("GOTG_RETROARCH_PORT").ok()?.parse().ok()
+    }
+}
+
+impl Backend for Backends {
+    fn apply(&self, step: &Step, deadline: Instant) -> Result<(), String> {
+        match step {
+            Step::Atom { .. } => self
+                .gamescope
+                .as_ref()
+                .map_err(Clone::clone)?
+                .apply(step, deadline),
+            Step::Command(_) => self
+                .retroarch
+                .as_ref()
+                .map_err(Clone::clone)?
+                .apply(step, deadline),
+        }
+    }
+
+    fn read(&self, read: &Read, deadline: Instant) -> Option<Vec<u32>> {
+        match read {
+            Read::Gamescope { .. } => self.gamescope.as_ref().ok()?.read(read, deadline),
+            Read::Stored => None,
+        }
     }
 }
 
@@ -207,7 +293,9 @@ mod tests {
             if let Some(stall) = self.stall {
                 std::thread::sleep(stall);
             }
-            let Step::Atom { values, .. } = step;
+            let Step::Atom { values, .. } = step else {
+                return Err("not an atom".into());
+            };
             if values.is_empty() {
                 return Err("nothing to set".into());
             }
@@ -216,9 +304,34 @@ mod tests {
         }
         fn read(&self, _: &Read, _: Instant) -> Option<Vec<u32>> {
             let set = self.set.lock().ok()?;
-            let Step::Atom { values, .. } = set.last()?;
+            let Step::Atom { values, .. } = set.last()? else {
+                return None;
+            };
             Some(values.clone())
         }
+    }
+
+    #[test]
+    fn retroarch_gets_one_datagram_and_gamescope_steps_fail_without_a_display() {
+        let listener = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let backends = Backends {
+            gamescope: Err("X: no display".into()),
+            retroarch: Retroarch::open(port),
+        };
+        let soon = Instant::now() + STEP_DEADLINE;
+        backends
+            .apply(&Step::Command("SET_SHADER /s/smooth.slangp".into()), soon)
+            .expect("sent");
+        let mut buf = [0; 64];
+        listener.set_read_timeout(Some(STEP_DEADLINE)).expect("timeout");
+        let n = listener.recv(&mut buf).expect("datagram");
+        assert_eq!(&buf[..n], b"SET_SHADER /s/smooth.slangp");
+        let atom = Step::Atom {
+            atom: "GAMESCOPE_FPS_LIMIT".into(),
+            values: vec![30],
+        };
+        assert_eq!(backends.apply(&atom, soon), Err("X: no display".into()));
     }
 
     fn job(values: Vec<u32>) -> Job {
