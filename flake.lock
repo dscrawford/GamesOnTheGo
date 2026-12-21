@@ -17,23 +17,26 @@
     },
     "danstick": {
       "inputs": {
+        "crane": [
+          "crane"
+        ],
         "flake-utils": "flake-utils",
         "nixpkgs": [
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1797806623,
-        "narHash": "sha256-nxpzMVRLv/sLANwCmQlQXBy5EKvIU8yreBnkLuOl28M=",
+        "lastModified": 1797814241,
+        "narHash": "sha256-A3MXYWlPBL/C91xl44hEp8E/taIEWlngmzh8DA0f9sg=",
         "owner": "dscrawford",
         "repo": "danstick",
-        "rev": "d1ad75337b90d6d311bf2e9b767a3ac366a2ffb9",
+        "rev": "5c8d88f2edd5965f8239ca85e261b83ff0d518d5",
         "type": "github"
       },
       "original": {
         "owner": "dscrawford",
         "repo": "danstick",
-        "rev": "d1ad75337b90d6d311bf2e9b767a3ac366a2ffb9",
+        "rev": "5c8d88f2edd5965f8239ca85e261b83ff0d518d5",
         "type": "github"
       }
     },

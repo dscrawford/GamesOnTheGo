@@ -33,8 +33,9 @@
     # Pinned to a revision rather than following the branch, so that a launch
     # that worked yesterday is not changed by somebody else's commit today.
     danstick = {
-      url = "github:dscrawford/danstick/d1ad75337b90d6d311bf2e9b767a3ac366a2ffb9";
+      url = "github:dscrawford/danstick/5c8d88f2edd5965f8239ca85e261b83ff0d518d5";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.crane.follows = "crane";
     };
 
     # The Rust builds: a crate's dependencies are a derivation of their own,
