@@ -14,7 +14,7 @@ setup() {
 }
 
 @test "every environment with bindings has a golden, and no golden outlives its environment" {
-  run diff <(jq -r 'keys[] | . + ".txt"' "$GOTG_PADS_MANIFESTS") <(cd "$GOLDEN" && ls | LC_ALL=C sort)
+  run diff <(jq -r 'keys[] | . + ".txt"' "$GOTG_PADS_MANIFESTS" | LC_ALL=C sort) <(cd "$GOLDEN" && ls | LC_ALL=C sort)
   [ "$status" -eq 0 ] || {
     echo "$output (< no golden yet, > no such environment): nix run .#pads-golden"
     false
