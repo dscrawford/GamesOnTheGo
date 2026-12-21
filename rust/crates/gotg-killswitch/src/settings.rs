@@ -102,6 +102,9 @@ impl Session {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Table {
     pub rows: Vec<Row>,
+    /// RetroArch's command port, where the environment runs RetroArch with
+    /// network commands on (`{"retroarch": {"port": 55355}}`).
+    pub retroarch_port: Option<u16>,
 }
 
 fn text<'a>(row: &'a Value, key: &str, at: &str) -> Result<&'a str, String> {
@@ -226,7 +229,20 @@ impl Table {
                 read,
             });
         }
-        Ok(Self { rows: out })
+        let retroarch_port = match root.get("retroarch") {
+            None => None,
+            Some(ra) => Some(
+                ra.get("port")
+                    .and_then(Value::as_u64)
+                    .and_then(|p| u16::try_from(p).ok())
+                    .filter(|p| *p != 0)
+                    .ok_or("retroarch: no port")?,
+            ),
+        };
+        Ok(Self {
+            rows: out,
+            retroarch_port,
+        })
     }
 
     /// The environment's table, `GOTG_SETTINGS`; None, and a line on
@@ -442,6 +458,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(t.sections(retroarch), vec![("Video".into(), vec![0])]);
+        let ported = Table::parse(&json!({ "rows": [], "retroarch": { "port": 55355 } }).to_string());
+        assert_eq!(ported.map(|t| t.retroarch_port), Ok(Some(55355)));
+        assert!(Table::parse(&json!({ "rows": [], "retroarch": {} }).to_string()).is_err());
         let mut missing = shader;
         missing["apply"]["commands"]["smooth"] = json!(" ");
         assert!(table(vec![missing]).is_err());
