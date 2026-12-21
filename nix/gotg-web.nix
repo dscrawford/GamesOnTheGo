@@ -4,10 +4,14 @@
 # now. The frontend's package replaces `frontend` below -- nothing else here
 # changes. A flake sees only tracked files, so `web/dist` must be committed or
 # produced by a derivation, never just built in the checkout.
+#
+# `icons`: the installed app's icons, drawn from the logo by the picker-art
+# generator (src/client/art), so no PNG is committed; served as /ui/icons/.
 {
   lib,
   runCommand,
   frontend ? null,
+  icons ? null,
 }:
 
 runCommand "gotg-web-0.1.0"
@@ -19,6 +23,10 @@ runCommand "gotg-web-0.1.0"
     if frontend != null then
       ''
         cp -r ${frontend} $out
+      ''
+      + lib.optionalString (icons != null) ''
+        chmod u+w $out
+        cp -r ${icons} $out/icons
       ''
     else
       ''

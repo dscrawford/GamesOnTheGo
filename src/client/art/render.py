@@ -2,9 +2,10 @@
 
 Usage: render.py <logo.svg> <theme.json> <out-dir>
 
-Writes capsule.svg, wide.svg, hero.svg, logo.svg and icon.svg. The sizes are
-Steam's (partner.steamgames.com/doc/store/assets/libraryassets); default.nix
-turns these into the PNGs and the .ico the client installs.
+Writes capsule.svg, wide.svg, hero.svg, logo.svg and icon.svg, at Steam's sizes
+(partner.steamgames.com/doc/store/assets/libraryassets), and the website's
+installed-app icons: web.svg, maskable.svg and apple-touch.svg. default.nix turns
+these into the PNGs and the .ico.
 """
 
 from __future__ import annotations
@@ -139,6 +140,27 @@ class Scene:
         )
 
 
+    def web(self) -> str:
+        """The installed app's icon where the platform draws it as is (desktop, Chrome's lists)."""
+        return self.icon()
+
+    def maskable(self) -> str:
+        """Android crops this to its own shape: opaque to the edge, the mark inside
+        the central 80 % circle that every mask keeps (w3.org/TR/appmanifest, maskable)."""
+        s = 512
+        inner = s * 0.8 / 2**0.5  # the square inside the safe circle
+        return svg(
+            s,
+            s,
+            self.backdrop(s, s, s / 2, s / 2, s * 0.6) + mark(self.logo, (s - inner) / 2, (s - inner) / 2, inner),
+        )
+
+    def apple_touch(self) -> str:
+        """iOS rounds the corners itself and shows transparency as black: square and opaque."""
+        s = 180
+        return svg(s, s, self.backdrop(s, s, s / 2, s / 2, s * 0.6) + mark(self.logo, 14, 14, s - 28))
+
+
 def svg(w: int, h: int, body: str) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
@@ -156,6 +178,9 @@ def main() -> None:
         "hero": scene.hero,
         "logo": scene.logotype,
         "icon": scene.icon,
+        "web": scene.web,
+        "maskable": scene.maskable,
+        "apple-touch": scene.apple_touch,
     }.items():
         (out / f"{name}.svg").write_text(draw())
 
