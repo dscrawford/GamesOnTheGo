@@ -79,16 +79,18 @@ that, handheld and docked.
 
 `n64.nix` → `machineSettings`, reaching ares through `{machine}` in the args
 (`emulators/ares.nix`, `machinery/lib.nix`), by GOTG_MACHINE (`deck`, with
-`deck-external` available for a connected TV, and `desktop`). Every ares N64
+`deck-external` available for a connected TV). Every ares N64
 environment and variant inherits it. A machine with no entry gets nothing.
 
-| | Deck (panel and TV) | desktop |
-|---|---|---|
-| Video/Quality | HD (2x) | UHD (4x) |
-| Video/DisableVideoInterfaceProcessing | true | true |
-| pacing | pending bench | unchanged |
+| | Deck (panel and TV) |
+|---|---|
+| Video/Quality | HD (2x) |
+| Video/DisableVideoInterfaceProcessing | true |
+| pacing | pending bench |
 
-The owner chose 2x on the Deck and 4x on a desktop, and the VI filter off.
+A desktop keeps ares' defaults.
+
+The owner chose 2x on the Deck, with the VI filter off.
 DisableVideoInterfaceProcessing makes paraLLEl-RDP scan out without the
 console's VI anti-aliasing, divot and dither filters (`ares/n64/vulkan`:
 `options.vi`). Those filters blur the image, which undoes the upscale.
