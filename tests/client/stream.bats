@@ -497,6 +497,8 @@ playing_request() {
   wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
   kill -0 "$SESSION_PID"
   stop_watcher
+  # Still held: left running, they kept bats waiting on its output.
+  kill "$KS_PID" "$SESSION_PID" 2>/dev/null || true
 }
 
 @test "a game that exits takes its clients with it, so a later client's leaving ends the session" {
