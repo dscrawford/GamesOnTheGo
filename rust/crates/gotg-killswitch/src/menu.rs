@@ -1195,7 +1195,12 @@ mod tests {
     // --- a pad with no seat ------------------------------------------------------
 
     fn guest(rows: Vec<Row>) -> Menu {
-        let mut menu = Menu::open_guest(rows, 9, "event9", &held(&["back", "leftshoulder", "rightshoulder"]));
+        let mut menu = Menu::open_guest(
+            rows,
+            9,
+            "event9",
+            &held(&["back", "leftshoulder", "rightshoulder"]),
+        );
         assert_eq!(menu.tick(&held(&[]), 0.0), None);
         menu
     }
@@ -1244,9 +1249,15 @@ mod tests {
     fn the_pad_in_hand_follows_the_first_free_seat() {
         let mut menu = guest(room(2, 4));
         menu.seats(vec![
-            Row { icon: Some(0), off: false },
+            Row {
+                icon: Some(0),
+                off: false,
+            },
             Row::default(),
-            Row { icon: Some(2), off: false },
+            Row {
+                icon: Some(2),
+                off: false,
+            },
         ]);
         assert_eq!(menu.view(0.1).guest, Some(1));
         menu.seats(room(SEATS_MAX, SEATS_MAX));

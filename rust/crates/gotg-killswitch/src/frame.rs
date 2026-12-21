@@ -160,6 +160,9 @@ pub const FLAG_GUEST: u32 = 8;
 /// `flags` bits from here: the guest's seat, 1-based, 0 with none free.
 const GUEST_SHIFT: u32 = 4;
 
+/// Every `flags` bit the painter reads; the rest are dropped off the wire.
+const FLAGS_KNOWN: u32 = FLAG_RESET | FLAG_NOTICE | FLAG_BACK | FLAG_GUEST | 0xf << GUEST_SHIFT;
+
 /// The flags of a guest drawn in `seat` (0-based), if it has one.
 pub fn guest_flags(seat: Option<usize>) -> u32 {
     FLAG_GUEST | (seat.map_or(0, |at| at as u32 + 1) & 0xf) << GUEST_SHIFT
@@ -518,7 +521,7 @@ impl MenuFrame {
             hover: Some(from.get_i32())
                 .filter(|h| (-1..64).contains(h))
                 .unwrap_or(-1),
-            flags: from.get_u32() & (FLAG_RESET | FLAG_NOTICE | FLAG_BACK),
+            flags: from.get_u32() & FLAGS_KNOWN,
             paddles: 0,
             saves: Saves::get(from),
             stream: StreamWords::default(),
@@ -1200,10 +1203,7 @@ mod tests {
         frame.flags = u32::MAX;
         let bytes = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(frame)).encode();
         let menu = Frame::decode(&bytes).and_then(|f| f.menu).expect("a menu");
-        assert_eq!(
-            (menu.hover, menu.flags),
-            (-1, FLAG_RESET | FLAG_NOTICE | FLAG_BACK)
-        );
+        assert_eq!((menu.hover, menu.flags), (-1, FLAGS_KNOWN));
     }
 
     #[test]
@@ -1251,6 +1251,16 @@ mod tests {
         assert_eq!(guest_seat(guest_flags(None)), None);
         assert_eq!(guest_seat(FLAG_BACK | FLAG_RESET), None, "a seated owner's menu");
         assert_eq!(guest_seat(guest_flags(Some(0)) | FLAG_BACK), Some(0));
+        let menu = MenuFrame {
+            owner: 3,
+            flags: guest_flags(Some(2)) | FLAG_BACK,
+            ..menu_frame()
+        };
+        let back = Frame::decode(&Frame::default().with_menu(Some(menu)).encode()).and_then(|f| f.menu);
+        assert_eq!(
+            back.map(|m| guest_seat(m.flags)),
+            Some(Some(2)),
+            "lost on the wire"
+        );
     }
-
 }
