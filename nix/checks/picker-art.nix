@@ -19,7 +19,8 @@ pkgs.runCommand "check-picker-art" { nativeBuildInputs = [ pkgs.imagemagick ]; }
   # Steam lays the logo over the hero, so its background has to be see-through;
   # the rest fill their frame.
   [ "$(corner ${art}/logo.png)" = 0 ] || fail "logo.png is not transparent"
-  for name in capsule wide hero; do
+  # A maskable icon and iOS's are cropped by the platform: no see-through corner.
+  for name in capsule wide hero web/maskable-512 web/apple-touch-icon; do
     [ "$(corner ${art}/$name.png)" = 1 ] || fail "$name.png is not opaque"
   done
 

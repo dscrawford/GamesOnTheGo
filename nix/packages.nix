@@ -212,7 +212,10 @@ envs
   # The web app: the static frontend and the service that backs it. The service
   # is the same gotg-proxy (sign-in is configuration, docs/web-app.md), named
   # for what a web deployment calls it.
-  gotg-web = pkgs.callPackage ./gotg-web.nix { frontend = ../src/gotg/service/static; };
+  gotg-web = pkgs.callPackage ./gotg-web.nix {
+    frontend = ../src/gotg/service/static;
+    icons = "${gotg-picker-art}/web";
+  };
 
   # The browser client's end on a stream host: moonlight-web-stream on loopback
   # and the gate the service relays to (docs/streaming-plan.md, "Browser client").

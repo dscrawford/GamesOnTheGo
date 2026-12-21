@@ -1,0 +1,382 @@
+"""Offline play in a real browser, against the real service and the real EmulatorJS.
+
+Not collected by pytest (needs playwright and the emulatorjs build):
+
+    GOTG_E2E_EJS=<nix build .#emulatorjs> GOTG_E2E_WEB=<nix build .#gotg-web> \\
+    PLAYWRIGHT_BROWSERS_PATH=<browsers> PYTHONPATH=src:tests/service:tests/web \\
+    python tests/web/e2e_offline.py [outdir]
+
+One account downloads a game for offline play; with the browser offline the
+installed app opens on it, the game boots to a picture from the device alone
+(the service sees no request at all), a save lands on the device and survives
+the app closing, and back online it syncs through the store's parent rule --
+including a conflict with a save another device made meanwhile. Then a phone:
+touch controls and a Bluetooth pad. Then a second account on the same browser,
+which sees none of the first one's downloads, and the offline expiry.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from harness import eventually, world
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+
+from gotg.catalog import CatalogStore
+from gotg.service import app as service_app
+from gotg.service.app import Config
+from gotg.service.artcache import ArtCache
+
+# CI runners are several times slower than a desktop; every wait is on a real condition.
+expect.set_options(timeout=20_000)
+
+out = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/offline-shots")
+out.mkdir(parents=True, exist_ok=True)
+EJS = Path(os.environ["GOTG_E2E_EJS"])
+WEB = Path(os.environ["GOTG_E2E_WEB"])
+
+PLATFORM, GAME = "gb", "usa.offline_demo"
+ATTR = "env-web-gb-usa_offline_demo"
+SRAM_MARK = 0x42
+
+
+def game_boy_rom() -> bytes:
+    """A 32 KiB MBC1+RAM+battery cartridge that draws a pattern and writes SRAM_MARK to its save RAM.
+
+    Built here so no ROM is committed: tile data and the map are filled with the
+    low byte of each address (every tile different), then the LCD is turned on.
+    """
+    rom = bytearray(0x8000)
+    rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])  # nop; jp $0150
+    rom[0x134:0x144] = b"OFFLINE DEMO".ljust(16, b"\0")
+    rom[0x147], rom[0x148], rom[0x149] = 0x03, 0x00, 0x02  # MBC1+RAM+BATTERY, 32 KiB, 8 KiB RAM
+    code = bytes([
+        0xF3,                    # di
+        0x31, 0xFE, 0xFF,        # ld sp,$FFFE
+        0xF0, 0x44,              # .wait: ldh a,[$44] (LY)
+        0xFE, 0x90,              # cp 144
+        0x38, 0xFA,              # jr c,.wait
+        0xAF,                    # xor a
+        0xE0, 0x40,              # ldh [$40],a: LCD off
+        0x21, 0x00, 0x80,        # ld hl,$8000
+        0x7D,                    # .fill: ld a,l
+        0x22,                    # ld [hl+],a
+        0x7C,                    # ld a,h
+        0xFE, 0x9C,              # cp $9C: tiles and the map
+        0x20, 0xF9,              # jr nz,.fill
+        0x3E, 0x0A, 0xEA, 0x00, 0x00,  # ld a,$0A; ld [$0000],a: save RAM on
+        0x3E, SRAM_MARK, 0xEA, 0x00, 0xA0,  # ld a,MARK; ld [$A000],a
+        0x3E, 0xE4, 0xE0, 0x47,  # ld a,$E4; ldh [$47],a: palette
+        0x3E, 0x91, 0xE0, 0x40,  # ld a,$91; ldh [$40],a: LCD on, BG on, tiles at $8000
+        0x18, 0xFE,              # jr @
+    ])  # fmt: skip
+    rom[0x150 : 0x150 + len(code)] = code
+    check = 0
+    for b in rom[0x134:0x14D]:
+        check = (check - b - 1) & 0xFF
+    rom[0x14D] = check
+    return bytes(rom)
+
+
+def drawn(png: bytes) -> int:
+    """How many distinct colours a screenshot has: a blank canvas has one."""
+    return len(Image.open(io.BytesIO(png)).convert("RGB").getcolors(1 << 20) or [])
+
+
+def wait_for(predicate, timeout=30.0, what="condition"):
+    """`eventually`, failing with what was awaited."""
+    found = eventually(predicate, timeout, every=0.2)
+    assert found, f"timed out waiting for {what}"
+    return found
+
+
+# Every request that reaches the service. set_offline does not stop everything
+# (the browser's own worker update check, and a fetch the worker passes on), so
+# while `airplane` is set every request is dropped unanswered, as a phone's radio
+# would. Only two may have been tried: the worker update check and the library's
+# "is the service back?" probe, which carries no credential and fetches nothing.
+# The game, its emulator and its save must come from the device: zero requests.
+hits: list[str] = []
+airplane = False
+ALLOWED_TRIES = {"GET /sw.js", "GET /healthz"}
+_parse = service_app.Handler.parse_request
+
+
+def _counted(self):
+    ok = _parse(self)
+    if ok and not self.headers.get("User-Agent", "").startswith("Python-urllib"):  # this script's own calls
+        hits.append(f"{self.command} {self.path}")
+        if airplane:
+            self.close_connection = True
+            return False
+    return ok
+
+
+def go_offline(context):
+    global airplane
+    context.set_offline(True)
+    airplane = True
+    hits.clear()
+
+
+def go_online(context):
+    global airplane
+    airplane = False
+    context.set_offline(False)
+
+
+def asked_nothing(who):
+    from_pages = [h for h in hits if h not in ALLOWED_TRIES]
+    assert not from_pages, f"{who} asked the service for something while offline: {from_pages}"
+
+
+service_app.Handler.parse_request = _counted
+
+tmp = Path(tempfile.mkdtemp(prefix="gotg-offline-"))
+rom = game_boy_rom()
+(tmp / "library" / "release").mkdir(parents=True)
+(tmp / "library" / "release" / f"{GAME}.gb").write_bytes(rom)
+catalog = CatalogStore(db=tmp / "state" / "catalog.db", roots=[tmp / "library"])
+catalog.upsert(PLATFORM, GAME, {
+    "handler": "single_file", "title": "Offline Demo",
+    "files": [{"name": f"{GAME}.gb", "path": str(tmp / "library" / "release" / f"{GAME}.gb"),
+               "size_bytes": len(rom), "mtime": 1, "sha256": hashlib.sha256(rom).hexdigest()}],
+})  # fmt: skip
+(tmp / "art" / PLATFORM).mkdir(parents=True)
+(tmp / "art" / PLATFORM / f"{GAME}.png").write_bytes((WEB / "icons" / "icon-512.png").read_bytes())
+
+errors: list[str] = []
+
+
+def harmless(error) -> bool:
+    """EmulatorJS's own noise in this setting: it asks for a screen wake lock, which
+    a headless browser refuses, and from a page on 127.0.0.1 it asks its CDN for a
+    newer version, which the play page's CSP refuses (uncaught, in checkForUpdates)."""
+    text, stack = str(error), getattr(error, "stack", "") or ""
+    return "Wake Lock permission request denied" in text or ("Failed to fetch" in text and "checkForUpdates" in stack)
+
+
+def watch(page):
+    page.on("pageerror", lambda e: harmless(e) or errors.append(f"{page.url}: {e}\n{getattr(e, 'stack', '')}"))
+
+
+def server_save(w, token):
+    """The store's head for the game's save, as (generation hash, bundle files) or None."""
+    status, headers, body = w.served.call("GET", f"/saves/{ATTR}", token=token)
+    if status == 404:
+        return None
+    files = json.loads(body)["files"]
+    return headers.get("X-Gotg-Hash"), files
+
+
+def until(page, expression, timeout=15.0):
+    """Polls `expression` in the page. Not wait_for_function: under the pages' CSP
+    (no 'unsafe-eval' in /ui/) its string predicates are refused."""
+
+    def ask():
+        try:
+            return page.evaluate(expression)
+        except Exception as e:  # a navigation under way: ask the next page
+            if "context was destroyed" in str(e) or "navigating" in str(e):
+                return False
+            raise
+
+    wait_for(ask, timeout, expression)
+
+
+def boot(page, shot):
+    """Waits for the game's first frames and checks they are a picture, not a blank canvas."""
+    until(page, "window.EJS_emulator && window.EJS_emulator.started", 60)
+    canvas = page.locator("#game canvas").first
+    expect(canvas).to_be_visible()
+    colours = wait_for(lambda: (n := drawn(canvas.screenshot())) > 2 and n, 30, "a drawn frame")
+    page.screenshot(path=out / shot)
+    return colours
+
+
+def signed_in(token):
+    """A page signed in with a pasted token, as the web UI keeps one for the tab."""
+    return f"sessionStorage.getItem('gotg.bearer') || sessionStorage.setItem('gotg.bearer', {token!r})"
+
+
+def save_now(page, count):
+    page.evaluate("window.EJS_emulator.gameManager.saveSaveFiles()")
+    until(page, f"(window.GotgSaved || 0) >= {count}", 30)
+
+
+with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)), catalog=catalog,
+           ejs_dir=EJS, art=ArtCache(tmp / "art")) as w, sync_playwright() as p:  # fmt: skip
+    base = w.served.url
+    alice, bob = w.token_for("alice"), w.token_for("bob")
+    browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+
+    # --- 1. a desktop-sized window: download, then everything offline ---------------
+    context = browser.new_context(viewport={"width": 1100, "height": 800})
+    context.add_init_script(signed_in(alice))
+    page = context.new_page()
+    watch(page)
+    page.goto(f"{base}/ui/")
+    expect(page.locator(".tile").first).to_be_visible()
+    until(page, "navigator.serviceWorker.controller !== null", 15)
+    manifest = page.evaluate("fetch('manifest.webmanifest').then(r => r.json())")
+    assert manifest["display"] == "standalone" and manifest["icons"], manifest
+
+    page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
+    expect(page.locator("#download-offline")).to_contain_text("Download for offline")
+    page.screenshot(path=out / "1-game-before-download.png")
+    page.locator("#download-offline").click()
+    expect(page.locator("#kept")).to_contain_text("plays offline", timeout=60000)
+    page.screenshot(path=out / "2-game-downloaded.png")
+    page.goto(f"{base}/ui/#/")
+    expect(page.locator(".tile.kept .kept-badge")).to_have_text("✓ Offline")
+    page.goto(f"{base}/ui/#/downloads")
+    expect(page.locator("#downloads tr[data-game]")).to_have_count(1)
+    page.screenshot(path=out / "3-offline-view-online.png")
+
+    # Airplane mode. From here the service must see nothing.
+    go_offline(context)
+    page.goto(f"{base}/ui/")
+    expect(page.locator("#offline-banner")).to_contain_text("downloaded to this device for alice")
+    expect(page.locator("#offline-chip")).to_be_visible()
+    expect(page.locator(".tile.kept img")).to_be_visible()  # the cover, from the device
+    page.screenshot(path=out / "4-library-offline.png")
+    page.locator(".tile.kept").click()
+    expect(page.locator("#stream")).to_be_disabled()
+    expect(page.locator("#stream")).to_contain_text("needs the network")
+    page.screenshot(path=out / "5-game-offline.png")
+    page.locator("#play").click()
+    colours = boot(page, "6-playing-offline.png")
+    save_now(page, 1)
+    expect(page.locator("#status")).to_have_text("saved on this device, not synced yet")
+    asked_nothing("the app")
+    print(f"offline boot: {colours} colours, nothing fetched from the service")
+
+    # The app closes and opens again, still offline: the save is on the device.
+    page.close()
+    page = context.new_page()
+    watch(page)
+    page.goto(f"{base}/ui/#/downloads")
+    expect(page.locator('[data-save="unsynced"]')).to_have_text("saved on this device, not synced yet")
+    page.screenshot(path=out / "7-unsynced-save.png")
+    asked_nothing("the app")
+
+    # Back online: the library pushes it, on the generation it came from (none yet).
+    go_online(context)
+    expect(page.locator("#offline-chip")).to_be_hidden(timeout=60000)  # it opens again by itself (probes every 5 s)
+    first = wait_for(lambda: server_save(w, alice), 60, "the save on the server")
+    sram = __import__("base64").b64decode(first[1]["save.srm"])
+    assert sram[0] == SRAM_MARK, sram[:4]
+    # The tab redraws when its push is done. No reloads here: each one cut the push short.
+    expect(page.locator('[data-save="synced"]')).to_have_text("synced", timeout=60000)
+
+    # A conflict: offline, this device saves again; meanwhile another device pushes.
+    go_offline(context)
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
+    boot(page, "8-playing-offline-again.png")
+    # The battery RAM changes (as a game's would): sevens, which the conflict below keeps.
+    page.evaluate("""() => {
+      const gm = window.EJS_emulator.gameManager;
+      gm.FS.writeFile(gm.getSaveFilePath(), new Uint8Array(8192).fill(7));
+      gm.loadSaveFiles();
+    }""")
+    save_now(page, 1)
+    other = json.dumps({"version": 1, "files": {"save.srm": "AQID"}}).encode()
+    status, _, _ = w.served.call("PUT", f"/saves/{ATTR}", token=alice, body=other,
+                          headers={"X-Gotg-Parent": first[0], "X-Gotg-Device": "deck"})  # fmt: skip
+    assert status == 200, status
+    deck = server_save(w, alice)[0]
+    go_online(context)
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
+    expect(page.locator("#conflict")).to_be_visible(timeout=60000)
+    expect(page.locator("#conflict-text")).to_contain_text("not synced yet")
+    page.screenshot(path=out / "9-conflict.png")
+    assert server_save(w, alice)[0] == deck, "the other device's save was overwritten without asking"
+    page.locator("#keep-mine").click()
+    boot(page, "10-kept-mine.png")
+    mine = server_save(w, alice)
+    assert mine[0] != deck and __import__("base64").b64decode(mine[1]["save.srm"])[:2] == b"\x07\x07"
+    context.close()
+
+    # --- 2. a phone: touch controls, then a Bluetooth pad ---------------------------------
+    phone = browser.new_context(**p.devices["Pixel 7"])
+    phone.add_init_script(signed_in(alice))
+    page = phone.new_page()
+    watch(page)
+    page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
+    until(page, "navigator.serviceWorker.controller !== null", 15)
+    page.locator("#download-offline").tap()
+    expect(page.locator("#kept")).to_be_visible(timeout=60000)
+    page.screenshot(path=out / "11-phone-downloaded.png")
+    go_offline(phone)
+    page.goto(f"{base}/ui/")
+    expect(page.locator("#offline-banner")).to_be_visible()
+    page.screenshot(path=out / "12-phone-library-offline.png")
+    page.locator(".tile.kept").tap()
+    page.locator("#play").tap()
+    boot(page, "13-phone-playing-offline.png")
+    # The on-screen buttons (the parent is an empty box; its buttons are what shows).
+    pad = page.locator(".ejs_virtualGamepad_parent .ejs_virtualGamepad_button", has_text="A").first
+    expect(pad).to_be_visible(timeout=30000)
+    box = pad.bounding_box()
+    page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    # A pad paired over Bluetooth is a Gamepad to the page: once it is in hand the on-screen buttons go.
+    page.evaluate("""() => {
+      const pad = { index: 0, id: "Bluetooth pad", mapping: "standard", connected: true, axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false })) };
+      navigator.getGamepads = () => [pad, null, null, null];
+      dispatchEvent(Object.assign(new Event("gamepadconnected"), { gamepad: pad }));
+    }""")
+    expect(page.locator("body.pad-in-hand")).to_have_count(1)
+    expect(pad).to_be_hidden()
+    page.screenshot(path=out / "14-phone-pad-in-hand.png")
+    asked_nothing("the phone")
+    go_online(phone)
+    phone.close()
+
+    # --- 3. another account on the same browser, and the offline expiry ---------------------
+    shared = browser.new_context(viewport={"width": 1100, "height": 800})
+    page = shared.new_page()
+    watch(page)
+    page.add_init_script(f"sessionStorage.setItem('gotg.bearer', {alice!r})")
+    page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
+    page.locator("#download-offline").click()
+    expect(page.locator("#kept")).to_be_visible(timeout=60000)
+    page.close()
+    page = shared.new_page()
+    watch(page)
+    page.add_init_script(f"sessionStorage.setItem('gotg.bearer', {bob!r})")
+    page.goto(f"{base}/ui/#/")
+    expect(page.locator(".tile").first).to_be_visible()
+    expect(page.locator(".tile.kept")).to_have_count(0)
+    page.goto(f"{base}/ui/#/downloads")
+    expect(page.locator("#nothing-kept")).to_be_visible()
+    go_offline(shared)
+    page.goto(f"{base}/ui/")
+    expect(page.locator("#offline-banner")).to_contain_text("nothing is downloaded")
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
+    expect(page.locator("#error")).to_contain_text("not downloaded to this device")
+    page.screenshot(path=out / "15-other-account-offline.png")
+    # Past the offline days, the downloads stay but do not play until the account checks in.
+    page.evaluate("""() => new Promise((resolve) => {
+      const open = indexedDB.open("gotg-offline", 1);
+      open.onsuccess = () => {
+        const tx = open.result.transaction("accounts", "readwrite");
+        tx.objectStore("accounts").put({ account: "bob", checkedAt: Date.now() - 31 * 86400000 });
+        tx.oncomplete = resolve;
+      };
+    })""")
+    page.goto(f"{base}/ui/")
+    expect(page.locator("#offline-expired")).to_contain_text("Connect once")
+    page.screenshot(path=out / "16-offline-expired.png")
+    shared.close()
+    browser.close()
+
+assert not errors, "page errors:\n" + "\n".join(errors)
+print(f"offline e2e: ok, screenshots in {out}")

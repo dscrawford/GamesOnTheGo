@@ -12,6 +12,7 @@ import pytest
 sys.path[:0] = [str(Path(__file__).parent.parent / "service"), str(Path(__file__).parent)]
 from harness import send, serve  # noqa: E402
 
+from gotg.service import play_page  # noqa: E402
 from gotg.service.app import Config  # noqa: E402
 from gotg.service.routes_static import STATIC_DIR, static_file  # noqa: E402
 
@@ -69,6 +70,11 @@ def test_every_module_import_resolves_to_a_served_file():
             assert (js.parent / rel).resolve().is_file(), f"{js.name} imports missing {rel}"
     html = (STATIC_DIR / "index.html").read_text()
     for rel in re.findall(r'(?:src|href)="((?!#|http)[^"]+)"', html):
+        if rel.startswith("icons/"):
+            continue  # drawn by Nix from the logo (nix/gotg-web.nix), not kept in the tree
+        if rel.startswith("../play/"):
+            assert "play/" + rel[len("../play/") :] in play_page.routes(), rel
+            continue
         assert (STATIC_DIR / rel).is_file(), rel
 
 
