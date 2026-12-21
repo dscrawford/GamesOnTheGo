@@ -127,7 +127,7 @@ hold_lock() {
   quick() { printf 'b-in\n' >>"$TEST_TMP/order"; printf 'b-out\n' >>"$TEST_TMP/order"; }
   with_lock "$TEST_TMP/l" "" "never" slow &
   local first=$!
-  sleep 0.2
+  wait_for 5 grep -qx a-in "$TEST_TMP/order"
   with_lock "$TEST_TMP/l" 10 "never" quick
   wait "$first"
   [ "$(tr '\n' ' ' <"$TEST_TMP/order")" = "a-in a-out b-in b-out " ]

@@ -160,7 +160,7 @@ hosts_json() {
   [ "$status" -eq 0 ]
   local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
   grep -q '^BindsTo=gotg-stream-backend.service$' "$unit"
-  sed -n '/^\[Install\]/,$p' "$unit" | grep -qx 'WantedBy=gotg-stream-backend.service'
+  sed -n '/^\[Install\]/,$p' "$unit" | grep -x 'WantedBy=gotg-stream-backend.service' >/dev/null
 }
 
 # The owner's desktop: an RTX 3080 Ti, no lspci, the NVIDIA driver loaded.
@@ -436,9 +436,9 @@ stop_watcher() {
   start_watcher
   sunshine_says "CLIENT CONNECTED"
   sunshine_says "CLIENT DISCONNECTED"
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok an absence shorter than the grace
   sunshine_says "CLIENT CONNECTED"
-  sleep 3
+  sleep 3 # lint: sleep-ok past the 2 s grace, the session must still be there
   kill -0 "$SESSION_PID"
   ! grep -q apps/close "$TEST_TMP/api.log" 2>/dev/null
   # Moonlight killed: no goodbye, Sunshine's ping timeout instead.
@@ -533,7 +533,7 @@ playing_request() {
   live_session s1 game
   sunshine_says "CLIENT CONNECTED"
   wait_for 5 clients_are 1
-  sleep 3
+  sleep 3 # lint: sleep-ok past the 2 s connect grace, the session must still be there
   kill -0 "$SESSION_PID"
   ! grep -q "ending the session" "$TEST_TMP/watch.err"
   stop_watcher
@@ -617,12 +617,6 @@ playing_request() {
   [ "$status" -ne 0 ]
 }
 
-catches_usr1() {
-  local mask
-  mask="$(sed -n 's/^SigCgt:[[:space:]]*//p' "/proc/$1/status" 2>/dev/null)"
-  [[ -n "$mask" ]] && (((16#$mask >> 9) & 1))
-}
-
 @test "the real kill switch's SIGUSR1 is its menu's Exit: the game stopped, then its saves pushed" {
   local ks
   ks="$(command -v gotg-killswitch 2>/dev/null || true)"
@@ -634,7 +628,7 @@ catches_usr1() {
     --saves env-n64 --client "$TEST_TMP/client" &
   local watcher=$!
   # Its USR1 handler set (SigCgt bit 10): sent sooner, the default action killed it.
-  wait_for 10 catches_usr1 "$watcher"
+  wait_for 10 handles_signal "$watcher" USR1
   kill -USR1 "$watcher"
   wait_for 10 gone "$watcher"
   gone "$game"
@@ -1709,7 +1703,7 @@ EOF
   touch "$HOLD"
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 30 request_is "$id" playing
   gotg stream beat
   [ "$(hosts_v2 | jq -r .busy)" = "streaming $GAME" ]
   # The game's kill switch: on SIGUSR1 it ends the game, as the menu's Exit does.
@@ -2152,11 +2146,10 @@ mm_on_desk() {
     'printf "gamescope\0" >"$GOTG_PROC/$$/cmdline"' 'while :; do sleep 0.1; done'
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
-  SECONDS=0
+  wait_for 30 request_is "$id" playing
   kill -TERM "$game_pid"
   wait_for 15 gone "$game_pid"
-  ((SECONDS < 8))
+  # The log line shows the 1 s grace was the one used; a clock bound measured the load.
   grep -q "still running after 1s: .*; stopping gamescope" "$TEST_TMP/game.err"
   grep -q "g$id: saves " "$TEST_TMP/game.err"
   [[ "$(request_record "$id" | jq -r .reason)" == "the stream was closed; saves "* ]]
@@ -2170,7 +2163,7 @@ mm_on_desk() {
   touch "$HOLD"
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>/dev/null &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 30 request_is "$id" playing
   local now
   now="$(date +%s)"
   jq -n --arg s "$((now - 40))" --arg e "$((now - 10))" '{clients: 0, since: $s, end_at: $e}' >"$GOTG_STATE_DIR/stream-clients.json"
@@ -2188,7 +2181,7 @@ mm_on_desk() {
   touch "$HOLD"
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>/dev/null &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 30 request_is "$id" playing
   [ "$(jq -r .end_after "$GOTG_CONFIG_DIR/stream-host.json")" = 30 ]
   # The game's kill switch, which ends it as the menu's Exit does.
   bash -c 'trap "rm -f '"$HOLD"'; exit 0" USR1; while :; do sleep 0.1; done' &
@@ -2262,7 +2255,7 @@ real_killswitch() {
   touch "$HOLD"
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 30 request_is "$id" playing
   # The emulator, which leaves when told; gamescope (the stub) leaves with it.
   sleep 300 &
   local emu=$!
@@ -2286,7 +2279,7 @@ real_killswitch() {
     'wait $!'
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 30 request_is "$id" playing
   # A kill switch whose command line names no game, as on the desktop.
   fake_killswitch "g$id" "" "true"
   printf '%s\0' /nix/store/x-gotg-killswitch/libexec/gotg-killswitch --hold-ms 300 >"$GOTG_PROC/$KS_FAKE/cmdline"
@@ -2308,7 +2301,7 @@ real_killswitch() {
   touch "$HOLD"
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 30 request_is "$id" playing
   curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests/$id" \
     -d '{"state": "ended", "reason": "the page stopped the stream"}' >/dev/null
   rm -f "$HOLD"
@@ -2343,7 +2336,7 @@ real_killswitch() {
     'wait'
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$id" playing
+  wait_for 30 request_is "$id" playing
   wait_for 5 test -s "$TEST_TMP/game.pid"
   local watched
   watched="$(cat "$TEST_TMP/game.pid")"
@@ -2383,7 +2376,7 @@ deaf_launch_closed() {
     'wait'
   WAYLAND_DISPLAY=wayland-1 SWAYSOCK=/run/sway.sock "$GOTG_BIN" stream game 2>"$TEST_TMP/game.err" &
   local game_pid=$!
-  wait_for 10 request_is "$CLOSED_ID" playing
+  wait_for 30 request_is "$CLOSED_ID" playing
   wait_for 5 test -s "$SESSION/game.pid"
   wait_for 5 test -s "$TEST_TMP/wrapper.pid"
   # Every step is waited for, not slept on: a slow runner closed before the

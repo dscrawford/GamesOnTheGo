@@ -128,8 +128,8 @@ picker_env() { grep "^$2=" "$ENV_OUT.$1" | cut -d= -f2-; }
   display_up
   PICKER_SLEEP=300 "$GOTG_STREAM_SESSION_BIN" --id a &
   local i
-  for i in $(seq 50); do [[ -f "$GOTG_STREAM_DIR/a/session.json" ]] && break; sleep 0.1; done
-  sleep 0.3
+  listed() { session --list && [ "$(jq -r .id <<<"$output")" = a ]; }
+  for i in $(seq 50); do listed && break; sleep 0.1; done
   session --list
   [ "$(jq -r .id <<<"$output")" = a ]
   [ "$(jq -r .user <<<"$output")" = "${USER:-$(id -un)}" ]

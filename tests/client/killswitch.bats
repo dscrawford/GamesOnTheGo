@@ -346,10 +346,10 @@ have_killswitch() {
   local game=$!
   "$KS" --pid "$game" --poll-ms 50 --quiet &
   local watcher=$!
-  sleep 0.5
+  # Before its handler is in, SIGTERM's default would end it the same way and prove nothing.
+  wait_for 5 handles_signal "$watcher" TERM
 
   kill -TERM "$watcher"
-  has_exited() { ! kill -0 "$1" 2>/dev/null; }
   wait_for 5 has_exited "$watcher" || true
   run ! kill -0 "$watcher"
   kill -0 "$game" || {

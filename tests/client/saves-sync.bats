@@ -168,7 +168,7 @@ publish_raw() {
   local archive
   archive="$(find "$GOTG_SAVES_DIR/local/env-n64" -name '*.tar.zst' | head -1)"
   [ -n "$archive" ]
-  tar -xOf "$archive" saves/zelda.ram | grep -q "from machine b"
+  tar -xOf "$archive" saves/zelda.ram | grep "from machine b" >/dev/null
 }
 
 @test "only the last three pre-pull archives are kept" {
@@ -483,7 +483,7 @@ push_save() {
   [ "$(cat "$STATE/saves/zelda.ram")" = one ]
   local archive
   archive="$(find "$GOTG_SAVES_DIR/local/env-n64" -name '*.tar.zst' | head -1)"
-  tar -xOf "$archive" saves/zelda.ram | grep -q two
+  tar -xOf "$archive" saves/zelda.ram | grep two >/dev/null
 }
 
 @test "a restored save is pushed as the newest, not refused as a conflict" {
