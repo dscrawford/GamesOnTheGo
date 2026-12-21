@@ -1,0 +1,11 @@
+none   |no bug planted|missed|missed
+tokens |claim at the expiry second|caught|caught
+tokens |an invite claims twice|caught|caught
+tokens |revoking stream keeps sessions|caught|caught
+saves  |forced push not marked forced_over|caught|caught
+saves  |stale parent not a conflict|caught|caught
+stream |host hidden at its expiry second|caught|caught
+stream |host pruned at its expiry second|missed|caught
+stream |request refused a second early|missed|caught
+stream |request forgotten a second early|missed|caught
+stream |pin dropped a second early|missed|caught
