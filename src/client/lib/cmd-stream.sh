@@ -785,6 +785,8 @@ RestartPreventExitStatus=$STREAM_REFUSED
 
 [Install]
 WantedBy=$target
+# BindsTo stops it with the backend; only this starts it again when systemd restarts the backend.
+WantedBy=gotg-stream-backend.service
 EOF
 }
 

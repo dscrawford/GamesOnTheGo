@@ -153,6 +153,16 @@ hosts_json() {
   grep -q '^WantedBy=graphical-session.target$' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
 }
 
+# 2026-12-21: Sunshine was OOM-killed and restarted; BindsTo stopped the
+# heartbeat and nothing started it again, so the host left the registry.
+@test "the heartbeat is started again whenever the backend is, as the bridge is" {
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  grep -q '^BindsTo=gotg-stream-backend.service$' "$unit"
+  sed -n '/^\[Install\]/,$p' "$unit" | grep -qx 'WantedBy=gotg-stream-backend.service'
+}
+
 # The owner's desktop: an RTX 3080 Ti, no lspci, the NVIDIA driver loaded.
 nvidia_without_lspci() {
   make_stub "$GOTG_LSPCI" 'exit 127'
