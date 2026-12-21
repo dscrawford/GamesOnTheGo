@@ -8,6 +8,8 @@ import {
 import { fullLabel, HIDE_AFTER_MS, shown, swallowed } from "./bar.js";
 import { asGame, finished, pictureCheck, requestText, waiting, wanted } from "./game.js";
 import { offering, problemText } from "./problem.js";
+import { touchLabel, touchShown } from "./touch.js";
+import { touchpad } from "./touchpad.js";
 
 const $ = (id) => document.getElementById(id);
 const host = decodeURIComponent(location.pathname.replace(/\/+$/, "").split("/").pop());
@@ -39,6 +41,11 @@ let retried = false;
 let touched = null;
 let hideTimer = null;
 const TOUCH = window.matchMedia("(pointer: coarse)");
+// The on-screen controller's seat key: browser pads are seated by their index, a number.
+const ON_SCREEN = "touch";
+// The bar's toggle: null until pressed, then what it said, for the rest of the page.
+let touchChosen = null;
+const screenPad = touchpad($("touchpad"));
 
 $("host").textContent = want ? `${want.game} from ${host}` : host;
 document.title = want ? `GOTG: ${want.game} from ${host}` : document.title;
@@ -136,6 +143,7 @@ async function start() {
   pc = new RTCPeerConnection({ iceServers: [] });
   document.activeElement?.blur();
   wakeBar();
+  fitTouch();
   pc.addTransceiver("video", { direction: "recvonly" });
   pc.addTransceiver("audio", { direction: "recvonly" });
   pads = pc.createDataChannel("moonlight.control.controller", { ordered: false, maxRetransmits: 0 });
@@ -312,6 +320,7 @@ function teardown(reason) {
   $("sound").hidden = true;
   clearTimeout(pictureTimer);
   picture = false;
+  fitTouch();
   fitBar();
 }
 
@@ -333,11 +342,35 @@ function announce(index) {
   send(controllerState(number, maskOf(seats), IDLE));
 }
 
+const inHand = () => [...seats.keys()].filter((key) => key !== ON_SCREEN).length;
+
 function showPads() {
-  $("pads").textContent = seats.size ? `${seats.size} controller${seats.size > 1 ? "s" : ""}` : "No controller: press a button";
+  const held = inHand();
+  if (held) $("pads").textContent = `${held} controller${held > 1 ? "s" : ""}`;
+  else $("pads").textContent = seats.has(ON_SCREEN) ? "Touch controls" : "No controller: press a button";
+}
+
+// `pads` is counted before a new pad is seated, so that pad takes the seat the controller gives up.
+function fitTouch(pads = inHand()) {
+  const show = touchShown({ streaming: !!pc, coarse: TOUCH.matches, pads, chosen: touchChosen });
+  $("touchpad").hidden = !show;
+  $("touch").hidden = !pc;
+  $("touch").textContent = touchLabel(show);
+  if (show && !seats.has(ON_SCREEN)) {
+    seats = seat(seats, ON_SCREEN);
+    if (seats.has(ON_SCREEN)) announce(ON_SCREEN);
+  } else if (!show && seats.has(ON_SCREEN)) {
+    screenPad.release();
+    const number = seats.get(ON_SCREEN);
+    seats = unseat(seats, ON_SCREEN);
+    sent.delete(ON_SCREEN);
+    send(controllerState(number, maskOf(seats), IDLE));
+  }
+  showPads();
 }
 
 window.addEventListener("gamepadconnected", (event) => {
+  if (!seats.has(event.gamepad.index)) fitTouch(inHand() + 1);
   seats = seat(seats, event.gamepad.index);
   if (seats.has(event.gamepad.index)) announce(event.gamepad.index);
   showPads();
@@ -348,7 +381,7 @@ window.addEventListener("gamepaddisconnected", (event) => {
   seats = unseat(seats, event.gamepad.index);
   sent.delete(event.gamepad.index);
   if (number !== undefined) send(controllerState(number, maskOf(seats), IDLE));
-  showPads();
+  fitTouch();
 });
 
 function poll(now) {
@@ -360,6 +393,13 @@ function poll(now) {
     if (resend || !sameState(state, sent.get(pad.index))) {
       send(controllerState(seats.get(pad.index), maskOf(seats), state));
       sent.set(pad.index, state);
+    }
+  }
+  if (seats.has(ON_SCREEN)) {
+    const state = stateOf(screenPad.pad());
+    if (resend || !sameState(state, sent.get(ON_SCREEN))) {
+      send(controllerState(seats.get(ON_SCREEN), maskOf(seats), state));
+      sent.set(ON_SCREEN, state);
     }
   }
   if (resend) lastSend = now;
@@ -374,6 +414,10 @@ $("go").addEventListener("click", () => {
 });
 $("stop").addEventListener("click", () => stop());
 $("full").addEventListener("click", fullscreen);
+$("touch").addEventListener("click", () => {
+  touchChosen = $("touchpad").hidden;
+  fitTouch();
+});
 document.addEventListener("fullscreenchange", () => { $("full").textContent = fullLabel(!!document.fullscreenElement); });
 // Android's pad keys would walk and press the bar mid-game; touch and the mouse still reach it.
 for (const kind of ["keydown", "keypress", "keyup"]) {

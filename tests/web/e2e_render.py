@@ -353,6 +353,63 @@ with sync_playwright() as p:
     expect(phone.locator("#full")).to_have_text("Fullscreen")
     phone.close()
 
+    # A phone with no pad: mid-stream the on-screen controller is the player's pad.
+    touch = browser.new_page(viewport={"width": 844, "height": 390}, has_touch=True, is_mobile=True)
+    touch.add_init_script(FAKE_PAD)
+    touch.on("pageerror", lambda e: errors.append(str(e)))
+    touch.goto(f"{base}/auth/login?as=admin&next=/ui/")
+    touch.route("**/stream/play/laptop/webrtc", lambda route: None)
+    touch.goto(f"{base}/stream/play/laptop")
+    expect(touch.locator("#go")).to_be_enabled()
+    expect(touch.locator("#touchpad")).to_be_hidden()
+    touch.locator("#go").tap()
+    expect(touch.locator("#status")).to_have_text("Connecting…")
+    expect(touch.locator("#touchpad")).to_be_visible()
+    expect(touch.locator("#pads")).to_have_text("Touch controls")
+    for control in ["stick", "dpad", "a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start"]:
+        expect(touch.locator(f"#touchpad [data-control={control}]")).to_be_visible()
+
+    def centre(selector):
+        box = touch.locator(selector).bounding_box()
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, box["width"] / 2
+
+    # Two thumbs at once: the stick pushed up and right, A held; then the D-pad's down-left.
+    cdp = touch.context.new_cdp_session(touch)
+    sx, sy, sr = centre("#touchpad .stick")
+    ax, ay, _ = centre("#touchpad .a")
+    points = [{"x": sx, "y": sy, "id": 1}, {"x": ax, "y": ay, "id": 2}]
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": points})
+    points[0] = {"x": sx + sr * 2, "y": sy - sr * 2, "id": 1}
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": points})
+    expect(touch.locator("#touchpad .a")).to_have_class("button a on")
+    knob = touch.locator("#touchpad .knob").evaluate("k => k.style.transform")
+    assert knob.startswith("translate(35.3") and ", -35.3" in knob, knob
+    expect(touch.locator("#bar")).to_have_class("away", timeout=5000)
+    touch.wait_for_timeout(400)
+    touch.screenshot(path=out / "24-touch-controls.png")
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    expect(touch.locator("#touchpad .a")).to_have_class("button a")
+    assert touch.locator("#touchpad .knob").evaluate("k => k.style.transform") == "translate(0%, 0%)"
+    dx, dy, dr = centre("#touchpad .dpad")
+    cdp.send(
+        "Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": dx - dr * 0.6, "y": dy + dr * 0.6}]}
+    )
+    expect(touch.locator("#touchpad .dpad .on")).to_have_count(2)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    expect(touch.locator("#touchpad .dpad .on")).to_have_count(0)
+    # A pad picked up takes the controller's place; the bar's toggle brings it back.
+    touch.evaluate("window.padReveal()")
+    expect(touch.locator("#touchpad")).to_be_hidden()
+    expect(touch.locator("#pads")).to_have_text("1 controller")
+    touch.locator("#screen").tap()
+    expect(touch.locator("#touch")).to_have_text("Touch controls")
+    touch.locator("#touch").tap()
+    expect(touch.locator("#touchpad")).to_be_visible()
+    expect(touch.locator("#touch")).to_have_text("Hide controls")
+    touch.locator("#touch").tap()
+    expect(touch.locator("#touchpad")).to_be_hidden()
+    touch.close()
+
     # A non-admin session sees no Admin tab and is refused the screen.
     page.goto(f"{base}/auth/login?as=bob&next=/ui/")
     expect(page.locator("#who")).to_have_text("bob")
