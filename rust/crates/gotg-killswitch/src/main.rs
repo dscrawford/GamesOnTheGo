@@ -1275,9 +1275,7 @@ fn press_state(
 /// Why the menu has no states row for an environment that has states: the
 /// row is otherwise just missing, and which guard hid it is the question.
 fn no_states_row(options: &Options, keyboard: bool, session: bool) -> Option<&'static str> {
-    if options.states.is_none() {
-        return None;
-    }
+    options.states.as_ref()?;
     if options.overlay_only {
         return Some("a draw-only overlay (--overlay-only)");
     }
