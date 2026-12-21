@@ -1865,6 +1865,18 @@ metroid_on_desk() {
   wait_for 10 eval '[ "$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" "$GOTG_SERVICE_URL/stream/requests/'"$id"'" | jq -r .state)" = ended ]'
 }
 
+# <pid> and everything under it, parent first, as a cgroup's kill leaves no
+# parent to see its child die; read off /proc (the check has no procps).
+kill_tree() {
+  local stat children=() child
+  for stat in /proc/[0-9]*/stat; do
+    child="$(awk -v p="$1" '{ sub(/.*\) /, ""); if ($2 == p) print FILENAME }' "$stat" 2>/dev/null)" || continue
+    [[ -z "$child" ]] || { child="${child%/stat}"; children+=("${child##*/}"); }
+  done
+  kill -KILL "$1" 2>/dev/null || true
+  for child in ${children[@]+"${children[@]}"}; do kill_tree "$child"; done
+}
+
 @test "an install cut off with the heartbeat is refused at the next beat, not left claimed" {
   game_host
   fake_installer
@@ -1874,15 +1886,14 @@ metroid_on_desk() {
   id="$(ask_install gba/usa.metroid_fusion)"
   gotg stream inbox
   wait_for 10 request_says "$id" "claimed building the emulator · 3 of 12"
-  # The unit stopped: its cgroup, the install job with it.
+  # The unit stopped: its cgroup, the install job and all under it.
   job="$(cat "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.pid")"
-  kill -KILL "$job"
+  kill_tree "$job"
   wait_for 5 eval '! kill -0 '"$job"' 2>/dev/null'
   gotg stream beat
   [ "$status" -eq 0 ]
   request_says "$id" "refused the install on desk was cut off (its host restarted); ask again"
   [ ! -e "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.ids" ]
-  rm -f "$HOLD"
 }
 
 @test "a second request for a game installing joins it, and both hear the end" {
