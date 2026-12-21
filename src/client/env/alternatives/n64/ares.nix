@@ -1,7 +1,6 @@
 # Nintendo 64 on ares, the emulator it ran on before RetroArch:
 # `gotg play <id> ares`, or GOTG_EMULATOR=ares for every game on a machine.
-# A game that prefers it (the 3-game Mario Party 3 combo, too big for
-# mupen64plus) runs here by default.
+# A game that prefers it runs here by default.
 #
 # No `system` yet: ares files saves under a directory named for the console, and
 # nobody has read this one's name off "{state}/saves/" after a launch. Until

@@ -43,7 +43,7 @@ pkgs.runCommand "check-ares-machine" { } ''
     ! settings $run | grep -q '^Video/' || fail "an unknown machine got a profile: $(settings $run)"
   done
 
-  for env in ${packages.env-n64-usa_mario_party_3-combo} ${packages.env-n64-usa_mario_party_3-combo-mp2-ares}; do
+  for env in ${packages.env-n64-usa_mario_party_3-combo-ares} ${packages.env-n64-usa_mario_party_3-combo-mp2-ares}; do
     gp=$(readlink -f $env/bin/gotg-play)
     grep -q "deck:\*) gotg_machine_args=(.*'Video/Quality=HD'" "$gp" \
       || fail "$env: no Deck profile"

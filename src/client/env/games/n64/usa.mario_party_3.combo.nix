@@ -11,6 +11,4 @@ import ../../mods/mario-party-combo.nix {
     "mp2"
     "mp1"
   ];
-  # mupen64plus refuses ROMs over 64 MiB (memory.h, CART_ROM_MAX_SIZE).
-  prefers.ares = "its 96 MiB ROM is over mupen64plus' 64 MiB limit";
 }
