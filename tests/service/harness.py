@@ -235,10 +235,10 @@ _LISTENING = re.compile(r"^gotg service on :(\d+),")
 
 
 @contextmanager
-def world_subprocess(root: Path, timeout: float = 30, **env: str) -> Iterator[Served]:
+def world_subprocess(root: Path, timeout: float = 30, nofile: int | None = None, **env: str) -> Iterator[Served]:
     """The packaged entry point (`gotg-proxy`) with PORT=0, ready when it prints the port it bound.
 
-    It runs on the real clock: a test here must not depend on a TTL.
+    It runs on the real clock: a test here must not depend on a TTL. `nofile` caps its open files.
     """
     exe = shutil.which("gotg-proxy")
     entry = "import sys; from gotg.service.cli import main; sys.exit(main())"
@@ -253,8 +253,15 @@ def world_subprocess(root: Path, timeout: float = 30, **env: str) -> Iterator[Se
         "GOTG_PROXY_TOKEN": CLIENT_TOKEN,
         **env,
     }
+
+    def limit() -> None:
+        if nofile is not None:
+            import resource
+
+            resource.setrlimit(resource.RLIMIT_NOFILE, (nofile, nofile))
+
     child = subprocess.Popen(
-        argv, env=environment, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        argv, env=environment, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, preexec_fn=limit
     )
     lines: list[str] = []
     port: list[int] = []
