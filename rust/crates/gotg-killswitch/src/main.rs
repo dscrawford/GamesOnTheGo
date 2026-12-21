@@ -635,7 +635,7 @@ fn main() {
 /// menu uses, then its read-back. 0 only when every read-back is the choice.
 fn apply_settings(args: &[String]) -> i32 {
     use gotg_killswitch::settings::{Table, plan};
-    use gotg_killswitch::settings_apply::{Gamescope, Job, Outcome, Worker};
+    use gotg_killswitch::settings_apply::{Backends, Job, Outcome, Worker};
     use std::time::{Duration, Instant};
     let Some((path, pairs)) = args.split_first().filter(|(_, p)| !p.is_empty()) else {
         eprint!("{USAGE}");
@@ -652,7 +652,8 @@ fn apply_settings(args: &[String]) -> i32 {
         }
     };
     let display = std::env::var("DISPLAY").ok();
-    let mut worker = Worker::spawn(move || Gamescope::open(display.as_deref()));
+    let port = table.retroarch_port;
+    let mut worker = Worker::spawn(move || Ok(Backends::open(display.as_deref(), port)));
     let mut failed = false;
     for pair in pairs {
         let Some((row, value)) = pair
@@ -855,6 +856,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         eprintln!("gotg-killswitch: the menu has no save states: {why}");
     }
     let settings_table = gotg_killswitch::settings::Table::from_env().filter(|_| options.draw);
+    let retroarch_port = settings_table.as_ref().and_then(|t| t.retroarch_port);
     let settings_scope = gotg_killswitch::settings::Scope::from_env();
     let settings_resolved = match (&settings_table, &settings_scope) {
         (Some(table), Some(scope)) => {
@@ -873,6 +875,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             settings_table,
             gotg_killswitch::settings::Session {
                 gamescope: std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some(),
+                retroarch: retroarch_port.is_some(),
             },
             settings_resolved,
         );
@@ -880,7 +883,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut settings_worker = {
         let display = std::env::var("DISPLAY").ok();
         gotg_killswitch::settings_apply::Worker::spawn(move || {
-            gotg_killswitch::settings_apply::Gamescope::open(display.as_deref())
+            Ok(gotg_killswitch::settings_apply::Backends::open(
+                display.as_deref(),
+                retroarch_port,
+            ))
         })
     };
     for job in menu.setting_restores() {

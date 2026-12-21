@@ -260,7 +260,10 @@ mod tests {
 
     #[test]
     fn sections_follow_the_session_and_start_at_the_remembered_value() {
-        let s = settings(Session { gamescope: true });
+        let s = settings(Session {
+            gamescope: true,
+            ..Default::default()
+        });
         let names: Vec<&str> = s.sections.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["Video", "Audio"]);
         let scaler = &s.sections[0].lines[1];
@@ -276,7 +279,10 @@ mod tests {
 
     #[test]
     fn right_then_a_applies_the_next_choice_and_the_read_back_settles_it() {
-        let mut s = settings(Session { gamescope: true });
+        let mut s = settings(Session {
+            gamescope: true,
+            ..Default::default()
+        });
         assert_eq!(s.tick(A, 0.0), None, "closed: nothing");
         s.open_section(0);
         let down = Edges {
@@ -306,7 +312,10 @@ mod tests {
 
     #[test]
     fn x_puts_back_the_default_and_a_failure_falls_back_after_a_while() {
-        let mut s = settings(Session { gamescope: true });
+        let mut s = settings(Session {
+            gamescope: true,
+            ..Default::default()
+        });
         s.open_section(0);
         s.tick(
             Edges {
@@ -337,7 +346,10 @@ mod tests {
 
     #[test]
     fn b_leaves_the_section() {
-        let mut s = settings(Session { gamescope: true });
+        let mut s = settings(Session {
+            gamescope: true,
+            ..Default::default()
+        });
         s.open_section(1);
         assert_eq!(s.open, Some((1, 0)));
         assert_eq!(

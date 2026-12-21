@@ -23,6 +23,8 @@ pub enum Apply {
         atom: String,
         values: BTreeMap<String, Vec<u32>>,
     },
+    /// One network command to RetroArch per choice (`command.h`).
+    Retroarch { commands: BTreeMap<String, String> },
     /// A backend a later slice adds: the row is shown as "set", not applied.
     Later(String),
 }
@@ -57,6 +59,7 @@ impl Row {
     pub fn needs(&self) -> Option<Backend> {
         match self.apply {
             Apply::Gamescope { .. } => Some(Backend::Gamescope),
+            Apply::Retroarch { .. } => Some(Backend::Retroarch),
             Apply::Later(_) => None,
         }
     }
@@ -76,18 +79,21 @@ impl Row {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Backend {
     Gamescope,
+    Retroarch,
 }
 
 /// What this session has: a row whose backend is missing is not shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Session {
     pub gamescope: bool,
+    pub retroarch: bool,
 }
 
 impl Session {
     pub fn has(&self, backend: Option<Backend>) -> bool {
         match backend {
             Some(Backend::Gamescope) => self.gamescope,
+            Some(Backend::Retroarch) => self.retroarch,
             None => true,
         }
     }
@@ -96,6 +102,9 @@ impl Session {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Table {
     pub rows: Vec<Row>,
+    /// RetroArch's command port, where the environment runs RetroArch with
+    /// network commands on (`{"retroarch": {"port": 55355}}`).
+    pub retroarch_port: Option<u16>,
 }
 
 fn text<'a>(row: &'a Value, key: &str, at: &str) -> Result<&'a str, String> {
@@ -108,6 +117,9 @@ fn text<'a>(row: &'a Value, key: &str, at: &str) -> Result<&'a str, String> {
 fn apply(row: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
     let apply = row.get("apply").ok_or_else(|| format!("{at}: no apply"))?;
     let via = text(apply, "via", at)?;
+    if via == "retroarch" {
+        return retroarch(apply, choices, at);
+    }
     if via != "gamescope" {
         return Ok(Apply::Later(via.to_owned()));
     }
@@ -134,6 +146,23 @@ fn apply(row: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
         values.insert(choice.value.clone(), list);
     }
     Ok(Apply::Gamescope { atom, values })
+}
+
+fn retroarch(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
+    let table = apply
+        .get("commands")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{at}: retroarch apply has no commands"))?;
+    let mut commands = BTreeMap::new();
+    for choice in choices {
+        let command = table
+            .get(&choice.value)
+            .and_then(Value::as_str)
+            .filter(|c| !c.trim().is_empty())
+            .ok_or_else(|| format!("{at}: no retroarch command for {}", choice.value))?;
+        commands.insert(choice.value.clone(), command.to_owned());
+    }
+    Ok(Apply::Retroarch { commands })
 }
 
 fn read(row: &Value, apply: &Apply, at: &str) -> Result<Read, String> {
@@ -200,7 +229,20 @@ impl Table {
                 read,
             });
         }
-        Ok(Self { rows: out })
+        let retroarch_port = match root.get("retroarch") {
+            None => None,
+            Some(ra) => Some(
+                ra.get("port")
+                    .and_then(Value::as_u64)
+                    .and_then(|p| u16::try_from(p).ok())
+                    .filter(|p| *p != 0)
+                    .ok_or("retroarch: no port")?,
+            ),
+        };
+        Ok(Self {
+            rows: out,
+            retroarch_port,
+        })
     }
 
     /// The environment's table, `GOTG_SETTINGS`; None, and a line on
@@ -243,7 +285,12 @@ impl Table {
 /// One thing a backend does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    Atom { atom: String, values: Vec<u32> },
+    Atom {
+        atom: String,
+        values: Vec<u32>,
+    },
+    /// One datagram to RetroArch's command port.
+    Command(String),
 }
 
 /// What choosing `value` on `row` does, in order.
@@ -256,6 +303,9 @@ pub fn plan(row: &Row, value: &str) -> Result<Vec<Step>, String> {
             atom: atom.clone(),
             values: values.get(value).cloned().unwrap_or_default(),
         }]),
+        Apply::Retroarch { commands } => Ok(vec![Step::Command(
+            commands.get(value).cloned().unwrap_or_default(),
+        )]),
         Apply::Later(via) => Err(format!("{}: {via} is not built yet", row.id)),
     }
 }
@@ -384,6 +434,39 @@ mod tests {
     }
 
     #[test]
+    fn a_retroarch_row_plans_its_command_and_needs_retroarch() {
+        let shader = json!({ "id": "video.shader", "section": "Video", "label": "Filter",
+            "choices": [ {"value": "sharp"}, {"value": "smooth"} ], "default": "sharp",
+            "apply": { "via": "retroarch", "commands": {
+                "sharp": "SET_SHADER /s/sharp.slangp", "smooth": "SET_SHADER /s/smooth.slangp" } } });
+        let t = table(vec![shader.clone()]).expect("parses");
+        let row = &t.rows[0];
+        assert_eq!(
+            plan(row, "smooth"),
+            Ok(vec![Step::Command("SET_SHADER /s/smooth.slangp".into())])
+        );
+        assert_eq!(row.read, Read::Stored);
+        assert_eq!(
+            t.sections(Session {
+                gamescope: true,
+                ..Default::default()
+            }),
+            vec![]
+        );
+        let retroarch = Session {
+            retroarch: true,
+            ..Default::default()
+        };
+        assert_eq!(t.sections(retroarch), vec![("Video".into(), vec![0])]);
+        let ported = Table::parse(&json!({ "rows": [], "retroarch": { "port": 55355 } }).to_string());
+        assert_eq!(ported.map(|t| t.retroarch_port), Ok(Some(55355)));
+        assert!(Table::parse(&json!({ "rows": [], "retroarch": {} }).to_string()).is_err());
+        let mut missing = shader;
+        missing["apply"]["commands"]["smooth"] = json!(" ");
+        assert!(table(vec![missing]).is_err());
+    }
+
+    #[test]
     fn a_bad_row_refuses_the_table() {
         let mut no_value = scaler();
         no_value["apply"]["values"]
@@ -412,7 +495,10 @@ mod tests {
         filter["id"] = json!("video.filter");
         let t = table(vec![scaler(), later, filter]).expect("parses");
         assert_eq!(
-            t.sections(Session { gamescope: true }),
+            t.sections(Session {
+                gamescope: true,
+                ..Default::default()
+            }),
             vec![("Video".into(), vec![0, 2]), ("Audio".into(), vec![1])]
         );
         assert_eq!(t.sections(Session::default()), vec![("Audio".into(), vec![1])]);
