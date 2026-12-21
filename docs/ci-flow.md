@@ -36,7 +36,7 @@ takes as long as its slowest job plus `plan`.
 | retroarchConfig, marioPartyCombo, sm64Coop, aresSystem, aresMachine, n64AresTwin, importer, shellcheck | ✓ | ✓ | 1.2–1.7 |
 | every other check (catalog, library, resolver, platforms, n64Srm, …) | ✓ | ✓ | ≤ 1 |
 | ruff (picker + e2e), k8s manifests, install.sh, pr body | ✓ | ✓ | ≤ 0.2 |
-| controller e2e (cluster), for the paths `e2e-needed.sh` lists | ✓ | ✓ | separate workflow, `e2e ok` |
+| controller e2e (cluster), for the paths `e2e-paths.sh` traces from tests/e2e | ✓ | ✓ | separate workflow, `e2e ok` |
 | bats stress, PRs that change a bats test: 4 copies beside 4 busy loops | the changed `@test`s, 20 rounds or 4 min | whole files, 20 rounds as 10 runners of 2 | fast: ~6 runner build + ≤ 4; full: ~40 |
 | inheritsPlatform (`ciTier = "full"`) | – | ✓ | 1.7 since #233 (35.6 before) |
 | environments (per platform, ≤ 8 launchers a runner, 6 at a time) | – | ✓ | up to ~45 for an N64 port change, cold |
