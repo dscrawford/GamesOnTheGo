@@ -19,26 +19,29 @@
   gamescope,
   bubblewrap,
   xorg,
+  pulseaudio,
 }:
 
 let
   # i3ipc talks to the nested sway; evdev is the keyboard-to-gamepad path, which
-  # session.py reaches through kbd2pad. pygame is the layout editor's, and the
-  # editor is not something a game launch has any use for.
+  # session.py reaches through kbd2pad; numpy is the audio merge's. pygame is
+  # the layout editor's, and the editor is not something a game launch has any
+  # use for.
   python = python3.withPackages (ps: [
     ps.i3ipc
     ps.evdev
+    ps.numpy
   ]);
 in
 stdenvNoCC.mkDerivation {
   pname = "splitscreen";
-  version = "0-unstable-2026-09-27";
+  version = "0-unstable-2026-12-20";
 
   src = fetchFromGitHub {
     owner = "dscrawford";
     repo = "SplitScreenWrapper";
-    rev = "2809b5de387a9c6eb68652f7c062e9ee77012ba6";
-    hash = "sha256-R8icXRxXgDlW6CHZU54+Iluz2v1TB4+1AkTKJcOU7ms=";
+    rev = "c628f28d22ce24d9167347469ceea1f5de5a2477";
+    hash = "sha256-qQQ/+hFjcMgXDMVk416UOlmEsgGe+VA+twud2eb7a3w=";
   };
 
   nativeBuildInputs = [ makeWrapper ];
@@ -63,6 +66,7 @@ stdenvNoCC.mkDerivation {
             gamescope
             bubblewrap
             xorg.xrandr # the frame asks the screen how big it is
+            pulseaudio # pactl, parec and pacat: the per-player sinks and their merge
           ]
         }
     done

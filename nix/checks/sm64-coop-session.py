@@ -44,6 +44,11 @@ for client in clients:
 saves = [i.command[i.command.index("--savepath") + 1] for i in session.instances]
 assert len(set(saves)) == expected, f"{path}: save paths collide: {saves}"
 
+# Every copy plays the sound every player hears; merged, it plays once
+# rather than once per player. Each copy is its own stream.
+assert session.merge_audio, f"{path}: the copies' audio is not merged"
+assert [i.streams for i in session.instances] == [(i.id,) for i in session.instances]
+
 # Slots the layout actually produces, for the record: 2 side by side, 3 and 4
 # in a 2x2.
 print(f"{expected}p ok:", compute(session.layout, expected, 1920, 1080))

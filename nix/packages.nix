@@ -208,6 +208,7 @@ envs
     pyisotools
     shipwright
     anchor-server
+    dolphin-gba-audio
     ;
 
   # What `gotg qa` runs a game inside: headless compositor, recorders,
