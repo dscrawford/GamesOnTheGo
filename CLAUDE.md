@@ -120,6 +120,22 @@ nix run .#controllers-cluster                                                   
 nix run .#controllers-cluster -- -k "full_room"                                  # one e2e test there
 ```
 
+- **`gotg qa <id>`** grades a game headless: boots, audio, video, controller,
+  graphics, overlay. Where `/dev/uinput` does not exist (a container, a
+  Scooter sandbox) it runs with no virtual pad, so controller and overlay are
+  skipped. With no sound server it starts its own pulseaudio, and with no
+  host GL it draws with nixpkgs' mesa (cage on pixman, llvmpipe). With no
+  library configured, in a checkout that is logged in, it builds from a
+  scratch library pinned to this tree, uncommitted changes included.
+  In a Scooter sandbox the broker adds the `qa` user's token to every request
+  for gotg.dcraw.net and gotg-files.dcraw.net (KubeServer
+  `src/scooter/scooter.nix`), so the token typed at login is a placeholder:
+
+  ```bash
+  export GOTG_FILES_URL=https://gotg-files.dcraw.net   # not the VPN port the catalog names
+  echo placeholder | nix run .#gotg -- login --server https://gotg.dcraw.net
+  nix run .#gotg -- qa <id>
+  ```
 - The dev venv has **no pygame** on purpose: `tests/ui` tests models only,
   drawing is untested. The e2e brings its own python with pygame.
 - `bats tests/client/*.bats` bare does not work (needs a built `share/gotg`);
@@ -194,7 +210,7 @@ src/gotg/service     the proxy: credentials, saves store          (stdlib, pytes
 src/gotg/indexer     catalog builder; rules.yaml                  (pyyaml extra)
 src/client/bin,lib   `gotg`: install/play/steam/controllers       (bash, bats)
 src/client/env       one Nix environment per platform/game; mods/ per-game overrides
-src/client/qa        the QA harness and its synthetic pad         (runs locally, in the session)
+src/client/qa        the QA harness and its synthetic pad         (runs locally or in a sandbox)
 rust/crates          gotg-pads (what SDL sees) and gotg-killswitch (the exit chord,
                      the overlay: joining, pairing, rebinding; pure models +
                      overlay/painter)                                  (cargo)

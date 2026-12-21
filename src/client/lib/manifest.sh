@@ -89,16 +89,17 @@ manifest_ensure() {
 #
 # Every byte host, one per line, in the catalog's order of preference: the
 # tailnet address first for a machine on it, the universal host behind. A
-# caller that sits beside the service — a QA pod on the cluster — names its
-# own with GOTG_FILES_URL and hears of no other.
+# caller that reaches the bytes some other way -- a Scooter sandbox, through
+# the broker -- names its own with GOTG_FILES_URL and hears of no other, not
+# even a launch spec's.
 manifest_files_hosts() {
+  if [[ "${GOTG_FILES_URL:-}" == http://* || "${GOTG_FILES_URL:-}" == https://* ]]; then
+    printf '%s\n' "${GOTG_FILES_URL%/}"
+    return 0
+  fi
   # A launch spec's, in its order: the catalog it came from named them.
   if [[ -n "${GOTG_PINNED_FILES_URLS:-}" ]]; then
     printf '%s\n' "$GOTG_PINNED_FILES_URLS" | grep -E '^https?://' || true
-    return 0
-  fi
-  if [[ "${GOTG_FILES_URL:-}" == http://* || "${GOTG_FILES_URL:-}" == https://* ]]; then
-    printf '%s\n' "${GOTG_FILES_URL%/}"
     return 0
   fi
   local hosts=""

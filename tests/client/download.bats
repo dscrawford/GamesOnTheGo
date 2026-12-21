@@ -1114,3 +1114,12 @@ three_member_game() {
   [ "$status" -eq 0 ]
   [ "$(grep -P '^progress\t' <<<"$stderr" | cut -f4 | sort -u)" = "0" ]
 }
+
+@test "GOTG_FILES_URL wins over the byte hosts a launch spec pinned" {
+  load_client_libs
+  GOTG_PINNED_FILES_URLS=$'http://127.0.0.1:9\nhttps://files.example:4443' run manifest_files_hosts
+  [ "${#lines[@]}" -eq 2 ]
+  GOTG_PINNED_FILES_URLS=$'http://127.0.0.1:9\nhttps://files.example:4443' \
+    GOTG_FILES_URL="https://gotg-files.example/" run manifest_files_hosts
+  [ "$output" = "https://gotg-files.example" ]
+}
