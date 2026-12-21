@@ -49,6 +49,7 @@ variants=(
   "sd|Video/Quality=SD|native 320x240"
   "hd|Video/Quality=HD|2x internal resolution"
   "uhd|Video/Quality=UHD|4x internal resolution"
+  "vi_on|Video/DisableVideoInterfaceProcessing=false|the console's VI filter back on (its cost)"
   "base2||the baseline again, for run-to-run noise"
 )
 
