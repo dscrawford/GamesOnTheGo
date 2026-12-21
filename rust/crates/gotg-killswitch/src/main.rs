@@ -1433,29 +1433,23 @@ mod tests {
             "--saves",
             "env-n64",
         ];
-        let options = parse(&args(&full)).unwrap();
-        assert_eq!(no_states_row(&options, true, true), None);
-        assert!(no_states_row(&options, false, true).unwrap().contains("keyboard"));
-        assert!(
-            no_states_row(&options, true, false)
-                .unwrap()
-                .contains("GOTG_SESSION_DIR")
-        );
-        let without_client = parse(&args(&full[..6])).unwrap();
-        assert!(
-            no_states_row(&without_client, true, true)
-                .unwrap()
-                .contains("--client")
-        );
-        let overlay = parse(&args(&[&full[..], &["--overlay-only"]].concat())).unwrap();
-        assert!(
-            no_states_row(&overlay, true, true)
-                .unwrap()
-                .contains("--overlay-only")
-        );
-        let no_states = parse(&args(&["--pid", "7"])).unwrap();
+        let why = |list: &[&str], keyboard: bool, session: bool| {
+            parse(&args(list))
+                .ok()
+                .and_then(|o| no_states_row(&o, keyboard, session))
+        };
+        let says = |why: Option<&str>, word: &str| why.is_some_and(|w| w.contains(word));
+        assert!(parse(&args(&full)).is_ok());
+        assert_eq!(why(&full, true, true), None);
+        assert!(says(why(&full, false, true), "keyboard"));
+        assert!(says(why(&full, true, false), "GOTG_SESSION_DIR"));
+        assert!(says(why(&full[..6], true, true), "--client"));
+        assert!(says(
+            why(&[&full[..], &["--overlay-only"]].concat(), true, true),
+            "--overlay-only"
+        ));
         assert_eq!(
-            no_states_row(&no_states, false, false),
+            why(&["--pid", "7"], false, false),
             None,
             "nothing to offer, nothing to say"
         );
