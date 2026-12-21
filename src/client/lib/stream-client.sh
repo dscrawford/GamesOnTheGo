@@ -67,10 +67,11 @@ stream_client_ensure() {
   foreign_gl_from "$(stream_client_root)/share/gotg/foreign-gl" >&2
 }
 
-# Run in the background; env execs, so $! is Moonlight itself and a TERM reaches it.
+# Run in the background; env execs, so $! is Moonlight itself, or the bwrap it runs
+# under (stream_moonlight_term).
 stream_run_moonlight() {
   env ${STREAM_MOONLIGHT_ENV[@]+"${STREAM_MOONLIGHT_ENV[@]}"} XDG_CONFIG_HOME="$(stream_moonlight_home)" \
-    "$(stream_moonlight)" "$@" >>"$(stream_client_log)" 2>&1 &
+    ${STREAM_MOONLIGHT_WRAP[@]+"${STREAM_MOONLIGHT_WRAP[@]}"} "$(stream_moonlight)" "$@" >>"$(stream_client_log)" 2>&1 &
 }
 
 # What Moonlight connects to: an IPv6 literal goes in brackets.
@@ -273,8 +274,9 @@ stream_client_overlay_start() {
   key="$(killswitch_game "$attr")"
   [[ ! "$key" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || args+=(--game "$key")
   [[ "${GOTG_LEAVE:-}" != /* || ! -d "${GOTG_LEAVE%/*}" ]] || args+=(--leave "$GOTG_LEAVE")
+  stream_pads_reset
   # Not our child: its Exit stops this script's tree, which would be its own.
-  ("$bin" "${args[@]}" </dev/null >>"$(stream_client_log)" 2>&1 &)
+  (GOTG_STREAM_SEATS_FILE="$(stream_seats_file)" "$bin" "${args[@]}" </dev/null >>"$(stream_client_log)" 2>&1 &)
   stream_clones_ready
 }
 
@@ -614,6 +616,114 @@ stream_sends_clones() {
     danstick_clones_are_360 "$(danstick_sdl_config 2>/dev/null || true)"
 }
 
+# Moonlight sends the host every gamepad it can open, and each is a host player. With
+# Steam running, SDL opens all of Steam's virtual pads (28de:11ff) whatever the EXCEPT
+# list says, so a docked Deck sent eleven: four clones, Steam's copy of each, of the
+# Deck and of the 8BitDo. Moonlight gets a /dev/input of its own instead: a link per
+# seated clone, event<base + seat>, which the patched Moonlight makes gamepad seat - 1.
+STREAM_SEAT_NODE_BASE=9000
+# Steam's lists, and the variable that lets Steam's own pads past them.
+STREAM_STEAM_PAD_ENV=(-u SDL_GAMECONTROLLER_IGNORE_DEVICES -u SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT
+  -u SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD -u SteamVirtualGamepadInfo)
+
+stream_pads_dir() {
+  if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    printf '%s/gotg/stream-pads' "$XDG_RUNTIME_DIR"
+  else
+    printf '%s/stream-pads' "$GOTG_STATE_DIR"
+  fi
+}
+# What the client's overlay writes: [{seat, clone, pad}] for each seat on the air (sending.rs).
+stream_seats_file() { printf '%s/seats.json' "$(stream_pads_dir)"; }
+stream_bwrap() { printf '%s' "${GOTG_BWRAP:-$(stream_client_root)/bin/gotg-bwrap}"; }
+
+stream_pads_reset() {
+  local dir
+  dir="$(stream_pads_dir)"
+  rm -rf "$dir"
+  mkdir -p "$dir/links" "$dir/real"
+  chmod 700 "$dir"
+}
+
+# <eventN>: whether that node is one of danstick's 360 clones, not a pad of its own.
+stream_pads_is_clone() {
+  local device="${GOTG_SYS:-/sys}/class/input/$1/device" name vendor
+  name="$(cat "$device/name" 2>/dev/null)" || return 1
+  vendor="$(cat "$device/id/vendor" 2>/dev/null)" || return 1
+  [[ "$name" == "danstick Player "* && "$vendor" == 045e ]]
+}
+
+# The links Moonlight sees, made to match the seats file; says what is sent when it changes.
+stream_pads_sync() {
+  local dir seats links seat node pad link said
+  dir="$(stream_pads_dir)"
+  seats="$(stream_seats_file)"
+  links="$dir/links"
+  [[ -d "$links" ]] || return 0
+  # Four times a second while Moonlight runs: nothing to do unless the overlay wrote.
+  [[ ! -e "$dir/synced" || "$seats" -nt "$dir/synced" ]] || return 0
+  touch "$dir/synced"
+  local -A keep=()
+  local -a sent=()
+  if [[ -f "$seats" ]]; then
+    while IFS=$'\t' read -r seat node pad; do
+      [[ "$seat" =~ ^[1-9][0-9]?$ && "$node" =~ ^event[0-9]+$ ]] || continue
+      if ! stream_pads_is_clone "$node"; then
+        warn "seat $seat's clone $node is not one of danstick's; Moonlight is not shown it"
+        continue
+      fi
+      link="event$((STREAM_SEAT_NODE_BASE + seat))"
+      keep[$link]=1
+      [[ "$(readlink "$links/$link" 2>/dev/null)" == "$dir/real/$node" ]] || ln -sfn "$dir/real/$node" "$links/$link"
+      sent+=("$(printable "${pad:-a pad}") as player $seat")
+    done < <(jq -r '.[]? | [.seat, ((.clone // "") | ltrimstr("/dev/input/")), (.pad // "")] | @tsv' "$seats" 2>/dev/null)
+  fi
+  for link in "$links"/event*; do
+    [[ -L "$link" && -z "${keep[${link##*/}]:-}" ]] && rm -f "$link"
+  done
+  said="sending ${#sent[@]} pad(s)"
+  local i
+  for ((i = 0; i < ${#sent[@]}; i++)); do
+    if ((i)); then said+=", ${sent[i]}"; else said+=": ${sent[i]}"; fi
+  done
+  [[ "$(cat "$dir/sending" 2>/dev/null)" != "$said" ]] || return 0
+  printf '%s\n' "$said" >"$dir/sending"
+  log "$said"
+  printf 'gotg: %s\n' "$said" >>"$(stream_client_log)"
+}
+
+# The bwrap that runs Moonlight over those links, one argument a line; nothing when it cannot.
+stream_pads_isolation() {
+  local bwrap dir
+  bwrap="$(stream_bwrap)"
+  dir="$(stream_pads_dir)"
+  if [[ ! -x "$bwrap" ]]; then
+    warn "no bwrap beside Moonlight (run: gotg update); it will send the empty seats' clones too"
+    return 1
+  fi
+  if ! "$bwrap" --dev-bind / / true 2>/dev/null; then
+    warn "bwrap cannot make a namespace here; Moonlight will send the empty seats' clones too"
+    return 1
+  fi
+  # The real nodes stay reachable under real/, which only the links name.
+  printf '%s\n' "$bwrap" --die-with-parent --dev-bind / / \
+    --dev-bind "${GOTG_DEV_INPUT:-/dev/input}" "$dir/real" --bind "$dir/links" /dev/input --
+}
+
+# What Moonlight was shown, while a stream is on: for `gotg stream status`.
+stream_pads_said() { cat "$(stream_pads_dir)/sending" 2>/dev/null; }
+
+# <pid>: TERM Moonlight, through the bwrap it may run under (whose own TERM would kill it outright).
+stream_moonlight_term() {
+  local pid="$1" kids=()
+  read -r -a kids <"/proc/$pid/task/$pid/children" 2>/dev/null || true
+  if ((${#kids[@]})) && [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == *bwrap* ]]; then
+    kill -TERM "${kids[@]}" 2>/dev/null || true
+  else
+    kill -TERM "$pid" 2>/dev/null || true
+  fi
+}
+
 # <target> <WxH> <fps> <kbps or 0>: Moonlight until it exits; 2 when the host does not
 # know it. A pick from the overlay restarts Moonlight, which resumes the host's app, so
 # there is no --quit-after: the app is quit on the way out (docs/stream-settings.md).
@@ -629,15 +739,20 @@ stream_play_moonlight() {
   local -a vsync
   mapfile -t vsync < <(stream_moonlight_vsync_flags)
   local hidden="${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-}" only="${STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT:-}"
-  local -a STREAM_MOONLIGHT_ENV=()
+  local -a STREAM_MOONLIGHT_ENV=() STREAM_MOONLIGHT_WRAP=()
   if [[ -z "$hidden$only" ]] && stream_sends_clones; then
-    # The clones alone. Steam's own ignore list names the 360 ids it wraps, clones included.
+    # The seated clones alone. Steam's own ignore list names the 360 ids it wraps, clones included.
     only=0x045e/0x028e
-    STREAM_MOONLIGHT_ENV=(-u SDL_GAMECONTROLLER_IGNORE_DEVICES -u SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT)
+    STREAM_MOONLIGHT_ENV=("${STREAM_STEAM_PAD_ENV[@]}" SDL_JOYSTICK_HIDAPI=0)
+    if mapfile -t STREAM_MOONLIGHT_WRAP < <(stream_pads_isolation) && ((${#STREAM_MOONLIGHT_WRAP[@]})); then
+      # inotify on the links, not udev, which names the real nodes.
+      STREAM_MOONLIGHT_ENV+=(SDL_JOYSTICK_DISABLE_UDEV=1 "GOTG_MOONLIGHT_SEAT_NODES=$STREAM_SEAT_NODE_BASE")
+      stream_pads_sync
+    fi
   elif [[ -z "$hidden" ]] && stream_hide_clones; then
     hidden=0x045e/0x028e
   fi
-  trap 'quitting=1; kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
+  trap 'quitting=1; stream_moonlight_term "$pid"' TERM INT HUP
   while :; do
     start="$(wc -l 2>/dev/null <"$(stream_client_log)" || echo 0)"
     [[ -z "$host" ]] || stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" "$reconnecting" "$picks" "$stepped"
@@ -650,6 +765,7 @@ stream_play_moonlight() {
     pid=$!
     picked=""
     while kill -0 "$pid" 2>/dev/null; do
+      ((${#STREAM_MOONLIGHT_WRAP[@]} == 0)) || stream_pads_sync
       if [[ -n "$host" ]] && ((!quitting)) && picked="$(stream_live_take_apply)"; then
         break
       fi
@@ -681,7 +797,7 @@ stream_play_moonlight() {
     reconnecting=1
     stream_request_hold "$id" "$STREAM_RECONNECT_HOLD" || warn "could not ask $host to hold the game"
     stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 1 "$picks" "$stepped"
-    kill -TERM "$pid" 2>/dev/null || true
+    stream_moonlight_term "$pid"
     wait "$pid" 2>/dev/null || true
   done
   trap - TERM INT HUP

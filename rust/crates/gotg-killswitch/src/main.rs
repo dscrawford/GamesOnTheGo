@@ -685,6 +685,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         .stream_seats
         .map(|seats| Borrowing::new(seats, &std::env::var("DANSTICK_PAD_IDENTITY").unwrap_or_default()));
     let mut link = Link::new(std::env::var("GOTG_OVERLAY_DANSTICK_SOCKET").ok().as_deref());
+    let mut sent_seats = SentSeats::new(std::env::var("GOTG_STREAM_SEATS_FILE").ok());
     let mut bar = Bar::new(SLIDE_SECONDS);
     let mut painter = Painter::default();
     // Asked once: without a window there is no walking a pad's buttons, and a
@@ -792,6 +793,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             link.send(&line);
         }
         listeners.pump(&mut link, clock);
+        if let Some(line) = link.take_state()
+            && borrowing.is_some()
+        {
+            sent_seats.write(&line);
+        }
         listeners.settle(link.fd().is_some(), |line| link.send(line));
         if let Some(watcher) = steam.as_mut() {
             let reading = watcher.read();
@@ -1187,6 +1193,41 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         link.send(&borrowing.give_back());
     }
     painter.close();
+}
+
+/// The seated clones, written for `gotg stream play`, which shows Moonlight them alone.
+struct SentSeats {
+    path: Option<std::path::PathBuf>,
+    last: Option<String>,
+}
+
+impl SentSeats {
+    fn new(path: Option<String>) -> Self {
+        Self {
+            path: path.filter(|path| !path.is_empty()).map(Into::into),
+            last: None,
+        }
+    }
+
+    fn write(&mut self, state: &[u8]) {
+        let (Some(path), Some(sent)) = (self.path.as_ref(), gotg_killswitch::sending::sending(state)) else {
+            return;
+        };
+        let text = gotg_killswitch::sending::to_json(&sent);
+        if self.last.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        // Whole or not at all: the client reads it four times a second.
+        let partial = path.with_extension("new");
+        match std::fs::write(&partial, format!("{text}\n")).and_then(|()| std::fs::rename(&partial, path)) {
+            Ok(()) => {
+                let seats: Vec<String> = sent.iter().map(|s| format!("{} ({})", s.seat, s.pad)).collect();
+                say!("seats on the air: {}", if seats.is_empty() { "none".to_owned() } else { seats.join(", ") });
+                self.last = Some(text);
+            }
+            Err(error) => say!("could not write {}: {error}", path.display()),
+        }
+    }
 }
 
 /// One line when an exit hold starts, so the log of a session that ended
