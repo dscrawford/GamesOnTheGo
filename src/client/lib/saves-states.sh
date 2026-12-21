@@ -23,20 +23,30 @@ saves_states_slots() {
 
 # What `gotg-killswitch --states` is given. Nothing when any key is not one
 # the overlay knows: a spec it cannot press would be a row that does nothing.
+# With `up` and `down`, the emulator's slot +/- hotkeys: one current slot,
+# which the overlay steps to the picked one and back (RetroArch).
 saves_states_spec() {
-  local manifest slots save load key
+  local manifest slots save load up down key
   manifest="$(saves_states_manifest "$1")"
   [[ -n "$manifest" ]] || return 0
   slots="$(saves_states_slots "$manifest")"
   [[ -n "$slots" ]] || return 0
   local keys=()
-  mapfile -t keys < <(jq -r '(.save // [])[], (.load // [])[]' <<<"$manifest")
+  mapfile -t keys < <(jq -r '(.save // [])[], (.load // [])[], (.up // [])[], (.down // [])[]' <<<"$manifest")
   for key in "${keys[@]}"; do
     [[ "$key" =~ $SAVES_KEY_RE ]] || return 0
   done
   save="$(jq -r '(.save // []) | join("+")' <<<"$manifest")"
   load="$(jq -r '(.load // []) | join("+")' <<<"$manifest")"
+  up="$(jq -r '(.up // []) | join("+")' <<<"$manifest")"
+  down="$(jq -r '(.down // []) | join("+")' <<<"$manifest")"
   [[ -n "$save" && -n "$load" ]] || return 0
+  # Both or neither, as one key each: the overlay refuses anything else.
+  if [[ -n "$up" || -n "$down" ]]; then
+    [[ -n "$up" && -n "$down" && "$up$down" != *+* && "$up$down" != *'{slot}'* ]] || return 0
+    printf 'slots=%s;save=%s;load=%s;up=%s;down=%s' "$slots" "$save" "$load" "$up" "$down"
+    return 0
+  fi
   printf 'slots=%s;save=%s;load=%s' "$slots" "$save" "$load"
 }
 
