@@ -75,17 +75,26 @@ What wins: `sd_ms` and `off_pace_pct` (frames more than 4 ms off 16.7)
 lowest, with fps at 60 and no new xruns. Then the highest Quality that keeps
 that, handheld and docked.
 
-## The Deck profile
+## The machine profile
 
 `n64.nix` → `machineSettings`, reaching ares through `{machine}` in the args
-(`emulators/ares.nix`, `machinery/lib.nix`), on GOTG_MACHINE=deck only, with
-`deck-external` for a connected TV. Every ares N64 environment and variant
-inherits it. A desktop's command line is unchanged.
+(`emulators/ares.nix`, `machinery/lib.nix`), by GOTG_MACHINE (`deck`, with
+`deck-external` available for a connected TV, and `desktop`). Every ares N64
+environment and variant inherits it. A machine with no entry gets nothing.
 
-| | handheld | docked |
+| | Deck (panel and TV) | desktop |
 |---|---|---|
-| Video/Quality | HD (pending bench) | HD; UHD if it holds 60 (pending bench) |
-| pacing | pending bench | pending bench |
+| Video/Quality | HD (2x) | UHD (4x) |
+| Video/DisableVideoInterfaceProcessing | true | true |
+| pacing | pending bench | unchanged |
+
+The owner chose 2x on the Deck and 4x on a desktop, and the VI filter off.
+DisableVideoInterfaceProcessing makes paraLLEl-RDP scan out without the
+console's VI anti-aliasing, divot and dither filters (`ares/n64/vulkan`:
+`options.vi`). Those filters blur the image, which undoes the upscale.
+Interlacing is still handled. If the Deck can't hold 60 at HD, the bench's
+`sd` run shows it and the Deck falls back to SD. A docked Deck might hold
+UHD, and the bench's `uhd` run would show that too.
 
 ## Results
 
