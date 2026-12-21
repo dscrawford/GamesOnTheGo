@@ -42,6 +42,11 @@
       # helpers.bundleRecipe, for a platform whose games take mods as extras.
       # Unset, the platform declares no recipe and every game stays a plain file.
       recipe ? null,
+      # ares settings for one machine (lib.nix's machineArgs), as `--setting`
+      # pairs: { deck = { "Video/Quality" = "HD"; }; }. They come after the
+      # pins below, and ares keeps the last value it is given, so a machine
+      # can override those; `gotg play` arguments come later still.
+      machineSettings ? { },
     }:
     {
       emulator = pkgs.ares;
@@ -97,6 +102,7 @@
         "Audio/Frequency=48000"
         "--setting"
         "Audio/Latency=60"
+        "{machine}"
 
         # No "now load a second ROM" dialog. A launch from here always names
         # exactly one game, and a modal file browser in front of it is
@@ -118,6 +124,9 @@
         aresSystem
       ]
       ++ [ "{target}" ];
+      machineArgs = lib.mapAttrs (
+        _: settings: lib.concatLists (lib.mapAttrsToList (k: v: [ "--setting" "${k}=${v}" ]) settings)
+      ) machineSettings;
       recipes = lib.optionalAttrs (recipe != null) recipe;
       saves = [ "saves/**" ];
       # Nothing is bound in ares' Hotkey block until the launch writes it.
