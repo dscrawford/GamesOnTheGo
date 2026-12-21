@@ -720,7 +720,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 None
             }
         });
-    let mut menu = MenuDriver::new(loading::Session::from_env())
+    let session = loading::Session::from_env();
+    if let Some(why) = no_states_row(options, keyboard.is_some(), session.is_some()) {
+        eprintln!("gotg-killswitch: the menu has no save states: {why}");
+    }
+    let mut menu = MenuDriver::new(session)
         .with_targets(views::targets(console))
         .with_states(keyboard.is_some())
         .with_back(!options.leave.is_empty())
@@ -1268,6 +1272,25 @@ fn press_state(
     });
 }
 
+/// Why the menu has no states row for an environment that has states: the
+/// row is otherwise just missing, and which guard hid it is the question.
+fn no_states_row(options: &Options, keyboard: bool, session: bool) -> Option<&'static str> {
+    options.states.as_ref()?;
+    if options.overlay_only {
+        return Some("a draw-only overlay (--overlay-only)");
+    }
+    if !keyboard {
+        return Some("no keyboard to press the emulator's hotkeys with");
+    }
+    if options.client.is_empty() || options.saves.is_empty() {
+        return Some("no --client or --saves to list the slots with");
+    }
+    if !session {
+        return Some("no play session (GOTG_SESSION_DIR unset or not a directory)");
+    }
+    None
+}
+
 /// Which way out, for the picker waiting on the game; written before the game
 /// is stopped, or the picker could look before it is there.
 fn say_leaving(options: &Options, leave: Leave) -> Option<std::fs::File> {
@@ -1396,6 +1419,40 @@ mod tests {
             "a flag with no value"
         );
         assert!(parse(&args(&["--pid", "99999999999"])).is_err(), "past any pid");
+    }
+
+    #[test]
+    fn a_missing_states_row_says_which_guard_hid_it() {
+        let full = [
+            "--pid",
+            "7",
+            "--states",
+            "slots=1;save=F5;load=F7",
+            "--client",
+            "/c",
+            "--saves",
+            "env-n64",
+        ];
+        let why = |list: &[&str], keyboard: bool, session: bool| {
+            parse(&args(list))
+                .ok()
+                .and_then(|o| no_states_row(&o, keyboard, session))
+        };
+        let says = |why: Option<&str>, word: &str| why.is_some_and(|w| w.contains(word));
+        assert!(parse(&args(&full)).is_ok());
+        assert_eq!(why(&full, true, true), None);
+        assert!(says(why(&full, false, true), "keyboard"));
+        assert!(says(why(&full, true, false), "GOTG_SESSION_DIR"));
+        assert!(says(why(&full[..6], true, true), "--client"));
+        assert!(says(
+            why(&[&full[..], &["--overlay-only"]].concat(), true, true),
+            "--overlay-only"
+        ));
+        assert_eq!(
+            why(&["--pid", "7"], false, false),
+            None,
+            "nothing to offer, nothing to say"
+        );
     }
 
     #[test]
