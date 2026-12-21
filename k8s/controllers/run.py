@@ -31,7 +31,8 @@ import sys
 import time
 
 JOB = "gotg-controllers"
-NAMESPACE = "default"
+# CI runs it from a runner whose ServiceAccount may only touch gotg-e2e.
+NAMESPACE = os.environ.get("GOTG_E2E_NAMESPACE", "default")
 REPOSITORY = "gotg-controllers"
 # Pushed to a node's address; pulled as localhost, the name the nodes'
 # containerd trusts without a certificate (see README.md).
@@ -111,6 +112,9 @@ def push(image: pathlib.Path, tag: str) -> None:
 
 def render(template: str, tag: str, shards: int, pytest_args: list[str]) -> str:
     text = template.replace("@TAG@", tag).replace("@SHARDS@", str(shards))
+    text, count = re.subn(r"(?m)^  namespace: default$", f"  namespace: {NAMESPACE}", text)
+    if count != 1:
+        sys.exit("controllers-cluster: job.yaml no longer has the namespace line this fills in")
     replaced, count = re.subn(r'args: \["-q"\]', "args: " + json.dumps(pytest_args), text)
     if count != 1:
         sys.exit("controllers-cluster: job.yaml no longer has the args line this fills in")

@@ -144,7 +144,9 @@ nix run .#controllers-cluster -- -k "full_room"                                 
   that cannot run it. Set it anywhere the requirement is meant to be enforced.
 - After changing `src/ui/gotg_ui/{pads,clones,keys,hush,danstick}.py`,
   `src/client/lib/danstick.sh`, gotg-killswitch's `seating`/`rebind`, or the
-  danstick pin: run the e2e.
+  danstick pin: run the e2e. CI runs it on such a PR too (status `e2e ok`,
+  `.github/scripts/e2e-needed.sh` lists the paths), on the cluster's
+  `gotg-cluster` runner; `E2E alarm` fails when master has had no green run in 24 h.
 - **Never while the user is playing.** The fake pads are real devices, and
   a real daemon in seating mode seats them: one landed as player two in the
   user's game. The suite fails fast if the real socket

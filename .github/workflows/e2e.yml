@@ -1,10 +1,12 @@
 name: E2E
 
 # The controller suite makes real pads through /dev/uinput and needs the
-# private cluster (k8s/controllers), so it runs on a self-hosted runner.
-# The repo is public: never trigger this on pull_request, a fork's code would
-# run on that runner. Maintainers dispatch it against a branch they have read.
+# private cluster (k8s/controllers), so it runs on the cluster's gotg-cluster
+# runner (KubeServer src/actions-runner). The repo is public: a fork's PR never
+# reaches that runner (the job below refuses it, and Actions holds an outside
+# contributor's run for approval). A maintainer dispatches it for a fork.
 on:
+  pull_request:
   push:
     branches: [master]
     paths:
@@ -24,27 +26,101 @@ on:
         required: false
         default: ""
 
-# One run at a time: the pods own each node's /dev/uinput.
+# A newer push to a PR replaces its run. Runs never overlap on the cluster: the
+# runner set has one runner, so GitHub queues the rest instead of cancelling them
+# as a shared concurrency group did (174 of 174 runs, none ever started).
 concurrency:
-  group: e2e-cluster
-  cancel-in-progress: false
+  group: e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  changes:
+    name: does this need the e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.paths.outputs.needed }}
+      fork: ${{ steps.paths.outputs.fork }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [[ "$EVENT" != pull_request ]]; then
+            echo "needed=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "fork=$([[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' >files
+          if .github/scripts/e2e-needed.sh <files; then
+            echo "needed=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "needed=false" >>"$GITHUB_OUTPUT"
+            echo "No path the controller e2e covers changed." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
   controllers:
     name: controller e2e (cluster)
-    runs-on: [self-hosted, gotg-cluster]
+    needs: changes
+    if: needs.changes.outputs.needed == 'true' && needs.changes.outputs.fork != 'true'
+    runs-on: gotg-cluster
     timeout-minutes: 90
+    env:
+      # The runner's ServiceAccount may only run Jobs in gotg-e2e, and it pushes
+      # to the registry's Service, not a node's address.
+      GOTG_E2E_NAMESPACE: gotg-e2e
+      GOTG_REGISTRY: docker-registry.kube-system.svc.cluster.local:5000
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner is an unprivileged pod: no systemd, no user namespaces for
+      # Nix's sandbox.
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          init: none
+          extra-conf: |
+            sandbox = false
+            fallback = true
       - name: Run tests/e2e, a pod per node
-        run: nix run .#controllers-cluster --max-jobs 2 --cores 4 -- ${{ inputs.pytest_args }}
+        env:
+          PYTEST_ARGS: ${{ inputs.pytest_args }}
+        run: |
+          # shellcheck disable=SC2086 # pytest's arguments, word-split on purpose
+          nix run .#controllers-cluster --max-jobs 2 --cores 4 -- $PYTEST_ARGS
       - name: Keep the per-share logs
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: controllers-runs
           path: ~/.cache/gotg/controllers-runs/
           if-no-files-found: ignore
+
+  # The status to require: green when the e2e passed or was not needed.
+  e2e-ok:
+    name: e2e ok
+    if: always()
+    needs: [changes, controllers]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDED: ${{ needs.changes.outputs.needed }}
+          FORK: ${{ needs.changes.outputs.fork }}
+          CHANGES: ${{ needs.changes.result }}
+          RESULT: ${{ needs.controllers.result }}
+        run: |
+          echo "changes: $CHANGES, needed: $NEEDED, fork: $FORK, controllers: $RESULT"
+          [[ "$CHANGES" == success ]] || exit 1
+          [[ "$NEEDED" == true ]] || exit 0
+          if [[ "$FORK" == true ]]; then
+            echo "::error title=e2e not run::a fork's PR does not reach the cluster runner; a maintainer runs E2E by workflow_dispatch on a branch holding these commits after reading them"
+            exit 1
+          fi
+          [[ "$RESULT" == success ]]
