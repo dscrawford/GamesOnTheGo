@@ -221,6 +221,7 @@ envs
     dk64recomp
     melee-pc
     nookery
+    partyboard
     open-nectar
     battleship
     paperboat
