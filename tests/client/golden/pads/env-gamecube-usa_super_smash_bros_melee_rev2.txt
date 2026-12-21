@@ -1,0 +1,5 @@
+# env-gamecube-usa_super_smash_bros_melee_rev2 {"emulator":"dolphin","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

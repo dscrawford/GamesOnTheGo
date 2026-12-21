@@ -1,0 +1,364 @@
+# env-switch-world_kirby_and_the_forgotten_land-60fps {"emulator":"ryujinx","isolate":true}
+### 1 player(s)
+## log
+danstick wrote the ryujinx bindings and motion for env-switch-world_kirby_and_the_forgotten_land-60fps
+## state/env/env-switch-world_kirby_and_the_forgotten_land-60fps/config/Ryujinx/Config.json
+{
+  "enable_keyboard": false,
+  "input_config": [
+    {
+      "backend": "GamepadSDL2",
+      "controller_type": "ProController",
+      "deadzone_left": 0.1,
+      "deadzone_right": 0.1,
+      "id": "0-00000003-2aaa-0000-bb5b-000010000000",
+      "left_joycon": {
+        "button_l": "LeftShoulder",
+        "button_minus": "Minus",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_zl": "LeftTrigger",
+        "dpad_down": "DpadDown",
+        "dpad_left": "DpadLeft",
+        "dpad_right": "DpadRight",
+        "dpad_up": "DpadUp"
+      },
+      "left_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Left",
+        "rotate90_cw": false,
+        "stick_button": "LeftStick"
+      },
+      "motion": {
+        "alt_slot": 0,
+        "dsu_server_host": "127.0.0.1",
+        "dsu_server_port": 26760,
+        "enable_motion": true,
+        "gyro_deadzone": 1.0,
+        "mirror_input": false,
+        "motion_backend": "CemuHook",
+        "sensitivity": 100,
+        "slot": 0
+      },
+      "name": "danstick Player 1",
+      "player_index": "Player1",
+      "range_left": 1.0,
+      "range_right": 1.0,
+      "right_joycon": {
+        "button_a": "B",
+        "button_b": "A",
+        "button_plus": "Plus",
+        "button_r": "RightShoulder",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_x": "Y",
+        "button_y": "X",
+        "button_zr": "RightTrigger"
+      },
+      "right_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Right",
+        "rotate90_cw": false,
+        "stick_button": "RightStick"
+      },
+      "rumble": {
+        "enable_rumble": false,
+        "strong_rumble": 1.0,
+        "weak_rumble": 1.0
+      },
+      "trigger_threshold": 0.5,
+      "version": 1
+    },
+    {
+      "backend": "WindowKeyboard",
+      "controller_type": "ProController",
+      "id": "0",
+      "player_index": "Player2",
+      "version": 1
+    }
+  ],
+  "version": 70
+}
+## state/env/env-switch-world_kirby_and_the_forgotten_land-60fps/input-config.json
+[{"backend":"GamepadSDL2","controller_type":"ProController","deadzone_left":0.1,"deadzone_right":0.1,"id":"0-00000003-2aaa-0000-bb5b-000010000000","left_joycon":{"button_l":"LeftShoulder","button_minus":"Minus","button_sl":"Unbound","button_sr":"Unbound","button_zl":"LeftTrigger","dpad_down":"DpadDown","dpad_left":"DpadLeft","dpad_right":"DpadRight","dpad_up":"DpadUp"},"left_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Left","rotate90_cw":false,"stick_button":"LeftStick"},"motion":{"alt_slot":0,"dsu_server_host":"127.0.0.1","dsu_server_port":26760,"enable_motion":true,"gyro_deadzone":1.0,"mirror_input":false,"motion_backend":"CemuHook","sensitivity":100,"slot":0},"name":"danstick Player 1","player_index":"Player1","range_left":1.0,"range_right":1.0,"right_joycon":{"button_a":"B","button_b":"A","button_plus":"Plus","button_r":"RightShoulder","button_sl":"Unbound","button_sr":"Unbound","button_x":"Y","button_y":"X","button_zr":"RightTrigger"},"right_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Right","rotate90_cw":false,"stick_button":"RightStick"},"rumble":{"enable_rumble":false,"strong_rumble":1.0,"weak_rumble":1.0},"trigger_threshold":0.5,"version":1},{"backend":"WindowKeyboard","controller_type":"ProController","id":"0","player_index":"Player2","version":1}]
+### 4 player(s)
+## log
+danstick wrote the ryujinx bindings and motion for env-switch-world_kirby_and_the_forgotten_land-60fps
+## state/env/env-switch-world_kirby_and_the_forgotten_land-60fps/config/Ryujinx/Config.json
+{
+  "enable_keyboard": false,
+  "input_config": [
+    {
+      "backend": "GamepadSDL2",
+      "controller_type": "ProController",
+      "deadzone_left": 0.1,
+      "deadzone_right": 0.1,
+      "id": "0-00000003-2aaa-0000-bb5b-000010000000",
+      "left_joycon": {
+        "button_l": "LeftShoulder",
+        "button_minus": "Minus",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_zl": "LeftTrigger",
+        "dpad_down": "DpadDown",
+        "dpad_left": "DpadLeft",
+        "dpad_right": "DpadRight",
+        "dpad_up": "DpadUp"
+      },
+      "left_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Left",
+        "rotate90_cw": false,
+        "stick_button": "LeftStick"
+      },
+      "motion": {
+        "alt_slot": 0,
+        "dsu_server_host": "127.0.0.1",
+        "dsu_server_port": 26760,
+        "enable_motion": true,
+        "gyro_deadzone": 1.0,
+        "mirror_input": false,
+        "motion_backend": "CemuHook",
+        "sensitivity": 100,
+        "slot": 0
+      },
+      "name": "danstick Player 1",
+      "player_index": "Player1",
+      "range_left": 1.0,
+      "range_right": 1.0,
+      "right_joycon": {
+        "button_a": "B",
+        "button_b": "A",
+        "button_plus": "Plus",
+        "button_r": "RightShoulder",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_x": "Y",
+        "button_y": "X",
+        "button_zr": "RightTrigger"
+      },
+      "right_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Right",
+        "rotate90_cw": false,
+        "stick_button": "RightStick"
+      },
+      "rumble": {
+        "enable_rumble": false,
+        "strong_rumble": 1.0,
+        "weak_rumble": 1.0
+      },
+      "trigger_threshold": 0.5,
+      "version": 1
+    },
+    {
+      "backend": "GamepadSDL2",
+      "controller_type": "ProController",
+      "deadzone_left": 0.1,
+      "deadzone_right": 0.1,
+      "id": "0-00000003-2aaa-0000-bb5b-000020000000",
+      "left_joycon": {
+        "button_l": "LeftShoulder",
+        "button_minus": "Minus",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_zl": "LeftTrigger",
+        "dpad_down": "DpadDown",
+        "dpad_left": "DpadLeft",
+        "dpad_right": "DpadRight",
+        "dpad_up": "DpadUp"
+      },
+      "left_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Left",
+        "rotate90_cw": false,
+        "stick_button": "LeftStick"
+      },
+      "motion": {
+        "alt_slot": 1,
+        "dsu_server_host": "127.0.0.1",
+        "dsu_server_port": 26760,
+        "enable_motion": true,
+        "gyro_deadzone": 1.0,
+        "mirror_input": false,
+        "motion_backend": "CemuHook",
+        "sensitivity": 100,
+        "slot": 1
+      },
+      "name": "danstick Player 2",
+      "player_index": "Player2",
+      "range_left": 1.0,
+      "range_right": 1.0,
+      "right_joycon": {
+        "button_a": "B",
+        "button_b": "A",
+        "button_plus": "Plus",
+        "button_r": "RightShoulder",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_x": "Y",
+        "button_y": "X",
+        "button_zr": "RightTrigger"
+      },
+      "right_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Right",
+        "rotate90_cw": false,
+        "stick_button": "RightStick"
+      },
+      "rumble": {
+        "enable_rumble": false,
+        "strong_rumble": 1.0,
+        "weak_rumble": 1.0
+      },
+      "trigger_threshold": 0.5,
+      "version": 1
+    },
+    {
+      "backend": "GamepadSDL2",
+      "controller_type": "ProController",
+      "deadzone_left": 0.1,
+      "deadzone_right": 0.1,
+      "id": "0-00000003-2aaa-0000-bb5b-000030000000",
+      "left_joycon": {
+        "button_l": "LeftShoulder",
+        "button_minus": "Minus",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_zl": "LeftTrigger",
+        "dpad_down": "DpadDown",
+        "dpad_left": "DpadLeft",
+        "dpad_right": "DpadRight",
+        "dpad_up": "DpadUp"
+      },
+      "left_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Left",
+        "rotate90_cw": false,
+        "stick_button": "LeftStick"
+      },
+      "motion": {
+        "alt_slot": 2,
+        "dsu_server_host": "127.0.0.1",
+        "dsu_server_port": 26760,
+        "enable_motion": true,
+        "gyro_deadzone": 1.0,
+        "mirror_input": false,
+        "motion_backend": "CemuHook",
+        "sensitivity": 100,
+        "slot": 2
+      },
+      "name": "danstick Player 3",
+      "player_index": "Player3",
+      "range_left": 1.0,
+      "range_right": 1.0,
+      "right_joycon": {
+        "button_a": "B",
+        "button_b": "A",
+        "button_plus": "Plus",
+        "button_r": "RightShoulder",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_x": "Y",
+        "button_y": "X",
+        "button_zr": "RightTrigger"
+      },
+      "right_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Right",
+        "rotate90_cw": false,
+        "stick_button": "RightStick"
+      },
+      "rumble": {
+        "enable_rumble": false,
+        "strong_rumble": 1.0,
+        "weak_rumble": 1.0
+      },
+      "trigger_threshold": 0.5,
+      "version": 1
+    },
+    {
+      "backend": "GamepadSDL2",
+      "controller_type": "ProController",
+      "deadzone_left": 0.1,
+      "deadzone_right": 0.1,
+      "id": "0-00000003-2aaa-0000-bb5b-000040000000",
+      "left_joycon": {
+        "button_l": "LeftShoulder",
+        "button_minus": "Minus",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_zl": "LeftTrigger",
+        "dpad_down": "DpadDown",
+        "dpad_left": "DpadLeft",
+        "dpad_right": "DpadRight",
+        "dpad_up": "DpadUp"
+      },
+      "left_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Left",
+        "rotate90_cw": false,
+        "stick_button": "LeftStick"
+      },
+      "motion": {
+        "alt_slot": 3,
+        "dsu_server_host": "127.0.0.1",
+        "dsu_server_port": 26760,
+        "enable_motion": true,
+        "gyro_deadzone": 1.0,
+        "mirror_input": false,
+        "motion_backend": "CemuHook",
+        "sensitivity": 100,
+        "slot": 3
+      },
+      "name": "danstick Player 4",
+      "player_index": "Player4",
+      "range_left": 1.0,
+      "range_right": 1.0,
+      "right_joycon": {
+        "button_a": "B",
+        "button_b": "A",
+        "button_plus": "Plus",
+        "button_r": "RightShoulder",
+        "button_sl": "Unbound",
+        "button_sr": "Unbound",
+        "button_x": "Y",
+        "button_y": "X",
+        "button_zr": "RightTrigger"
+      },
+      "right_joycon_stick": {
+        "invert_stick_x": false,
+        "invert_stick_y": false,
+        "joystick": "Right",
+        "rotate90_cw": false,
+        "stick_button": "RightStick"
+      },
+      "rumble": {
+        "enable_rumble": false,
+        "strong_rumble": 1.0,
+        "weak_rumble": 1.0
+      },
+      "trigger_threshold": 0.5,
+      "version": 1
+    },
+    {
+      "backend": "WindowKeyboard",
+      "controller_type": "ProController",
+      "id": "0",
+      "player_index": "Player5",
+      "version": 1
+    }
+  ],
+  "version": 70
+}
+## state/env/env-switch-world_kirby_and_the_forgotten_land-60fps/input-config.json
+[{"backend":"GamepadSDL2","controller_type":"ProController","deadzone_left":0.1,"deadzone_right":0.1,"id":"0-00000003-2aaa-0000-bb5b-000010000000","left_joycon":{"button_l":"LeftShoulder","button_minus":"Minus","button_sl":"Unbound","button_sr":"Unbound","button_zl":"LeftTrigger","dpad_down":"DpadDown","dpad_left":"DpadLeft","dpad_right":"DpadRight","dpad_up":"DpadUp"},"left_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Left","rotate90_cw":false,"stick_button":"LeftStick"},"motion":{"alt_slot":0,"dsu_server_host":"127.0.0.1","dsu_server_port":26760,"enable_motion":true,"gyro_deadzone":1.0,"mirror_input":false,"motion_backend":"CemuHook","sensitivity":100,"slot":0},"name":"danstick Player 1","player_index":"Player1","range_left":1.0,"range_right":1.0,"right_joycon":{"button_a":"B","button_b":"A","button_plus":"Plus","button_r":"RightShoulder","button_sl":"Unbound","button_sr":"Unbound","button_x":"Y","button_y":"X","button_zr":"RightTrigger"},"right_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Right","rotate90_cw":false,"stick_button":"RightStick"},"rumble":{"enable_rumble":false,"strong_rumble":1.0,"weak_rumble":1.0},"trigger_threshold":0.5,"version":1},{"backend":"GamepadSDL2","controller_type":"ProController","deadzone_left":0.1,"deadzone_right":0.1,"id":"0-00000003-2aaa-0000-bb5b-000020000000","left_joycon":{"button_l":"LeftShoulder","button_minus":"Minus","button_sl":"Unbound","button_sr":"Unbound","button_zl":"LeftTrigger","dpad_down":"DpadDown","dpad_left":"DpadLeft","dpad_right":"DpadRight","dpad_up":"DpadUp"},"left_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Left","rotate90_cw":false,"stick_button":"LeftStick"},"motion":{"alt_slot":1,"dsu_server_host":"127.0.0.1","dsu_server_port":26760,"enable_motion":true,"gyro_deadzone":1.0,"mirror_input":false,"motion_backend":"CemuHook","sensitivity":100,"slot":1},"name":"danstick Player 2","player_index":"Player2","range_left":1.0,"range_right":1.0,"right_joycon":{"button_a":"B","button_b":"A","button_plus":"Plus","button_r":"RightShoulder","button_sl":"Unbound","button_sr":"Unbound","button_x":"Y","button_y":"X","button_zr":"RightTrigger"},"right_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Right","rotate90_cw":false,"stick_button":"RightStick"},"rumble":{"enable_rumble":false,"strong_rumble":1.0,"weak_rumble":1.0},"trigger_threshold":0.5,"version":1},{"backend":"GamepadSDL2","controller_type":"ProController","deadzone_left":0.1,"deadzone_right":0.1,"id":"0-00000003-2aaa-0000-bb5b-000030000000","left_joycon":{"button_l":"LeftShoulder","button_minus":"Minus","button_sl":"Unbound","button_sr":"Unbound","button_zl":"LeftTrigger","dpad_down":"DpadDown","dpad_left":"DpadLeft","dpad_right":"DpadRight","dpad_up":"DpadUp"},"left_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Left","rotate90_cw":false,"stick_button":"LeftStick"},"motion":{"alt_slot":2,"dsu_server_host":"127.0.0.1","dsu_server_port":26760,"enable_motion":true,"gyro_deadzone":1.0,"mirror_input":false,"motion_backend":"CemuHook","sensitivity":100,"slot":2},"name":"danstick Player 3","player_index":"Player3","range_left":1.0,"range_right":1.0,"right_joycon":{"button_a":"B","button_b":"A","button_plus":"Plus","button_r":"RightShoulder","button_sl":"Unbound","button_sr":"Unbound","button_x":"Y","button_y":"X","button_zr":"RightTrigger"},"right_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Right","rotate90_cw":false,"stick_button":"RightStick"},"rumble":{"enable_rumble":false,"strong_rumble":1.0,"weak_rumble":1.0},"trigger_threshold":0.5,"version":1},{"backend":"GamepadSDL2","controller_type":"ProController","deadzone_left":0.1,"deadzone_right":0.1,"id":"0-00000003-2aaa-0000-bb5b-000040000000","left_joycon":{"button_l":"LeftShoulder","button_minus":"Minus","button_sl":"Unbound","button_sr":"Unbound","button_zl":"LeftTrigger","dpad_down":"DpadDown","dpad_left":"DpadLeft","dpad_right":"DpadRight","dpad_up":"DpadUp"},"left_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Left","rotate90_cw":false,"stick_button":"LeftStick"},"motion":{"alt_slot":3,"dsu_server_host":"127.0.0.1","dsu_server_port":26760,"enable_motion":true,"gyro_deadzone":1.0,"mirror_input":false,"motion_backend":"CemuHook","sensitivity":100,"slot":3},"name":"danstick Player 4","player_index":"Player4","range_left":1.0,"range_right":1.0,"right_joycon":{"button_a":"B","button_b":"A","button_plus":"Plus","button_r":"RightShoulder","button_sl":"Unbound","button_sr":"Unbound","button_x":"Y","button_y":"X","button_zr":"RightTrigger"},"right_joycon_stick":{"invert_stick_x":false,"invert_stick_y":false,"joystick":"Right","rotate90_cw":false,"stick_button":"RightStick"},"rumble":{"enable_rumble":false,"strong_rumble":1.0,"weak_rumble":1.0},"trigger_threshold":0.5,"version":1},{"backend":"WindowKeyboard","controller_type":"ProController","id":"0","player_index":"Player5","version":1}]

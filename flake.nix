@@ -203,6 +203,27 @@
             text = ''exec python3 ${./k8s/controllers/run.py} "$@"'';
           };
           test-controllers = binApp "gotg-test-controllers" "gotg-test-controllers";
+          # Rewrites tests/client/golden/pads from this checkout (pads-golden.bats).
+          pads-golden =
+            let
+              check = self.checks.${systemOf pkgs}.client-tests;
+            in
+            shellApp pkgs {
+              name = "pads-golden";
+              runtimeInputs = [
+                pkgs.jq
+                pkgs.git
+                check.danstick-rs
+              ];
+              text = ''
+                root="$(git rev-parse --show-toplevel)"
+                rm -rf "$root/tests/client/golden/pads"
+                GOTG_BIN="$root/src/client/bin/gotg" "$root/tests/client/pads-golden.sh" \
+                  ${pkgs.writeText "pads-manifests.json" (builtins.toJSON check.padsManifests)} \
+                  "$root/tests/client/golden/pads"
+                git -C "$root" status --short tests/client/golden/pads
+              '';
+            };
         }
       );
 

@@ -1,0 +1,66 @@
+# env-nes {"console":"Famicom","emulator":"ares","isolate":true}
+### 1 player(s)
+## log
+player 1: danstick Player 1 -> Famicom port 1 (8 inputs)
+## state/env/env-nes/data/ares/settings.bml
+Famicom
+  Input
+    Controller.Port.1
+      Gamepad
+        A: 0300724daa2a0000bb5b000010000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000010000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000010000000/0/1/1/Hi;0300724daa2a0000bb5b000010000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000010000000/0/1/0/Lo;0300724daa2a0000bb5b000010000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000010000000/0/1/0/Hi;0300724daa2a0000bb5b000010000000/0/0/0/Hi;
+        Select: 0300724daa2a0000bb5b000010000000/0/3/6;;
+        Start: 0300724daa2a0000bb5b000010000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;
+### 4 player(s)
+## log
+player 1: danstick Player 1 -> Famicom port 1 (8 inputs)
+player 2: danstick Player 2 -> Famicom port 2 (8 inputs)
+player 3: danstick Player 3 -> Famicom port 3 (8 inputs)
+player 4: danstick Player 4 -> Famicom port 4 (8 inputs)
+## state/env/env-nes/data/ares/settings.bml
+Famicom
+  Input
+    Controller.Port.4
+      Gamepad
+        A: 0300724daa2a0000bb5b000040000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000040000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000040000000/0/1/1/Hi;0300724daa2a0000bb5b000040000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000040000000/0/1/0/Lo;0300724daa2a0000bb5b000040000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000040000000/0/1/0/Hi;0300724daa2a0000bb5b000040000000/0/0/0/Hi;
+        Select: 0300724daa2a0000bb5b000040000000/0/3/6;;
+        Start: 0300724daa2a0000bb5b000040000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000040000000/0/1/1/Lo;0300724daa2a0000bb5b000040000000/0/0/1/Lo;
+    Controller.Port.3
+      Gamepad
+        A: 0300724daa2a0000bb5b000030000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000030000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000030000000/0/1/1/Hi;0300724daa2a0000bb5b000030000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000030000000/0/1/0/Lo;0300724daa2a0000bb5b000030000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000030000000/0/1/0/Hi;0300724daa2a0000bb5b000030000000/0/0/0/Hi;
+        Select: 0300724daa2a0000bb5b000030000000/0/3/6;;
+        Start: 0300724daa2a0000bb5b000030000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000030000000/0/1/1/Lo;0300724daa2a0000bb5b000030000000/0/0/1/Lo;
+    Controller.Port.2
+      Gamepad
+        A: 0300724daa2a0000bb5b000020000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000020000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000020000000/0/1/1/Hi;0300724daa2a0000bb5b000020000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000020000000/0/1/0/Lo;0300724daa2a0000bb5b000020000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000020000000/0/1/0/Hi;0300724daa2a0000bb5b000020000000/0/0/0/Hi;
+        Select: 0300724daa2a0000bb5b000020000000/0/3/6;;
+        Start: 0300724daa2a0000bb5b000020000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000020000000/0/1/1/Lo;0300724daa2a0000bb5b000020000000/0/0/1/Lo;
+    Controller.Port.1
+      Gamepad
+        A: 0300724daa2a0000bb5b000010000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000010000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000010000000/0/1/1/Hi;0300724daa2a0000bb5b000010000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000010000000/0/1/0/Lo;0300724daa2a0000bb5b000010000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000010000000/0/1/0/Hi;0300724daa2a0000bb5b000010000000/0/0/0/Hi;
+        Select: 0300724daa2a0000bb5b000010000000/0/3/6;;
+        Start: 0300724daa2a0000bb5b000010000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;

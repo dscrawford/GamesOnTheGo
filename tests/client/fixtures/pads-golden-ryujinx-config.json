@@ -1,0 +1,13 @@
+{
+  "version": 70,
+  "enable_keyboard": false,
+  "input_config": [
+    {
+      "backend": "WindowKeyboard",
+      "id": "0",
+      "controller_type": "ProController",
+      "player_index": "Player1",
+      "version": 1
+    }
+  ]
+}
