@@ -264,13 +264,19 @@ revoke_after() {
 # Wolf reads the app's output until EOF before it calls the app ended, and a
 # portal left holding it kept the next launch from starting (node3, #109).
 session_reap() {
-  local runtime proc="${GOTG_STREAM_PROC:-/proc}" env pid pids=() names="" mount
+  local runtime proc="${GOTG_STREAM_PROC:-/proc}" env pid pids=() pushing=() names="" mount waited
   runtime="${GOTG_STREAM_DIR:-${XDG_RUNTIME_DIR:-/run/user/wolf}/gotg-stream}/${1##*-stream-}/runtime"
   for env in "$proc"/[0-9]*/environ; do
     pid="${env%/environ}"
     pid="${pid##*/}"
     [[ "$pid" != "$$" && "$pid" != "$BASHPID" ]] || continue
-    tr '\0' '\n' <"$env" 2>/dev/null | grep -qxF "XDG_RUNTIME_DIR=$runtime" || continue
+    # Not a pipe: grep leaves at its match, and under pipefail tr's SIGPIPE on a long environ missed it.
+    grep -qxF "XDG_RUNTIME_DIR=$runtime" < <(tr '\0' '\n' <"$env" 2>/dev/null) || continue
+    # The kill switch's push after the menu's Exit: cut, the game's last saves never went up.
+    if [[ "$(tr '\0' ' ' <"$proc/$pid/cmdline" 2>/dev/null)" == *" saves push "* ]]; then
+      pushing+=("$pid")
+      continue
+    fi
     pids+=("$pid")
     names+=" $(cat "$proc/$pid/comm" 2>/dev/null)($pid)"
   done
@@ -280,6 +286,12 @@ session_reap() {
     sleep "${GOTG_STREAM_REAP_GRACE:-1}"
     "${GOTG_STREAM_KILL:-kill}" -KILL "${pids[@]}" 2>/dev/null || true
   fi
+  # Its token is revoked next: the push has to be done by then.
+  for pid in ${pushing[@]+"${pushing[@]}"}; do
+    log "$1 is pushing saves (pid $pid); waiting for it"
+    waited=0
+    while kill -0 "$pid" 2>/dev/null && ((waited++ < ${GOTG_STREAM_PUSH_WAIT:-120} * 10)); do sleep 0.1; done
+  done
   # A document portal's FUSE mount: rm cannot clear it, and the next session's sweep failed on it.
   while read -r mount; do
     "${GOTG_STREAM_UMOUNT:-umount}" -l "$mount" 2>/dev/null || log "could not unmount $mount"
@@ -599,19 +611,17 @@ game_after() {
   case "$status" in
     "")
       reason="the stream closed"
-      busy_says closing "$key" ": saving" >"$(busy_file "$name")"
-      request_state "$id" playing "closing: the stream closed, saving" >/dev/null || true
-      if GOTG_CONFIG_DIR="$dir/$name.config" gotg saves push "$key" ${variant:+"$variant"} >&2; then
-        log "request $id: pushed $key's saves after the stream closed"
-      else
-        reason="the stream closed; its saves could not be pushed"
-        log "request $id: could not push $key's saves"
-      fi
+      game_push "$id" "$key" "$variant" "$dir/$name" "$reason" || reason+="; its saves could not be pushed"
       ;;
     0) reason="" ;;
     *)
       reason="$(cat "$dir/$name.status.reason" 2>/dev/null)" || reason=""
-      [[ -n "$reason" ]] || reason="the game exited with status $status"
+      if [[ -z "$reason" ]]; then
+        # The menu's Exit stops the game (a non-zero status), and the kill
+        # switch's own push may have been cut short.
+        reason="the game exited with status $status"
+        game_push "$id" "$key" "$variant" "$dir/$name" "the game exited" || reason+="; its saves could not be pushed"
+      fi
       ;;
   esac
   request_state "$id" ended "$reason" >/dev/null || log "request $id: could not say it ended"
@@ -619,6 +629,19 @@ game_after() {
   games_list || log "could not list this pod's games"
   rm -rf "$dir/$name".*
   revoke "$name"
+}
+
+# The session's saves, with its own token, before that is revoked.
+game_push() {
+  local id="$1" key="$2" variant="$3" session="$4" why="$5"
+  busy_says closing "$key" ": saving" >"$(busy_file "${session##*/}")"
+  request_state "$id" playing "closing: $why, saving" >/dev/null || true
+  if GOTG_CONFIG_DIR="$session.config" gotg saves push "$key" ${variant:+"$variant"} >&2; then
+    log "request $id: pushed $key's saves after $why"
+  else
+    log "request $id: could not push $key's saves"
+    return 1
+  fi
 }
 
 # The browser client's end (src/bridge): pairs with this pod's Wolf over its
