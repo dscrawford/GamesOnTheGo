@@ -18,7 +18,8 @@ GOTG_APP_ROOT="$GOTG_STATE_DIR/app"
 # Not "ui": that directory is already the picker's own state -- artwork and
 # the like -- and a symlink cannot be put where a directory is.
 GOTG_UI_ROOT="$GOTG_STATE_DIR/picker"
-GOTG_SAVES_DIR="$GOTG_STATE_DIR/saves"
+# A gotg qa run keeps its own (cmd-qa.sh), so it never writes the real journal.
+GOTG_SAVES_DIR="${GOTG_SAVES_DIR:-$GOTG_STATE_DIR/saves}"
 
 # Where games land. One directory per platform, mirroring the server layout.
 # This is the default of possibly several — see storage.sh, which reads the

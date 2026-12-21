@@ -23,6 +23,8 @@ saves_api_file() { printf '%s' "${GOTG_API_FILE:-$GOTG_CONFIG_DIR/api.json}"; }
 
 saves_have_remote() {
   local file
+  # gotg qa: a scratch state is never a save to pull into or push from.
+  [[ -z "${GOTG_SAVES_OFFLINE:-}" ]] || return 1
   file="$(saves_api_file)"
   [[ -f "$file" ]] || return 1
   jq -e '.url and .token' "$file" >/dev/null 2>&1
