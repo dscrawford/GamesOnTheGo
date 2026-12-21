@@ -61,6 +61,8 @@ pkgs.runCommand "check-client-tests"
     GOTG_BIN = pkgs.lib.getExe gotg;
     # play-anywhere.bats reads the script, which is outside the package.
     GOTG_PLAY_ANYWHERE = ../../src/client/play-anywhere.sh;
+    # pads.bats holds ares to the controllers the overlay draws, outside the package too.
+    GOTG_CONTROLLERS = ../../config/controllers;
   }
   ''
     cp -r ${../../tests/client} tests

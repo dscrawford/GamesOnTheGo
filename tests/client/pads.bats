@@ -634,6 +634,103 @@ BML
   [ "$(jq -r '.C' <<<"$output")" = "$ID/0/3/1;;" ]
 }
 
+# --- what the overlay draws is what the game gets ------------------------------
+
+# A danstick clone as SDL maps it: the wired 360 pad every clone can be, with
+# every element a walk can drive.
+CLONE_MAP='{"a":{"type":"button","index":0},"b":{"type":"button","index":1},
+  "x":{"type":"button","index":2},"y":{"type":"button","index":3},
+  "leftshoulder":{"type":"button","index":4},"rightshoulder":{"type":"button","index":5},
+  "back":{"type":"button","index":6},"start":{"type":"button","index":7},
+  "dpup":{"type":"hat","index":0,"mask":1},"dpright":{"type":"hat","index":0,"mask":2},
+  "dpdown":{"type":"hat","index":0,"mask":4},"dpleft":{"type":"hat","index":0,"mask":8},
+  "leftx":{"type":"axis","index":0,"min":-32768,"max":32767},
+  "lefty":{"type":"axis","index":1,"min":-32768,"max":32767},
+  "lefttrigger":{"type":"axis","index":2,"min":-32768,"max":32767},
+  "rightx":{"type":"axis","index":3,"min":-32768,"max":32767},
+  "righty":{"type":"axis","index":4,"min":-32768,"max":32767},
+  "righttrigger":{"type":"axis","index":5,"min":-32768,"max":32767}}'
+
+# config/controllers: the checkout's, or what the Nix check hands in.
+CONTROLLERS="${GOTG_CONTROLLERS:-$BATS_TEST_DIRNAME/../../config/controllers}"
+
+# A controller file's `anchors:`, as "control<TAB>console input" lines.
+anchors_of() {
+  awk '/^anchors:/ { on = 1; next } /^[^ #]/ { on = 0 }
+       on && /^  [a-z_]+: / { sub(/^  /, ""); sub(/: /, "	"); print }'     "$CONTROLLERS/$1.yaml"
+}
+
+# The SDL element a danstick control drives on its clone: a stick half is an
+# axis and its sign, everything else has SDL's own name.
+element_of() {
+  case "$1" in
+    leftstick_left) echo leftx- ;; leftstick_right) echo leftx+ ;;
+    leftstick_up) echo lefty- ;; leftstick_down) echo lefty+ ;;
+    rightstick_left) echo rightx- ;; rightstick_right) echo rightx+ ;;
+    rightstick_up) echo righty- ;; rightstick_down) echo righty+ ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Every control the controller file draws reaches the ares input it is drawn
+# as. The drawing is what a person reads in the overlay and what danstick
+# walks, so a table that disagrees with it is a button that does nothing.
+assert_ares_follows_drawing() {
+  local controller="$1" console="$2" bindings control input want got missing=""
+  bindings="$(pads_ares_bindings "$console" ID 0 "$CLONE_MAP")"
+  while IFS=$'	' read -r control input; do
+    want="$(pads_ares_assignment ID 0 "$CLONE_MAP" "$(element_of "$control")")"
+    got="$(jq -r --arg k "$input" '.[$k] // ""' <<<"$bindings")"
+    [[ ";$got;" == *";$want;"* ]] || missing+="  $control (drawn as $input): wants $want, bound '$got'"$'
+'
+  done < <(anchors_of "$controller")
+  [[ -z "$missing" ]] || {
+    printf '%s %s does not follow its drawing:
+%s' "$controller" "$console" "$missing" >&2
+    return 1
+  }
+}
+
+@test "every N64 control danstick walks reaches the ares input it is drawn as" {
+  # B was bound to the clone's X alone, from before danstick: a seat walked as
+  # an N64 pad presses B on BTN_B, and B did nothing (Mario Party 3 Combo).
+  [ "$(anchors_of n64 | wc -l)" -eq 18 ]
+  assert_ares_follows_drawing n64 Nintendo64
+}
+
+@test "N64 B keeps the clone's X for a pad nobody walked as an N64" {
+  # Unwalked, the clone mirrors the pad, and X was N64 B before danstick.
+  run pads_ares_bindings Nintendo64 ID 0 "$CLONE_MAP"
+  [ "$(jq -r '.B' <<<"$output")" = "ID/0/3/1;ID/0/3/2;" ]
+  [ "$(jq -r '.A' <<<"$output")" = "ID/0/3/0;;" ]
+}
+
+@test "every ares console's walked controls reach the inputs they are drawn as" {
+  # GB, GBC, GBA and NES bound A to the bottom face's B, Nintendo's place for
+  # it, while the overlay draws that button as A: the A a person rebinds or
+  # tries in the menu was B in the game.
+  local file controller console failed=0 checked=0
+  for file in "$CONTROLLERS"/*.yaml; do
+    controller="$(basename "$file" .yaml)"
+    [[ -n "$(anchors_of "$controller")" ]] || continue
+    for console in $(sed -n 's/^ares: \[\(.*\)\]$/\1/p' "$file" | tr -d ' ' | tr ',' ' '); do
+      assert_ares_follows_drawing "$controller" "$console" || failed=1
+      checked=$((checked + 1))
+    done
+  done
+  # n64, snes, nes, gameboy (GB and GBC), gba.
+  [ "$checked" -eq 6 ]
+  [ "$failed" -eq 0 ]
+}
+
+@test "the Mega Drive and PlayStation follow the letters their drawings name" {
+  # No anchors: the drawing's own labels carry the console's names.
+  run pads_ares_bindings MegaDrive ID 0 "$CLONE_MAP"
+  [ "$(jq -c '[.A, .B, .C]' <<<"$output")" = '["ID/0/3/2;;","ID/0/3/0;;","ID/0/3/1;;"]' ]
+  run pads_ares_bindings PlayStation ID 0 "$CLONE_MAP"
+  [ "$(jq -c '[.Cross, .Circle, .Square, .Triangle]' <<<"$output")" = '["ID/0/3/0;;","ID/0/3/1;;","ID/0/3/2;;","ID/0/3/3;;"]' ]
+}
+
 # --- danstick's order is the order ---------------------------------------------
 
 @test "once danstick has published, the seats are its clones by player, found by GUID" {

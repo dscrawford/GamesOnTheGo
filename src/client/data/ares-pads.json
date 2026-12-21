@@ -37,7 +37,11 @@
     "container and pad alike — is read off a real settings.bml. ares writes a",
     "console's section the first time that console runs, so none of them can be",
     "guessed from the platform slug, and a wrong one would write bindings that",
-    "nothing ever reads."
+    "nothing ever reads.",
+    "",
+    "Each console follows its drawing: an input binds the element danstick",
+    "drives for the control config/controllers/<name>.yaml draws as it",
+    "(`anchors:`). pads.bats holds every console here to that."
   ],
 
   "SuperFamicom": {
@@ -65,8 +69,8 @@
       "Down": ["dpdown", "lefty+"],
       "Left": ["dpleft", "leftx-"],
       "Right": ["dpright", "leftx+"],
-      "B": "a",
-      "A": "b",
+      "A": "a",
+      "B": "b",
       "Select": "back",
       "Start": "start"
     }
@@ -86,7 +90,7 @@
       "Y-Axis/Hi": "lefty+",
 
       "A": "a",
-      "B": "x",
+      "B": ["b", "x"],
       "C-Up": "righty-",
       "C-Down": "righty+",
       "C-Left": "rightx-",
@@ -105,8 +109,8 @@
       "Down": ["dpdown", "lefty+"],
       "Left": ["dpleft", "leftx-"],
       "Right": ["dpright", "leftx+"],
-      "B": "a",
-      "A": "b",
+      "A": "a",
+      "B": "b",
       "Select": "back",
       "Start": "start"
     }
@@ -119,8 +123,8 @@
       "Down": ["dpdown", "lefty+"],
       "Left": ["dpleft", "leftx-"],
       "Right": ["dpright", "leftx+"],
-      "B": "a",
-      "A": "b",
+      "A": "a",
+      "B": "b",
       "Select": "back",
       "Start": "start"
     }
@@ -133,8 +137,8 @@
       "Down": ["dpdown", "lefty+"],
       "Left": ["dpleft", "leftx-"],
       "Right": ["dpright", "leftx+"],
-      "B": "a",
-      "A": "b",
+      "A": "a",
+      "B": "b",
       "L": "leftshoulder",
       "R": "rightshoulder",
       "Select": "back",
