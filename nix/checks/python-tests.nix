@@ -37,8 +37,12 @@ pkgs.runCommand "check-python-tests" {
   cp -r ${../../src/client/env/games} src/client/env/games
   cp ${../../pyproject.toml} pyproject.toml
   chmod -R u+w tests src config nix
+  # Random order; the seed comes from $out, so the same inputs replay it.
+  seed=$(printf %s "$out" | cksum | cut -d" " -f1)
+  echo "pytest-randomly seed: $seed"
   # And how the controller suite is split across the cluster's nodes: pure,
   # beside a suite that otherwise needs real devices.
-  python -m pytest tests/service tests/indexer tests/ui tests/web tests/e2e/test_shards.py -q
+  python -m pytest tests/service tests/indexer tests/ui tests/web tests/e2e/test_shards.py -q \
+    -p no:cacheprovider -p randomly --randomly-seed="$seed"
   touch $out
 ''

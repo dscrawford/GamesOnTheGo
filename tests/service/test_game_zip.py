@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import io
+import os
 import struct
 import zipfile
 import zlib
 
 import pytest
-from harness import send, serve
+from harness import send, serve, world_subprocess
 
 from gotg.catalog import CatalogStore
 from gotg.service import gamezip
 from gotg.service.app import Config
+from gotg.service.routes_files import MemberReader
 
 CLIENT = "client-token"
 GAME = "world.big_game"
@@ -172,3 +174,46 @@ def test_the_archive_needs_the_same_credentials_as_a_file(base, tokens):
     assert get(base, f"{path}?token={token}", token=None)[0] == 200
     assert get(base, path, token=None, headers={"Cookie": f"gotg_session={token}"})[0] == 200
     assert get(base, f"{path}?token={CLIENT}", token=None)[0] == 401
+
+
+def test_a_game_of_more_files_than_the_fd_limit_still_zips(tmp_path):
+    """Members open one at a time: 300 files through a process allowed 64 open at once."""
+    root = tmp_path / "Torrents"
+    files = {f"disc/{i:03d}.bin": f"member {i}".encode() * (i + 1) for i in range(300)}
+    for name, data in files.items():
+        (root / "release" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "release" / name).write_bytes(data)
+    db = tmp_path / "state" / "catalog.db"
+    CatalogStore(db=db, roots=[root]).upsert(
+        "xboxseries",
+        GAME,
+        {
+            "handler": "xbox_series_dump",
+            "title": "Many Files",
+            "files": [
+                {"name": n, "path": str(root / "release" / n), "size_bytes": len(d), "mtime": 1700000000}
+                for n, d in files.items()
+            ],
+        },
+    )
+    env = {"GOTG_CATALOG_DB": str(db), "GOTG_LIBRARY_ROOTS": str(root)}
+    with world_subprocess(tmp_path, nofile=64, **env) as svc:
+        status, _, body = svc.call("GET", f"/games/xboxseries/{GAME}")
+    assert status == 200, body[:200]
+    assert unzip(body) == {f"{GAME}/{n}": d for n, d in files.items()}
+
+
+def test_a_member_replaced_after_it_was_sized_is_refused_not_served(tmp_path):
+    path = tmp_path / "member.bin"
+    path.write_bytes(b"sized")
+    opener = lambda: os.open(path, os.O_RDONLY)  # noqa: E731
+    st = os.stat(path)
+    reader = MemberReader([opener], [(st.st_dev, st.st_ino, st.st_size)])
+    assert reader.read(0, 0, 5) == b"sized"
+    reader.close()
+    replacement = tmp_path / "new.bin"
+    replacement.write_bytes(b"other bytes")
+    replacement.replace(path)
+    with pytest.raises(OSError, match="changed"):
+        reader.read(0, 0, 5)
+    reader.close()

@@ -13,13 +13,12 @@ import http.client
 import json
 import os
 import socket
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 import pytest
-from harness import send, serve
+from harness import eventually, send, serve
 
 from gotg.catalog import CatalogStore
 from gotg.service.app import Config
@@ -496,13 +495,8 @@ def test_two_pinned_streams_saturate_the_cap_for_real(service, library, catalog)
 
     # The dying sockets error out of sendfile; the finally must give the
     # slots back rather than leak them.
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        status, _, _ = fetch(base, "/games/n64/usa.zelda/usa.zelda.z64")
-        if status == 200:
-            break
-        time.sleep(0.2)
-    assert status == 200
+    # The kernel tears the sockets down when it does: poll, through the one shared budget.
+    assert eventually(lambda: fetch(base, "/games/n64/usa.zelda/usa.zelda.z64")[0] == 200)
 
 
 def test_a_query_string_does_not_change_which_file_is_served(service):

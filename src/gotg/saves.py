@@ -36,6 +36,8 @@ import hashlib
 import json
 import re
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -72,6 +74,7 @@ class SavesStore:
     root: Path
     keep: int = DEFAULT_KEEP
     max_bytes: int = DEFAULT_MAX_BYTES
+    clock: Callable[[], float] = time.time
     # One lock for the whole store: a handful of machines pushing kilobytes do
     # not need finer grain, and one lock cannot deadlock with itself.
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -255,7 +258,7 @@ class SavesStore:
                 "bundle": f"gen/{name}",
                 "size": len(body),
                 "device": device,
-                "written_at": utc_now(),
+                "written_at": utc_now(self.clock()),
             }
             if current is not None and parent != current["hash"]:
                 # Only reachable forced: the caller did not descend from the

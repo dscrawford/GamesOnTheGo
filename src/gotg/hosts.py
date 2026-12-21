@@ -15,6 +15,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -251,7 +252,7 @@ def runs(host: dict, game: str) -> bool:
 
 
 class HostStore:
-    def __init__(self, db: Path, clock=time.time):
+    def __init__(self, db: Path, clock=time.time, new_id: Callable[[], str] | None = None):
         self.db = Path(db)
         self.db.parent.mkdir(parents=True, exist_ok=True)
         self._clock = clock
@@ -264,7 +265,7 @@ class HostStore:
                 if column not in columns:
                     self._write.execute(f"ALTER TABLE hosts ADD COLUMN {column} {kind}")
         # Requests and PINs name hosts, so they live in the same database.
-        self.requests = RequestStore(self.db, clock)
+        self.requests = RequestStore(self.db, clock, new_id)
 
     @contextmanager
     def _read(self):

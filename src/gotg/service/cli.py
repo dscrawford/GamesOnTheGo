@@ -353,8 +353,9 @@ def main(argv: list[str] | None = None) -> int:
     pictures = f"art cached at {art.root}" if art else "no art cache"
     administration = f"administration on :{admin_port} only" if admin_port else "administration on this port"
     print(
-        f"gotg service on :{port}, holding credentials for: {creds}; {saves}; {games}; {tokens}; {pictures};"
-        f" {administration}"
+        f"gotg service on :{server.server_port}, holding credentials for: {creds}; {saves}; {games}; {tokens};"
+        f" {pictures}; {administration}",
+        flush=True,
     )
     server.serve_forever()
     return 0

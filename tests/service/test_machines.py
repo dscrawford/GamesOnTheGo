@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from harness import send, serve
+from harness import FakeClock, send, serve
 
 from gotg.machines import MachineStore, parse_outcome, parse_report
 from gotg.service.app import Config
@@ -17,17 +17,9 @@ OLD = "a" * 40
 NEW = "b" * 40
 
 
-class Clock:
-    def __init__(self, now: float = 1_000_000):
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-
 @pytest.fixture
 def clock():
-    return Clock()
+    return FakeClock(1_000_000)
 
 
 @pytest.fixture

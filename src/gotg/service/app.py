@@ -45,6 +45,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -261,6 +262,8 @@ class Handler(
     listener: str = "both"
     auth_cache_ttl: float
     auth_neg_ttl: float
+    clock = staticmethod(time.time)
+    monotonic = staticmethod(time.monotonic)
     revision: str = "unknown"
 
     server_version = USER_AGENT
@@ -487,7 +490,7 @@ class Handler(
         unauthenticated and uncached, so the break-glass legacy token (checked
         before this) keeps working through an api-pod outage."""
         key = hashlib.sha256(bearer).hexdigest()
-        now = time.monotonic()
+        now = self.monotonic()
         with self.auth_cache_lock:
             hit = self.auth_cache.get(key)
             if hit is not None and hit[1] > now:
@@ -510,7 +513,7 @@ class Handler(
             # growth under the ingress rate limit.
             if len(self.auth_cache) > 1024:
                 self.auth_cache.clear()
-            self.auth_cache[key] = (name, time.monotonic() + ttl)
+            self.auth_cache[key] = (name, self.monotonic() + ttl)
         return name
 
     def _is_index(self) -> bool:
@@ -871,6 +874,8 @@ def make_server(
     hosts: HostStore | None = None,
     machines: MachineStore | None = None,
     played: PlayedStore | None = None,
+    clock: Callable[[], float] = time.time,
+    monotonic: Callable[[], float] = time.monotonic,
     revision: str = "unknown",
 ) -> ThreadingHTTPServer:
     """Threading, because one slow upstream must not block every other client.
@@ -885,7 +890,10 @@ def make_server(
         (Handler,),
         {
             "config": config,
-            "tokens": TokenCache(),
+            "tokens": TokenCache(clock=clock),
+            # staticmethod: a plain function on the class would be bound to the handler.
+            "clock": staticmethod(clock),
+            "monotonic": staticmethod(monotonic),
             "store": store,
             "logs": logs,
             "ports": ports,
@@ -901,7 +909,7 @@ def make_server(
             "streams": threading.BoundedSemaphore(stream_slots),
             "scans": threading.BoundedSemaphore(1),
             "token_store": token_store,
-            "oauth": OAuth(config) if config.oidc_enabled else None,
+            "oauth": OAuth(config, monotonic) if config.oidc_enabled else None,
             "art": art,
             # One bucket per upstream: they are different quotas, and a warm
             # run against SteamGridDB must not throttle an IGDB lookup.

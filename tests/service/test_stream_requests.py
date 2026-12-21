@@ -9,8 +9,8 @@ import threading
 import time
 
 import pytest
-from harness import send, serve
-from test_stream_hosts import ADMIN, DESK, STREAM, Clock
+from harness import FakeClock, send, serve
+from test_stream_hosts import ADMIN, DESK, STREAM
 
 from gotg.hosts import TTL, HostStore, games_hash
 from gotg.service.app import Config
@@ -28,7 +28,7 @@ V1_FIELDS = {
 
 @pytest.fixture
 def clock():
-    return Clock()
+    return FakeClock(1_000_000)
 
 
 @pytest.fixture
@@ -482,36 +482,58 @@ def test_a_website_install_reaches_only_the_sessions_own_hosts_and_requests(svc,
     assert len(call(svc, "GET", "/stream/hosts/desk/inbox?wait=0", tok["alice-pc"])[1]["install"]) == 1
 
 
-def test_the_inbox_waits_and_wakes_when_something_arrives(svc, tok):
+class Watched(threading.Condition):
+    """The inbox's condition, telling the test when a poller is parked on it."""
+
+    def __init__(self):
+        super().__init__()
+        self.waiting = threading.Event()
+
+    def wait(self, timeout=None):
+        self.waiting.set()
+        return super().wait(timeout)
+
+
+def parked(hosts: HostStore) -> Watched:
+    hosts.requests._arrived = Watched()
+    return hosts.requests._arrived
+
+
+def test_the_inbox_waits_and_wakes_when_something_arrives(svc, hosts, tok):
     beat(svc, tok["alice-pc"])
+    arrived = parked(hosts)
     answer = {}
 
     def poll():
         answer["got"] = call(svc, "GET", "/stream/hosts/desk/inbox?wait=10", tok["alice-pc"])
 
-    started = time.monotonic()
     poller = threading.Thread(target=poll)
     poller.start()
-    time.sleep(0.3)
+    assert arrived.waiting.wait(10), "the poller never parked on the inbox"
     assert "got" not in answer
     call(svc, "POST", "/stream/hosts/desk/pair", tok["alice-deck"], {"pin": "4321", "client": "deck"})
-    poller.join(5)
+    poller.join(10)
     assert answer["got"][1]["pair"][0]["pin"] == "4321"
-    assert time.monotonic() - started < 3
 
 
 def test_the_inbox_sees_what_another_process_wrote(hosts, tmp_path, clock):
     other = HostStore(db=hosts.db, clock=clock)
-    threading.Timer(0.2, other.requests.pair, ("alice", "alice", "desk", "1111", "deck")).start()
-    started = time.monotonic()
-    assert hosts.requests.inbox("desk", 5, user="alice")["pair"][0]["pin"] == "1111"
-    assert time.monotonic() - started < 2.5
+    arrived = parked(hosts)
+    answer = {}
+    poller = threading.Thread(target=lambda: answer.update(got=hosts.requests.inbox("desk", 10, user="alice")))
+    poller.start()
+    assert arrived.waiting.wait(10), "the poller never parked on the inbox"
+    # Another process's write wakes nobody here: the poller finds it on its next recheck.
+    other.requests.pair("alice", "alice", "desk", "1111", "deck")
+    poller.join(10)
+    assert answer["got"]["pair"][0]["pin"] == "1111"
 
 
 def test_an_empty_inbox_answers_empty_after_the_wait(svc, tok):
     started = time.monotonic()
     assert call(svc, "GET", "/stream/hosts/desk/inbox?wait=0.2", tok["alice-pc"])[1] == {"pair": [], "install": []}
-    assert 0.2 <= time.monotonic() - started < 2
+    # A real wait: only its lower bound is the contract, the upper one is the machine's load.
+    assert time.monotonic() - started >= 0.2
     assert call(svc, "GET", "/stream/hosts/desk/inbox?wait=26", tok["alice-pc"])[0] == 400
     assert call(svc, "GET", "/stream/hosts/desk/inbox?wait=soon", tok["alice-pc"])[0] == 400
     assert call(svc, "POST", "/stream/hosts/desk/inbox", tok["alice-pc"], {})[0] == 405

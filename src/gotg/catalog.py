@@ -26,7 +26,9 @@ import re
 import sqlite3
 import stat
 import threading
+from collections.abc import Callable
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 from ._db import connect
@@ -493,10 +495,12 @@ class CatalogStore:
             return None
         return self._file_view(row, full=False), self._open_row(row["path"])
 
-    def open_members(self, platform: str, game_id: str) -> list[tuple[dict, int | None]] | None:
-        """Every member of a game in name order, each as `open_member` gives
-        it, fd None for one whose bytes are gone; None for no such game. The
-        caller owns the fds."""
+    def members(self, platform: str, game_id: str) -> list[tuple[dict, Callable[[], int | None]]] | None:
+        """Every member of a game in name order, each with an opener that gives
+        `open_member`'s fd (None when its bytes are gone); None for no such game.
+
+        Openers, not fds: a game of thousands of files must not hold one fd per
+        file at once. The caller owns each fd an opener returns."""
         if not (PLATFORM_RE.match(platform) and ID_RE.match(game_id)):
             return None
         with self._read() as conn:
@@ -514,10 +518,10 @@ class CatalogStore:
                 conn.execute("COMMIT")
         if entry is None:
             return None
-        return [
-            (self._file_view(row, full=False), self._open_row(row["path"]) if self._contained(row["path"]) else None)
-            for row in rows
-        ]
+        return [(self._file_view(row, full=False), partial(self._open_contained, row["path"])) for row in rows]
+
+    def _open_contained(self, path: str) -> int | None:
+        return self._open_row(path) if self._contained(path) else None
 
     def _open_row(self, path: str) -> int | None:
         try:
