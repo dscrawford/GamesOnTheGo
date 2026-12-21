@@ -104,6 +104,13 @@ class TokensMachine(RuleBasedStateMachine):
         expires = None if invite.token_ttl is None else self.now + invite.token_ttl
         self.tokens.append(Token(name, invite.user, token, self.now, expires))
 
+    # `claim` reaches a used invite only by chance; exactly-once gets its own rule.
+    @precondition(lambda self: any(i.closed for i in self.invites))
+    @rule(data=st.data())
+    def claim_a_used_invite(self, data):
+        invite = data.draw(st.sampled_from([i for i in self.invites if i.closed]), label="used invite")
+        assert self.store.claim(invite.code) is Claimed
+
     @rule(code=st.sampled_from(["", "gotgi_" + "x" * 43, "gotg_" + "x" * 43]))
     def claim_garbage(self, code):
         assert self.store.claim(code) is Absent

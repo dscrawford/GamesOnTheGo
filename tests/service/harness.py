@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import unittest
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -305,11 +306,14 @@ def replay(machine: type) -> None:
     examples = Path(__file__).resolve().parents[1] / "hypothesis-examples"
     if not any(p.is_dir() for p in examples.iterdir()):
         return
-    run_state_machine_as_test(
-        machine,
-        settings=settings(
-            derandomize=False,
-            database=ReadOnlyDatabase(DirectoryBasedExampleDatabase(examples)),
-            phases=[Phase.explicit, Phase.reuse],
-        ),
-    )
+    try:
+        run_state_machine_as_test(
+            machine,
+            settings=settings(
+                derandomize=False,
+                database=ReadOnlyDatabase(DirectoryBasedExampleDatabase(examples)),
+                phases=[Phase.explicit, Phase.reuse],
+            ),
+        )
+    except unittest.SkipTest:
+        pass  # Examples are committed for another machine only: nothing to replay here.
