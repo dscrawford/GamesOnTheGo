@@ -315,6 +315,24 @@ let
       fi
     '') configFiles
   );
+  # What the client's controller writers read (share/gotg/pads.json); null for
+  # an environment whose bindings are left alone.
+  padsManifest =
+    if padEmulator != null || padIdentity != null || padReserve != null || padController != null then
+      {
+        # Which configuration directory the writer should be editing.
+        # Cemu's lives under XDG_CONFIG_HOME, which isolation moves — and
+        # on a first launch neither location exists yet, so this cannot be
+        # settled by looking.
+        inherit isolate;
+      }
+      // lib.optionalAttrs (padEmulator != null) { emulator = padEmulator; }
+      // lib.optionalAttrs (padConsole != null) { console = padConsole; }
+      // lib.optionalAttrs (padIdentity != null) { identity = padIdentity; }
+      // lib.optionalAttrs (padReserve != null) { reserve = padReserve; }
+      // lib.optionalAttrs (padController != null) { controller = padController; }
+    else
+      null;
   # Read by the CLI from the built GC root: a file read, never a nix evaluation,
   # the same rule env_attr already obeys so that nothing on the launch or the
   # sync path needs nix to be usable.
@@ -559,6 +577,11 @@ pkgs.runCommand "gotg-env-${name}"
     passthru.savesManifest = manifest;
     # The library puts these games' catalog entries in the spec (lib/library.nix).
     passthru.gotgRequires = requires;
+    # The pads-golden check runs the client's writers against this, unbuilt.
+    passthru.pads = {
+      manifest = padsManifest;
+      inherit nativePort;
+    };
   }
   ''
     mkdir -p $out/bin $out/share/gotg
@@ -603,26 +626,7 @@ pkgs.runCommand "gotg-env-${name}"
         )
       } $out/share/gotg/configure.json
     ''}
-    ${lib.optionalString (
-      padEmulator != null || padIdentity != null || padReserve != null || padController != null
-    ) ''
-      cp ${
-        pkgs.writeText "pads.json" (
-          builtins.toJSON (
-            {
-              # Which configuration directory the writer should be editing.
-              # Cemu's lives under XDG_CONFIG_HOME, which isolation moves — and
-              # on a first launch neither location exists yet, so this cannot be
-              # settled by looking.
-              inherit isolate;
-            }
-            // lib.optionalAttrs (padEmulator != null) { emulator = padEmulator; }
-            // lib.optionalAttrs (padConsole != null) { console = padConsole; }
-            // lib.optionalAttrs (padIdentity != null) { identity = padIdentity; }
-            // lib.optionalAttrs (padReserve != null) { reserve = padReserve; }
-            // lib.optionalAttrs (padController != null) { controller = padController; }
-          )
-        )
-      } $out/share/gotg/pads.json
+    ${lib.optionalString (padsManifest != null) ''
+      cp ${pkgs.writeText "pads.json" (builtins.toJSON padsManifest)} $out/share/gotg/pads.json
     ''}
   ''

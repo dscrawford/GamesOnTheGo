@@ -1,0 +1,470 @@
+[
+  {
+    "instance": 1,
+    "name": "danstick Player 1",
+    "guid": "0300724daa2a0000bb5b000010000000",
+    "identity": "0300724daa2a0000bb5b000010000000",
+    "slot": 0,
+    "vid": "2aaa",
+    "pid": "5bbb",
+    "gamepad": true,
+    "path": "/dev/input/event21",
+    "evdev": "/dev/input/event21",
+    "steamSlot": null,
+    "motion": false,
+    "map": {
+      "a": {
+        "type": "button",
+        "index": 0
+      },
+      "b": {
+        "type": "button",
+        "index": 1
+      },
+      "x": {
+        "type": "button",
+        "index": 2
+      },
+      "y": {
+        "type": "button",
+        "index": 3
+      },
+      "leftshoulder": {
+        "type": "button",
+        "index": 4
+      },
+      "rightshoulder": {
+        "type": "button",
+        "index": 5
+      },
+      "back": {
+        "type": "button",
+        "index": 6
+      },
+      "start": {
+        "type": "button",
+        "index": 7
+      },
+      "guide": {
+        "type": "button",
+        "index": 8
+      },
+      "leftstick": {
+        "type": "button",
+        "index": 9
+      },
+      "rightstick": {
+        "type": "button",
+        "index": 10
+      },
+      "dpup": {
+        "type": "hat",
+        "index": 0,
+        "mask": 1
+      },
+      "dpright": {
+        "type": "hat",
+        "index": 0,
+        "mask": 2
+      },
+      "dpdown": {
+        "type": "hat",
+        "index": 0,
+        "mask": 4
+      },
+      "dpleft": {
+        "type": "hat",
+        "index": 0,
+        "mask": 8
+      },
+      "leftx": {
+        "type": "axis",
+        "index": 0,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefty": {
+        "type": "axis",
+        "index": 1,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefttrigger": {
+        "type": "axis",
+        "index": 2,
+        "min": -32768,
+        "max": 32767
+      },
+      "rightx": {
+        "type": "axis",
+        "index": 3,
+        "min": -32768,
+        "max": 32767
+      },
+      "righty": {
+        "type": "axis",
+        "index": 4,
+        "min": -32768,
+        "max": 32767
+      },
+      "righttrigger": {
+        "type": "axis",
+        "index": 5,
+        "min": -32768,
+        "max": 32767
+      }
+    },
+    "sdl": "0300724daa2a0000bb5b000010000000,danstick Player 1,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,platform:Linux,"
+  },
+  {
+    "instance": 2,
+    "name": "danstick Player 2",
+    "guid": "0300724daa2a0000bb5b000020000000",
+    "identity": "0300724daa2a0000bb5b000020000000",
+    "slot": 0,
+    "vid": "2aaa",
+    "pid": "5bbb",
+    "gamepad": true,
+    "path": "/dev/input/event22",
+    "evdev": "/dev/input/event22",
+    "steamSlot": null,
+    "motion": false,
+    "map": {
+      "a": {
+        "type": "button",
+        "index": 0
+      },
+      "b": {
+        "type": "button",
+        "index": 1
+      },
+      "x": {
+        "type": "button",
+        "index": 2
+      },
+      "y": {
+        "type": "button",
+        "index": 3
+      },
+      "leftshoulder": {
+        "type": "button",
+        "index": 4
+      },
+      "rightshoulder": {
+        "type": "button",
+        "index": 5
+      },
+      "back": {
+        "type": "button",
+        "index": 6
+      },
+      "start": {
+        "type": "button",
+        "index": 7
+      },
+      "guide": {
+        "type": "button",
+        "index": 8
+      },
+      "leftstick": {
+        "type": "button",
+        "index": 9
+      },
+      "rightstick": {
+        "type": "button",
+        "index": 10
+      },
+      "dpup": {
+        "type": "hat",
+        "index": 0,
+        "mask": 1
+      },
+      "dpright": {
+        "type": "hat",
+        "index": 0,
+        "mask": 2
+      },
+      "dpdown": {
+        "type": "hat",
+        "index": 0,
+        "mask": 4
+      },
+      "dpleft": {
+        "type": "hat",
+        "index": 0,
+        "mask": 8
+      },
+      "leftx": {
+        "type": "axis",
+        "index": 0,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefty": {
+        "type": "axis",
+        "index": 1,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefttrigger": {
+        "type": "axis",
+        "index": 2,
+        "min": -32768,
+        "max": 32767
+      },
+      "rightx": {
+        "type": "axis",
+        "index": 3,
+        "min": -32768,
+        "max": 32767
+      },
+      "righty": {
+        "type": "axis",
+        "index": 4,
+        "min": -32768,
+        "max": 32767
+      },
+      "righttrigger": {
+        "type": "axis",
+        "index": 5,
+        "min": -32768,
+        "max": 32767
+      }
+    },
+    "sdl": "0300724daa2a0000bb5b000020000000,danstick Player 2,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,platform:Linux,"
+  },
+  {
+    "instance": 3,
+    "name": "danstick Player 3",
+    "guid": "0300724daa2a0000bb5b000030000000",
+    "identity": "0300724daa2a0000bb5b000030000000",
+    "slot": 0,
+    "vid": "2aaa",
+    "pid": "5bbb",
+    "gamepad": true,
+    "path": "/dev/input/event23",
+    "evdev": "/dev/input/event23",
+    "steamSlot": null,
+    "motion": false,
+    "map": {
+      "a": {
+        "type": "button",
+        "index": 0
+      },
+      "b": {
+        "type": "button",
+        "index": 1
+      },
+      "x": {
+        "type": "button",
+        "index": 2
+      },
+      "y": {
+        "type": "button",
+        "index": 3
+      },
+      "leftshoulder": {
+        "type": "button",
+        "index": 4
+      },
+      "rightshoulder": {
+        "type": "button",
+        "index": 5
+      },
+      "back": {
+        "type": "button",
+        "index": 6
+      },
+      "start": {
+        "type": "button",
+        "index": 7
+      },
+      "guide": {
+        "type": "button",
+        "index": 8
+      },
+      "leftstick": {
+        "type": "button",
+        "index": 9
+      },
+      "rightstick": {
+        "type": "button",
+        "index": 10
+      },
+      "dpup": {
+        "type": "hat",
+        "index": 0,
+        "mask": 1
+      },
+      "dpright": {
+        "type": "hat",
+        "index": 0,
+        "mask": 2
+      },
+      "dpdown": {
+        "type": "hat",
+        "index": 0,
+        "mask": 4
+      },
+      "dpleft": {
+        "type": "hat",
+        "index": 0,
+        "mask": 8
+      },
+      "leftx": {
+        "type": "axis",
+        "index": 0,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefty": {
+        "type": "axis",
+        "index": 1,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefttrigger": {
+        "type": "axis",
+        "index": 2,
+        "min": -32768,
+        "max": 32767
+      },
+      "rightx": {
+        "type": "axis",
+        "index": 3,
+        "min": -32768,
+        "max": 32767
+      },
+      "righty": {
+        "type": "axis",
+        "index": 4,
+        "min": -32768,
+        "max": 32767
+      },
+      "righttrigger": {
+        "type": "axis",
+        "index": 5,
+        "min": -32768,
+        "max": 32767
+      }
+    },
+    "sdl": "0300724daa2a0000bb5b000030000000,danstick Player 3,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,platform:Linux,"
+  },
+  {
+    "instance": 4,
+    "name": "danstick Player 4",
+    "guid": "0300724daa2a0000bb5b000040000000",
+    "identity": "0300724daa2a0000bb5b000040000000",
+    "slot": 0,
+    "vid": "2aaa",
+    "pid": "5bbb",
+    "gamepad": true,
+    "path": "/dev/input/event24",
+    "evdev": "/dev/input/event24",
+    "steamSlot": null,
+    "motion": false,
+    "map": {
+      "a": {
+        "type": "button",
+        "index": 0
+      },
+      "b": {
+        "type": "button",
+        "index": 1
+      },
+      "x": {
+        "type": "button",
+        "index": 2
+      },
+      "y": {
+        "type": "button",
+        "index": 3
+      },
+      "leftshoulder": {
+        "type": "button",
+        "index": 4
+      },
+      "rightshoulder": {
+        "type": "button",
+        "index": 5
+      },
+      "back": {
+        "type": "button",
+        "index": 6
+      },
+      "start": {
+        "type": "button",
+        "index": 7
+      },
+      "guide": {
+        "type": "button",
+        "index": 8
+      },
+      "leftstick": {
+        "type": "button",
+        "index": 9
+      },
+      "rightstick": {
+        "type": "button",
+        "index": 10
+      },
+      "dpup": {
+        "type": "hat",
+        "index": 0,
+        "mask": 1
+      },
+      "dpright": {
+        "type": "hat",
+        "index": 0,
+        "mask": 2
+      },
+      "dpdown": {
+        "type": "hat",
+        "index": 0,
+        "mask": 4
+      },
+      "dpleft": {
+        "type": "hat",
+        "index": 0,
+        "mask": 8
+      },
+      "leftx": {
+        "type": "axis",
+        "index": 0,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefty": {
+        "type": "axis",
+        "index": 1,
+        "min": -32768,
+        "max": 32767
+      },
+      "lefttrigger": {
+        "type": "axis",
+        "index": 2,
+        "min": -32768,
+        "max": 32767
+      },
+      "rightx": {
+        "type": "axis",
+        "index": 3,
+        "min": -32768,
+        "max": 32767
+      },
+      "righty": {
+        "type": "axis",
+        "index": 4,
+        "min": -32768,
+        "max": 32767
+      },
+      "righttrigger": {
+        "type": "axis",
+        "index": 5,
+        "min": -32768,
+        "max": 32767
+      }
+    },
+    "sdl": "0300724daa2a0000bb5b000040000000,danstick Player 4,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,platform:Linux,"
+  }
+]

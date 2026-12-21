@@ -1,0 +1,126 @@
+# env-n64-usa_super_mario_64-pc-2p {"console":"Nintendo64","emulator":"ares","isolate":true}
+### 1 player(s)
+## log
+player 1: danstick Player 1 -> Nintendo64 port 1 (18 inputs)
+## state/env/env-n64-usa_super_mario_64-pc-2p/data/ares/settings.bml
+Nintendo64
+  Input
+    Controller.Port.1
+      Gamepad
+        A: 0300724daa2a0000bb5b000010000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000010000000/0/3/1;0300724daa2a0000bb5b000010000000/0/3/2;
+        C-Down: 0300724daa2a0000bb5b000010000000/0/0/4/Hi;;
+        C-Left: 0300724daa2a0000bb5b000010000000/0/0/3/Lo;;
+        C-Right: 0300724daa2a0000bb5b000010000000/0/0/3/Hi;;
+        C-Up: 0300724daa2a0000bb5b000010000000/0/0/4/Lo;;
+        Down: 0300724daa2a0000bb5b000010000000/0/1/1/Hi;;
+        L: 0300724daa2a0000bb5b000010000000/0/3/4;;
+        Left: 0300724daa2a0000bb5b000010000000/0/1/0/Lo;;
+        R: 0300724daa2a0000bb5b000010000000/0/3/5;;
+        Right: 0300724daa2a0000bb5b000010000000/0/1/0/Hi;;
+        Start: 0300724daa2a0000bb5b000010000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;;
+        X-Axis
+          Hi: 0300724daa2a0000bb5b000010000000/0/0/0/Hi;;
+          Lo: 0300724daa2a0000bb5b000010000000/0/0/0/Lo;;
+        Y-Axis
+          Hi: 0300724daa2a0000bb5b000010000000/0/0/1/Hi;;
+          Lo: 0300724daa2a0000bb5b000010000000/0/0/1/Lo;;
+        Z: 0300724daa2a0000bb5b000010000000/0/0/2/Hi;;
+### 4 player(s)
+## log
+player 1: danstick Player 1 -> Nintendo64 port 1 (18 inputs)
+player 2: danstick Player 2 -> Nintendo64 port 2 (18 inputs)
+player 3: danstick Player 3 -> Nintendo64 port 3 (18 inputs)
+player 4: danstick Player 4 -> Nintendo64 port 4 (18 inputs)
+## state/env/env-n64-usa_super_mario_64-pc-2p/data/ares/settings.bml
+Nintendo64
+  Input
+    Controller.Port.4
+      Gamepad
+        A: 0300724daa2a0000bb5b000040000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000040000000/0/3/1;0300724daa2a0000bb5b000040000000/0/3/2;
+        C-Down: 0300724daa2a0000bb5b000040000000/0/0/4/Hi;;
+        C-Left: 0300724daa2a0000bb5b000040000000/0/0/3/Lo;;
+        C-Right: 0300724daa2a0000bb5b000040000000/0/0/3/Hi;;
+        C-Up: 0300724daa2a0000bb5b000040000000/0/0/4/Lo;;
+        Down: 0300724daa2a0000bb5b000040000000/0/1/1/Hi;;
+        L: 0300724daa2a0000bb5b000040000000/0/3/4;;
+        Left: 0300724daa2a0000bb5b000040000000/0/1/0/Lo;;
+        R: 0300724daa2a0000bb5b000040000000/0/3/5;;
+        Right: 0300724daa2a0000bb5b000040000000/0/1/0/Hi;;
+        Start: 0300724daa2a0000bb5b000040000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000040000000/0/1/1/Lo;;
+        X-Axis
+          Hi: 0300724daa2a0000bb5b000040000000/0/0/0/Hi;;
+          Lo: 0300724daa2a0000bb5b000040000000/0/0/0/Lo;;
+        Y-Axis
+          Hi: 0300724daa2a0000bb5b000040000000/0/0/1/Hi;;
+          Lo: 0300724daa2a0000bb5b000040000000/0/0/1/Lo;;
+        Z: 0300724daa2a0000bb5b000040000000/0/0/2/Hi;;
+    Controller.Port.3
+      Gamepad
+        A: 0300724daa2a0000bb5b000030000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000030000000/0/3/1;0300724daa2a0000bb5b000030000000/0/3/2;
+        C-Down: 0300724daa2a0000bb5b000030000000/0/0/4/Hi;;
+        C-Left: 0300724daa2a0000bb5b000030000000/0/0/3/Lo;;
+        C-Right: 0300724daa2a0000bb5b000030000000/0/0/3/Hi;;
+        C-Up: 0300724daa2a0000bb5b000030000000/0/0/4/Lo;;
+        Down: 0300724daa2a0000bb5b000030000000/0/1/1/Hi;;
+        L: 0300724daa2a0000bb5b000030000000/0/3/4;;
+        Left: 0300724daa2a0000bb5b000030000000/0/1/0/Lo;;
+        R: 0300724daa2a0000bb5b000030000000/0/3/5;;
+        Right: 0300724daa2a0000bb5b000030000000/0/1/0/Hi;;
+        Start: 0300724daa2a0000bb5b000030000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000030000000/0/1/1/Lo;;
+        X-Axis
+          Hi: 0300724daa2a0000bb5b000030000000/0/0/0/Hi;;
+          Lo: 0300724daa2a0000bb5b000030000000/0/0/0/Lo;;
+        Y-Axis
+          Hi: 0300724daa2a0000bb5b000030000000/0/0/1/Hi;;
+          Lo: 0300724daa2a0000bb5b000030000000/0/0/1/Lo;;
+        Z: 0300724daa2a0000bb5b000030000000/0/0/2/Hi;;
+    Controller.Port.2
+      Gamepad
+        A: 0300724daa2a0000bb5b000020000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000020000000/0/3/1;0300724daa2a0000bb5b000020000000/0/3/2;
+        C-Down: 0300724daa2a0000bb5b000020000000/0/0/4/Hi;;
+        C-Left: 0300724daa2a0000bb5b000020000000/0/0/3/Lo;;
+        C-Right: 0300724daa2a0000bb5b000020000000/0/0/3/Hi;;
+        C-Up: 0300724daa2a0000bb5b000020000000/0/0/4/Lo;;
+        Down: 0300724daa2a0000bb5b000020000000/0/1/1/Hi;;
+        L: 0300724daa2a0000bb5b000020000000/0/3/4;;
+        Left: 0300724daa2a0000bb5b000020000000/0/1/0/Lo;;
+        R: 0300724daa2a0000bb5b000020000000/0/3/5;;
+        Right: 0300724daa2a0000bb5b000020000000/0/1/0/Hi;;
+        Start: 0300724daa2a0000bb5b000020000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000020000000/0/1/1/Lo;;
+        X-Axis
+          Hi: 0300724daa2a0000bb5b000020000000/0/0/0/Hi;;
+          Lo: 0300724daa2a0000bb5b000020000000/0/0/0/Lo;;
+        Y-Axis
+          Hi: 0300724daa2a0000bb5b000020000000/0/0/1/Hi;;
+          Lo: 0300724daa2a0000bb5b000020000000/0/0/1/Lo;;
+        Z: 0300724daa2a0000bb5b000020000000/0/0/2/Hi;;
+    Controller.Port.1
+      Gamepad
+        A: 0300724daa2a0000bb5b000010000000/0/3/0;;
+        B: 0300724daa2a0000bb5b000010000000/0/3/1;0300724daa2a0000bb5b000010000000/0/3/2;
+        C-Down: 0300724daa2a0000bb5b000010000000/0/0/4/Hi;;
+        C-Left: 0300724daa2a0000bb5b000010000000/0/0/3/Lo;;
+        C-Right: 0300724daa2a0000bb5b000010000000/0/0/3/Hi;;
+        C-Up: 0300724daa2a0000bb5b000010000000/0/0/4/Lo;;
+        Down: 0300724daa2a0000bb5b000010000000/0/1/1/Hi;;
+        L: 0300724daa2a0000bb5b000010000000/0/3/4;;
+        Left: 0300724daa2a0000bb5b000010000000/0/1/0/Lo;;
+        R: 0300724daa2a0000bb5b000010000000/0/3/5;;
+        Right: 0300724daa2a0000bb5b000010000000/0/1/0/Hi;;
+        Start: 0300724daa2a0000bb5b000010000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;;
+        X-Axis
+          Hi: 0300724daa2a0000bb5b000010000000/0/0/0/Hi;;
+          Lo: 0300724daa2a0000bb5b000010000000/0/0/0/Lo;;
+        Y-Axis
+          Hi: 0300724daa2a0000bb5b000010000000/0/0/1/Hi;;
+          Lo: 0300724daa2a0000bb5b000010000000/0/0/1/Lo;;
+        Z: 0300724daa2a0000bb5b000010000000/0/0/2/Hi;;

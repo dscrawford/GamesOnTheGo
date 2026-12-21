@@ -21,6 +21,10 @@ let
     '';
   };
   gotg-killswitch = noCheck packages.gotg-killswitch;
+  padsManifests = import ../pads-manifests.nix {
+    inherit (pkgs) lib;
+    inherit packages;
+  };
   gotg = packages.gotg.override {
     inherit danstick danstick-rs gotg-killswitch;
     gotg-pads = noCheck packages.gotg-pads;
@@ -49,6 +53,8 @@ pkgs.runCommand "check-client-tests"
       imagemagick # qa.bats: the golden-frame phash comparison
       quickjs # stream.bats runs the KWin placement script against a stand-in workspace
       packages.gotg-proxy
+      # pads-golden.bats: danstick writes Dolphin, Ryujinx and Cemu bindings.
+      danstick-rs
       # The watcher itself, so its own process handling — a target already
       # gone, a target that exits while it waits — is tested against the real
       # binary rather than a stand-in.
@@ -59,6 +65,8 @@ pkgs.runCommand "check-client-tests"
       packages.gotg-uninstall
     ];
     GOTG_BIN = pkgs.lib.getExe gotg;
+    GOTG_PADS_MANIFESTS = pkgs.writeText "pads-manifests.json" (builtins.toJSON padsManifests);
+    passthru = { inherit padsManifests danstick-rs; };
     # play-anywhere.bats reads the script, which is outside the package.
     GOTG_PLAY_ANYWHERE = ../../src/client/play-anywhere.sh;
     # pads.bats holds ares to the controllers the overlay draws, outside the package too.

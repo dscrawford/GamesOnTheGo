@@ -1,0 +1,375 @@
+# env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p {"controller":"gba","emulator":"dolphin","isolate":true,"reserve":2}
+### 1 player(s)
+## log
+player 1: danstick Player 1 -> GameCube port 1
+danstick wrote the dolphin bindings and motion for env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/DSUClient.ini
+[Server]
+Enabled = True
+Entries = danstick:127.0.0.1:26760;
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/Dolphin.ini
+[Core]
+SIDevice0 = 6
+SIDevice1 = 6
+SIDevice2 = 0
+SIDevice3 = 0
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/GCPadNew.ini
+[GCPad1]
+Device = SDL/0/danstick Player 1
+Buttons/A = `Button S`
+Buttons/B = `Button E`
+Buttons/X = `Button N`
+Buttons/Y = `Button W`
+Buttons/Z = `Shoulder L`
+Buttons/Start = `Start`
+Main Stick/Up = `Left Y+`|`Pad N`
+Main Stick/Down = `Left Y-`|`Pad S`
+Main Stick/Left = `Left X-`|`Pad W`
+Main Stick/Right = `Left X+`|`Pad E`
+Main Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+C-Stick/Up = `Right Y+`
+C-Stick/Down = `Right Y-`
+C-Stick/Left = `Right X-`
+C-Stick/Right = `Right X+`
+C-Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Triggers/L = `Trigger L`
+Triggers/R = `Trigger R`
+Triggers/L-Analog = `Trigger L`
+Triggers/R-Analog = `Trigger R`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+[GCPad2]
+Device = XInput2/0/Virtual core pointer
+Buttons/A = `X`
+Buttons/B = `Z`
+Buttons/X = `C`
+Buttons/Y = `S`
+Buttons/Z = `D`
+Buttons/Start = `Return`
+Main Stick/Up = `Up`
+Main Stick/Down = `Down`
+Main Stick/Left = `Left`
+Main Stick/Right = `Right`
+Main Stick/Modifier = `Shift`
+Main Stick/Calibration = 100.00 141.42 100.00 141.42 100.00 141.42 100.00 141.42
+C-Stick/Up = `I`
+C-Stick/Down = `K`
+C-Stick/Left = `J`
+C-Stick/Right = `L`
+C-Stick/Modifier = `Ctrl`
+C-Stick/Calibration = 100.00 141.42 100.00 141.42 100.00 141.42 100.00 141.42
+Triggers/L = `Q`
+Triggers/R = `W`
+D-Pad/Up = `T`
+D-Pad/Down = `G`
+D-Pad/Left = `F`
+D-Pad/Right = `H`
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/WiimoteNew.ini
+[Wiimote1]
+Source = 1
+Device = SDL/0/danstick Player 1
+Buttons/A = `Button S`
+Buttons/B = `Trigger R`
+Buttons/1 = `Button E`
+Buttons/2 = `Button W`
+Buttons/- = `Select`
+Buttons/+ = `Start`
+Buttons/Home = `Button N`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+IR/Up = `Right Y+`
+IR/Down = `Right Y-`
+IR/Left = `Right X-`
+IR/Right = `Right X+`
+IR/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Shake/X = `Shoulder L`
+Shake/Y = `Shoulder L`
+Shake/Z = `Shoulder L`
+Extension = Nunchuk
+Nunchuk/Stick/Up = `Left Y+`
+Nunchuk/Stick/Down = `Left Y-`
+Nunchuk/Stick/Left = `Left X-`
+Nunchuk/Stick/Right = `Left X+`
+Nunchuk/Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Nunchuk/Buttons/C = `Shoulder R`
+Nunchuk/Buttons/Z = `Trigger L`
+[Wiimote2]
+Source = 1
+Device = XInput2/0/Virtual core pointer
+Buttons/A = `Click 1`
+Buttons/B = `Click 3`
+Buttons/1 = `1`
+Buttons/2 = `2`
+Buttons/- = `Q`
+Buttons/+ = `E`
+Buttons/Home = `Return`
+Shake/X = `Click 2`
+Shake/Y = `Click 2`
+Shake/Z = `Click 2`
+IR/Up = `Cursor Y-`
+IR/Down = `Cursor Y+`
+IR/Left = `Cursor X-`
+IR/Right = `Cursor X+`
+D-Pad/Up = `Up`
+D-Pad/Down = `Down`
+D-Pad/Left = `Left`
+D-Pad/Right = `Right`
+Extension = Nunchuk
+Nunchuk/Stick/Up = `W`
+Nunchuk/Stick/Down = `S`
+Nunchuk/Stick/Left = `A`
+Nunchuk/Stick/Right = `D`
+Nunchuk/Buttons/C = `Control_L`
+Nunchuk/Buttons/Z = `Shift_L`
+Nunchuk/Stick/Calibration = 100.00 141.42 100.00 141.42 100.00 141.42 100.00 141.42
+[Wiimote3]
+Source = 0
+[Wiimote4]
+Source = 0
+### 4 player(s)
+## log
+player 1: danstick Player 1 -> GameCube port 1
+player 2: danstick Player 2 -> GameCube port 2
+player 3: danstick Player 3 -> GameCube port 3
+player 4: danstick Player 4 -> GameCube port 4
+danstick wrote the dolphin bindings and motion for env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/DSUClient.ini
+[Server]
+Enabled = True
+Entries = danstick:127.0.0.1:26760;
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/Dolphin.ini
+[Core]
+SIDevice0 = 6
+SIDevice1 = 6
+SIDevice2 = 6
+SIDevice3 = 6
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/GCPadNew.ini
+[GCPad1]
+Device = SDL/0/danstick Player 1
+Buttons/A = `Button S`
+Buttons/B = `Button E`
+Buttons/X = `Button N`
+Buttons/Y = `Button W`
+Buttons/Z = `Shoulder L`
+Buttons/Start = `Start`
+Main Stick/Up = `Left Y+`|`Pad N`
+Main Stick/Down = `Left Y-`|`Pad S`
+Main Stick/Left = `Left X-`|`Pad W`
+Main Stick/Right = `Left X+`|`Pad E`
+Main Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+C-Stick/Up = `Right Y+`
+C-Stick/Down = `Right Y-`
+C-Stick/Left = `Right X-`
+C-Stick/Right = `Right X+`
+C-Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Triggers/L = `Trigger L`
+Triggers/R = `Trigger R`
+Triggers/L-Analog = `Trigger L`
+Triggers/R-Analog = `Trigger R`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+[GCPad2]
+Device = SDL/0/danstick Player 2
+Buttons/A = `Button S`
+Buttons/B = `Button E`
+Buttons/X = `Button N`
+Buttons/Y = `Button W`
+Buttons/Z = `Shoulder L`
+Buttons/Start = `Start`
+Main Stick/Up = `Left Y+`|`Pad N`
+Main Stick/Down = `Left Y-`|`Pad S`
+Main Stick/Left = `Left X-`|`Pad W`
+Main Stick/Right = `Left X+`|`Pad E`
+Main Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+C-Stick/Up = `Right Y+`
+C-Stick/Down = `Right Y-`
+C-Stick/Left = `Right X-`
+C-Stick/Right = `Right X+`
+C-Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Triggers/L = `Trigger L`
+Triggers/R = `Trigger R`
+Triggers/L-Analog = `Trigger L`
+Triggers/R-Analog = `Trigger R`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+[GCPad3]
+Device = SDL/0/danstick Player 3
+Buttons/A = `Button S`
+Buttons/B = `Button E`
+Buttons/X = `Button N`
+Buttons/Y = `Button W`
+Buttons/Z = `Shoulder L`
+Buttons/Start = `Start`
+Main Stick/Up = `Left Y+`|`Pad N`
+Main Stick/Down = `Left Y-`|`Pad S`
+Main Stick/Left = `Left X-`|`Pad W`
+Main Stick/Right = `Left X+`|`Pad E`
+Main Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+C-Stick/Up = `Right Y+`
+C-Stick/Down = `Right Y-`
+C-Stick/Left = `Right X-`
+C-Stick/Right = `Right X+`
+C-Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Triggers/L = `Trigger L`
+Triggers/R = `Trigger R`
+Triggers/L-Analog = `Trigger L`
+Triggers/R-Analog = `Trigger R`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+[GCPad4]
+Device = SDL/0/danstick Player 4
+Buttons/A = `Button S`
+Buttons/B = `Button E`
+Buttons/X = `Button N`
+Buttons/Y = `Button W`
+Buttons/Z = `Shoulder L`
+Buttons/Start = `Start`
+Main Stick/Up = `Left Y+`|`Pad N`
+Main Stick/Down = `Left Y-`|`Pad S`
+Main Stick/Left = `Left X-`|`Pad W`
+Main Stick/Right = `Left X+`|`Pad E`
+Main Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+C-Stick/Up = `Right Y+`
+C-Stick/Down = `Right Y-`
+C-Stick/Left = `Right X-`
+C-Stick/Right = `Right X+`
+C-Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Triggers/L = `Trigger L`
+Triggers/R = `Trigger R`
+Triggers/L-Analog = `Trigger L`
+Triggers/R-Analog = `Trigger R`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-2p/config/dolphin-emu/WiimoteNew.ini
+[Wiimote1]
+Source = 1
+Device = SDL/0/danstick Player 1
+Buttons/A = `Button S`
+Buttons/B = `Trigger R`
+Buttons/1 = `Button E`
+Buttons/2 = `Button W`
+Buttons/- = `Select`
+Buttons/+ = `Start`
+Buttons/Home = `Button N`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+IR/Up = `Right Y+`
+IR/Down = `Right Y-`
+IR/Left = `Right X-`
+IR/Right = `Right X+`
+IR/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Shake/X = `Shoulder L`
+Shake/Y = `Shoulder L`
+Shake/Z = `Shoulder L`
+Extension = Nunchuk
+Nunchuk/Stick/Up = `Left Y+`
+Nunchuk/Stick/Down = `Left Y-`
+Nunchuk/Stick/Left = `Left X-`
+Nunchuk/Stick/Right = `Left X+`
+Nunchuk/Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Nunchuk/Buttons/C = `Shoulder R`
+Nunchuk/Buttons/Z = `Trigger L`
+[Wiimote2]
+Source = 1
+Device = SDL/0/danstick Player 2
+Buttons/A = `Button S`
+Buttons/B = `Trigger R`
+Buttons/1 = `Button E`
+Buttons/2 = `Button W`
+Buttons/- = `Select`
+Buttons/+ = `Start`
+Buttons/Home = `Button N`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+IR/Up = `Right Y+`
+IR/Down = `Right Y-`
+IR/Left = `Right X-`
+IR/Right = `Right X+`
+IR/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Shake/X = `Shoulder L`
+Shake/Y = `Shoulder L`
+Shake/Z = `Shoulder L`
+Extension = Nunchuk
+Nunchuk/Stick/Up = `Left Y+`
+Nunchuk/Stick/Down = `Left Y-`
+Nunchuk/Stick/Left = `Left X-`
+Nunchuk/Stick/Right = `Left X+`
+Nunchuk/Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Nunchuk/Buttons/C = `Shoulder R`
+Nunchuk/Buttons/Z = `Trigger L`
+[Wiimote3]
+Source = 1
+Device = SDL/0/danstick Player 3
+Buttons/A = `Button S`
+Buttons/B = `Trigger R`
+Buttons/1 = `Button E`
+Buttons/2 = `Button W`
+Buttons/- = `Select`
+Buttons/+ = `Start`
+Buttons/Home = `Button N`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+IR/Up = `Right Y+`
+IR/Down = `Right Y-`
+IR/Left = `Right X-`
+IR/Right = `Right X+`
+IR/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Shake/X = `Shoulder L`
+Shake/Y = `Shoulder L`
+Shake/Z = `Shoulder L`
+Extension = Nunchuk
+Nunchuk/Stick/Up = `Left Y+`
+Nunchuk/Stick/Down = `Left Y-`
+Nunchuk/Stick/Left = `Left X-`
+Nunchuk/Stick/Right = `Left X+`
+Nunchuk/Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Nunchuk/Buttons/C = `Shoulder R`
+Nunchuk/Buttons/Z = `Trigger L`
+[Wiimote4]
+Source = 1
+Device = SDL/0/danstick Player 4
+Buttons/A = `Button S`
+Buttons/B = `Trigger R`
+Buttons/1 = `Button E`
+Buttons/2 = `Button W`
+Buttons/- = `Select`
+Buttons/+ = `Start`
+Buttons/Home = `Button N`
+D-Pad/Up = `Pad N`
+D-Pad/Down = `Pad S`
+D-Pad/Left = `Pad W`
+D-Pad/Right = `Pad E`
+IR/Up = `Right Y+`
+IR/Down = `Right Y-`
+IR/Left = `Right X-`
+IR/Right = `Right X+`
+IR/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Shake/X = `Shoulder L`
+Shake/Y = `Shoulder L`
+Shake/Z = `Shoulder L`
+Extension = Nunchuk
+Nunchuk/Stick/Up = `Left Y+`
+Nunchuk/Stick/Down = `Left Y-`
+Nunchuk/Stick/Left = `Left X-`
+Nunchuk/Stick/Right = `Left X+`
+Nunchuk/Stick/Calibration = 100.00 100.00 100.00 100.00 100.00 100.00 100.00 100.00
+Nunchuk/Buttons/C = `Shoulder R`
+Nunchuk/Buttons/Z = `Trigger L`

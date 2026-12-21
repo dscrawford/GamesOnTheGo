@@ -1,0 +1,49 @@
+# env-3ds {"emulator":"azahar","isolate":true}
+### 1 player(s)
+## log
+player 1: danstick Player 1 -> 3DS
+## state/env/env-3ds/config/azahar-emu/qt-config.ini
+[Controls]
+profile=0
+profiles\size=1
+profiles\1\button_a="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:1"
+profiles\1\button_b="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:0"
+profiles\1\button_x="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:3"
+profiles\1\button_y="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:2"
+profiles\1\button_up="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:11"
+profiles\1\button_down="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:12"
+profiles\1\button_left="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:13"
+profiles\1\button_right="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:14"
+profiles\1\button_l="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:9"
+profiles\1\button_r="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:10"
+profiles\1\button_start="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:6"
+profiles\1\button_select="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:4"
+profiles\1\button_home="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:5"
+profiles\1\button_zl="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis:4,direction:+,threshold:0.5"
+profiles\1\button_zr="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis:5,direction:+,threshold:0.5"
+profiles\1\circle_pad="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis_x:0,axis_y:1,deadzone:0.1"
+profiles\1\c_stick="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis_x:2,axis_y:3,deadzone:0.1"
+### 4 player(s)
+## log
+player 1: danstick Player 1 -> 3DS
+## state/env/env-3ds/config/azahar-emu/qt-config.ini
+[Controls]
+profile=0
+profiles\size=1
+profiles\1\button_a="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:1"
+profiles\1\button_b="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:0"
+profiles\1\button_x="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:3"
+profiles\1\button_y="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:2"
+profiles\1\button_up="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:11"
+profiles\1\button_down="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:12"
+profiles\1\button_left="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:13"
+profiles\1\button_right="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:14"
+profiles\1\button_l="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:9"
+profiles\1\button_r="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:10"
+profiles\1\button_start="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:6"
+profiles\1\button_select="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:4"
+profiles\1\button_home="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,button:5"
+profiles\1\button_zl="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis:4,direction:+,threshold:0.5"
+profiles\1\button_zr="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis:5,direction:+,threshold:0.5"
+profiles\1\circle_pad="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis_x:0,axis_y:1,deadzone:0.1"
+profiles\1\c_stick="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis_x:2,axis_y:3,deadzone:0.1"
