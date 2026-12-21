@@ -33,7 +33,7 @@
     # Pinned to a revision rather than following the branch, so that a launch
     # that worked yesterday is not changed by somebody else's commit today.
     danstick = {
-      url = "github:dscrawford/danstick/5c8d88f2edd5965f8239ca85e261b83ff0d518d5";
+      url = "github:dscrawford/danstick/6ab6c0dfb8d582baa80078af5824632a29c0e3c7";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.crane.follows = "crane";
     };
