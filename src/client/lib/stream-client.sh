@@ -621,7 +621,7 @@ stream_play_moonlight() {
   local target="$1" resolution="$2" fps="$3" bitrate="${4:-0}" pid rc=0 from start picked
   local host="${STREAM_LIVE[0]:-}" kind="${STREAM_LIVE[1]:-}" native="${STREAM_LIVE[2]:-$2}"
   local preset="${STREAM_LIVE[3]:-}" id="${STREAM_LIVE[4]:-}" launched="$2" quitting=0 reconnecting=0 tick=0
-  local picks="${STREAM_LIVE[5]:-0} ${STREAM_LIVE[6]:-0}" save
+  local picks="${STREAM_LIVE[5]:-0} ${STREAM_LIVE[6]:-0}" save stepped=0
   from=0
   [[ ! -f "$(stream_client_log)" ]] || from="$(wc -l <"$(stream_client_log)")"
   local -a pads
@@ -640,7 +640,7 @@ stream_play_moonlight() {
   trap 'quitting=1; kill -TERM "$pid" 2>/dev/null || true' TERM INT HUP
   while :; do
     start="$(wc -l 2>/dev/null <"$(stream_client_log)" || echo 0)"
-    [[ -z "$host" ]] || stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" "$reconnecting" "$picks"
+    [[ -z "$host" ]] || stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" "$reconnecting" "$picks" "$stepped"
     local -a rate=()
     ((bitrate == 0)) || rate=(--bitrate "$bitrate")
     STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
@@ -658,7 +658,7 @@ stream_play_moonlight() {
         # Back on screen: the host need not hold the game any more.
         if ((reconnecting)) && grep -q 'Video stream is' < <(tail -n "+$((start + 1))" "$(stream_client_log)"); then
           reconnecting=0
-          stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 0 "$picks"
+          stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 0 "$picks" "$stepped"
           stream_request_hold "$id" 0 || true
         fi
       fi
@@ -670,8 +670,9 @@ stream_play_moonlight() {
     fi
     read -r preset fps bitrate save <<<"$picked"
     picks="$fps $bitrate"
-    # An automatic step down is for this stream, not this display's choice.
-    [[ "$save" == false ]] || stream_settings_save "$kind" "$preset" "$fps" "$bitrate"
+    # An automatic step is for this stream, not this display's choice; the overlay's Auto still steers it.
+    stepped=0
+    if [[ "$save" == false ]]; then stepped=1; else stream_settings_save "$kind" "$preset" "$fps" "$bitrate"; fi
     resolution="$(stream_preset_mode "$preset" "$native")"
     ((fps)) || fps="${GOTG_STREAM_FPS:-60}"
     ((bitrate)) || bitrate="$(stream_preset_bitrate "$preset")"
@@ -679,7 +680,7 @@ stream_play_moonlight() {
     log "stream settings: $preset, ${resolution}@${fps}${bitrate:+, $bitrate kbps}; reconnecting"
     reconnecting=1
     stream_request_hold "$id" "$STREAM_RECONNECT_HOLD" || warn "could not ask $host to hold the game"
-    stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 1 "$picks"
+    stream_live_state "$host" "$kind" "$native" "$preset" "$resolution" "$fps" "$bitrate" "$launched" 1 "$picks" "$stepped"
     kill -TERM "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
