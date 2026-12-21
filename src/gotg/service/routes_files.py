@@ -13,6 +13,7 @@ import re
 import stat
 import sys
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 
 from . import gamezip
@@ -88,6 +89,32 @@ def range_window(range_header: str, if_range: str, etag: str | None, size: int) 
     return start, end, status
 
 
+class MemberReader:
+    """`gamezip.stream`'s `read`, holding only the member being read open."""
+
+    def __init__(self, openers: list[Callable[[], int | None]], seen: list[tuple[int, int, int]]):
+        self._openers, self._seen = openers, seen
+        self._index, self._fd = -1, None
+
+    def read(self, index: int, at: int, length: int) -> bytes:
+        if index != self._index:
+            self.close()
+            fd = self._openers[index]()
+            if fd is None:
+                raise OSError(f"member {index} is gone")
+            st = os.fstat(fd)
+            self._index, self._fd = index, fd
+            # The length was promised from what was sized: another file now would break it.
+            if (st.st_dev, st.st_ino, st.st_size) != self._seen[index]:
+                raise OSError(f"member {index} changed since it was sized")
+        return os.pread(self._fd, length, at)
+
+    def close(self) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd, self._index = None, -1
+
+
 class FileRoutes:
     def _games(self, rest: str) -> None:
         """`GET /games/<platform>/<id>/<name>` streams one member file.
@@ -140,29 +167,31 @@ class FileRoutes:
         a folder named for the game. The length is exact, so a browser shows
         progress; there is no Range, because a resume would need the CRC of
         everything before it (`gamezip`)."""
-        opened = self.catalog.open_members(platform, game_id)
-        if not opened:
+        listed = self.catalog.members(platform, game_id)
+        if not listed:
             self._problem(404, f"no such game: {platform}/{game_id}")
             return
-        fds = [fd for _, fd in opened if fd is not None]
-        try:
-            missing = [meta["name"] for meta, fd in opened if fd is None]
-            if missing:
-                for name in missing:
-                    print(f"catalog names a missing file: {platform}/{game_id}/{name}", file=sys.stderr)
-                self._problem(404, f"no such file: {platform}/{game_id}/{missing[0]}")
-                return
-            # Sizes from the open files, not the catalog's rows: the length promised is what gets read.
-            members = []
-            for meta, fd in opened:
+        # One fd at a time: sized now, opened again as each member streams.
+        members, seen, missing = [], [], []
+        for meta, opener in listed:
+            fd = opener()
+            if fd is None:
+                missing.append(meta["name"])
+                continue
+            try:
                 st = os.fstat(fd)
-                members.append(gamezip.Member(f"{game_id}/{meta['name']}", st.st_size, st.st_mtime))
-            self._stream_zip(members, fds, f"{game_id}.zip")
-        finally:
-            for fd in fds:
+            finally:
                 os.close(fd)
+            members.append(gamezip.Member(f"{game_id}/{meta['name']}", st.st_size, st.st_mtime))
+            seen.append((st.st_dev, st.st_ino, st.st_size))
+        if missing:
+            for name in missing:
+                print(f"catalog names a missing file: {platform}/{game_id}/{name}", file=sys.stderr)
+            self._problem(404, f"no such file: {platform}/{game_id}/{missing[0]}")
+            return
+        self._stream_zip(members, MemberReader([opener for _, opener in listed], seen), f"{game_id}.zip")
 
-    def _stream_zip(self, members: list[gamezip.Member], fds: list[int], name: str) -> None:
+    def _stream_zip(self, members: list[gamezip.Member], reader: MemberReader, name: str) -> None:
         streaming = self.command == "GET"
         if streaming and not self.streams.acquire(blocking=False):
             self.send_response(503)
@@ -180,11 +209,13 @@ class FileRoutes:
             if not streaming:
                 return
             try:
-                for chunk in gamezip.stream(members, lambda i, at, n: os.pread(fds[i], n, at)):
+                for chunk in gamezip.stream(members, reader.read):
                     self.wfile.write(chunk)
             except OSError:
-                # A client gone, or a file cut short under us: the promised length is broken either way.
+                # A client gone, or a file cut short or replaced under us: the promised length is broken either way.
                 self.close_connection = True
+            finally:
+                reader.close()
         finally:
             if streaming:
                 self.streams.release()
