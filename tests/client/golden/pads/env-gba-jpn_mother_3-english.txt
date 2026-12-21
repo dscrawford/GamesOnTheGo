@@ -1,7 +1,7 @@
 # env-gba-jpn_mother_3-english {"console":"GameBoyAdvance","emulator":"ares","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> GameBoyAdvance (10 inputs)
+player 1: Xbox 360 Controller -> GameBoyAdvance (10 inputs)
 ## state/env/env-gba-jpn_mother_3-english/data/ares/settings.bml
 GameBoyAdvance
   Input
@@ -19,7 +19,7 @@ GameBoyAdvance
         Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> GameBoyAdvance (10 inputs)
+player 1: Xbox 360 Controller -> GameBoyAdvance (10 inputs)
 ## state/env/env-gba-jpn_mother_3-english/data/ares/settings.bml
 GameBoyAdvance
   Input

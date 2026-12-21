@@ -1,7 +1,7 @@
 # env-psx {"console":"PlayStation","emulator":"ares","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> PlayStation port 1 (14 inputs)
+player 1: Xbox 360 Controller -> PlayStation port 1 (14 inputs)
 ## state/env/env-psx/data/ares/settings.bml
 PlayStation
   Input
@@ -23,8 +23,8 @@ PlayStation
         Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> PlayStation port 1 (14 inputs)
-player 2: danstick Player 2 -> PlayStation port 2 (14 inputs)
+player 1: Xbox 360 Controller -> PlayStation port 1 (14 inputs)
+player 2: Xbox 360 Controller -> PlayStation port 2 (14 inputs)
 ## state/env/env-psx/data/ares/settings.bml
 PlayStation
   Input

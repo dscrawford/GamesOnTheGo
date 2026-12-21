@@ -820,11 +820,13 @@ _qa_golden() {
 }
 
 # The per-axis lines of a verdict.json on stdin: name padded to ten, then
-# pass, FAIL (the check said false) or skip (it did not run).
+# pass, FAIL (the check said false, and why when it says) or skip (it did
+# not run).
 _qa_verdict_lines() {
   jq -r '.checks | to_entries[] |
     "  " + (.key + "          " | .[0:11]) +
-    (if .value.pass == true then "pass" elif .value.pass == false then "FAIL" else "skip" end)'
+    (if .value.pass == true then "pass" elif .value.pass == false then "FAIL" else "skip" end) +
+    (if .value.pass == false and (.value.why | type) == "string" then ": " + .value.why else "" end)'
 }
 
 # Grade the recording and say how it went; the exit status is the

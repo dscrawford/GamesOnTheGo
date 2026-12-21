@@ -1,7 +1,7 @@
 # env-genesis {"console":"MegaDrive","emulator":"ares","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> MegaDrive port 1 (8 inputs)
+player 1: Xbox 360 Controller -> MegaDrive port 1 (8 inputs)
 ## state/env/env-genesis/data/ares/settings.bml
 MegaDrive
   Input
@@ -17,8 +17,8 @@ MegaDrive
         Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> MegaDrive port 1 (8 inputs)
-player 2: danstick Player 2 -> MegaDrive port 2 (8 inputs)
+player 1: Xbox 360 Controller -> MegaDrive port 1 (8 inputs)
+player 2: Xbox 360 Controller -> MegaDrive port 2 (8 inputs)
 ## state/env/env-genesis/data/ares/settings.bml
 MegaDrive
   Input

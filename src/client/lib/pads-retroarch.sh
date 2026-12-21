@@ -50,7 +50,11 @@ pads_retroarch_configure() {
   : >"$dir/pads.cfg.part"
   for ((player = 1; player <= 4; player++)); do
     name=""
-    [[ "$player" -le "$count" ]] && name="$(jq -r --argjson i "$((player - 1))" '.[$i].name' <<<"$seating")"
+    # The name RetroArch's sdl2 driver sees is SDL's gamepad name, the one in
+    # danstick's mapping (.seat); gotg-pads reports the joystick name, which
+    # SDL renames for a mirrored clone ("Xbox 360 Controller" on a Deck).
+    [[ "$player" -le "$count" ]] &&
+      name="$(jq -r --argjson i "$((player - 1))" '.[$i].seat // .[$i].name' <<<"$seating")"
     printf 'input_player%d_reserved_device = "%s"\ninput_player%d_device_reservation_type = "%d"\n' \
       "$player" "$name" "$player" "$([[ -n "$name" ]] && echo 2 || echo 0)" >>"$dir/pads.cfg.part"
     [[ -n "$name" ]] || continue

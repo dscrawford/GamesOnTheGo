@@ -1,7 +1,7 @@
 # env-3ds {"emulator":"azahar","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> 3DS
+player 1: Xbox 360 Controller -> 3DS
 ## state/env/env-3ds/config/azahar-emu/qt-config.ini
 [Controls]
 profile=0
@@ -25,7 +25,7 @@ profiles\1\circle_pad="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010
 profiles\1\c_stick="engine:sdl,api:controller,guid:0300724daa2a0000bb5b000010000000,port:0,axis_x:2,axis_y:3,deadzone:0.1"
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> 3DS
+player 1: Xbox 360 Controller -> 3DS
 ## state/env/env-3ds/config/azahar-emu/qt-config.ini
 [Controls]
 profile=0

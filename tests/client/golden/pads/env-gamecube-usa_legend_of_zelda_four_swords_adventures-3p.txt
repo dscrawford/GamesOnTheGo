@@ -1,7 +1,7 @@
 # env-gamecube-usa_legend_of_zelda_four_swords_adventures-3p {"controller":"gba","emulator":"dolphin","isolate":true,"reserve":3}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> GameCube port 1
+player 1: Xbox 360 Controller -> GameCube port 1
 danstick wrote the dolphin bindings and motion for env-gamecube-usa_legend_of_zelda_four_swords_adventures-3p
 ## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-3p/config/dolphin-emu/DSUClient.ini
 [Server]
@@ -132,10 +132,10 @@ Source = 0
 Source = 0
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> GameCube port 1
-player 2: danstick Player 2 -> GameCube port 2
-player 3: danstick Player 3 -> GameCube port 3
-player 4: danstick Player 4 -> GameCube port 4
+player 1: Xbox 360 Controller -> GameCube port 1
+player 2: Xbox 360 Controller -> GameCube port 2
+player 3: Xbox 360 Controller -> GameCube port 3
+player 4: Xbox 360 Controller -> GameCube port 4
 danstick wrote the dolphin bindings and motion for env-gamecube-usa_legend_of_zelda_four_swords_adventures-3p
 ## state/env/env-gamecube-usa_legend_of_zelda_four_swords_adventures-3p/config/dolphin-emu/DSUClient.ini
 [Server]
