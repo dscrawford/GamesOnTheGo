@@ -124,6 +124,8 @@ async function startOffline(reason) {
 async function syncSaves() {
   const conn = { at: (p) => api.BASE + p, token: sessionStorage.getItem("gotg.bearer") || "" };
   const done = await api.Offline.syncAll(conn, ctx.account).catch(() => []);
+  // The Offline tab drew its save states before the push finished: draw them again.
+  if (done.length && parse(location.hash).segs[0] === "downloads") render();
   const conflicts = done.filter((d) => d.outcome === "conflict").length;
   if (conflicts) {
     document.getElementById("offline-chip").hidden = false;

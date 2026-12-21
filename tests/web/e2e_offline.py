@@ -34,6 +34,9 @@ from gotg.service import app as service_app
 from gotg.service.app import Config
 from gotg.service.artcache import ArtCache
 
+# CI runners are several times slower than a desktop; every wait is on a real condition.
+expect.set_options(timeout=20_000)
+
 out = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/offline-shots")
 out.mkdir(parents=True, exist_ok=True)
 EJS = Path(os.environ["GOTG_E2E_EJS"])
@@ -94,14 +97,15 @@ def wait_for(predicate, timeout=30.0, what="condition"):
     return found
 
 
-# Every request that reaches the service, so "offline" is measured where it matters.
-# set_offline covers the pages and their worker's fetches, not the browser's own
-# check for a new worker script (GET /sw.js); a phone in airplane mode has no
-# radio for that either, so while `airplane` is set every request is dropped
-# unanswered, and that check is the only one allowed to have been tried.
+# Every request that reaches the service. set_offline does not stop everything
+# (the browser's own worker update check, and a fetch the worker passes on), so
+# while `airplane` is set every request is dropped unanswered, as a phone's radio
+# would. Only two may have been tried: the worker update check and the library's
+# "is the service back?" probe, which carries no credential and fetches nothing.
+# The game, its emulator and its save must come from the device: zero requests.
 hits: list[str] = []
 airplane = False
-WORKER_CHECK = "GET /sw.js"
+ALLOWED_TRIES = {"GET /sw.js", "GET /healthz"}
 _parse = service_app.Handler.parse_request
 
 
@@ -129,7 +133,7 @@ def go_online(context):
 
 
 def asked_nothing(who):
-    from_pages = [h for h in hits if h != WORKER_CHECK]
+    from_pages = [h for h in hits if h not in ALLOWED_TRIES]
     assert not from_pages, f"{who} asked the service for something while offline: {from_pages}"
 
 
@@ -204,7 +208,7 @@ def signed_in(token):
 
 def save_now(page, count):
     page.evaluate("window.EJS_emulator.gameManager.saveSaveFiles()")
-    until(page, f"(window.GotgSaved || 0) >= {count}", 15)
+    until(page, f"(window.GotgSaved || 0) >= {count}", 30)
 
 
 with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)), catalog=catalog,
@@ -228,7 +232,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     expect(page.locator("#download-offline")).to_contain_text("Download for offline")
     page.screenshot(path=out / "1-game-before-download.png")
     page.locator("#download-offline").click()
-    expect(page.locator("#kept")).to_contain_text("plays offline", timeout=30000)
+    expect(page.locator("#kept")).to_contain_text("plays offline", timeout=60000)
     page.screenshot(path=out / "2-game-downloaded.png")
     page.goto(f"{base}/ui/#/")
     expect(page.locator(".tile.kept .kept-badge")).to_have_text("✓ Offline")
@@ -252,7 +256,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     save_now(page, 1)
     expect(page.locator("#status")).to_have_text("saved on this device, not synced yet")
     asked_nothing("the app")
-    print(f"offline boot: {colours} colours, zero requests to the service")
+    print(f"offline boot: {colours} colours, nothing fetched from the service")
 
     # The app closes and opens again, still offline: the save is on the device.
     page.close()
@@ -265,16 +269,12 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
 
     # Back online: the library pushes it, on the generation it came from (none yet).
     go_online(context)
-    expect(page.locator("#offline-chip")).to_be_hidden(timeout=15000)  # it opens again by itself
-    first = wait_for(lambda: server_save(w, alice), 15, "the save on the server")
+    expect(page.locator("#offline-chip")).to_be_hidden(timeout=60000)  # it opens again by itself (probes every 5 s)
+    first = wait_for(lambda: server_save(w, alice), 60, "the save on the server")
     sram = __import__("base64").b64decode(first[1]["save.srm"])
     assert sram[0] == SRAM_MARK, sram[:4]
-
-    def says_synced():
-        page.reload()
-        return page.locator('[data-save="synced"]').count() == 1
-
-    wait_for(says_synced, 15, "the device to mark its save synced")
+    # The tab redraws when its push is done. No reloads here: each one cut the push short.
+    expect(page.locator('[data-save="synced"]')).to_have_text("synced", timeout=60000)
 
     # A conflict: offline, this device saves again; meanwhile another device pushes.
     go_offline(context)
@@ -294,7 +294,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     deck = server_save(w, alice)[0]
     go_online(context)
     page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
-    expect(page.locator("#conflict")).to_be_visible(timeout=15000)
+    expect(page.locator("#conflict")).to_be_visible(timeout=60000)
     expect(page.locator("#conflict-text")).to_contain_text("not synced yet")
     page.screenshot(path=out / "9-conflict.png")
     assert server_save(w, alice)[0] == deck, "the other device's save was overwritten without asking"
@@ -312,7 +312,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
     until(page, "navigator.serviceWorker.controller !== null", 15)
     page.locator("#download-offline").tap()
-    expect(page.locator("#kept")).to_be_visible(timeout=30000)
+    expect(page.locator("#kept")).to_be_visible(timeout=60000)
     page.screenshot(path=out / "11-phone-downloaded.png")
     go_offline(phone)
     page.goto(f"{base}/ui/")
@@ -323,7 +323,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     boot(page, "13-phone-playing-offline.png")
     # The on-screen buttons (the parent is an empty box; its buttons are what shows).
     pad = page.locator(".ejs_virtualGamepad_parent .ejs_virtualGamepad_button", has_text="A").first
-    expect(pad).to_be_visible(timeout=10000)
+    expect(pad).to_be_visible(timeout=30000)
     box = pad.bounding_box()
     page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     # A pad paired over Bluetooth is a Gamepad to the page: once it is in hand the on-screen buttons go.
@@ -347,7 +347,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.add_init_script(f"sessionStorage.setItem('gotg.bearer', {alice!r})")
     page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
     page.locator("#download-offline").click()
-    expect(page.locator("#kept")).to_be_visible(timeout=30000)
+    expect(page.locator("#kept")).to_be_visible(timeout=60000)
     page.close()
     page = shared.new_page()
     watch(page)
