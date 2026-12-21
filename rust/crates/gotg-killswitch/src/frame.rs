@@ -155,9 +155,7 @@ pub const FLAG_RESET: u32 = 1;
 pub const FLAG_NOTICE: u32 = 2;
 /// `flags` bit: a picker waits on the game, so Back to GOTG is a row.
 pub const FLAG_BACK: u32 = 4;
-/// `flags` bit: the menu was opened on a pad that holds no seat. The wire's
-/// owner is then the free seat it is drawn in (1 with none), as
-/// [`guest_seat`] reads it back.
+/// `flags` bit: the menu is a pad's that holds no seat ([`guest_seat`]).
 pub const FLAG_GUEST: u32 = 8;
 /// `flags` bits from here: the guest's seat, 1-based, 0 with none free.
 const GUEST_SHIFT: u32 = 4;

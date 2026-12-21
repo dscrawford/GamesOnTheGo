@@ -509,8 +509,7 @@ const STANDARD_BUTTONS: [(SDL_GamepadButton, &str); 16] = [
     (SDL_GAMEPAD_BUTTON_MISC1, "misc1"),
 ];
 
-/// A pad danstick has not seated, as a guest menu draws and seats it: its
-/// node (`event9`) and its drawing, by its ids, then its name, then its family.
+/// An unseated pad's node (`event9`) and drawing: by ids, then name, then family.
 ///
 /// # Safety
 /// `pad` is an open gamepad.

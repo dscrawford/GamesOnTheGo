@@ -329,9 +329,7 @@ impl Menu {
         Self::opened(owner, rows, down, None).with_owner_checked()
     }
 
-    /// Opened on a pad that holds no seat: it is drawn in the first free
-    /// seat, where the cursor starts, and A there seats it. With no seat
-    /// free it is drawn nowhere and the seats can still be moved and removed.
+    /// Opened on a pad with no seat: drawn in the first free seat, which A takes.
     pub fn open_guest(rows: Vec<Row>, icon: u8, node: &str, down: &BTreeSet<String>) -> Self {
         let guest = Guest {
             node: node.to_owned(),
