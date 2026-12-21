@@ -32,6 +32,7 @@
   melondsConfig = import ./melonds-config.nix { inherit pkgs; };
   retroarchN64Pads = import ./retroarch-n64-pads.nix { inherit pkgs; };
   n64Srm = import ./n64-srm.nix { inherit pkgs; };
+  n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
   threedsCia = import ./threeds-cia.nix { inherit pkgs; };
   platforms = import ./platforms.nix { inherit pkgs py; };
   environments = import ./environments.nix { inherit pkgs packages; };

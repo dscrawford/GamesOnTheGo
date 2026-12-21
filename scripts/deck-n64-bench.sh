@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC1091,SC2012
-# Frame pacing of an N64 game on a Steam Deck, one setting at a time: ares'
-# (the default) or, with --emulator retroarch, RetroArch's.
+# Frame pacing of an N64 game on a Steam Deck, one setting at a time:
+# RetroArch's (the default, on Mario Party 3) or, with --emulator ares, ares'
+# (on the Mario Party 3 combo, which runs on ares).
 #
 # Run over ssh on the Deck, in Game Mode, with nobody playing. Each run starts
 # the game through its own Steam shortcut (only a Steam launch is shown in
@@ -16,7 +17,8 @@
 # leave --state at its default: each run loads it. Without one, runs measure
 # the title screen.
 #
-#   scripts/deck-n64-bench.sh                     every variant, combo-mp2
+#   scripts/deck-n64-bench.sh                     every variant, RetroArch
+#   scripts/deck-n64-bench.sh --emulator ares     every variant, ares
 #   scripts/deck-n64-bench.sh --only base,uhd     just these
 #   scripts/deck-n64-bench.sh --list              the variants and what they set
 #
@@ -25,7 +27,7 @@
 set -euo pipefail
 
 game=usa.mario_party_3
-variant=combo-mp2
+variant=-
 warmup=25
 duration=60
 state=1
@@ -35,7 +37,7 @@ launcher=""
 mangohud=""
 out="$HOME/gotg-bench/$(date +%Y%m%d-%H%M%S)"
 
-emulator=ares
+emulator=retroarch
 
 # name|settings (space separated; mupen64plus-* are core options)|what it tests
 retroarch_variants=(
@@ -95,16 +97,19 @@ while [[ $# -gt 0 ]]; do
       list="${emulator}_variants[@]"
       for v in "${!list}"; do IFS='|' read -r n s d <<<"$v"; printf '%-10s %-45s %s\n' "$n" "${s:--}" "$d"; done
       exit 0 ;;
-    -h | --help) sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument $1 (see --help)" ;;
   esac
 done
 
+# The combos run on ares by default, so ares' own name is theirs.
 case "$emulator" in
-  ares) variants=("${ares_variants[@]}") proc=ares suffix="" ;;
-  retroarch) variants=("${retroarch_variants[@]}") proc=retroarch suffix=-retroarch ;;
+  retroarch) variants=("${retroarch_variants[@]}") proc=retroarch suffix="" default= ;;
+  ares) variants=("${ares_variants[@]}") proc=ares suffix=-ares default=combo-mp2 ;;
   *) die "--emulator is retroarch or ares" ;;
 esac
+[[ "$variant" != - ]] || variant="$default"
+[[ "$emulator" != ares || "$variant" != combo* ]] || suffix=""
 
 [[ "$(id -u)" != 0 ]] || die "run as the Deck's user, not root"
 pgrep -x steam >/dev/null || die "Steam is not running; start Game Mode first"
@@ -233,8 +238,8 @@ run_one() {
   exec_line="$(grep '^exec "\$GOTG" play' "$orig")"
   {
     grep -v '^exec "\$GOTG" play' "$orig"
-    # The same shortcut runs the game's RetroArch twin (env.sh).
-    [[ "$emulator" != retroarch ]] || echo 'export GOTG_EMULATOR=retroarch'
+    # The same shortcut runs ares' twin of the game (env.sh).
+    [[ "$emulator" != ares ]] || echo 'export GOTG_EMULATOR=ares'
     [[ -z "$ra" ]] || printf 'export GOTG_RETROARCH_SET=%q\n' "$ra"
     [[ -z "$core" ]] || printf 'export GOTG_RETROARCH_CORE_SET=%q\n' "$core"
     if [[ -n "$mangohud" ]]; then

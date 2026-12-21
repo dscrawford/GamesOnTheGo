@@ -1,8 +1,7 @@
-# The ares N64 machine profile (n64.nix) reaches ares as `--setting` arguments,
-# after the pins it overrides, and only on the machines it names. Run like
-# ares-system.nix:
-# the generated launcher with ares swapped for an argv printer, once per
-# machine. The Mario Party combos (the game the profile was measured on) build
+# The ares N64 machine profile (alternatives/n64/ares.nix) reaches ares as
+# `--setting` arguments, after the pins it overrides, and only on the machines
+# it names. Run like ares-system.nix: the generated launcher with ares swapped
+# for an argv printer (GOTG_ARES_BIN), once per machine. The Mario Party combos (the game the profile was measured on) build
 # their own command line from the platform's, so theirs is checked for the
 # placeholder having survived that.
 { pkgs, packages }:
@@ -13,13 +12,9 @@ let
   argvOf =
     label: machine: external:
     pkgs.runCommand "ares-machine-argv-${label}" { } ''
-      cp ${packages.env-n64}/bin/gotg-play launcher
-      chmod +w launcher
-      sed -E -i 's#/nix/store/[a-z0-9]+-ares-[0-9.]+/bin/ares#${argvPrinter}#' launcher
-      grep -qF '${argvPrinter}' launcher || { echo "ares not found in the launcher" >&2; exit 1; }
-      GOTG_FULLSCREEN=0 GOTG_ENV_STATE="$TMPDIR/state" \
+      GOTG_ARES_BIN=${argvPrinter} GOTG_FULLSCREEN=0 GOTG_ENV_STATE="$TMPDIR/state" \
         GOTG_MACHINE=${machine} GOTG_EXTERNAL_DISPLAY=${external} \
-        ./launcher /nowhere/game.z64 >$out
+        ${packages.env-n64-ares}/bin/gotg-play /nowhere/game.z64 >$out
     '';
   desktop = argvOf "desktop" "desktop" "1";
   handheld = argvOf "deck" "deck" "0";

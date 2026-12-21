@@ -1,5 +1,0 @@
-# env-n64-usa_legend_of_zelda_majoras_mask-retroarch {"console":"Nintendo64","emulator":"ares","isolate":true,"nativePort":true}
-### 1 player(s)
-## log
-### 4 player(s)
-## log

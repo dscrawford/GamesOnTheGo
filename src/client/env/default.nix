@@ -139,7 +139,7 @@ let
       "setup"
       "expansionPakArgs"
       "retroarch"
-      "notOn"
+      "prefers"
     ]
     // lib.optionalAttrs (attrs ? setup || attrs ? preLaunch) {
       preLaunch = (attrs.setup or "") + "\n" + (attrs.preLaunch or "");
@@ -158,20 +158,8 @@ let
       saveExcludes = own.saveExcludes or [ ];
     };
 
-  # What "<attr>-<alt>" is for a game the alternative must not run: the game
-  # as it is, saying why. `notOn.<alt>` in the game's file is the reason.
-  stays =
-    alt: own:
-    own
-    // {
-      setup = ''
-        echo ${lib.escapeShellArg "gotg: ${own.name} stays on its own emulator: ${own.notOn.${alt}}"} >&2
-      ''
-      + (own.setup or "");
-    };
-
   gameAttrs =
-    platform: platformBase: fileName:
+    platform: given: fileName:
     let
       inherit (splitGame fileName) id variant;
 
@@ -192,7 +180,13 @@ let
       };
       # Asked of the file over the platform: a file built as `base // ...`
       # would recurse if asked over the base this answer picks.
-      onPlatform = (import patchFile (args // { base = platformBase; })).onPlatform or false;
+      asked = import patchFile (args // { base = given; });
+      onPlatform = asked.onPlatform or false;
+      # `prefers.<alt> = "<why>"`: the game runs on that alternative, by default
+      # too, and says why at each launch.
+      preferred = lib.findFirst (alt: (asked.prefers or { }) ? ${alt}) null (altsFor platform);
+      platformBase =
+        if preferred == null then given else baseFrom (./alternatives + "/${platform}/${preferred}.nix");
       base =
         if onPlatform then
           platformBase
@@ -215,6 +209,12 @@ let
       merged = merge base patch;
     in
     merged
+    // lib.optionalAttrs (preferred != null) {
+      setup = ''
+        echo ${lib.escapeShellArg "gotg: ${attrFor platform id variant} runs on ${preferred}: ${asked.prefers.${preferred}}"} >&2
+      ''
+      + (merged.setup or "");
+    }
     // {
       name = attrFor platform id variant;
       legacyPaths = scopeLegacyToGame id (merged.legacyPaths or [ ]);
@@ -250,7 +250,8 @@ checkSavesOf (
           name = "env-${platform}";
         };
         games = map (gameAttrs platform (baseFor platform)) (gamesFor platform);
-        # A game that runs something else (a native port) keeps running it
+        # A game that runs something else (a native port), or runs the
+        # alternative already (prefers), keeps running it
         # under the twin's name, with its own state, so that "<attr>-<alt>"
         # always names an environment and the client never has to ask.
         twins = lib.concatMap (
@@ -263,8 +264,8 @@ checkSavesOf (
           ++ lib.zipListsWith (
             own: other:
             lib.nameValuePair "${own.name}-${alt}" (
-              if (own.notOn or { }) ? ${alt} then
-                stays alt own
+              if (own.prefers or { }) ? ${alt} then
+                own
               else if other.emulator == altBase.emulator then
                 twin alt own other
               else

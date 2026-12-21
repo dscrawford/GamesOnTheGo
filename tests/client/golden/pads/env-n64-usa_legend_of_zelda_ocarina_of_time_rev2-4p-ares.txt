@@ -1,0 +1,5 @@
+# env-n64-usa_legend_of_zelda_ocarina_of_time_rev2-4p-ares {"emulator":"retroarch","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

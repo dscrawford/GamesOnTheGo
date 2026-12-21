@@ -163,7 +163,7 @@ in
   # github.com/Rainchus/Mp3-Combination#faq: the other games' minigames
   # crash on less accurate emulators; it names Project64 4.0's interpreter
   # and ares.
-  notOn.retroarch = "Mp3-Combination's FAQ says minigames from the other Mario Parties crash on less accurate emulators, and recommends ares";
+  prefers.ares = "Mp3-Combination's FAQ says minigames from the other Mario Parties crash on less accurate emulators, and recommends ares";
 
   inherit (base) saves;
   saveExcludes = base.saveExcludes or [ ];
