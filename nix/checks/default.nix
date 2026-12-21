@@ -48,6 +48,7 @@
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
   inheritsPlatform = import ./inherits-platform.nix { inherit pkgs packages; };
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
+  marioParty4Pc = import ./mario-party-4-pc.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   rust = import ./rust.nix {

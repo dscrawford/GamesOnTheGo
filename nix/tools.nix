@@ -37,6 +37,8 @@ in
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
+    # Mario Party 4 -- Party Board, the native port off the marioparty4 decomp.
+    partyboard = pkgs.callPackage ../pkgs/partyboard { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };
