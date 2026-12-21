@@ -31,7 +31,8 @@ from ..contract import ENTRY_ID_RE, PLATFORM_RE
 POLICY = (
     "default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; "
     "style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; "
-    "media-src 'self' blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "media-src 'self' blob:; font-src 'self' data:; manifest-src 'self'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 
@@ -171,10 +172,14 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#121214">
 <title>GOTG play</title>
+<link rel="manifest" href="../ui/manifest.webmanifest">
+<link rel="apple-touch-icon" href="../ui/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="app.css">
 <script src="stick.js" defer></script>
 <script src="patch.js" defer></script>
+<script src="offline.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -196,9 +201,9 @@ PAGE = """<!doctype html>
     <pre id="nix-command"></pre>
   </section>
   <section id="conflict" hidden>
-    <p class="error">The server has a newer save than the one this tab started from.</p>
-    <button id="keep-server">Use the server's save (reload)</button>
-    <button id="keep-mine">Overwrite with this tab's save</button>
+    <p class="error" id="conflict-text">The server has a newer save than the one this game started from.</p>
+    <button id="keep-server">Use the server's save</button>
+    <button id="keep-mine">Keep this device's save (overwrites the server's)</button>
   </section>
   <p id="error" class="error" hidden></p>
   <div id="game"></div>
@@ -267,6 +272,7 @@ def routes() -> dict[str, tuple[bytes, str]]:
         "play/app.js": (_load_script().encode(), js),
         "play/stick.js": (_load_script("stick.js").encode(), js),
         "play/patch.js": (_load_script("patch.js").encode(), js),
+        "play/offline.js": (_load_script("offline.js").encode(), js),
         "play/app.css": (STYLE.encode(), "text/css; charset=utf-8"),
     }
 

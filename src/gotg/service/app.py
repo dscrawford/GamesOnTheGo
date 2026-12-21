@@ -59,7 +59,7 @@ from ..played import PlayedStore
 from ..ports import PortsStore
 from ..saves import SavesStore
 from ..tokens import TOKEN_RE, TokenStore
-from . import admin_page
+from . import admin_page, web_install
 from .artcache import ArtCache
 from .config import TIMEOUT, USER_AGENT, Config
 from .oauth import OAuth
@@ -756,6 +756,11 @@ class Handler(
             self._oauth_route(clean)
             return True
         if self._serve_play_page(clean):
+            return True
+        if self.command in ("GET", "HEAD") and clean == "sw.js" and self.listener != "admin":
+            self.close_connection = True
+            web_root = Path(self.config.web_dir) if self.config.web_dir else STATIC_DIR
+            self._send_worker(web_install.worker(web_root, self.revision))
             return True
 
         if clean == "healthz":

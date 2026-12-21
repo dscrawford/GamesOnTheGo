@@ -131,3 +131,19 @@ details.files { margin-top:1.2rem; }
 details.files > summary { cursor:pointer; color:var(--dim); font-weight:600; font-size:1.05rem; }
 details.files > summary:hover, details.files > summary:focus { color:var(--fg); }
 details.files > table { margin-top:.5rem; }
+
+/* Offline (docs/web-install.md): which games are on the device, and what needs the network. */
+.tile .kept-badge { position:absolute; top:.4rem; right:.4rem; font-size:.7rem; font-weight:700; padding:.15rem .5rem; border-radius:999px; background:var(--ok); color:var(--bg); }
+.kept-line { color:var(--ok); font-weight:600; margin:.3rem 0; }
+.attention { color:var(--attention); }
+.banner.offline-banner { border-left-color:var(--attention); }
+#offline-chip { background:var(--attention); color:var(--bg); }
+body.offline nav a[data-nav="saves"], body.offline nav a[data-nav="stream"], body.offline nav a[data-nav="admin"] { color:var(--greyed); }
+button:disabled { color:var(--greyed); cursor:not-allowed; }
+table.downloads td, table.downloads th { padding:.35rem .6rem; text-align:left; }
+/* Five tabs do not fit beside the chips on a phone: the row scrolls rather than pushing the chips off. */
+header .left { min-width:0; }
+header nav { overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
+@media (max-width:640px) {
+  table.downloads th:nth-child(2), table.downloads td:nth-child(2) { display:none; }
+}

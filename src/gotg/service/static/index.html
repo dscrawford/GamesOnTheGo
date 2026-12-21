@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121214">
 <title>GamesOnTheGo</title>
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,16 +18,20 @@
       <a href="#/" data-nav="browse">Games</a>
       <a href="#/saves" data-nav="saves">Saves</a>
       <a href="#/stream" data-nav="stream">Stream</a>
+      <a href="#/downloads" data-nav="downloads">Offline</a>
       <a href="#/admin" data-nav="admin" hidden>Admin</a>
     </nav>
   </div>
   <div id="focus-title" aria-hidden="true"></div>
   <div class="right">
+    <button id="install-app" class="chip" hidden>Install app</button>
+    <span id="offline-chip" class="chip" hidden>Offline</span>
     <span id="pad-chip" class="chip" hidden>Controller</span>
     <span id="who" class="chip"></span>
   </div>
 </header>
 <main id="view" aria-live="polite"></main>
+<script src="../play/offline.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

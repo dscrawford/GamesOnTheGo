@@ -18,6 +18,8 @@ export async function detail(root, ctx) {
   // Filled in once the service says how this system plays; empty if it has no player.
   // Waiting and failing are said: on a slow phone a silent row read as "no Play".
   const play = h("div", { class: "play" });
+  // "Download for offline", or what is on this device and how big it is.
+  const keep = h("div", { class: "keep" });
   // The "Mods:" choice Play, Stream and Install all follow; "" is the plain game.
   const pick = { variant: "" };
   const askPlan = () => {
@@ -27,13 +29,19 @@ export async function detail(root, ctx) {
       if (variant !== pick.variant) return; // another build was chosen meanwhile
       play.replaceChildren();
       if (plan && plan.mode === "browser") {
+        const expired = ctx.offline && api.offlineAccount().expired;
         play.replaceChildren(
-          h("a", { class: "button primary", href: api.playUrl(platform, id, variant), id: "play" }, "▶ Play in browser"),
+          expired ? h("button", { class: "primary", id: "play", disabled: true }, "▶ Play: connect once to keep playing offline")
+            : h("a", { class: "button primary", href: api.playUrl(platform, id, variant), id: "play" }, "▶ Play in browser"),
           ...(plan.experimental ? [h("span", { class: "dim" }, " experimental: may stutter on slower devices")] : []));
-      } else if (plan && plan.nix) {
-        play.replaceChildren(
-          h("p", { class: "dim", id: "no-play" }, plan.reason || "Not playable in a browser."),
-          h("p", {}, "With the Nix launcher: ", h("code", {}, plan.nix)));
+        if (ctx.account) offlineRow(keep, ctx, game, plan);
+      } else {
+        keep.replaceChildren();
+        if (plan && plan.nix) {
+          play.replaceChildren(
+            h("p", { class: "dim", id: "no-play" }, plan.reason || "Not playable in a browser."),
+            h("p", {}, "With the Nix launcher: ", h("code", {}, plan.nix)));
+        }
       }
     }).catch((e) => {
       if (variant !== pick.variant) return;
@@ -47,6 +55,17 @@ export async function detail(root, ctx) {
     });
   };
   askPlan();
+  if (ctx.offline) {
+    root.replaceChildren(
+      h("p", {}, h("a", { href: "#/" }, "← Downloaded games")),
+      h("div", { class: "detail" }, art, h("div", { class: "info" },
+        h("h1", {}, game.title),
+        h("p", { class: "dim" }, `${game.platform} · ${regionOf(game)} · ${game.handler}`),
+        h("div", { class: "menu" }, play, keep,
+          h("button", { class: "row", id: "stream", disabled: true }, "⇶ Stream: needs the network"),
+          h("button", { class: "row", id: "install-offline", disabled: true }, "+ Install on a machine: needs the network")))));
+    return;
+  }
   // Stream: shown to anyone the service lets stream; the machines are asked when it is chosen.
   // The button is a row of the menu; the machines open under the menu, not inside it.
   const stream = h("div");
@@ -85,6 +104,7 @@ export async function detail(root, ctx) {
       // The picker's per-game menu: one row per thing to do with this game.
       h("div", { class: "menu" },
         play,
+        keep,
         mods,
         stream,
         installs,
@@ -252,4 +272,56 @@ export function portsSection(game, list) {
              h("br"), h("small", { class: "dim" }, `${p.build.device || "unknown machine"} · ${new Date(p.build.written_at).toLocaleDateString()}`)]
           : [h("span", { class: "dim" }, "Not built yet. On a machine with Nix: "), h("code", {}, push(p.variant))])))),
   ];
+}
+
+const MB = (n) => bytes(n);
+
+/** The game's offline row: "Download for offline" with its size, the progress of one, or what is kept and Remove. */
+async function offlineRow(where, ctx, game, plan) {
+  const { Offline } = api;
+  let rom;
+  try {
+    rom = Offline.pickRom(game.files, plan.exts, plan.system);
+  } catch {
+    return where.replaceChildren();
+  }
+  const kept = await Offline.find(ctx.account, game.platform, game.id, plan.variant || "").catch(() => null);
+  const fresh = kept && kept.rom.sha256 === rom.sha256 && (await Offline.romFor(kept));
+  if (fresh) {
+    const remove = h("button", { class: "row", id: "remove-offline" }, "Remove from this device");
+    remove.onclick = async () => {
+      remove.disabled = true;
+      await Offline.remove(kept.key);
+      offlineRow(where, ctx, game, plan);
+    };
+    const size = kept.rom.size + (kept.patch ? kept.patch.size : 0);
+    where.replaceChildren(h("p", { class: "kept-line", id: "kept" }, `✓ Downloaded: plays offline · ${MB(size)} on this device`),
+      ctx.offline ? "" : remove);
+    return;
+  }
+  if (ctx.offline) {
+    return where.replaceChildren(h("p", { class: "dim" }, "Not downloaded to this device."));
+  }
+  if (!rom.sha256) {
+    return where.replaceChildren(h("p", { class: "dim", id: "no-offline" }, "Cannot be kept offline: the catalog has no checksum for its file."));
+  }
+  const label = `↓ Download for offline (${MB(rom.size_bytes)} + emulator)`;
+  const button = h("button", { class: "row", id: "download-offline" }, kept ? `↓ Update the offline copy (${MB(rom.size_bytes)})` : label);
+  const status = h("span", { class: "dim", id: "offline-progress" });
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const conn = await api.connection();
+      const { persisted } = await Offline.download(conn, ctx.account, game, plan, (what, got, total) => {
+        status.textContent = what === "game" ? ` ${Math.floor((100 * got) / (total || 1))}% of ${MB(total)}` : ` getting the ${what}…`;
+      });
+      if (kept && kept.rom.sha256 !== rom.sha256) await Offline.tidy().catch(() => {}); // the old file
+      await offlineRow(where, ctx, game, plan);
+      if (!persisted) where.append(h("p", { class: "dim", id: "not-persisted" }, "The browser may clear downloads when the device runs short of space; installing the app makes that less likely."));
+    } catch (e) {
+      button.disabled = false;
+      status.textContent = ` Could not download: ${e.message}. Try again to resume.`;
+    }
+  };
+  where.replaceChildren(button, status);
 }

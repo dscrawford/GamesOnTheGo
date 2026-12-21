@@ -5,6 +5,7 @@ import { detail } from "./views/detail.js";
 import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
 import { hosts } from "./views/hosts.js";
+import { downloads } from "./views/downloads.js";
 import { padNav } from "./gamepad.js";
 
 const view = document.getElementById("view");
@@ -17,7 +18,7 @@ export function parse(hash) {
 }
 
 const routes = {
-  "": browse, game: detail, saves, stream: hosts, admin: adminView,
+  "": browse, game: detail, saves, stream: hosts, admin: adminView, downloads,
 };
 
 function notSignedIn() {
@@ -79,21 +80,97 @@ async function render() {
     pad.settle();
   } catch (e) {
     if (e.login) return notSignedIn();
+    if (e.offline) {
+      view.replaceChildren(h("div", { class: "banner offline-only", id: "needs-network" },
+        "This needs the network. Your downloaded games are under Games and Offline."));
+      return;
+    }
     view.replaceChildren(h("div", { class: "banner" }, `Something went wrong: ${e.message}`));
   }
 }
 
+const accountOf = (who) => who.user || who.name;
+
+// Offline: the last account that reached the service, for as long as its
+// offline days last; the library is what it downloaded.
+async function startOffline(reason) {
+  const kept = await api.Offline.offlineAccount().catch(() => null);
+  if (!kept) {
+    view.replaceChildren(h("div", { class: "banner", id: "offline-none" },
+      `You are offline (${reason}). Sign in once with a network, download games for offline play, and they open here with none.`));
+    return;
+  }
+  api.useOffline(kept);
+  ctx.who = { name: kept.account };
+  ctx.account = kept.account;
+  ctx.offline = true;
+  document.getElementById("who").textContent = kept.account;
+  document.getElementById("offline-chip").hidden = false;
+  document.body.classList.add("offline");
+  // Back online: open again for real, which also pushes what was saved meanwhile.
+  // Only once the service answers: "online" is the radio, not the route to it.
+  addEventListener("online", async function back() {
+    const ok = await fetch(`${api.BASE}/healthz`, { cache: "no-store" }).then((r) => r.ok, () => false);
+    if (ok) {
+      removeEventListener("online", back);
+      location.reload();
+    }
+  });
+  addEventListener("hashchange", render);
+  render();
+}
+
+// Saves written with no network: pushed now, with the store's usual parent rule.
+async function syncSaves() {
+  const conn = { at: (p) => api.BASE + p, token: sessionStorage.getItem("gotg.bearer") || "" };
+  const done = await api.Offline.syncAll(conn, ctx.account).catch(() => []);
+  const conflicts = done.filter((d) => d.outcome === "conflict").length;
+  if (conflicts) {
+    document.getElementById("offline-chip").hidden = false;
+    document.getElementById("offline-chip").textContent = `${conflicts} save conflict${conflicts === 1 ? "" : "s"}`;
+  }
+}
+
+function offerInstall() {
+  const button = document.getElementById("install-app");
+  const QUIET_KEY = "gotg.install-dismissed";
+  if (matchMedia("(display-mode: standalone)").matches) return;
+  addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    if (Number(localStorage.getItem(QUIET_KEY) || 0) > Date.now()) return;
+    button.hidden = false;
+    button.onclick = async () => {
+      button.hidden = true;
+      e.prompt();
+      const { outcome } = await e.userChoice;
+      if (outcome !== "accepted") localStorage.setItem(QUIET_KEY, String(Date.now() + 30 * 86400000));
+    };
+  });
+}
+
 async function start() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register(`${api.BASE}/sw.js`, { updateViaCache: "none" }).catch(() => { /* still a website */ });
+  }
+  offerInstall();
   try {
     ctx.who = await api.me();
-    ctx.admin = await api.isAdmin(ctx.who);
-    document.getElementById("who").textContent = ctx.who.user || ctx.who.name;
-    document.querySelector('[data-nav="admin"]').hidden = !ctx.admin;
   } catch (e) {
-    if (e.login) return notSignedIn();
+    if (e.login) {
+      api.Offline.forgetAccount();
+      return notSignedIn();
+    }
+    if (api.unreachable(e)) return startOffline(navigator.onLine ? "the service did not answer" : "no network");
     view.replaceChildren(h("div", { class: "banner" }, `Cannot reach the service: ${e.message}`));
     return;
   }
+  ctx.account = accountOf(ctx.who);
+  await api.Offline.rememberAccount(ctx.account).catch(() => {});
+  syncSaves();
+  addEventListener("online", syncSaves);
+  ctx.admin = await api.isAdmin(ctx.who);
+  document.getElementById("who").textContent = ctx.who.user || ctx.who.name;
+  document.querySelector('[data-nav="admin"]').hidden = !ctx.admin;
   addEventListener("hashchange", render);
   render();
 }

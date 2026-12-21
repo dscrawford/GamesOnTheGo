@@ -94,7 +94,33 @@ async function raw(path, { method = "GET", body, headers = {}, query } = {}) {
   return fetch(url, init);
 }
 
+// Offline (docs/web-install.md): the library is the downloads; everything else fails at once.
+export const Offline = window.GotgOffline;
+let offline = null;
+export const isOffline = () => offline !== null;
+export const offlineAccount = () => offline;
+export function useOffline(account) {
+  offline = account;
+  catalogCache = undefined;
+  artCache.clear();
+}
+/** A failure that means "no network", not "the service said no". */
+export const unreachable = (e) => e instanceof TypeError || (e instanceof ApiError && e.status >= 502 && e.status <= 504);
+
+/** What the offline store needs to fetch for this tab: the path prefix, a pasted bearer, the byte hosts. */
+export async function connection() {
+  const cat = await catalog();
+  return { at: (p) => BASE + p, token: sessionStorage.getItem(BEARER_KEY) || "", byteHosts: cat.files_urls || (cat.files_url ? [cat.files_url] : []) };
+}
+
+function offlineError() {
+  const err = new ApiError(0, "this needs the network");
+  err.offline = true;
+  return err;
+}
+
 async function call(path, opts) {
+  if (offline) throw offlineError();
   const res = await raw(path, opts);
   if (res.status === 401) {
     const err = new ApiError(401, "not signed in");
@@ -112,8 +138,9 @@ export const me = () => call("/auth/whoami");
 
 /** How a game plays: {mode: "browser", experimental, note, ...} or
  * {mode: "launcher", nix}. Null when the service has no player (/play/plan 404). */
-export const playPlan = (platform, id, variant = "") =>
-  call(`/play/plan/${encodeURIComponent(platform)}/${encodeURIComponent(id)}${variant ? `?${new URLSearchParams({ variant })}` : ""}`).catch((e) => {
+export const playPlan = (platform, id, variant = "") => offline
+  ? Offline.find(offline.account, platform, id, variant).then((r) => (r ? r.plan : null))
+  : call(`/play/plan/${encodeURIComponent(platform)}/${encodeURIComponent(id)}${variant ? `?${new URLSearchParams({ variant })}` : ""}`).catch((e) => {
     if (e.status === 404) return null;
     throw e;
   });
@@ -165,12 +192,25 @@ export const fileUrl = (platform, id, name) => gamesUrl([platform, id, ...name.s
 /** The link for a whole game as one zip of every member. */
 export const gameZipUrl = (platform, id) => gamesUrl([platform, id]);
 
-export const catalog = () => (catalogCache ??= call("/catalog").catch((e) => { catalogCache = undefined; throw e; }));
+export const catalog = () => (catalogCache ??= (offline ? offlineCatalog() : call("/catalog")).catch((e) => { catalogCache = undefined; throw e; }));
+
+/** Offline, the library is what was downloaded for this account: one row per game. */
+async function offlineCatalog() {
+  const rows = new Map();
+  for (const r of await Offline.list(offline.account)) rows.set(`${r.platform}/${r.id}`, { ...r.game, title: r.title });
+  return { version: 2, games: [...rows.values()] };
+}
 
 const artCache = new Map();
 /** A blob: URL for a game's art, or null when there is none. */
 export function art(platform, id) {
   const key = `${platform}/${id}`;
+  if (!artCache.has(key) && offline) {
+    artCache.set(key, Offline.list(offline.account).then((rows) => {
+      const kept = rows.find((r) => r.platform === platform && r.id === id && r.art);
+      return kept ? URL.createObjectURL(kept.art) : null;
+    }));
+  }
   if (!artCache.has(key)) {
     artCache.set(key, raw(`/art/${encodeURIComponent(platform)}/${encodeURIComponent(id)}`)
       .then(async (r) => (r.ok ? URL.createObjectURL(await r.blob()) : null))

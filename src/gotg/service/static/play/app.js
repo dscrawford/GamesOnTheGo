@@ -20,85 +20,132 @@
   // "gotg.bearer" is the web UI's key: a token pasted there carries over to here.
   let token = sessionStorage.getItem("gotg-token") || sessionStorage.getItem("gotg.bearer") || "";
   let plan = null;
-  let parent = ""; // X-Gotg-Hash of the generation this tab descends from
-  let dirty = null; // files waiting to be pushed: {name: Uint8Array}
-  let pushTimer = null;
-  let conflicted = false;
 
   const status = (text) => { $("status").textContent = text; };
   const fail = (text) => { $("error").textContent = text; $("error").hidden = false; status(""); };
   const auth = () => (token ? { Authorization: "Bearer " + token } : {});
 
-  // --- the save bundle: {"version":1,"files":{name: base64}} ------------------
-  // The store never opens a bundle. A browser's is JSON, under its own attr
-  // prefix (env-web-), so a native client can never try to untar it.
-  const b64 = (bytes) => {
-    let s = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return btoa(s);
-  };
-  const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-  const pack = (files) => JSON.stringify({
-    version: 1,
-    files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, b64(v)])),
-  });
-  const unpack = (text) => {
-    const bundle = JSON.parse(text);
-    if (bundle.version !== 1) throw new Error("unknown save bundle version " + bundle.version);
-    return Object.fromEntries(Object.entries(bundle.files).map(([k, v]) => [k, unb64(v)]));
-  };
+  // --- saves: on this device first, then the server ------------------------------
+  // Every save goes to the device first, then to the server with X-Gotg-Parent:
+  // a newer server save is a 409, and the page asks which to keep.
+  const Off = window.GotgOffline;
+  let account = "";
+  let offline = false;
+  let files = {}; // every save file this game has, as of the last write
+  const conn = () => ({ at, token });
 
-  // --- saves: pull before start, push on save / exit ---------------------------
   async function pull() {
     const response = await fetch(at("/saves/" + plan.save_attr), { headers: auth() });
-    if (response.status === 404) return {}; // nothing pushed yet
+    if (response.status === 404) return { files: null, parent: "" }; // nothing pushed yet
     if (!response.ok) throw new Error("pulling the save: HTTP " + response.status);
-    parent = response.headers.get("X-Gotg-Hash") || "";
-    return unpack(await response.text());
+    return { files: Off.unpack(await response.text()), parent: response.headers.get("X-Gotg-Hash") || "" };
   }
 
-  async function push(files, { force = false, keepalive = false } = {}) {
-    if (conflicted && !force) return "conflict";
-    const body = pack(files);
-    const response = await fetch(at("/saves/" + plan.save_attr + (force ? "?force=1" : "")), {
-      method: "PUT",
-      headers: { ...auth(), "X-Gotg-Parent": parent, "X-Gotg-Device": DEVICE, "Content-Type": "application/json" },
-      body,
-      keepalive: keepalive && body.length < 60000, // fetch's keepalive cap is 64 KiB
-    });
-    if (response.status === 409) {
-      conflicted = true;
-      $("conflict").hidden = false;
-      return "conflict";
-    }
-    if (!response.ok) throw new Error("pushing the save: HTTP " + response.status);
-    parent = (await response.json()).hash || parent;
-    lastFiles = files;
-    status("saved " + new Date().toLocaleTimeString());
-  }
-
-  function queue(name, bytes) {
-    dirty = { ...(dirty || {}), [name]: bytes };
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(flush, PUSH_DELAY_MS);
-  }
-  function flush(keepalive = false) {
-    clearTimeout(pushTimer);
-    if (!dirty) return;
-    const sending = dirty;
-    dirty = null; // anything queued while this is in flight goes in the next push
-    push({ ...lastFiles, ...sending }, { keepalive }).then((outcome) => {
-      if (outcome === "conflict") dirty = { ...sending, ...(dirty || {}) }; // kept for "keep mine"
-    }).catch((e) => {
-      dirty = { ...sending, ...(dirty || {}) };
-      fail(e.message);
-    });
-  }
-  let lastFiles = {}; // everything known server-side, so a partial push never drops a file
-  let exiting = false;
   const sameBytes = (a, b) => !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+  const sameFiles = (a, b) => Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([k, v]) => sameBytes(v, b[k]));
+
+  // The server's save, unless the device has an unsynced one: that wins if the
+  // server has not moved since, else the person chooses.
+  async function startingSave() {
+    const local = await Off.getSave(account, plan.save_attr);
+    const server = await pull();
+    if (local && local.dirty && server.files && sameFiles(Off.unpack(local.bundle), server.files)) {
+      // The push on the way out landed after all.
+      await Off.putSave(account, plan.save_attr, { parent: server.parent, dirty: false, conflict: false });
+      return server.files;
+    }
+    if (!local || !local.dirty) {
+      if (server.files) await Off.putSave(account, plan.save_attr, { bundle: Off.pack(server.files), parent: server.parent, dirty: false, conflict: false });
+      return server.files || {};
+    }
+    if (!local.conflict && local.parent === server.parent) {
+      schedulePush(0);
+      return Off.unpack(local.bundle);
+    }
+    return choose(server, local);
+  }
+
+  let chosen = null; // set while the page waits for "keep server / keep mine" before starting
+  function choose(server, local) {
+    $("conflict-text").textContent = "The server has a different save from the one kept on this device (saved here " +
+      new Date(local.at).toLocaleString() + ", not synced yet). Which one should this game use?";
+    $("conflict").hidden = false;
+    status("");
+    return new Promise((resolve) => {
+      chosen = async (mine) => {
+        chosen = null;
+        $("conflict").hidden = true;
+        if (mine) {
+          const outcome = await Off.syncSave(conn(), { ...local, parent: server.parent }, { force: true });
+          if (outcome.outcome !== "synced") await Off.putSave(account, plan.save_attr, { parent: server.parent, conflict: false });
+          resolve(Off.unpack(local.bundle));
+        } else {
+          await Off.putSave(account, plan.save_attr, {
+            bundle: server.files ? Off.pack(server.files) : Off.pack({}), parent: server.parent, dirty: false, conflict: false,
+          });
+          resolve(server.files || {});
+        }
+      };
+    });
+  }
+
+  let pushTimer = null;
+  let conflicted = false;
+  function schedulePush(delay = PUSH_DELAY_MS) {
+    clearTimeout(pushTimer);
+    if (offline || conflicted) return;
+    pushTimer = setTimeout(push, delay);
+  }
+  async function push() {
+    clearTimeout(pushTimer);
+    const row = await Off.getSave(account, plan.save_attr);
+    if (!row || !row.dirty || conflicted) return;
+    let outcome;
+    try {
+      ({ outcome } = await Off.syncSave(conn(), row));
+    } catch (e) {
+      return fail(e.message);
+    }
+    if (outcome === "conflict") {
+      conflicted = true;
+      $("conflict-text").textContent = "The server has a newer save than the one this game started from.";
+      $("conflict").hidden = false;
+    } else if (outcome === "offline") {
+      status("saved on this device, not synced yet");
+    } else {
+      const again = await Off.getSave(account, plan.save_attr);
+      status(again && again.dirty ? "saved on this device, not synced yet" : "saved and synced " + new Date().toLocaleTimeString());
+      if (again && again.dirty) schedulePush();
+    }
+  }
+
+  // One save file from the emulator: onto the device now, to the server soon.
+  let writing = Promise.resolve();
+  function keep(name, bytes) {
+    files = { ...files, [name]: bytes };
+    const bundle = Off.pack(files);
+    writing = writing.then(() => Off.putSave(account, plan.save_attr, { bundle, dirty: true })).then(() => {
+      status("saved on this device, not synced yet");
+      window.GotgSaved = (window.GotgSaved || 0) + 1; // the tests wait on it
+      if (!exiting) schedulePush();
+    }, (e) => fail("could not keep the save on this device: " + e.message));
+    if (exiting && !offline && !conflicted) pushNow(bundle);
+  }
+  // The page is going away: the device has the save; this push may finish after it.
+  function pushNow(bundle) {
+    Off.getSave(account, plan.save_attr).then((row) => {
+      if (!row || bundle.length >= 60000) return; // fetch's keepalive cap is 64 KiB; the next start pushes it
+      fetch(at("/saves/" + plan.save_attr), {
+        method: "PUT", keepalive: true, body: bundle,
+        headers: { ...auth(), "X-Gotg-Parent": row.parent, "X-Gotg-Device": DEVICE, "Content-Type": "application/json" },
+      }).catch(() => {});
+    });
+  }
+  let exiting = false;
 
   // --- the ROM -----------------------------------------------------------------
+  let byteHosts = [];
   async function findRom() {
     const response = await fetch(at("/catalog"), { headers: auth() });
     if (!response.ok) throw new Error("reading the catalog: HTTP " + response.status);
@@ -106,60 +153,14 @@
     byteHosts = catalog.files_urls || (catalog.files_url ? [catalog.files_url] : []);
     const game = catalog.games.find((g) => g.platform === platform && g.id === gameId);
     if (!game) throw new Error("no such game: " + platform + "/" + gameId);
-    const ext = (n) => (n.lastIndexOf(".") < 0 ? "" : n.slice(n.lastIndexOf(".")).toLowerCase());
-    const files = game.files;
-    // The first member in the system's preference order; a lone file is taken as is.
-    for (const wanted of plan.exts) {
-      const hit = files.find((f) => ext(f.name) === wanted);
-      if (hit) return hit;
-    }
-    if (files.length === 1) return files[0];
-    throw new Error("none of " + files.length + " files looks like a " + plan.system + " ROM");
+    return Off.pickRom(game.files, plan.exts, plan.system);
   }
 
-  // Where the bytes are: the catalog's byte hosts in its order of preference,
-  // then this service. A split deployment's API answers /games with 503 (it
-  // holds no files), and a byte host must allow this origin (GOTG_CORS_ORIGINS).
-  // An https page cannot fetch http (mixed content), so those are skipped.
-  let byteHosts = [];
-  // A signed-in browser has no bearer of its own, and a byte host on another
-  // origin never sees this site's cookie: ask for a short-lived one (POST
-  // /auth/bearer, cookie + same Origin), kept in memory for this page only.
-  let byteToken = "";
-  async function bearerForByteHosts() {
-    if (token) return token;
-    if (byteToken) return byteToken;
-    const response = await fetch(at("/auth/bearer"), { method: "POST", credentials: "same-origin" });
-    if (!response.ok) return "";
-    byteToken = (await response.json()).token || "";
-    return byteToken;
-  }
-  async function fetchRom(path) {
-    const bases = byteHosts
-      .map((b) => b.replace(/\/+$/, ""))
-      .filter((b) => location.protocol !== "https:" || b.startsWith("https:"));
-    const tried = [];
-    for (const base of [...bases, ""]) {
-      try {
-        // A cross-origin byte host gets a bearer only; the session cookie is this site's.
-        let headers = auth();
-        if (base) {
-          const bearer = await bearerForByteHosts();
-          if (!bearer) { tried.push(base + ": no bearer for a cross-origin byte host"); continue; }
-          headers = { Authorization: "Bearer " + bearer };
-        }
-        const response = await fetch(base ? base + path : at(path), { headers, credentials: base ? "omit" : "same-origin" });
-        if (response.ok) return response;
-        tried.push((base || location.origin) + ": HTTP " + response.status);
-      } catch (e) {
-        tried.push(base + ": " + e.message); // CORS refusal or unreachable host
-      }
-    }
-    throw new Error("fetching the ROM: " + tried.join("; "));
-  }
-  async function download(file) {
-    const path = "/games/" + [platform, gameId, ...file.name.split("/")].map(encodeURIComponent).join("/");
-    const response = await fetchRom(path);
+  // From the device when this game (or the same file) was downloaded, else the network.
+  async function romBlob(file) {
+    const kept = /^[0-9a-f]{64}$/.test(file.sha256 || "") && await Off.romBySha(file.sha256, file.size_bytes);
+    if (kept) return kept;
+    const response = await Off.fetchGame({ at, token, byteHosts }, Off.gamePath(platform, gameId, file.name));
     const total = Number(response.headers.get("Content-Length")) || file.size_bytes || 0;
     const reader = response.body.getReader();
     const chunks = [];
@@ -174,12 +175,16 @@
     return new Blob(chunks);
   }
 
-  // A variant that is a patch on this ROM: fetched from the service, applied in the tab.
-  async function patchedRom(blob) {
+  // A variant's UPS patch, applied in the tab.
+  async function patchedRom(blob, kept) {
     status("patching (" + variant + ")");
-    const response = await fetch(at(plan.patch), { headers: auth() });
-    if (!response.ok) throw new Error("fetching the " + variant + " patch: HTTP " + response.status);
-    const patch = new Uint8Array(await response.arrayBuffer());
+    let patch;
+    if (kept) patch = new Uint8Array(await kept.arrayBuffer());
+    else {
+      const response = await fetch(at(plan.patch), { headers: auth() });
+      if (!response.ok) throw new Error("fetching the " + variant + " patch: HTTP " + response.status);
+      patch = new Uint8Array(await response.arrayBuffer());
+    }
     const rom = await window.GotgPatch.patched(new Uint8Array(await blob.arrayBuffer()), patch, plan.exts);
     plan.rom_ext = plan.exts[0];
     return new Blob([rom]);
@@ -202,6 +207,9 @@
     window.EJS_gameUrl = named(romBlob, gameId + (plan.rom_ext || ""));
     window.EJS_gameName = gameId + (variant ? "." + variant : ""); // EmulatorJS keys its own storage by it
     window.EJS_startOnLoaded = true;
+    // EmulatorJS would keep its own copy of the core in IndexedDB; the worker's
+    // cache (static/play/offline.js) already holds it for offline play.
+    window.EJS_disableDatabases = true;
     if (saved[STATE]) window.EJS_loadStateURL = URL.createObjectURL(new Blob([saved[STATE]]));
 
     // EmulatorJS writes the battery file out on its own timer (System Save
@@ -218,15 +226,14 @@
     window.EJS_ready = () => {
       status("loading core");
       window.EJS_emulator.on("saveSaveFiles", (bytes) => {
-        if (!bytes || !bytes.length || sameBytes(bytes, lastFiles[SRAM])) return;
-        queue(SRAM, new Uint8Array(bytes));
-        if (exiting) flush(true);
+        if (!bytes || !bytes.length || sameBytes(bytes, files[SRAM])) return;
+        keep(SRAM, new Uint8Array(bytes));
       });
     };
     window.EJS_onGameStart = () => {
       status("playing");
       // The user's history, for every picker and the library page; a play still plays without it.
-      fetch(at("/played/" + platform + "/" + gameId), { method: "POST", headers: auth() }).catch(() => {});
+      if (!offline) fetch(at("/played/" + platform + "/" + gameId), { method: "POST", headers: auth() }).catch(() => {});
       document.body.classList.add("playing");
       followRotation();
       // Battery file: write the pulled one into the core's filesystem, then have
@@ -241,7 +248,7 @@
     };
     // The player's own "Save State" button.
     window.EJS_onSaveState = (e) => {
-      if (e && e.state) { queue(STATE, e.state); flush(); }
+      if (e && e.state) keep(STATE, new Uint8Array(e.state));
     };
 
     const script = document.createElement("script");
@@ -368,7 +375,7 @@
   function pushOnExit() {
     const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
     try { if (gm && window.EJS_emulator.started) gm.saveSaveFiles(); } catch (e) { /* core already gone */ }
-    flush(true);
+    if (!offline) push();
   }
 
   async function run() {
@@ -381,7 +388,11 @@
     status("checking");
     // No token: try the session cookie. A 401 then just means "not signed in".
     const asked = variant ? "?" + new URLSearchParams({ variant }) : "";
-    const response = await fetch(at("/play/plan/" + platform + "/" + gameId + asked), { headers: auth() });
+    let response = null;
+    try {
+      response = await fetch(at("/play/plan/" + platform + "/" + gameId + asked), { headers: auth() });
+    } catch (e) { /* no network */ }
+    if (!response || (response.status >= 502 && response.status <= 504)) return runOffline();
     if (response.status === 401) {
       const refused = !!token;
       sessionStorage.removeItem("gotg-token"); sessionStorage.removeItem("gotg.bearer"); token = "";
@@ -401,13 +412,51 @@
       return status("");
     }
     try {
+      const who = await fetch(at("/auth/whoami"), { headers: auth() }).then((r) => (r.ok ? r.json() : null));
+      if (!who) throw new Error("could not tell which account this is");
+      account = who.user || who.name;
+      await Off.rememberAccount(account);
       status("pulling save");
-      lastFiles = await pull();
+      files = await startingSave();
       const rom = await findRom();
       plan.rom_ext = rom.name.includes(".") ? rom.name.slice(rom.name.lastIndexOf(".")) : "";
-      const bytes = await download(rom);
-      start(plan.patch ? await patchedRom(bytes) : bytes, lastFiles);
+      const kept = await Off.find(account, platform, gameId, variant);
+      const bytes = await romBlob(rom);
+      const patch = plan.patch && kept ? await Off.patchFor(kept) : null;
+      start(plan.patch ? await patchedRom(bytes, patch) : bytes, files);
     } catch (e) { fail(e.message); }
+  }
+
+  // No network: the account, the plan and every byte come from this device.
+  async function runOffline() {
+    offline = true;
+    document.body.classList.add("offline");
+    const kept = await Off.offlineAccount();
+    if (!kept) return fail("You are offline, and no account has signed in on this device. Sign in once with a network.");
+    if (kept.expired) {
+      return fail("You are offline, and " + kept.account + " last reached the service on " +
+        new Date(kept.checkedAt).toLocaleDateString() + ". Connect once to keep playing offline; your downloads are still here.");
+    }
+    account = kept.account;
+    const record = await Off.find(account, platform, gameId, variant);
+    if (!record) {
+      return fail("You are offline, and this game is not downloaded to this device. With a network, open it in the library and choose “Download for offline”.");
+    }
+    plan = record.plan;
+    plan.rom_ext = record.rom.name.includes(".") ? record.rom.name.slice(record.rom.name.lastIndexOf(".")) : "";
+    const local = await Off.getSave(account, plan.save_attr);
+    files = local && local.bundle ? Off.unpack(local.bundle) : {};
+    if (local && local.conflict) status("offline: this save differs from the server's; you will choose when back online");
+    const rom = await Off.romFor(record);
+    if (!rom) return fail("The downloaded copy of this game is gone or damaged (the browser may have cleared it). Download it again with a network.");
+    const patch = record.patch ? await Off.patchFor(record) : null;
+    if (record.patch && !patch) return fail("The downloaded patch for this game is gone. Download it again with a network.");
+    status("offline");
+    try {
+      start(plan.patch ? await patchedRom(rom, patch) : rom, files);
+    } catch (e) { fail(e.message); }
+    // The network back mid-game: push what was saved meanwhile.
+    window.addEventListener("online", () => { offline = false; schedulePush(0); });
   }
 
   $("login-form").addEventListener("submit", (e) => {
@@ -416,16 +465,31 @@
     sessionStorage.setItem("gotg-token", token);
     run();
   });
-  $("keep-server").addEventListener("click", () => location.reload());
-  $("keep-mine").addEventListener("click", () => {
+  $("keep-server").addEventListener("click", async () => {
+    if (chosen) return chosen(false);
+    // Mid-game: the device's save gives way, and the page starts again on the server's.
+    await Off.putSave(account, plan.save_attr, { dirty: false, conflict: false });
+    location.reload();
+  });
+  $("keep-mine").addEventListener("click", async () => {
+    if (chosen) return chosen(true);
     conflicted = false; $("conflict").hidden = true;
-    push({ ...lastFiles, ...(dirty || {}) }, { force: true }).catch((e) => fail(e.message));
+    const row = await Off.getSave(account, plan.save_attr);
+    if (!row) return;
+    try {
+      const { outcome } = await Off.syncSave(conn(), row, { force: true });
+      status(outcome === "synced" ? "saved and synced " + new Date().toLocaleTimeString() : "saved on this device, not synced yet");
+    } catch (e) { fail(e.message); }
   });
   // Registered before EmulatorJS loads, so this runs before its own
   // beforeunload handler, whose final saveSaveFiles must push at once.
   window.addEventListener("beforeunload", () => { exiting = true; });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") pushOnExit(); });
   window.addEventListener("pagehide", pushOnExit);
+  window.addEventListener("online", () => { if (plan && account) { offline = false; schedulePush(0); } });
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register(at("/sw.js"), { updateViaCache: "none" }).catch(() => {});
+  }
   followPads();
   followMenuSwipes();
   run();
