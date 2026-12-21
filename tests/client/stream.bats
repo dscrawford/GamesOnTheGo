@@ -116,6 +116,8 @@ fake_sunshine_api() {
 teardown() {
   # A Plasma test's virtual-output holder, if it failed before letting go.
   kill "$(cat "$GOTG_STATE_DIR/stream-kwin-output.pid" 2>/dev/null)" 2>/dev/null || true
+  # A stand-in kill switch left by a failed close holds bats' output open, and the run hangs.
+  [[ -z "${KS_REAL:-}" ]] || kill "$KS_REAL" 2>/dev/null || true
   stop_saves_service
 }
 
