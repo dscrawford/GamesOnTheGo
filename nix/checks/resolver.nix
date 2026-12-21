@@ -50,6 +50,16 @@ let
         r.attr or "error";
     }) ([ null "emulate" "nope" ] ++ catalog.variantsOf { inherit envDir; inherit (g) platform id; })
   ) games;
+  # Each game's variants as Nix names them: every one the client offers must
+  # be one of them, or the client offers a variant the library cannot build.
+  offered = pkgs.writeText "variants.tsv" (
+    lib.concatMapStrings (
+      g:
+      "${g.platform}\t${g.id}\t ${
+        lib.concatStringsSep " " (catalog.variantsOf { inherit envDir; inherit (g) platform id; })
+      } \n"
+    ) games
+  );
   manifest = pkgs.writeText "manifest.json" (builtins.toJSON { version = 2; inherit games; });
   table = pkgs.writeText "cases.tsv" (lib.concatMapStrings (c: "${c.platform}\t${c.id}\t${c.variant}\t${c.want}\n") cases);
 in
@@ -72,6 +82,15 @@ pkgs.runCommand "check-resolver" { nativeBuildInputs = [ pkgs.jq pkgs.bash ]; } 
         bad=1
       fi
     done < ${table}
+    while IFS=$'"'"'\t'"'"' read -r platform id nix_variants; do
+      for v in $(env_variant_names "$platform" "$id"); do
+        [ "$v" != emulate ] || continue
+        case "$nix_variants" in
+          *" $v "*) ;;
+          *) echo "$platform/$id: gotg offers variant $v, the library has none" >&2; bad=1 ;;
+        esac
+      done
+    done < ${offered}
     exit $bad
   '
   echo "$(wc -l < ${table}) cases agree"
