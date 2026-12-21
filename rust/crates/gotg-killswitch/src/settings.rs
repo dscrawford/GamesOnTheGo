@@ -278,6 +278,33 @@ pub struct Scope {
     pub game: String,
 }
 
+impl Scope {
+    /// `GOTG_SETTINGS_SCOPE`, "<machine> <console> <game>" as the launcher
+    /// says it (`settings_machine`, the platform, the attr).
+    pub fn from_env() -> Option<Self> {
+        let text = std::env::var("GOTG_SETTINGS_SCOPE").ok()?;
+        let mut words = text.split_whitespace().map(str::to_owned);
+        let scope = Self {
+            machine: words.next()?,
+            console: words.next()?,
+            game: words.next()?,
+        };
+        words.next().is_none().then_some(scope)
+    }
+}
+
+/// `gotg settings`'s file, as it names it; `{}` when there is none or it
+/// is not JSON, so a broken store costs the remembered values and nothing more.
+pub fn read_store() -> Value {
+    let dir = std::env::var_os("GOTG_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(|d| std::path::Path::new(&d).join("gotg")))
+        .or_else(|| std::env::var_os("HOME").map(|d| std::path::Path::new(&d).join(".config/gotg")));
+    dir.and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
 /// Each row's value and its layer. The store is
 /// `{"<machine>": {"machine": {id: v}, "console": {"<console>": {id: v}},
 /// "game": {"<console>/<game>": {id: v}}}}`; a value that is not one of the

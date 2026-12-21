@@ -699,6 +699,30 @@ fn apply_settings(args: &[String]) -> i32 {
     i32::from(failed)
 }
 
+/// Has the client remember a choice the game took (`gotg settings set`), on
+/// a thread of its own so the loop never waits on it.
+fn remember_setting(scope: &gotg_killswitch::settings::Scope, id: &str, value: &str) {
+    let Some(client) = std::env::var_os("GOTG_SETTINGS_CLIENT").filter(|c| !c.is_empty()) else {
+        return;
+    };
+    let mut command = std::process::Command::new(client);
+    command
+        .args([
+            "settings",
+            "set",
+            &scope.console,
+            &scope.game,
+            &format!("{id}={value}"),
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    std::thread::spawn(move || match command.status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => say!("gotg settings set: {status}"),
+        Err(why) => say!("gotg settings set: {why}"),
+    });
+}
+
 fn run(options: &Options) -> i32 {
     let game = Game {
         pid: options.pid,
@@ -830,6 +854,14 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     if let Some(why) = no_states_row(options, keyboard.is_some(), session.is_some()) {
         eprintln!("gotg-killswitch: the menu has no save states: {why}");
     }
+    let settings_table = gotg_killswitch::settings::Table::from_env().filter(|_| options.draw);
+    let settings_scope = gotg_killswitch::settings::Scope::from_env();
+    let settings_resolved = match (&settings_table, &settings_scope) {
+        (Some(table), Some(scope)) => {
+            gotg_killswitch::settings::resolve(table, &gotg_killswitch::settings::read_store(), scope)
+        }
+        _ => Default::default(),
+    };
     let mut menu = MenuDriver::new(session)
         .with_targets(views::targets(console))
         .with_states(keyboard.is_some())
@@ -838,10 +870,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
         )))
         .with_settings(
-            gotg_killswitch::settings::Table::from_env().filter(|_| options.draw),
+            settings_table,
             gotg_killswitch::settings::Session {
                 gamescope: std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some(),
             },
+            settings_resolved,
         );
     // The menu's settings are carried out here, off the loop (settings_apply).
     let mut settings_worker = {
@@ -850,6 +883,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             gotg_killswitch::settings_apply::Gamescope::open(display.as_deref())
         })
     };
+    for job in menu.setting_restores() {
+        settings_worker.send(job, std::time::Instant::now());
+    }
     // The stream this machine plays, when `gotg stream play` runs (stream.rs).
     // Not beside the picker: the overlay beside Moonlight balances it, and two would both step.
     let stream_dir = stream::Dir::from_env().filter(|_| !options.overlay_only);
@@ -1091,7 +1127,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             if let gotg_killswitch::settings_apply::Outcome::Failed { id, why } = &outcome {
                 say!("{id}: {why}");
             }
-            menu.setting_done(&outcome, clock);
+            if let (Some((id, value)), Some(scope)) = (menu.setting_done(&outcome, clock), &settings_scope) {
+                remember_setting(scope, &id, &value);
+            }
         }
         let step = menu.drive(
             || views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons),
