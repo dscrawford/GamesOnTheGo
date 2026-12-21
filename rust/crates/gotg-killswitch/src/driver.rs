@@ -59,6 +59,8 @@ pub enum Step {
     /// Let go of `owner`'s pad, bring the bar up, and hand the client this
     /// pick: it reconnects the stream at it.
     Stream { owner: i32, choice: Choice },
+    /// The menu closed with the pad at `node` asking danstick for a seat.
+    Seat { owner: i32, node: String },
 }
 
 /// The client's files are looked at this often.
@@ -74,7 +76,7 @@ pub const RELEASE_SECONDS: f64 = 2.0;
 pub enum Opening {
     /// Down for this player.
     Opened(i32),
-    /// Asked on a pad danstick has not seated: nothing to show.
+    /// Asked on a pad danstick has not seated, and nothing is known of it to draw.
     Unseated,
 }
 
@@ -273,7 +275,30 @@ impl MenuDriver {
         let Some(owner) = who else {
             return Opening::Unseated;
         };
-        let mut opened = Menu::open(owner, rows(), down).with_targets(self.targets.clone());
+        let opened = Menu::open(owner, rows(), down);
+        self.dress(opened, client, saves);
+        Opening::Opened(owner)
+    }
+
+    /// A pad that holds no seat (`icon` its drawing, at `node`) held the menu
+    /// chord: the menu is its, drawn in the free seat A gives it.
+    pub fn open_guest(
+        &mut self,
+        icon: u8,
+        node: &str,
+        down: &BTreeSet<String>,
+        rows: impl FnOnce() -> Vec<Row>,
+        client: &str,
+        saves: &str,
+    ) -> Opening {
+        let opened = Menu::open_guest(rows(), icon, node, down);
+        self.dress(opened, client, saves);
+        Opening::Opened(crate::menu::GUEST)
+    }
+
+    /// The rows this game offers, added to a menu about to open.
+    fn dress(&mut self, opened: Menu, client: &str, saves: &str) {
+        let mut opened = opened.with_targets(self.targets.clone());
         if self.can_load(client, saves) {
             opened = opened.with_saves();
         }
@@ -294,7 +319,6 @@ impl MenuDriver {
             opened = opened.with_back();
         }
         self.menu = Some(opened);
-        Opening::Opened(owner)
     }
 
     /// One frame of the open menu, driven by its owner alone: `down` is what
@@ -361,6 +385,10 @@ impl MenuDriver {
             Action::Remove(player) => Some(Step::Send(
                 serde_json::json!({"cmd": "unseat", "player": player}).to_string(),
             )),
+            Action::Seat { node } => {
+                self.menu = None;
+                Some(Step::Seat { owner, node })
+            }
             Action::Move { player, to } => Some(Step::Send(
                 serde_json::json!({"cmd": "move", "player": player, "to": to}).to_string(),
             )),

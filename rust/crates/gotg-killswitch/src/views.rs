@@ -84,8 +84,14 @@ pub fn menu_frame(
             off |= 1 << at;
         }
     }
+    let guest = (view.owner == crate::menu::GUEST).then(|| frame::guest_flags(view.guest));
     MenuFrame {
-        owner: view.owner,
+        // The wire's owner 0 is no menu: a guest's is the seat it stands in.
+        owner: if guest.is_some() {
+            view.guest.map_or(1, |at| at as i32 + 1)
+        } else {
+            view.owner
+        },
         rows: view.rows.len().min(ROWS_MAX) as u32,
         icons,
         focus: view.focus as u32,
@@ -98,7 +104,10 @@ pub fn menu_frame(
         sticks: std::array::from_fn(|at| held[at].sticks),
         testing: view.testing,
         hover: view.hover.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1),
-        flags: u32::from(reset) | u32::from(view.notice) << 1 | u32::from(view.back_row) << 2,
+        flags: u32::from(reset)
+            | u32::from(view.notice) << 1
+            | u32::from(view.back_row) << 2
+            | guest.unwrap_or(0),
         paddles,
         saves: frame::Saves {
             row: view.saves_row,
@@ -159,6 +168,7 @@ mod tests {
         menu::View {
             owner: 2,
             rows,
+            guest: None,
             focus: 1,
             carried: None,
             a_fill: 0.5,

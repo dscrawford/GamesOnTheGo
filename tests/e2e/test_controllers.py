@@ -1067,3 +1067,33 @@ def test_a_three_control_walk_leaves_the_picker_and_the_chords_whole(daemon, sdl
             f"L+R+Select and L+R+Start must reach the overlay whatever the walk; heard {sorted(heard)}"
         )
         picker.close()
+
+
+# --- a stream host's pads -----------------------------------------------------
+
+
+def test_only_the_fifth_sunshine_pad_pressed_takes_player_one(daemon):
+    """The docked Deck's stream: the host seated four pads nobody held, and the
+    pad pressed never got a seat (danstick#22)."""
+    daemon.send({"cmd": "seating", "open": True, "players": 4, "arrive": ["Sunshine "]})
+    daemon.drain(0.5)
+    pads = [FakePad(f"Sunshine pad {n}", 0x045E, 0x0B10 + n) for n in range(1, 5)]
+    try:
+        end = time.monotonic() + 10.0
+        while time.monotonic() < end and len(daemon.players) < 4:
+            daemon.drain(0.2)
+        assert len(daemon.players) == 4, f"the arriving pads took no seats: {daemon.players}"
+        pads.append(FakePad("Sunshine pad 5", 0x045E, 0x0B15))
+        assert daemon.wait_for("full", seconds=6.0), "the fifth arrival was not refused with every seat taken"
+        pads[4].tap(BTN_SOUTH, 0.1)
+        end = time.monotonic() + 6.0
+        while time.monotonic() < end and _name_of(daemon.players, 1) != "Sunshine pad 5":
+            daemon.drain(0.2)
+        assert _name_of(daemon.players, 1) == "Sunshine pad 5", f"player 1 is not the pad pressed: {daemon.players}"
+    finally:
+        for pad in reversed(pads):
+            pad.close()
+
+
+def _name_of(players: list[dict], player: int) -> str:
+    return next((p.get("name", "") for p in players if p.get("player") == player), "")

@@ -340,3 +340,23 @@ def test_a_game_with_no_picker_has_exit_where_back_would_be(alone):
         _menu(pad, TO_BACK)
         assert alone.ended(), f"the menu did not stop the game\n{alone.stderr()}"
     assert "leaving: exit" in alone.stderr()
+
+
+def test_a_pad_with_no_seat_opens_the_menu_and_takes_a_seat_from_it(alone):
+    path = os.path.join(alone.env["XDG_RUNTIME_DIR"], "danstick", "danstick.sock")
+    with FakePad("E2E Xbox Pad") as first, FakePad("E2E Other Pad", 0x2AAA, 0x5BBB, 1) as second:
+        alone.seat(first)
+        # Shorter than a hold to join: only the menu can seat it.
+        _chord(second, (BTN_TL, BTN_TR, BTN_SELECT), MENU_HOLD)
+        time.sleep(0.6)
+        second.tap(BTN_SOUTH, 0.1)
+        watcher = Daemon(path)
+        try:
+            end = time.monotonic() + 6.0
+            while time.monotonic() < end and not any(p.get("player") == 2 for p in watcher.players):
+                watcher.drain(0.2)
+            players = watcher.players
+        finally:
+            watcher.close()
+    seated = {p.get("player"): p.get("name") for p in players}
+    assert seated.get(2) == "E2E Other Pad", f"the pad in hand took no seat: {players}\n{alone.stderr()}"

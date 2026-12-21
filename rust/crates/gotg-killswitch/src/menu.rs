@@ -115,6 +115,10 @@ pub enum Action {
     },
     /// The controller in seat `player` gives up its seat.
     Remove(i32),
+    /// The pad at this node, which holds no seat, takes the first free one.
+    Seat {
+        node: String,
+    },
     /// Seat `player`'s game port on (`open`) or off.
     Port {
         player: i32,
@@ -217,7 +221,7 @@ enum Stop {
 }
 
 /// One seat of the line, and the drawing of the pad in it (None empty).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Row {
     pub icon: Option<u8>,
     /// The game does not hear this seat (its port is off).
@@ -254,6 +258,9 @@ pub struct Menu {
     /// holding that player -- so it closes itself.
     owner_seen: bool,
     owner_gone: bool,
+    /// Opened on a pad that holds no seat (owner [`GUEST`]): its node, its
+    /// drawing, and the free seat it is drawn in, which A takes.
+    guest: Option<Guest>,
     done: bool,
     /// The game keeps its saves to itself, so a save can be loaded.
     offer_saves: bool,
@@ -283,6 +290,9 @@ pub struct Menu {
 pub struct View {
     pub owner: i32,
     pub rows: Vec<Row>,
+    /// The seat (0-based) the pad in hand is drawn in, for a menu opened on
+    /// a pad that holds no seat: free, and A takes it.
+    pub guest: Option<usize>,
     pub focus: usize,
     pub carried: Option<i32>,
     /// 0..1 through the hold under the cursor: picking up on a seat, or
@@ -316,6 +326,23 @@ impl Menu {
     /// chord's own), over the seats in `rows`. The cursor starts on the
     /// owner's own seat.
     pub fn open(owner: i32, rows: Vec<Row>, down: &BTreeSet<String>) -> Self {
+        Self::opened(owner, rows, down, None).with_owner_checked()
+    }
+
+    /// Opened on a pad with no seat: drawn in the first free seat, which A takes.
+    pub fn open_guest(rows: Vec<Row>, icon: u8, node: &str, down: &BTreeSet<String>) -> Self {
+        let guest = Guest {
+            node: node.to_owned(),
+            icon,
+            at: None,
+        };
+        let mut menu = Self::opened(GUEST, Vec::new(), down, Some(guest));
+        menu.seats(rows);
+        menu.along = menu.guest_at().unwrap_or(0);
+        menu
+    }
+
+    fn opened(owner: i32, rows: Vec<Row>, down: &BTreeSet<String>, guest: Option<Guest>) -> Self {
         Self {
             owner,
             rows: line(rows),
@@ -332,6 +359,7 @@ impl Menu {
             a_used: false,
             owner_seen: false,
             owner_gone: false,
+            guest,
             done: false,
             offer_saves: false,
             offer_states: false,
@@ -345,7 +373,11 @@ impl Menu {
             y_armed: false,
             notice_until: None,
         }
-        .with_owner_checked()
+    }
+
+    /// The seat (0-based) the guest pad is drawn in, if it has one.
+    pub fn guest_at(&self) -> Option<usize> {
+        self.guest.as_ref().and_then(|guest| guest.at)
     }
 
     /// With a saves row: for a game whose saves are its own.
@@ -429,6 +461,17 @@ impl Menu {
     /// the cursor stays on the same seat.
     pub fn seats(&mut self, rows: Vec<Row>) {
         self.rows = line(rows);
+        if let Some(guest) = self.guest.as_mut() {
+            guest.at = self.rows.iter().position(|row| row.icon.is_none());
+            if guest.at.is_none() && self.rows.len() < SEATS_MAX {
+                guest.at = Some(self.rows.len());
+                self.rows.push(Row::default());
+            }
+            if let Some(at) = guest.at {
+                self.rows[at].icon = Some(guest.icon);
+            }
+            return;
+        }
         self.check_owner();
     }
 
@@ -457,7 +500,12 @@ impl Menu {
 
     /// The stops from the line down, as offered.
     fn stops(&self) -> Vec<Stop> {
-        let mut stops = vec![Stop::Line, Stop::Tester];
+        // A pad with no seat has no walk to try or rebind.
+        let mut stops = if self.guest.is_some() {
+            vec![Stop::Line]
+        } else {
+            vec![Stop::Line, Stop::Tester]
+        };
         if self.offer_saves {
             stops.push(Stop::Saves);
         }
@@ -512,7 +560,7 @@ impl Menu {
     }
 
     fn seated(&self, at: usize) -> bool {
-        self.rows.get(at).is_some_and(|row| row.icon.is_some())
+        self.guest_at() != Some(at) && self.rows.get(at).is_some_and(|row| row.icon.is_some())
     }
 
     /// One frame of the owner's controls. At most one action a frame.
@@ -712,6 +760,16 @@ impl Menu {
                         Action::ListStates
                     } else {
                         Action::ListSaves
+                    });
+                }
+                let taken = !self.a_used
+                    && self.carried.is_none()
+                    && self.stop == Stop::Line
+                    && self.guest_at() == Some(self.focus());
+                if let (true, None, Some(guest)) = (taken, &action, &self.guest) {
+                    self.done = true;
+                    return Some(Action::Seat {
+                        node: guest.node.clone(),
                     });
                 }
                 let tapped = !self.a_used && self.carried.is_none() && self.seated(self.focus());
@@ -931,6 +989,7 @@ impl Menu {
         View {
             owner: self.owner,
             rows: self.rows.clone(),
+            guest: self.guest_at(),
             focus: self.focus(),
             carried: self.carried,
             a_fill: if self.testing { 0.0 } else { a_fill },
@@ -977,6 +1036,16 @@ fn held_for(held: bool, since: &mut Option<f64>, now: f64, seconds: f64) -> bool
             false
         }
     }
+}
+
+/// The owner of a menu opened on a pad that holds no seat.
+pub const GUEST: i32 = -1;
+
+#[derive(Debug, Clone, PartialEq)]
+struct Guest {
+    node: String,
+    icon: u8,
+    at: Option<usize>,
 }
 
 /// The seats as a line: at most `SEATS_MAX`, ending at the last seated
@@ -1121,6 +1190,80 @@ mod tests {
         // The chord is let go.
         assert_eq!(menu.tick(&held(&[]), 0.0), None);
         menu
+    }
+
+    // --- a pad with no seat ------------------------------------------------------
+
+    fn guest(rows: Vec<Row>) -> Menu {
+        let mut menu = Menu::open_guest(
+            rows,
+            9,
+            "event9",
+            &held(&["back", "leftshoulder", "rightshoulder"]),
+        );
+        assert_eq!(menu.tick(&held(&[]), 0.0), None);
+        menu
+    }
+
+    #[test]
+    fn a_pad_with_no_seat_is_drawn_in_the_first_free_seat_and_a_takes_it() {
+        let mut menu = guest(room(2, 4));
+        let view = menu.view(0.1);
+        assert_eq!((view.owner, view.guest, view.focus), (GUEST, Some(2), 2));
+        assert_eq!(view.rows.len(), 3, "the line ends at the pad in hand");
+        assert_eq!(view.rows[2].icon, Some(9), "drawn as its own controller");
+        menu.tick(&held(&["a"]), 0.2);
+        assert_eq!(
+            menu.tick(&held(&[]), 0.25),
+            Some(Action::Seat {
+                node: "event9".into()
+            })
+        );
+        assert_eq!(menu.tick(&held(&["a"]), 0.3), None, "one seat asked for, once");
+    }
+
+    #[test]
+    fn a_pad_with_no_seat_still_moves_and_removes_the_seated() {
+        let mut menu = guest(room(2, 4));
+        tap(&mut menu, "dpleft", 0.1);
+        assert_eq!(menu.tick(&held(&["x"]), 0.2), Some(Action::Remove(2)));
+        menu.tick(&held(&[]), 0.25);
+        let moved = hold(&mut menu, &["a"], 0.3, 1.2);
+        assert!(moved.is_empty(), "picked up, not yet moved: {moved:?}");
+        menu.tick(&held(&["a", "dpleft"]), 1.25);
+        assert_eq!(menu.view(1.3).carried, Some(1), "seat 2 carried to seat 1");
+    }
+
+    #[test]
+    fn the_pad_in_hand_is_not_a_seat_to_remove_rebind_or_carry() {
+        let mut menu = guest(room(2, 4));
+        assert_eq!(menu.tick(&held(&["x"]), 0.1), None);
+        menu.tick(&held(&[]), 0.15);
+        assert!(hold(&mut menu, &["y"], 0.2, 0.3).is_empty());
+        menu.tick(&held(&[]), 0.35);
+        tap(&mut menu, "dpdown", 0.4);
+        assert_ne!(menu.view(0.5).focus, 3, "no tester for a pad with no walk");
+    }
+
+    #[test]
+    fn the_pad_in_hand_follows_the_first_free_seat() {
+        let mut menu = guest(room(2, 4));
+        menu.seats(vec![
+            Row {
+                icon: Some(0),
+                off: false,
+            },
+            Row::default(),
+            Row {
+                icon: Some(2),
+                off: false,
+            },
+        ]);
+        assert_eq!(menu.view(0.1).guest, Some(1));
+        menu.seats(room(SEATS_MAX, SEATS_MAX));
+        let full = menu.view(0.2);
+        assert_eq!(full.guest, None, "no seat free, none offered");
+        assert!(full.rows.iter().all(|row| row.icon != Some(9)));
     }
 
     // --- the stream ------------------------------------------------------------

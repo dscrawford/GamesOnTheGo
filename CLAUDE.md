@@ -260,7 +260,8 @@ stopped listening with a seat free and no session open). A hold on any pad
 takes a seat and the bar draws it filling, beside every seat already taken in
 player order, so the newcomer can read off which player they are; a seat danstick has no buttons for
 is walked over the game (`rebind.rs` `due`); L+R+Select held half a second brings the
-menu down for that player alone (`menu.rs`): the seats as one line of
+menu down for that player alone -- on a pad danstick has not seated, for that
+pad, drawn as itself in the first free seat, where A seats it (`seat_pad`) -- (`menu.rs`): the seats as one line of
 controller icons, whose order is the player number; the game's controller
 under them with its buttons named, where each press puts the presser's own
 icon in their colour beside the button's name and each stick is a dot per

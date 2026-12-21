@@ -787,6 +787,8 @@ fn build_words(scene: &Scene, top: f32, first: &str, second: Option<&str>, drawi
 /// What the menu's footer says, by where the cursor is.
 pub const MENU_KEYS: &str =
     "A  rebind      hold A  move      X  remove      Y  game on/off      hold B  close";
+/// A menu opened on a pad that holds no seat, on the free seat it is drawn in.
+pub const GUEST_KEYS: &str = "A  take this seat      hold B  close";
 /// On the game's controller: the whole drawing hovered, or one control.
 pub const WHOLE_KEYS: &str = "A  rebind all      hold A  try your buttons";
 pub const CONTROL_KEYS: &str = "A  rebind      Y  add an input";
@@ -922,6 +924,8 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         BACK_KEYS.to_owned()
     } else if menu.focus as usize == exit_row {
         EXIT_KEYS.to_owned()
+    } else if crate::frame::guest_seat(menu.flags) == Some(menu.focus as usize) {
+        GUEST_KEYS.to_owned()
     } else {
         MENU_KEYS.to_owned()
     };
@@ -1583,13 +1587,25 @@ fn build_line(menu: &MenuFrame, at: (f32, f32), slot: f32, drawing: &mut Drawing
             continue;
         }
         let off = menu.off & (1 << seat_at) != 0;
+        // The pad in hand, in the free seat A would give it: faint until taken.
+        let guest = crate::frame::guest_seat(menu.flags) == Some(seat_at);
         drawing.sprites.push(controller_sprite(
             icon,
             x,
             y,
             slot * 0.64,
-            player_colour(seat).with_alpha(if off { 0.35 } else { 1.0 }),
+            player_colour(seat).with_alpha(if off || guest { 0.35 } else { 1.0 }),
         ));
+        if guest {
+            drawing.labels.push(Label {
+                text: "you".to_owned(),
+                x,
+                y: y + slot * 0.42,
+                size: slot * 0.16,
+                colour: player_colour(seat),
+                align: Align::Centre,
+            });
+        }
         if off {
             drawing.labels.push(Label {
                 text: "game off".to_owned(),

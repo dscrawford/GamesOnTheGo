@@ -40,7 +40,14 @@ keep a killswitch on the host with no picture.
    SIGUSR1 is still Exit. Its `seating` carries
    `arrive: ["Sunshine ", "Wolf "]` (danstick#17). Those virtual pads take seats
    as they appear, in node order, with no hold and no capture: they carry the
-   client's mapping already.
+   client's mapping already. One that has pressed nothing since it was seated
+   gives its seat to an arriving pad somebody presses, and an arrival with every
+   seat taken is logged as an error (danstick#22).
+5. **Any pad opens the menu.** L+R+Select on a pad that holds no seat opens the
+   client's menu as that pad's: it is drawn as its own controller (by ids, then
+   name, then family) in the first free seat, and A there seats it
+   (`seat_pad`). From it the seats can be moved and removed as from any seat.
+   The client's seats are what Moonlight sends (step 3), so the host follows.
 
 The cluster's "GOTG" app (a picker on the host) is unchanged: its own overlay
 picks the game there.
