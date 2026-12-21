@@ -651,10 +651,13 @@ CLONE_MAP='{"a":{"type":"button","index":0},"b":{"type":"button","index":1},
   "righty":{"type":"axis","index":4,"min":-32768,"max":32767},
   "righttrigger":{"type":"axis","index":5,"min":-32768,"max":32767}}'
 
+# config/controllers: the checkout's, or what the Nix check hands in.
+CONTROLLERS="${GOTG_CONTROLLERS:-$BATS_TEST_DIRNAME/../../config/controllers}"
+
 # A controller file's `anchors:`, as "control<TAB>console input" lines.
 anchors_of() {
   awk '/^anchors:/ { on = 1; next } /^[^ #]/ { on = 0 }
-       on && /^  [a-z_]+: / { sub(/^  /, ""); sub(/: /, "	"); print }'     "$BATS_TEST_DIRNAME/../../config/controllers/$1.yaml"
+       on && /^  [a-z_]+: / { sub(/^  /, ""); sub(/: /, "	"); print }'     "$CONTROLLERS/$1.yaml"
 }
 
 # The SDL element a danstick control drives on its clone: a stick half is an
@@ -707,7 +710,7 @@ assert_ares_follows_drawing() {
   # it, while the overlay draws that button as A: the A a person rebinds or
   # tries in the menu was B in the game.
   local file controller console failed=0 checked=0
-  for file in "$BATS_TEST_DIRNAME"/../../config/controllers/*.yaml; do
+  for file in "$CONTROLLERS"/*.yaml; do
     controller="$(basename "$file" .yaml)"
     [[ -n "$(anchors_of "$controller")" ]] || continue
     for console in $(sed -n 's/^ares: \[\(.*\)\]$/\1/p' "$file" | tr -d ' ' | tr ',' ' '); do
