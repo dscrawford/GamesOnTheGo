@@ -107,7 +107,7 @@ def test_the_press_that_started_a_stream_never_reaches_the_host():
 
 
 def test_the_scripts_parse():
-    for name in ("js/gamepad.js", "js/main.js", "stream/app.js", "stream/bar.js"):
+    for name in ("js/gamepad.js", "js/main.js", "stream/app.js", "stream/bar.js", "stream/touchpad.js"):
         subprocess.run(["node", "--check", str(STATIC / name)], check=True)
 
 
@@ -133,3 +133,65 @@ def test_the_bar_goes_away_mid_stream_and_a_touch_brings_it_back():
 
 def test_the_fullscreen_button_says_which_way_it_goes():
     assert bar("[b.fullLabel(false), b.fullLabel(true)]") == ["Fullscreen", "Exit fullscreen"]
+
+
+def touch(body: str):
+    script = (
+        f"import * as t from {json.dumps(str(STATIC / 'stream/touch.js'))};"
+        f"import * as p from {json.dumps(str(STATIC / 'stream/pads.js'))};"
+        f"console.log(JSON.stringify({body}));"
+    )
+    run = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def test_the_on_screen_stick_rests_in_the_middle_and_stops_at_the_ring():
+    assert touch("[t.stickAxes(5, -5, 100), t.stickAxes(50, 0, 100), t.stickAxes(0, 300, 100)]") == [
+        {"x": 0, "y": 0},
+        {"x": 0.5, "y": 0},
+        {"x": 0, "y": 1},
+    ]
+    # Out at a diagonal it is still a unit circle, not the square's corner.
+    x, y = touch("Object.values(t.stickAxes(300, -300, 100))")
+    assert abs(x * x + y * y - 1) < 1e-9 and x > 0 > y
+
+
+def test_the_on_screen_dpad_holds_one_direction_or_a_diagonal():
+    thumbs = "[[0, -40], [40, 0], [0, 40], [-40, 0], [30, -30], [-30, 30], [5, 5]]"
+    assert touch(f"{thumbs}.map(([x, y]) => t.dpadHeld(x, y, 50))") == [
+        [12],
+        [15],
+        [13],
+        [14],
+        [12, 15],
+        [13, 14],
+        [],
+    ]
+
+
+def test_the_on_screen_controller_reaches_the_host_as_a_360_pad():
+    # A and RT held, stick hard up: A's flag, a full trigger, and the host's up is +y.
+    assert touch("p.stateOf(t.touchPad([t.A, t.RT, t.START], { x: 0, y: -1 }))") == {
+        "buttons": 0x1000 | 0x0010,
+        "lt": 0,
+        "rt": 255,
+        "lx": 0,
+        "ly": 32767,
+        "rx": 0,
+        "ry": 0,
+    }
+    assert touch("t.BUTTONS.map((b) => b.label)") == ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start"]
+
+
+def test_the_on_screen_controller_shows_on_a_touch_screen_with_no_pad_unless_toggled():
+    cases = [
+        {"streaming": False, "coarse": True, "pads": 0},
+        {"streaming": True, "coarse": True, "pads": 0},
+        {"streaming": True, "coarse": True, "pads": 1},
+        {"streaming": True, "coarse": False, "pads": 0},
+        {"streaming": True, "coarse": False, "pads": 1, "chosen": True},
+        {"streaming": True, "coarse": True, "pads": 0, "chosen": False},
+        {"streaming": False, "coarse": True, "pads": 0, "chosen": True},
+    ]
+    assert touch(f"{json.dumps(cases)}.map(t.touchShown)") == [False, True, False, False, True, False, False]
+    assert touch("[t.touchLabel(true), t.touchLabel(false)]") == ["Hide controls", "Touch controls"]

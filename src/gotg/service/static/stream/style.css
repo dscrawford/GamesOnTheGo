@@ -20,3 +20,56 @@ button#full { background: #333; }
 #bar { transition: opacity .3s; }
 #bar.away { opacity: 0; pointer-events: none; }
 .pad button:focus { outline: 3px solid #5aa9ff; outline-offset: 2px; }
+
+/* The on-screen controller: sized off the short side, its bottom row clear of the bar a tap brings up. */
+#touchpad {
+  --u: min(1vh, .55vw); --clear: calc(3em + 2 * var(--u));
+  position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; touch-action: none; font-weight: 600;
+}
+#touchpad[hidden] { display: none; }
+#touchpad [data-control] { pointer-events: auto; touch-action: none; }
+#touchpad .button, #touchpad .stick, #touchpad .dpad {
+  position: absolute; box-sizing: border-box; color: rgba(255, 255, 255, .8);
+  background: rgba(255, 255, 255, .14); border: 2px solid rgba(255, 255, 255, .35);
+}
+#touchpad .on, #touchpad .button.on { background: rgba(90, 169, 255, .55); border-color: #5aa9ff; color: #fff; }
+#touchpad .stick { left: 4vw; top: calc(28 * var(--u)); width: calc(34 * var(--u)); height: calc(34 * var(--u)); border-radius: 50%; }
+#touchpad .knob {
+  position: absolute; left: 25%; top: 25%; width: 50%; height: 50%; border-radius: 50%;
+  background: rgba(255, 255, 255, .45); pointer-events: none;
+}
+#touchpad .dpad {
+  left: calc(4vw + 36 * var(--u)); bottom: var(--clear); width: calc(30 * var(--u)); height: calc(30 * var(--u));
+  border-radius: 22%; background: rgba(255, 255, 255, .08);
+}
+#touchpad .dpad span {
+  position: absolute; width: 34%; height: 34%; display: flex; align-items: center; justify-content: center;
+  font-size: calc(4 * var(--u)); border-radius: 18%; background: rgba(255, 255, 255, .14); pointer-events: none;
+}
+#touchpad .dpad .up { left: 33%; top: 0; }
+#touchpad .dpad .down { left: 33%; bottom: 0; }
+#touchpad .dpad .left { left: 0; top: 33%; }
+#touchpad .dpad .right { right: 0; top: 33%; }
+#touchpad .face { position: absolute; right: 4vw; top: calc(30 * var(--u)); width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+#touchpad .face .button {
+  width: calc(14 * var(--u)); height: calc(14 * var(--u)); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: calc(5 * var(--u));
+}
+#touchpad .face .y { left: calc(13 * var(--u)); top: 0; color: #f5d000; }
+#touchpad .face .x { left: 0; top: calc(13 * var(--u)); color: #4aa3ff; }
+#touchpad .face .b { right: 0; top: calc(13 * var(--u)); color: #ff5a5a; }
+#touchpad .face .a { left: calc(13 * var(--u)); bottom: 0; color: #5ad55a; }
+#touchpad .face .on { color: #fff; }
+#touchpad .lt, #touchpad .rt, #touchpad .lb, #touchpad .rb, #touchpad .back, #touchpad .start {
+  display: flex; align-items: center; justify-content: center; font-size: calc(4 * var(--u));
+  height: calc(10 * var(--u)); border-radius: calc(5 * var(--u));
+}
+#touchpad .lt, #touchpad .rt { top: calc(4 * var(--u)); width: calc(18 * var(--u)); }
+#touchpad .lb, #touchpad .rb { top: calc(16 * var(--u)); width: calc(22 * var(--u)); }
+#touchpad .lt, #touchpad .lb { left: 4vw; }
+#touchpad .rt, #touchpad .rb { right: 4vw; }
+#touchpad .back, #touchpad .start { bottom: var(--clear); width: calc(16 * var(--u)); }
+#touchpad .back { right: calc(50% + 3 * var(--u)); }
+#touchpad .start { left: calc(50% + 3 * var(--u)); }
+button#touch { background: #333; }

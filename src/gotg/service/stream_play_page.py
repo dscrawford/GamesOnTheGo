@@ -55,6 +55,7 @@ PAGE = """<!doctype html>
 <main id="stage">
   <video id="screen" autoplay playsinline></video>
   <div id="cover" hidden></div>
+  <div id="touchpad" hidden></div>
   <div id="bar">
     <span id="host"></span>
     <span id="status">Not connected</span>
@@ -62,6 +63,7 @@ PAGE = """<!doctype html>
     <button id="go" type="button">Play</button>
     <button id="stop" type="button" hidden>Stop</button>
     <button id="sound" type="button" hidden>Sound on</button>
+    <button id="touch" type="button" hidden>Touch controls</button>
     <button id="full" type="button">Fullscreen</button>
   </div>
 </main>
