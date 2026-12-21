@@ -1,0 +1,8 @@
+$ jq -r '.rows[].id' env-gamecube/share/gotg/settings.json
+video.scaler
+video.filter
+video.sharpness
+video.fps_limit
+$ gotg-killswitch --apply env-gamecube/share/gotg/settings.json video.resolution=2
+gotg-killswitch: video.resolution=2: not <row id>=<value>
+exit 2
