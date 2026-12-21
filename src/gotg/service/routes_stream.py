@@ -32,7 +32,17 @@ from __future__ import annotations
 import json
 from urllib.parse import parse_qs
 
-from ..hosts import HEARTBEAT, NAME_RE, SHARED_OWNER, parse_game, parse_games, parse_host, parse_variant, runs
+from ..hosts import (
+    HEARTBEAT,
+    NAME_RE,
+    SHARED_OWNER,
+    allow_networks,
+    parse_game,
+    parse_games,
+    parse_host,
+    parse_variant,
+    runs,
+)
 from ..stream_requests import APP, ID_RE, INBOX_WAIT, MAX_HOLD, MAX_REASON, PIN_RE, STATES, TooMany, text
 
 WIRE_VERSION = 1
@@ -115,7 +125,7 @@ class StreamRoutes:
     def _stream_beat(self, owner: str, body: bytes | None) -> None:
         try:
             asked = json.loads(body or b"null")
-            host = parse_host(asked)
+            host = parse_host(asked, allow_networks(self.config.stream_allow_networks))
         except ValueError as error:
             # json's own ValueError says where the syntax broke; ours says which field.
             self._problem(400, str(error))

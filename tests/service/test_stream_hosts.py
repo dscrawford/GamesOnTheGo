@@ -105,7 +105,7 @@ def test_a_registry_from_before_gates_gains_the_column(tmp_path):
         " port INTEGER NOT NULL, gpu TEXT NOT NULL, capacity INTEGER NOT NULL, registered_at INTEGER NOT NULL,"
         " last_seen INTEGER NOT NULL, PRIMARY KEY (owner, name))"
     )
-    old.execute("INSERT INTO hosts VALUES ('alice', 'desk', 'sunshine', '10.0.0.2', 47989, '', 1, 0, 2000000000)")
+    old.execute("INSERT INTO hosts VALUES ('alice', 'desk', 'sunshine', '192.168.0.2', 47989, '', 1, 0, 2000000000)")
     old.commit()
     old.close()
     assert [h["gate"] for h in HostStore(db=db).visible("alice")] == [48100]
@@ -189,7 +189,7 @@ def test_the_stream_token_opens_stream_and_nothing_else(service):
         ({"gpu": "a\nb"}, "gpu"),
         ({"addresses": "192.168.0.10,100.64.0.1"}, "addresses"),
         ({"addresses": ["100.64.0.1", "http://desk"]}, "address"),
-        ({"addresses": [f"10.0.0.{i}" for i in range(8)]}, "addresses"),
+        ({"addresses": [f"192.168.1.{i}" for i in range(8)]}, "addresses"),
     ],
 )
 def test_a_bad_field_is_a_400_naming_it(service, people, change, says):
@@ -200,14 +200,14 @@ def test_a_bad_field_is_a_400_naming_it(service, people, change, says):
 
 def test_addresses_are_normalised():
     assert parse_host({**DESK, "address": "Desk.Lan"})["address"] == "desk.lan"
-    assert parse_host({**DESK, "address": "fe80:0:0::1"})["address"] == "fe80::1"
+    assert parse_host({**DESK, "address": "2001:db8:0:0::1"})["address"] == "2001:db8::1"
 
 
 def test_addresses_start_with_address_deduplicated_and_normalised():
     asked = {**DESK, "addresses": ["100.64.0.1", "192.168.0.10", "Desk.Lan", "100.64.0.1"]}
     assert parse_host(asked)["addresses"] == ["192.168.0.10", "100.64.0.1", "desk.lan"]
     assert parse_host(DESK)["addresses"] == ["192.168.0.10"]
-    assert len(parse_host({**DESK, "addresses": [f"10.0.0.{i}" for i in range(7)]})["addresses"]) == 8
+    assert len(parse_host({**DESK, "addresses": [f"192.168.1.{i}" for i in range(7)]})["addresses"]) == 8
 
 
 def test_every_address_is_listed_and_a_beat_without_them_keeps_only_address(service, people):
@@ -230,14 +230,14 @@ def test_a_registry_from_before_addresses_reads_each_host_at_its_address(tmp_pat
         " last_seen INTEGER NOT NULL, gate INTEGER NOT NULL DEFAULT 48100, PRIMARY KEY (owner, name))"
     )
     old.execute(
-        "INSERT INTO hosts VALUES ('alice', 'desk', 'sunshine', '10.0.0.2', 47989, '', 1, 0, 2000000000, 48100)"
+        "INSERT INTO hosts VALUES ('alice', 'desk', 'sunshine', '192.168.0.2', 47989, '', 1, 0, 2000000000, 48100)"
     )
     old.commit()
     old.close()
     store = HostStore(db=db, clock=clock)
-    assert [h["addresses"] for h in store.visible("alice", v2=True)] == [["10.0.0.2"]]
-    store.beat("alice", parse_host({**DESK, "address": "10.0.0.2", "addresses": ["100.64.0.2"]}))
-    assert [h["addresses"] for h in store.visible("alice")] == [["10.0.0.2", "100.64.0.2"]]
+    assert [h["addresses"] for h in store.visible("alice", v2=True)] == [["192.168.0.2"]]
+    store.beat("alice", parse_host({**DESK, "address": "192.168.0.2", "addresses": ["100.64.0.2"]}))
+    assert [h["addresses"] for h in store.visible("alice")] == [["192.168.0.2", "100.64.0.2"]]
 
 
 def test_shapes_and_methods(service, people):

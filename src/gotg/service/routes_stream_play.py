@@ -13,11 +13,12 @@ the whole of the authorisation. stream_play_page.py says why the relay carries t
 
 from __future__ import annotations
 
+import socket
 import urllib.error
 import urllib.request
 
 from .._http import NO_REDIRECT_OPENER
-from ..hosts import NAME_RE, SHARED_OWNER
+from ..hosts import NAME_RE, SHARED_OWNER, allow_networks, refused
 from . import stream_play_page as play
 
 # A POST waits for the bridge to launch the app on the host and gather its ICE
@@ -85,6 +86,17 @@ class StreamPlayRoutes:
         self._problem(404, f"no host of yours named {name!r} is streaming")
         return None
 
+    def _gate_ip(self, host: dict) -> str:
+        """The IP to reach the host's gate on, resolved once here so a name cannot
+        resolve elsewhere by the time of the connection. OSError if it does not
+        resolve; Refused if it is an address the service must not reach."""
+        infos = socket.getaddrinfo(host["address"], host["gate"], type=socket.SOCK_STREAM)
+        ips = [info[4][0] for info in infos]
+        allow = allow_networks(self.config.stream_allow_networks)
+        if not ips or any(refused(ip, allow) for ip in ips):
+            raise Refused(f"{host['address']} is a loopback, link-local or cluster-internal address")
+        return ips[0]
+
     def _stream_relay(self, owner: str, name: str, path: str, body: bytes) -> None:
         wanted = SDP_TYPES.get(self.command)
         if wanted is None or (path == "webrtc") != (self.command == "POST"):
@@ -99,10 +111,18 @@ class StreamPlayRoutes:
         host = self._own_host(owner, name)
         if host is None:
             return
+        try:
+            ip = self._gate_ip(host)
+        except Refused as error:
+            self._problem(403, f"{error}: this service does not relay there")
+            return
+        except OSError as error:
+            self._problem(UNREACHABLE, _unreachable(name, host, error))
+            return
         key = play.ticket_key(self.config.token)
         ticket = play.issue(key, owner, name, self.command, path, body, self.clock())
         request = urllib.request.Request(
-            play.gate_url(host["address"], host["gate"], path),
+            play.gate_url(ip, host["gate"], path),
             data=body if self.command != "DELETE" else None,
             method=self.command,
         )
@@ -161,15 +181,17 @@ class StreamPlayRoutes:
         host = self._own_host(owner, name)
         if host is None:
             return
-        url = play.gate_url(host["address"], host["gate"], "healthz")
         udp, game = "", False
         try:
+            url = play.gate_url(self._gate_ip(host), host["gate"], "healthz")
             with NO_REDIRECT_OPENER.open(url, timeout=REACH_TIMEOUT) as response:  # noqa: S310
                 said = response.read(256).decode("utf-8", "replace")
             ok = response.status == 200 and said.startswith("gotg-stream-bridge")
             udp = play.udp_range(said) if ok else ""
             game = ok and play.offers_game(said)
             error = "" if ok else f"something else answers on {host['address']}:{host['gate']}"
+        except Refused as failure:
+            ok, error = False, f"{failure}: this service does not connect there"
         except urllib.error.HTTPError as failure:
             failure.close()
             ok, error = False, f"something else answers on {host['address']}:{host['gate']} ({failure.code})"
@@ -186,6 +208,10 @@ class StreamPlayRoutes:
                 "error": error,
             },
         )
+
+
+class Refused(Exception):
+    """A host's address is one the service must not connect to (hosts.refused)."""
 
 
 def _unreachable(name: str, host: dict, error: object) -> str:

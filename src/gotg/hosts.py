@@ -43,6 +43,11 @@ FIELDS = ("name", "backend", "address", "port", "gpu", "capacity")
 # The browser bridge's gate (src/bridge). Optional: a host without one is still a
 # Moonlight host, and a personal host's gate is on the bridge's default port.
 GATE_PORT = 48100
+# The service connects to a host's gate, so an address here would turn the relay
+# into a probe of its own pod and cluster: loopback, link-local, multicast and
+# unspecified addresses, and the pod and service ranges. A LAN on one of these
+# is let in by GOTG_STREAM_ALLOW_NETWORKS.
+REFUSED_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("0.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12"))
 
 # v2's fields, all optional in a beat: a v1 host reads back as one that streams
 # no games (protocol 0, no platforms).
@@ -144,25 +149,52 @@ def parse_games(asked: object) -> list[str]:
     return sorted({parse_build(g) for g in games})
 
 
-def _address(value: object) -> str:
+def allow_networks(values: object) -> tuple:
+    """GOTG_STREAM_ALLOW_NETWORKS's CIDRs; a ValueError names the bad one."""
+    try:
+        return tuple(ipaddress.ip_network(v, strict=False) for v in values)
+    except ValueError as error:
+        raise ValueError(f"GOTG_STREAM_ALLOW_NETWORKS wants CIDRs like 10.1.2.0/24: {error}") from None
+
+
+def refused(value: str, allow: tuple = ()) -> bool:
+    """Whether an IP address is one the service must not connect to; a hostname is not judged here."""
+    try:
+        ip = ipaddress.ip_address(value.partition("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if any(ip in n for n in allow):
+        return False
+    special = ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
+    return special or any(ip in n for n in REFUSED_NETWORKS)
+
+
+def _address(value: object, allow: tuple = ()) -> str:
     if not isinstance(value, str):
         raise ValueError("address is a hostname or an IP address")
     try:
-        return str(ipaddress.ip_address(value))
+        address = str(ipaddress.ip_address(value))
     except ValueError:
-        pass
-    if not HOSTNAME_RE.match(value):
-        raise ValueError("address is a hostname or an IP address, with no scheme or port")
-    return value.lower()
+        if not HOSTNAME_RE.match(value):
+            raise ValueError("address is a hostname or an IP address, with no scheme or port") from None
+        return value.lower()
+    if refused(address, allow):
+        raise ValueError(
+            f"{address} is a loopback, link-local or cluster-internal address; "
+            "register the LAN or tailnet address, or ask the operator to allow its network"
+        )
+    return address
 
 
-def _addresses(first: str, value: object) -> list[str]:
+def _addresses(first: str, value: object, allow: tuple = ()) -> list[str]:
     """`address` then the optional `addresses`, normalised and deduplicated."""
     if value is None:
         return [first]
     if not isinstance(value, list):
         raise ValueError("addresses is a list of hostnames or IP addresses")
-    out = list(dict.fromkeys([first, *map(_address, value)]))
+    out = list(dict.fromkeys([first, *(_address(v, allow) for v in value)]))
     if len(out) > MAX_ADDRESSES:
         raise ValueError(f"addresses has at most {MAX_ADDRESSES} entries")
     return out
@@ -175,8 +207,9 @@ def _int(value: object, field: str, low: int, high: int) -> int:
     return value
 
 
-def parse_host(asked: object) -> dict:
-    """A POSTed host, checked field by field; a ValueError's message is the 400."""
+def parse_host(asked: object, allow: tuple = ()) -> dict:
+    """A POSTed host, checked field by field; a ValueError's message is the 400.
+    `allow` is networks let in despite REFUSED_NETWORKS."""
     if not isinstance(asked, dict):
         raise ValueError("the body is {" + ", ".join(f'"{f}": ...' for f in FIELDS) + "}")
     missing = [f for f in FIELDS if f not in asked]
@@ -189,12 +222,12 @@ def parse_host(asked: object) -> dict:
         raise ValueError(f"backend is one of {', '.join(BACKENDS)}")
     if not isinstance(gpu, str) or len(gpu) > MAX_GPU or not gpu.isprintable():
         raise ValueError(f"gpu is printable text up to {MAX_GPU} characters")
-    address = _address(asked["address"])
+    address = _address(asked["address"], allow)
     return {
         "name": name,
         "backend": backend,
         "address": address,
-        "addresses": _addresses(address, asked.get("addresses")),
+        "addresses": _addresses(address, asked.get("addresses"), allow),
         "port": _int(asked["port"], "port", 1, 65535),
         "gpu": gpu,
         "capacity": _int(asked["capacity"], "capacity", 1, MAX_CAPACITY),
