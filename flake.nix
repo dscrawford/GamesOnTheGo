@@ -36,6 +36,10 @@
       url = "github:dscrawford/danstick/d1ad75337b90d6d311bf2e9b767a3ac366a2ffb9";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # The Rust builds: a crate's dependencies are a derivation of their own,
+    # built once per Cargo.lock rather than on every edit (rust/default.nix).
+    crane.url = "github:ipetkov/crane";
   };
 
   outputs =
@@ -46,6 +50,7 @@
       uv2nix,
       pyproject-build-systems,
       danstick,
+      crane,
     }:
     let
       systems = [
@@ -141,6 +146,7 @@
           gotgRev = self.rev or "";
           danstickPkgs = danstick.packages.${system};
           py = pythonSets.${system};
+          inherit crane;
         }
       );
 

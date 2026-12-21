@@ -33,7 +33,9 @@ jobs:
       envs: ${{ steps.plan.outputs.envs }}
     steps:
       - uses: actions/checkout@v7
-      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: ./.github/actions/nix
+        with:
+          cache: false
       - name: Pick the base
         id: base
         env:
@@ -101,18 +103,11 @@ jobs:
         check: ${{ fromJSON(needs.plan.outputs.checks) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: DeterminateSystems/nix-installer-action@main
-      # Set the repository variable CACHIX_CACHE (and secret CACHIX_AUTH_TOKEN)
-      # to use Cachix; the GitHub cache throttles magic-nix-cache within a minute.
-      - uses: cachix/cachix-action@v18
-        if: vars.CACHIX_CACHE != ''
+      - uses: ./.github/actions/nix
         with:
-          name: ${{ vars.CACHIX_CACHE }}
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-        if: vars.CACHIX_CACHE == ''
-        with:
-          use-flakehub: false
+          attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
+          attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
+          attic-token: ${{ secrets.ATTIC_TOKEN }}
       - env:
           CHECK: ${{ matrix.check }}
         shell: bash   # -o pipefail, so the tee keeps nix's failure
@@ -131,16 +126,11 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: DeterminateSystems/nix-installer-action@main
-      - uses: cachix/cachix-action@v18
-        if: vars.CACHIX_CACHE != ''
+      - uses: ./.github/actions/nix
         with:
-          name: ${{ vars.CACHIX_CACHE }}
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-        if: vars.CACHIX_CACHE == ''
-        with:
-          use-flakehub: false
+          attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
+          attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
+          attic-token: ${{ secrets.ATTIC_TOKEN }}
       - name: Build them
         env:
           ENVS: ${{ needs.plan.outputs.envs }}
@@ -150,6 +140,28 @@ jobs:
           echo "${#envs[@]} environment(s):"; printf '  %s\n' "${envs[@]}"
           # shellcheck disable=SC2086
           nix build --no-link $NIX_FLAGS "${envs[@]/#/.#packages.x86_64-linux.}" 2>&1 | tee build.log ||
+            { .github/scripts/nix-verdict.sh build.log; exit 1; }
+
+  # What a library's `update self` builds -- the client and the picker, with
+  # the danstick and overlay under them -- put in the shared cache from each
+  # master commit, so a desk or a Deck substitutes it instead of compiling.
+  packages:
+    name: packages (cache)
+    needs: plan
+    if: github.event_name == 'push' && vars.ATTIC_ENDPOINT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/nix
+        with:
+          attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
+          attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
+          attic-token: ${{ secrets.ATTIC_TOKEN }}
+      - shell: bash
+        run: |
+          # shellcheck disable=SC2086
+          nix build --no-link $NIX_FLAGS .#gotg .#gotg-ui .#gotg-killswitch .#gotg-pads 2>&1 | tee build.log ||
             { .github/scripts/nix-verdict.sh build.log; exit 1; }
 
   picker-lint:
@@ -194,7 +206,7 @@ jobs:
   ci-ok:
     name: ci ok
     if: always()
-    needs: [plan, nix-check, environments, picker-lint, k8s-manifests, install-script]
+    needs: [plan, nix-check, environments, packages, picker-lint, k8s-manifests, install-script]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

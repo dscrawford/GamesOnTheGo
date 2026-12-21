@@ -43,7 +43,10 @@
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
-  rust = import ./rust.nix { inherit pkgs; };
+  rust = import ./rust.nix {
+    inherit pkgs;
+    inherit (flake.inputs) crane;
+  };
   ruff = import ./ruff.nix { inherit pkgs; };
   stream-session = import ./stream-session.nix { inherit pkgs; };
   stream-host = import ./stream-host.nix { inherit pkgs; };

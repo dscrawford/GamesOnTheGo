@@ -10,19 +10,27 @@
   danstickPkgs,
   # The uv2nix workspace and its Python set for this system.
   py,
+  # The crane flake input: rust/default.nix.
+  crane,
 }:
 let
   inherit (import ./tools.nix { inherit pkgs; }) sdl3s tools;
 
+  rustWorkspace = import ../rust { inherit pkgs crane sdl3s; };
+
   # Asks the same library the emulators ask, so nothing downstream has
   # to guess which physical controller is which.
-  gotg-pads = pkgs.callPackage ../rust/gotg-pads.nix { sdl3 = sdl3s.gamepad; };
+  gotg-pads = pkgs.callPackage ../rust/gotg-pads.nix {
+    inherit rustWorkspace;
+    sdl3 = sdl3s.gamepad;
+  };
 
   # A Plasma stream host's own display: a KWin virtual output, held per session.
-  gotg-kwin-output = pkgs.callPackage ../rust/gotg-kwin-output.nix { };
+  gotg-kwin-output = pkgs.callPackage ../rust/gotg-kwin-output.nix { inherit rustWorkspace; };
 
   # The controller's way out of a running game.
   gotg-killswitch = pkgs.callPackage ../rust/gotg-killswitch.nix {
+    inherit rustWorkspace;
     sdl3 = sdl3s.overlay;
     theme = ../config/theme.yaml;
     iconRules = ../config/icons.yaml;
