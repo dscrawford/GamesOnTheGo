@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# (test PR for #250: a killswitch.sh-only change must run the controller e2e; not for merging)
 # The controller's way out of a running game — the combination, and why a game
 # needs one, are in gotg-killswitch/main.c. This is the wiring: start the
 # watcher before every launch, and never let its absence stop a game.
