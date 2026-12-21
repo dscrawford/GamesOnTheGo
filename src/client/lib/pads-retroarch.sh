@@ -62,9 +62,8 @@ pads_retroarch_configure() {
     [[ -n "$name" ]] || continue
     # The name is SDL's, and a file name: a slash would leave the directory.
     file="$dir/autoconfig/sdl2/gotg-${name//\//_}.cfg"
-    # With the clone's vendor and product too: RetroArch scores those over the
-    # name, so without them its stock profile for the mirrored pad ("X360
-    # Controller") won every port on the Deck.
+    # vendor:product outscores the name: without them RetroArch's stock X360
+    # profile won every port on the Deck.
     guid="$(jq -r --argjson i "$((player - 1))" '.[$i].identity // ""' <<<"$seating")"
     ids=""
     [[ "$guid" =~ ^[0-9a-f]{32}$ ]] &&
