@@ -80,6 +80,51 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   [[ "$(cat "$WATCHER_LOG")" == *"--platform n64"* ]]
 }
 
+@test "the watcher is told the environment's settings table and the scope its choices keep" {
+  local table="$GOTG_ROOTS_DIR/env-n64/share/gotg/settings.json"
+  echo '{"rows": []}' >"$table"
+  # shellcheck disable=SC2016 # expanded by the watcher
+  fake_watcher 'printf "settings=%s scope=%s\n" "$GOTG_SETTINGS" "$GOTG_SETTINGS_SCOPE" >>"$WATCHER_LOG"'
+  GOTG_MACHINE=desktop gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  wait_for 5 grep -q '^settings=' "$WATCHER_LOG"
+  grep -qxF "settings=$table scope=desktop-docked n64 env-n64" "$WATCHER_LOG"
+}
+
+@test "an environment with no settings table gives the watcher none" {
+  # shellcheck disable=SC2016 # expanded by the watcher
+  fake_watcher 'printf "settings=%s scope=%s\n" "$GOTG_SETTINGS" "$GOTG_SETTINGS_SCOPE" >>"$WATCHER_LOG"'
+  gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  wait_for 5 grep -q '^settings=' "$WATCHER_LOG"
+  grep -qx 'settings= scope=' "$WATCHER_LOG"
+}
+
+@test "killswitch.sh starts the watcher sourced alone, as tests/e2e/stub_gotg.sh sources it" {
+  # The e2e's stand-in client sources danstick.sh and killswitch.sh and nothing
+  # else; a helper from the rest of the client killed every launch through it.
+  # The packaged libraries, loaded only to name their directory: the shell
+  # below starts clean.
+  load_client_libs
+  fake_watcher
+  run --separate-stderr env -i PATH="$PATH" HOME="$HOME" WATCHER_LOG="$WATCHER_LOG" \
+    GOTG_KILLSWITCH_BIN="$GOTG_KILLSWITCH_BIN" GOTG_CONTAIN=0 LIB="$GOTG_LIB" \
+    bash -c 'set -euo pipefail
+      C_DIM="" C_RESET=""
+      log() { printf "%s\n" "$*" >&2; }
+      warn() { log "warning: $*"; }
+      source "$LIB/danstick.sh"
+      source "$LIB/killswitch.sh"
+      danstick_controller() { :; }
+      danstick_identity() { :; }
+      saves_states_spec() { :; }
+      killswitch_start "$$" n64 env-e2e'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"command not found"* ]]
+  wait_for_watcher
+  [[ "$(cat "$WATCHER_LOG")" == *"--pid"* ]]
+}
+
 @test "the watcher is told the game's key only for a port played as the generic pad" {
   fake_watcher
   gotg play usa.zelda

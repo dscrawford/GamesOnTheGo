@@ -19,6 +19,16 @@ settings_machine() {
   printf '%s-%s' "$machine" "$display"
 }
 
+# The overlay's settings for a launch: the environment's table, then the scope
+# its choices are remembered under (<machine>-<display> <platform> <attr>).
+# Nothing when the environment ships no table.
+settings_overlay() {
+  local table
+  table="$(env_root "$1")/share/gotg/settings.json"
+  [[ -f "$table" && -n "$2" ]] || return 0
+  printf '%s\n%s %s %s\n' "$table" "$(settings_machine)" "$2" "$1"
+}
+
 settings_usage() {
   cat <<'EOF'
 usage: gotg settings get <platform> <game> [--table <settings.json>]

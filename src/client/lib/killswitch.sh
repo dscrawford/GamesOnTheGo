@@ -150,16 +150,9 @@ killswitch_start() {
   local -a leave=()
   [[ "${GOTG_LEAVE:-}" != /* || ! -d "${GOTG_LEAVE%/*}" ]] || leave=(--leave "$GOTG_LEAVE")
 
-  # The menu's settings sections (docs/overlay-settings.md); the painter reads it too.
-  local table=""
-  [[ -z "$attr" ]] || table="$(env_root "$attr")/share/gotg/settings.json"
-  [[ -f "$table" ]] || table=""
-
-  # Where its choices are remembered: this machine and display, the console, the game.
-  local scope=""
-  [[ -z "$table" || -z "$platform" ]] || scope="$(settings_machine) $platform $attr"
-
-  GOTG_SETTINGS="$table" GOTG_SETTINGS_SCOPE="$scope" GOTG_SETTINGS_CLIENT="${GOTG_ROOT:+$GOTG_ROOT/bin/gotg}" "$bin" --pid "$pid" --hold-ms "$hold" ${console[@]+"${console[@]}"} ${picture[@]+"${picture[@]}"} \
+  # The menu's settings sections and where their choices are remembered, as
+  # the launch found them (settings_overlay); none when it gave none.
+  GOTG_SETTINGS="${GOTG_SETTINGS:-}" GOTG_SETTINGS_SCOPE="${GOTG_SETTINGS_SCOPE:-}" GOTG_SETTINGS_CLIENT="${GOTG_ROOT:+$GOTG_ROOT/bin/gotg}" "$bin" --pid "$pid" --hold-ms "$hold" ${console[@]+"${console[@]}"} ${picture[@]+"${picture[@]}"} \
     ${saves[@]+"${saves[@]}"} ${states[@]+"${states[@]}"} ${leave[@]+"${leave[@]}"} &
   log "${C_DIM}hold L + R and Select for half a second for the menu; L + R and Start for $((hold / 1000))s stops the game${C_RESET}"
 }
