@@ -1,11 +1,7 @@
-//! What a stream client sends the host: each seated pad's clone, by seat.
-//!
-//! Moonlight sends every gamepad it can open, and the host makes each one a
-//! player. `gotg stream play` shows it only the clones named here
-//! (docs/stream-controllers.md), so a reserved clone with nobody in its seat,
-//! Steam's copies and the raw pads are never players on the host.
+//! What a stream client sends the host: each seated pad's clone, by seat. Moonlight is
+//! shown these alone (docs/stream-controllers.md), so an empty seat is never a host player.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 /// One seat on the air: its clone's node and the pad in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +26,9 @@ pub fn sending(line: &[u8]) -> Option<Vec<Sent>> {
         .collect();
     let mut sent: Vec<Sent> = objects(&root, "players")
         // The keyboard's seat has no clone; a seat not yet published has nothing on it.
-        .filter(|seat| !flag(seat, "keyboard") && seat.get("published").and_then(Value::as_bool) != Some(false))
+        .filter(|seat| {
+            !flag(seat, "keyboard") && seat.get("published").and_then(Value::as_bool) != Some(false)
+        })
         .filter_map(|seat| {
             let player = seat_of(seat)?;
             let (_, clone) = clones.iter().find(|(reserved, _)| *reserved == player)?;
@@ -143,7 +141,10 @@ mod tests {
     #[test]
     fn a_seat_with_no_clone_of_its_own_is_not_sent() {
         let line = r#"{"event":"state","players":[{"player":2,"name":"Pad","node":"event9"}],"reserved":[]}"#;
-        assert!(sent(line).is_empty(), "a seat without a reserved clone has nothing Moonlight can be shown");
+        assert!(
+            sent(line).is_empty(),
+            "a seat without a reserved clone has nothing Moonlight can be shown"
+        );
     }
 
     #[test]

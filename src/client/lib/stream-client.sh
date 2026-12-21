@@ -616,11 +616,8 @@ stream_sends_clones() {
     danstick_clones_are_360 "$(danstick_sdl_config 2>/dev/null || true)"
 }
 
-# Moonlight sends the host every gamepad it can open, and each is a host player. With
-# Steam running, SDL opens all of Steam's virtual pads (28de:11ff) whatever the EXCEPT
-# list says, so a docked Deck sent eleven: four clones, Steam's copy of each, of the
-# Deck and of the 8BitDo. Moonlight gets a /dev/input of its own instead: a link per
-# seated clone, event<base + seat>, which the patched Moonlight makes gamepad seat - 1.
+# Every gamepad Moonlight opens is a host player, and SDL opens all of Steam's virtual pads
+# when Steam allows it: Moonlight sees a link per seated clone instead (docs/stream-controllers.md).
 STREAM_SEAT_NODE_BASE=9000
 # Steam's lists, and the variable that lets Steam's own pads past them.
 STREAM_STEAM_PAD_ENV=(-u SDL_GAMECONTROLLER_IGNORE_DEVICES -u SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT

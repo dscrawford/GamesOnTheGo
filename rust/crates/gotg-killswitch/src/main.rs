@@ -1222,7 +1222,14 @@ impl SentSeats {
         match std::fs::write(&partial, format!("{text}\n")).and_then(|()| std::fs::rename(&partial, path)) {
             Ok(()) => {
                 let seats: Vec<String> = sent.iter().map(|s| format!("{} ({})", s.seat, s.pad)).collect();
-                say!("seats on the air: {}", if seats.is_empty() { "none".to_owned() } else { seats.join(", ") });
+                say!(
+                    "seats on the air: {}",
+                    if seats.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        seats.join(", ")
+                    }
+                );
                 self.last = Some(text);
             }
             Err(error) => say!("could not write {}: {error}", path.display()),
