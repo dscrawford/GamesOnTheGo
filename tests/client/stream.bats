@@ -1176,7 +1176,7 @@ session_process() {
 @test "host run again without flags keeps the name and every setting the last run gave" {
   make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
   export GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit"
-  gotg stream host --name desktop --port 48000 --capacity 2 --gpu "Big GPU" --address 10.0.0.5 \
+  gotg stream host --name desktop --port 48000 --capacity 2 --gpu "Big GPU" --address 192.168.1.5 \
     --keep-awake --encoder default --end-after 90
   [ "$status" -eq 0 ]
   local before
@@ -1186,7 +1186,7 @@ session_process() {
   gotg stream host
   [ "$status" -eq 0 ]
   [ "$(jq -c . "$GOTG_CONFIG_DIR/stream.json")" = "$before" ]
-  [[ "$stderr" == *"keeping the address 10.0.0.5 (this machine's default route is 192.168.0.99; --address changes it)"* ]]
+  [[ "$stderr" == *"keeping the address 192.168.1.5 (this machine's default route is 192.168.0.99; --address changes it)"* ]]
   [ "$(jq -r '"\(.keep_awake) \(.encoder) \(.attr) \(.end_after)"' "$GOTG_CONFIG_DIR/stream-host.json")" = \
     "true default stream-backend 90" ]
   grep -q "^ExecStart=$TEST_TMP/bin/systemd-inhibit " "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"

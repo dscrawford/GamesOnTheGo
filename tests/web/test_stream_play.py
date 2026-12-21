@@ -24,6 +24,8 @@ from gotg.service import stream_play_page as play  # noqa: E402
 from gotg.service.app import Config  # noqa: E402
 from gotg.tokens import TokenStore  # noqa: E402
 
+# The fakes listen on loopback, which a real service refuses to relay to.
+LOOPBACK = ("127.0.0.0/8",)
 DESK = {"name": "desk", "backend": "sunshine", "address": "127.0.0.1", "port": 47989, "gpu": "", "capacity": 1}
 OFFER = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\na=x-moonlight-mode:1920x1080x60\r\nm=video 9 UDP 96\r\n"
 
@@ -89,7 +91,10 @@ def world(tmp_path, people, monkeypatch):
     FakeBridge.seen = []
     tokens, minted = people
     hosts = HostStore(db=tmp_path / "hosts.db")
-    with serve(Config(token="client-token"), hosts=hosts, token_store=tokens) as svc, serve_stub(FakeBridge) as fake:
+    with (
+        serve(Config(token="client-token", stream_allow_networks=LOOPBACK), hosts=hosts, token_store=tokens) as svc,
+        serve_stub(FakeBridge) as fake,
+    ):
         gate = make_gate(svc.url, minted["alice-pc"], "desk", fake.port)
         register(svc, minted["alice-pc"], gate=gate.server_port)
         try:
@@ -548,7 +553,7 @@ def test_a_launch_the_host_refused_is_answered_with_its_sentence(tmp_path, peopl
     monkeypatch.setenv("GOTG_STREAM_REFUSAL", str(refusal))
     tokens, minted = people
     hosts = HostStore(db=tmp_path / "hosts.db")
-    config = Config(token="client-token")
+    config = Config(token="client-token", stream_allow_networks=LOOPBACK)
     with serve(config, hosts=hosts, token_store=tokens) as svc, serve_stub(RefusingBridge) as fake:
         gate = make_gate(svc.url, minted["alice-pc"], "desk", fake.port)
         register(svc, minted["alice-pc"], gate=gate.server_port)
@@ -799,7 +804,10 @@ def cluster(tmp_path, people, monkeypatch):
     unix = type("UnixHTTP", (socketserver.ThreadingMixIn, socketserver.UnixStreamServer), {"daemon_threads": True})
     wolf = unix(path, SessionsWolf)
     threading.Thread(target=wolf.serve_forever, daemon=True).start()
-    with serve(Config(token="client-token"), hosts=hosts, token_store=tokens) as svc, serve_stub(WolfBridge) as fake:
+    with (
+        serve(Config(token="client-token", stream_allow_networks=LOOPBACK), hosts=hosts, token_store=tokens) as svc,
+        serve_stub(WolfBridge) as fake,
+    ):
         gate = make_gate(svc.url, minted["alice-pc"], "desk", fake.port)
         gate.RequestHandlerClass.wolf = path
         register(svc, minted["alice-pc"], gate=gate.server_port)

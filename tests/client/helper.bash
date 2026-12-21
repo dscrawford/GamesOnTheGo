@@ -134,6 +134,7 @@ _start_saves_service_once() {
     GOTG_MACHINES_DB="$TEST_TMP/service-state/machines.db" \
     GOTG_PLAYED_DB="$TEST_TMP/service-state/played.db" \
     GOTG_STREAM_TOKEN="stream-token" \
+    GOTG_STREAM_ALLOW_NETWORKS="127.0.0.0/8,::1/128" \
     PORT="$SERVICE_PORT" \
     "${GOTG_SERVICE_BIN:-gotg-proxy}" >"$TEST_TMP/service.log" 2>&1 &
   export SERVICE_PID=$!
