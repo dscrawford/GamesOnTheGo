@@ -2,16 +2,16 @@
 //! half of `steam_overlay`, which says what the properties add up to.
 //! Untested -- it needs gamescope -- so it only reads and feeds `Screen`.
 //!
-//! Never blocks the chord's loop on anything but the server's own replies to
-//! a few property reads, and every failure is one stderr line and no watcher:
-//! a kill switch that stalls on a display call is the bug the painter process
-//! exists to avoid.
+//! Never blocks the chord's loop: each server is read on a thread of its own,
+//! and every failure is one stderr line and no watcher. A kill switch that
+//! stalls on a display call is the bug the painter process exists to avoid.
 //!
 //! `GOTG_OVERLAY_STEAM_FILE=<path>` stands in for all of it: the file's
 //! existence is the overlay's state, so the e2e can touch and remove it.
 
 use crate::say;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
@@ -29,27 +29,17 @@ pub enum Watcher {
 }
 
 impl Watcher {
-    /// The file if one is named, else gamescope's X servers, else nothing
-    /// watched.
+    /// The file if one is named, else a thread on each of gamescope's X
+    /// servers, else nothing watched.
     pub fn from_env() -> Option<Self> {
         if let Some(path) = std::env::var_os("GOTG_OVERLAY_STEAM_FILE").filter(|p| !p.is_empty()) {
             return Some(Self::File(path.into()));
         }
         std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY")?;
-        match XWatcher::open() {
-            Ok(watcher) => {
-                say!("watching Steam on {}", watcher.names().join(" "));
-                Some(Self::X(Box::new(watcher)))
-            }
-            Err(error) => {
-                say!("not watching Steam's overlay: {error}");
-                None
-            }
-        }
+        Some(Self::X(Box::new(XWatcher::spawn())))
     }
 
-    /// What Steam shows, after taking in whatever X has said. The file is an
-    /// overlay window with the input.
+    /// What Steam shows now. The file is an overlay window with the input.
     pub fn read(&mut self) -> Reading {
         match self {
             Self::File(path) => Reading {
@@ -63,15 +53,21 @@ impl Watcher {
 
 type Failure = Box<dyn std::error::Error>;
 
+/// One server's latest reading, written by its thread.
+type Slot = Arc<Mutex<Reading>>;
+
+/// Every X call -- connecting included -- is on a thread of its own, so a
+/// server that stops answering (a game holding a grab, an Xwayland that hung)
+/// leaves its last reading behind and never the chord's loop waiting.
 #[derive(Debug)]
 pub struct XWatcher {
-    servers: Vec<Server>,
+    slots: Vec<Slot>,
 }
 
 impl XWatcher {
     /// The game's display, and every other one whose root gamescope keeps its
     /// focus on -- Steam's, when the game has an Xwayland of its own.
-    fn open() -> Result<Self, Failure> {
+    fn spawn() -> Self {
         let own = std::env::var("DISPLAY").ok();
         let sockets: Vec<String> = std::fs::read_dir("/tmp/.X11-unix")
             .map(|dir| {
@@ -80,36 +76,61 @@ impl XWatcher {
                     .collect()
             })
             .unwrap_or_default();
-        let mut servers = Vec::new();
-        let mut first_error = None;
+        let mut slots = Vec::new();
         for (i, name) in displays(own.as_deref(), sockets.iter().map(String::as_str))
             .into_iter()
             .enumerate()
         {
             let is_own = i == 0 && own.as_deref().is_some_and(|d| !d.is_empty());
-            match Server::open(&name) {
-                Ok(server) if is_own || server.is_gamescope_root() => servers.push(server),
-                Ok(_) => {}
-                Err(error) if is_own => first_error = Some(error),
-                Err(_) => {}
+            let slot = Slot::default();
+            let theirs = Arc::clone(&slot);
+            let spawned = std::thread::Builder::new()
+                .name(format!("steam-x{name}"))
+                .spawn(move || watch(&name, is_own, &theirs));
+            if spawned.is_ok() {
+                slots.push(slot);
             }
         }
-        if servers.is_empty() {
-            return Err(first_error.unwrap_or_else(|| "no gamescope X server".into()));
-        }
-        Ok(Self { servers })
-    }
-
-    fn names(&self) -> Vec<&str> {
-        self.servers.iter().map(|s| s.name.as_str()).collect()
+        Self { slots }
     }
 
     fn read(&mut self) -> Reading {
-        // Every server drained each time, so none of them queues events.
-        self.servers
-            .iter_mut()
-            .map(Server::reading)
+        self.slots
+            .iter()
+            .map(|slot| *slot.lock().unwrap_or_else(PoisonError::into_inner))
             .fold(Reading::default(), Reading::with)
+    }
+}
+
+/// A server's thread: connect, then publish what it says until it goes.
+fn watch(name: &str, is_own: bool, slot: &Slot) {
+    let mut server = match Server::open(name) {
+        Ok(server) if is_own || server.is_gamescope_root() => server,
+        Ok(_) => return,
+        Err(error) => {
+            if is_own {
+                say!("not watching Steam on {name}: {error}");
+            }
+            return;
+        }
+    };
+    say!("watching Steam on {name}");
+    let publish = |screen: &Screen| *slot.lock().unwrap_or_else(PoisonError::into_inner) = screen.reading();
+    publish(&server.screen);
+    loop {
+        match server.connection.wait_for_event() {
+            Ok(event) => server.take(event),
+            Err(error) => {
+                say!("no longer watching Steam on {name}: {error}");
+                publish(&Screen::default());
+                return;
+            }
+        }
+        // Whatever else has queued, so one reading covers it.
+        while let Ok(Some(event)) = server.connection.poll_for_event() {
+            server.take(event);
+        }
+        publish(&server.screen);
     }
 }
 
@@ -134,8 +155,6 @@ struct Server {
     root: Window,
     atoms: [Atom; 6],
     screen: Screen,
-    /// The server went away: not read again.
-    dead: bool,
 }
 
 impl std::fmt::Debug for Server {
@@ -170,7 +189,6 @@ impl Server {
                 root_width: Some(root_width.into()),
                 ..Screen::default()
             },
-            dead: false,
         };
         let children = server.connection.query_tree(root)?.reply()?.children;
         for child in children {
@@ -246,21 +264,6 @@ impl Server {
         })
     }
 
-    fn reading(&mut self) -> Reading {
-        while !self.dead {
-            match self.connection.poll_for_event() {
-                Ok(Some(event)) => self.take(event),
-                Ok(None) => break,
-                Err(error) => {
-                    say!("no longer watching Steam on {}: {error}", self.name);
-                    self.dead = true;
-                    self.screen = Screen::default();
-                }
-            }
-        }
-        self.screen.reading()
-    }
-
     fn take(&mut self, event: Event) {
         match event {
             Event::CreateNotify(e) => self.watch(e.window),
@@ -276,5 +279,56 @@ impl Server {
             Event::PropertyNotify(e) if self.atoms[..3].contains(&e.atom) => self.read(e.window),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn until(mut what: impl FnMut() -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            if what() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    /// Against a real X server named in GOTG_TEST_X (an Xvfb), whose root
+    /// window carries a STEAM_OVERLAY child set up by the caller, and whose pid
+    /// is GOTG_TEST_X_PID: a stopped server must not stall `read`.
+    #[test]
+    #[ignore = "needs an X server: GOTG_TEST_X=:7 GOTG_TEST_X_PID=<pid>"]
+    fn a_server_that_stops_answering_does_not_stall_the_reading() {
+        let name = std::env::var("GOTG_TEST_X").expect("GOTG_TEST_X");
+        let pid: i32 = std::env::var("GOTG_TEST_X_PID")
+            .expect("pid")
+            .parse()
+            .expect("pid");
+        let slot = Slot::default();
+        let theirs = Arc::clone(&slot);
+        std::thread::spawn(move || watch(&name, true, &theirs));
+        let mut watcher = XWatcher { slots: vec![slot] };
+        assert!(
+            until(|| watcher.read().window == Some(Shown::Input)),
+            "sees the overlay"
+        );
+        // SAFETY: stopping and continuing a test's own Xvfb.
+        unsafe { libc::kill(pid, libc::SIGSTOP) };
+        let start = Instant::now();
+        for _ in 0..100 {
+            watcher.read();
+        }
+        // SAFETY: as above.
+        unsafe { libc::kill(pid, libc::SIGCONT) };
+        assert!(
+            start.elapsed() < Duration::from_millis(50),
+            "{:?}",
+            start.elapsed()
+        );
     }
 }
