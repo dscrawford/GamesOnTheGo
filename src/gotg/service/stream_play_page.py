@@ -111,7 +111,9 @@ def issue(key: bytes, user: str, host: str, method: str, path: str, body: bytes,
 def verify(key: bytes, ticket: str, method: str, path: str, digest: str, now: float) -> dict | None:
     """The ticket's `{user, host}` if it is ours, unexpired, and for exactly this request."""
     raw, _, mac = ticket.partition(".")
-    if not raw or not hmac.compare_digest(mac, hmac.new(key, raw.encode(), hashlib.sha256).hexdigest()):
+    # Bytes: compare_digest raises TypeError on a non-ASCII str, from a forged header.
+    expected = hmac.new(key, raw.encode(), hashlib.sha256).hexdigest().encode()
+    if not raw or not hmac.compare_digest(mac.encode(), expected):
         return None
     try:
         payload = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
