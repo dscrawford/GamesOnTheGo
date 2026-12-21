@@ -29,12 +29,12 @@ impl Hold {
         self.up = up;
     }
 
-    /// The line to send now, if what danstick holds is not what is wanted.
-    pub fn wanted(&mut self) -> Option<String> {
+    /// The line to send now, if what danstick holds is not what is wanted;
+    /// asked again until `delivered`.
+    pub fn wanted(&self) -> Option<String> {
         if self.refused || self.up == self.sent {
             return None;
         }
-        self.sent = self.up;
         Some(
             if self.up {
                 json!({"cmd": "hold"})
@@ -45,7 +45,12 @@ impl Hold {
         )
     }
 
-    /// The connection went, or a line did not: the hold went with it.
+    /// danstick took the line `wanted` gave.
+    pub fn delivered(&mut self) {
+        self.sent = self.up;
+    }
+
+    /// The connection went: the hold went with it.
     pub fn lost(&mut self) {
         self.sent = false;
     }
@@ -83,10 +88,25 @@ mod tests {
         assert_eq!(hold.wanted(), None, "nothing asked while down");
         hold.want(true);
         assert_eq!(hold.wanted(), Some(r#"{"cmd":"hold"}"#.to_owned()));
+        hold.delivered();
         assert_eq!(hold.wanted(), None);
         hold.want(false);
         assert_eq!(hold.wanted(), Some(r#"{"cmd":"hold","open":false}"#.to_owned()));
+        hold.delivered();
         assert_eq!(hold.wanted(), None);
+    }
+
+    #[test]
+    fn a_release_danstick_would_not_take_is_sent_again() {
+        let mut hold = Hold::default();
+        hold.want(true);
+        hold.wanted();
+        hold.delivered();
+        hold.want(false);
+        let release = hold.wanted();
+        assert!(release.is_some());
+        // Not delivered: the socket would not take it (WouldBlock).
+        assert_eq!(hold.wanted(), release, "asked again, or the pads stay held");
     }
 
     #[test]
@@ -94,10 +114,12 @@ mod tests {
         let mut hold = Hold::default();
         hold.want(true);
         hold.wanted();
+        hold.delivered();
         hold.lost();
         assert!(hold.wanted().is_some(), "the hold was leased to the old one");
         hold.want(false);
         hold.wanted();
+        hold.delivered();
         hold.lost();
         assert_eq!(hold.wanted(), None, "nothing to hold on a new connection");
     }
@@ -107,6 +129,7 @@ mod tests {
         let mut hold = Hold::default();
         hold.want(true);
         hold.wanted();
+        hold.delivered();
         hold.apply(&refusal());
         assert!(hold.take_refused());
         assert!(!hold.take_refused(), "once");

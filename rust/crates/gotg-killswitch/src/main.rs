@@ -825,11 +825,12 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 Say::Nothing => {}
             }
         }
+        // Not taken (WouldBlock): asked again next pass, or a release is lost and the pads stay held.
         if link.fd().is_some()
             && let Some(line) = listeners.hold.wanted()
-            && !link.send(&line)
+            && link.send(&line)
         {
-            listeners.hold.lost();
+            listeners.hold.delivered();
         }
         if listeners.hold.take_refused() {
             say!("danstick cannot hold every seat; Steam's overlay presses reach the game");
@@ -863,11 +864,16 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 options.quiet,
             );
         }
-        let mut round = Round::default();
+        // Steam's menus take the presses during a hold, but the kill switch must still work.
+        let mut round = if steam_up {
+            Round::exit_only()
+        } else {
+            Round::default()
+        };
         for watched in &mut pads.0 {
             // SAFETY: every watched pad is open.
             let input = unsafe { read_pad(watched.pad) };
-            if options.overlay_only || options.relay || steam_up {
+            if options.overlay_only || options.relay {
                 continue;
             }
             // A seated pad's chords are its own controls, which danstick says
@@ -882,7 +888,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             // SAFETY: every watched pad is open.
             round.add(sample, || (player, unsafe { read_held(pad) }.controls));
         }
-        if listeners.native.active() && !options.overlay_only && !options.relay && !steam_up {
+        if listeners.native.active() && !options.overlay_only && !options.relay {
             let seated: Vec<i32> = listeners.rebind.seated().iter().map(|seat| seat.player).collect();
             native_holds.retain_seated(&seated);
             for player in seated {
