@@ -112,7 +112,7 @@ class Scene:
             w,
             h,
             self.backdrop(w, h, 1920, 620, 1500)
-            + mark(self.logo, 2480, 40, 1160, opacity=0.16)
+            + mark(self.logo, 2620, 40, 1160, opacity=0.16)
             + self.stripe(0, h - 24, w, 24),
         )
 
