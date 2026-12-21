@@ -99,6 +99,18 @@ both Blocking flags on gives two competing clocks.
 Drive and plain N64 need none; the N64's PIF and CIC ROMs are built in. Mega CD
 and 64DD would need firmware, and neither is a platform here.
 
+## N64: sharpness per machine, and the Deck's stutter
+
+`n64.nix` sets `machineSettings`, which reach ares through `{machine}` in the
+args, chosen by GOTG_MACHINE. A Deck gets `Video/Quality=HD` (2x) and a desktop
+gets `UHD` (4x). Both get `Video/DisableVideoInterfaceProcessing=true`, which
+turns off the console's VI anti-aliasing, divot and dither filters; those blur
+the upscaled picture. The owner chose all three. The vsync trio above was tried
+on the Deck (2026-12-20) and made the stutter worse, with broken audio and the
+game running slow, so it stays off. The Deck's stutter is measured with
+`scripts/deck-n64-bench.sh`, and the notes and numbers are in
+[research/n64-on-deck.md](research/n64-on-deck.md).
+
 ## A rebuilt environment is not a running one
 
 `env_is_built()` is `[[ -x "$(env_bin "$1")" ]]`, so `gotg play` uses whatever
