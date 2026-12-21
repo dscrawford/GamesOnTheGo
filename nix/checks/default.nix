@@ -30,6 +30,9 @@
   recipes = import ./recipes.nix { inherit pkgs packages; };
   switchContent = import ./switch-content.nix { inherit pkgs; };
   melondsConfig = import ./melonds-config.nix { inherit pkgs; };
+  retroarchN64Pads = import ./retroarch-n64-pads.nix { inherit pkgs; };
+  n64Srm = import ./n64-srm.nix { inherit pkgs; };
+  n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
   threedsCia = import ./threeds-cia.nix { inherit pkgs; };
   platforms = import ./platforms.nix { inherit pkgs py; };
   environments = import ./environments.nix { inherit pkgs packages; };
@@ -39,6 +42,7 @@
   hmModule = import ./hm-module.nix { inherit pkgs flake; };
   fullscreen = import ./fullscreen.nix { inherit pkgs; };
   aresSystem = import ./ares-system.nix { inherit pkgs; };
+  aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   inheritsPlatform = import ./inherits-platform.nix { inherit pkgs packages; };
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };

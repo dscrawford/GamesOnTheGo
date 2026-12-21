@@ -42,7 +42,9 @@ let
     "GOTG_GAME_"
     + pkgs.lib.toUpper (
       pkgs.lib.concatStrings (
-        map (c: if builtins.match "[A-Za-z0-9]" c != null then c else "_") (pkgs.lib.stringToCharacters game)
+        map (c: if builtins.match "[A-Za-z0-9]" c != null then c else "_") (
+          pkgs.lib.stringToCharacters game
+        )
       )
     );
   expectOf = g: "the US ROM, z64 MD5 ${g.z64} (or n64 ${g.n64})";
@@ -73,9 +75,7 @@ in
     patch=${patch}
     rom="${rom}"
     stamp="$rom.stamp"
-    sources=("$target"${
-      pkgs.lib.concatMapStrings (k: " \"\$${requiresVar games.${k}.game}\"") extra
-    })
+    sources=("$target"${pkgs.lib.concatMapStrings (k: " \"\$${requiresVar games.${k}.game}\"") extra})
 
     # Again when a base is replaced or the patch changes.
     fresh=1
@@ -111,11 +111,21 @@ in
         fi
       }
 
-      gotg_combo_rom "$target" "$work/mp3" ${pkgs.lib.escapeShellArgs [ games.mp3.name games.mp3.z64 games.mp3.n64 ]}
+      gotg_combo_rom "$target" "$work/mp3" ${
+        pkgs.lib.escapeShellArgs [
+          games.mp3.name
+          games.mp3.z64
+          games.mp3.n64
+        ]
+      }
       cat "$work/mp3" >"$work/base"
       ${pkgs.lib.concatMapStrings (k: ''
         gotg_combo_rom "''$${requiresVar games.${k}.game}" "$work/${k}" ${
-          pkgs.lib.escapeShellArgs [ games.${k}.name games.${k}.z64 games.${k}.n64 ]
+          pkgs.lib.escapeShellArgs [
+            games.${k}.name
+            games.${k}.z64
+            games.${k}.n64
+          ]
         }
         cat "$work/${k}" >>"$work/base"
       '') extra}
@@ -141,18 +151,24 @@ in
     fi
   '';
 
-  # Expansion Pak (8 MB) is forced; ares reads the save type from the header.
+  # Expansion Pak (8 MB) is forced; the emulator reads the save type from the header.
   args = pkgs.lib.concatMap (
     a:
     if a == "{target}" then
-      [
-        "--setting"
-        "Nintendo64/ExpansionPak=true"
-        "{state}/${variant}/mario-party-3-${variant}.z64"
-      ]
+      base.expansionPakArgs ++ [ "{state}/${variant}/mario-party-3-${variant}.z64" ]
     else
       [ a ]
   ) base.args;
 
-  inherit (base) saves saveExcludes;
+  # github.com/Rainchus/Mp3-Combination#faq: the other games' minigames
+  # crash on less accurate emulators; it names Project64 4.0's interpreter
+  # and ares.
+  prefers.ares = "Mp3-Combination's FAQ says minigames from the other Mario Parties crash on less accurate emulators, and recommends ares";
+
+  inherit (base) saves;
+  saveExcludes = base.saveExcludes or [ ];
+  # The emulator names states after the ROM it ran, the patched one.
+  saveStates = base.saveStates // {
+    files = pkgs.lib.replaceStrings [ "{game}" ] [ "mario-party-3-${variant}" ] base.saveStates.files;
+  };
 }

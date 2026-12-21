@@ -40,11 +40,28 @@ override_field() {
 # flake reference and an id always holds one, so it becomes an underscore — the
 # same rule src/client/env/default.nix names the attributes by.
 env_attr() {
-  local game="$1" variant="${2:-}" id platform
+  local game="$1" variant="${2:-}" id platform emulator="${GOTG_EMULATOR:-}" attr
   id="$(manifest_field "$game" id)"
   platform="$(manifest_field "$game" platform)"
   validate_id "$id"
   validate_platform "$platform"
+
+  # Another emulator for the whole platform (env/alternatives/), as a variant
+  # of its own or for every game on this machine. Every environment of such a
+  # platform has its twin, "<attr>-<emulator>".
+  if [[ -n "$variant" && -f "$GOTG_ENV_DIR/alternatives/$platform/$variant.nix" &&
+    ! -f "$GOTG_ENV_DIR/games/$platform/$id.$variant.nix" ]]; then
+    emulator="$variant" variant=""
+  fi
+  attr="$(_env_attr_own "$id" "$platform" "$variant")" || exit 1
+  if [[ -n "$emulator" && -f "$GOTG_ENV_DIR/alternatives/$platform/$emulator.nix" ]]; then
+    attr="$attr-$emulator"
+  fi
+  printf '%s' "$attr"
+}
+
+_env_attr_own() {
+  local id="$1" platform="$2" variant="$3"
 
   # A named variant of one game: a different engine, a mod, a second way to run
   # it. The file is "<id>.<variant>.nix", which cannot be confused with a plain
@@ -110,6 +127,11 @@ env_variant_names() {
     ! -f "$GOTG_ENV_DIR/games/$platform/$id.emulate.nix" ]]; then
     printf 'emulate\n'
   fi
+  for file in "$GOTG_ENV_DIR/alternatives/$platform"/*.nix; do
+    [[ -e "$file" ]] || continue
+    name="$(basename "$file" .nix)"
+    [[ -f "$GOTG_ENV_DIR/games/$platform/$id.$name.nix" ]] || printf '%s\n' "$name"
+  done
   for file in "$GOTG_ENV_DIR/games/$platform/$id".*.nix; do
     [[ -e "$file" ]] || continue
     name="$(basename "$file" .nix)"

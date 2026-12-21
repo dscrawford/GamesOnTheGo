@@ -65,14 +65,11 @@ in
   # Remix needs the 8MB Expansion Pak. ares defaults it on, but a person's
   # settings.bml can turn it off, and then the hack boots to a black screen.
   args = lib.concatMap (
-    a:
-    if a == "{target}" then
-      [
-        "--setting"
-        "Nintendo64/ExpansionPak=true"
-        rom
-      ]
-    else
-      [ a ]
+    a: if a == "{target}" then base.expansionPakArgs ++ [ rom ] else [ a ]
   ) base.args;
+
+  # The emulator names states after the ROM it ran, the patched one.
+  saveStates = base.saveStates // {
+    files = lib.replaceStrings [ "{game}" ] [ "smashremix" ] base.saveStates.files;
+  };
 }

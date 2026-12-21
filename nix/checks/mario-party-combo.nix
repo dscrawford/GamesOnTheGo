@@ -3,13 +3,15 @@
 # Neither can be run without the owner's ROMs, so what is checked is what is
 # written down: the fetched BPS files are the ones whose sizes and CRCs the
 # mod documents, the launcher joins MP3, MP2, MP1 in that order (the 2-game one
-# MP3, MP2) and applies the patch of its own size, asks ares for the Expansion
+# MP3, MP2) and applies the patch of its own size, runs on ares and asks for the Expansion
 # Pak, names the dumps it accepts, and declares the other games it needs.
 { pkgs, packages }:
 let
   patches = pkgs.callPackage ../../src/client/env/mods/mario-party-combo-patch.nix { };
   combo = packages.env-n64-usa_mario_party_3-combo;
   comboMp2 = packages.env-n64-usa_mario_party_3-combo-mp2;
+  comboAres = packages.env-n64-usa_mario_party_3-combo-ares;
+  comboMp2Ares = packages.env-n64-usa_mario_party_3-combo-mp2-ares;
 in
 pkgs.runCommand "check-mario-party-combo"
   {
@@ -32,10 +34,14 @@ pkgs.runCommand "check-mario-party-combo"
 
     # The order the bases are joined in: the launcher's own text.
     order() { grep -o 'cat "\$work/[a-z0-9]*"' "$1/bin/gotg-play" | sed 's,.*work/,,;s,",,' | tr '\n' ' '; }
-    for env in ${combo} ${comboMp2}; do
+    # Mp3-Combination's FAQ: the combos run on ares, by default too, and say
+    # why; "-ares" is the same environment.
+    for env in ${combo} ${comboMp2} ${comboAres} ${comboMp2Ares}; do
       gp=$(readlink -f $env/bin/gotg-play)
-      grep -q 'Nintendo64/ExpansionPak=true' "$gp" || fail "$env: no Expansion Pak"
+      grep -q 'Nintendo64/ExpansionPak=true' "$gp" || fail "$env: not ares with the Expansion Pak"
+      grep -q 'runs on ares: Mp3-Combination' "$gp" || fail "$env: does not say why it runs on ares"
     done
+    [ "$(readlink -f ${combo})" = "$(readlink -f ${comboAres})" ] || fail "combo-ares is not combo"
     [ "$(order $(readlink -f ${combo}))" = 'mp3 mp2 mp1 ' ] || fail "combo base order: $(order $(readlink -f ${combo}))"
     [ "$(order $(readlink -f ${comboMp2}))" = 'mp3 mp2 ' ] || fail "combo-mp2 base order: $(order $(readlink -f ${comboMp2}))"
 

@@ -343,6 +343,61 @@ teardown() {
   [[ "$output" == *"env-n64-usa_zelda-emulate launched with:"* ]]
 }
 
+@test "ares is a variant of every game on a platform that has it as an alternative" {
+  # N64 runs on RetroArch; ares, which it ran on before, is one word away.
+  add_game n64 "usa.zelda.z64" "rom"
+  gotg refresh
+  gotg download usa.zelda
+  mkdir -p "$GOTG_ENV_DIR/alternatives/n64"
+  : >"$GOTG_ENV_DIR/alternatives/n64/ares.nix"
+  fake_env env-n64-ares
+
+  gotg play usa.zelda ares
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"env-n64-ares launched with:"* ]]
+}
+
+@test "GOTG_EMULATOR puts a game's own variant on the alternative" {
+  # A variant on ares: the variant picks the game, the setting the emulator.
+  add_game n64 "usa.zelda.z64" "rom"
+  gotg refresh
+  gotg download usa.zelda
+  mkdir -p "$GOTG_ENV_DIR/games/n64" "$GOTG_ENV_DIR/alternatives/n64"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.combo.nix"
+  : >"$GOTG_ENV_DIR/alternatives/n64/ares.nix"
+  fake_env env-n64-usa_zelda-combo-ares
+
+  GOTG_EMULATOR=ares gotg play usa.zelda combo
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"env-n64-usa_zelda-combo-ares launched with:"* ]]
+}
+
+@test "GOTG_EMULATOR leaves a platform without that alternative alone" {
+  add_game snes "usa.mario.sfc" "rom"
+  gotg refresh
+  gotg download usa.mario
+  : >"$GOTG_ENV_DIR/snes.nix"
+  fake_env env-snes
+  mkdir -p "$GOTG_ENV_DIR/alternatives/n64"
+  : >"$GOTG_ENV_DIR/alternatives/n64/ares.nix"
+
+  GOTG_EMULATOR=ares gotg play usa.mario
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"env-snes launched with:"* ]]
+}
+
+@test "the alternative is offered among a game's variants" {
+  add_game n64 "usa.zelda.z64" "rom"
+  gotg refresh
+  mkdir -p "$GOTG_ENV_DIR/games/n64" "$GOTG_ENV_DIR/alternatives/n64"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.hd.nix"
+  : >"$GOTG_ENV_DIR/alternatives/n64/ares.nix"
+
+  gotg play usa.zelda randomtypo
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"Available: ares hd"* ]]
+}
+
 @test "play takes Steam's controller and overlay settings out, on every route" {
   # Steam hands what it starts a list of controllers to ignore and preloads
   # its overlay. The per-game Steam launcher has always undone both, but the

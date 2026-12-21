@@ -90,6 +90,7 @@ let
   # How a game is launched, one emulator per file.
   emulators = [
     (import ../emulators/ares.nix { inherit pkgs lib; })
+    (import ../emulators/retroarch.nix { inherit pkgs lib; })
     (import ../emulators/dolphin.nix { inherit pkgs lib discArchiveRecipe; })
     (import ../emulators/ryujinx.nix { inherit pkgs lib; })
     (import ../emulators/melonds.nix { inherit pkgs lib; })

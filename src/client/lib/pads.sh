@@ -413,6 +413,7 @@ pads_configure() {
       pads_cemu_configure "$attr"
       danstick_emit "$attr" || true
       ;;
+    retroarch) pads_retroarch_configure "$attr" ;;
     *) return 0 ;;
   esac
 }
