@@ -1,0 +1,42 @@
+{
+  "checks": {
+    "boots": {
+      "pass": true,
+      "status": 124
+    },
+    "audio": {
+      "rms_db": -27.192339,
+      "silence_total": 4.961,
+      "longest_silence": 2.241,
+      "longest_silence_in_window": 0.757,
+      "duration": 58.477710,
+      "window_start": 15,
+      "pass": true
+    },
+    "video": {
+      "black_total": 0.597,
+      "black_in_window": 0.000,
+      "freeze_in_window": 0.000,
+      "duration": 59.980000,
+      "window_start": 15,
+      "expected_duration": 60,
+      "black_frac": 0,
+      "pass": true
+    },
+    "controller": {
+      "freeze_in_window": 0.000,
+      "freeze_frac": 0,
+      "pass": null,
+      "why": "no virtual pad: run gotg qa on a desktop"
+    },
+    "graphics": {
+      "pass": null
+    },
+    "overlay": {
+      "pass": null,
+      "why": "no virtual pad: run gotg qa on a desktop"
+    }
+  },
+  "pass": true,
+  "machine": "desktop"
+}
