@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC1091,SC2012
-# Frame pacing of an N64 game on a Steam Deck, one setting at a time:
-# RetroArch's (the default) or, with --emulator ares, ares'.
+# Frame pacing of an N64 game on a Steam Deck, one setting at a time: ares'
+# (the default) or, with --emulator retroarch, RetroArch's.
 #
 # Run over ssh on the Deck, in Game Mode, with nobody playing. Each run starts
 # the game through its own Steam shortcut (only a Steam launch is shown in
@@ -35,7 +35,7 @@ launcher=""
 mangohud=""
 out="$HOME/gotg-bench/$(date +%Y%m%d-%H%M%S)"
 
-emulator=retroarch
+emulator=ares
 
 # name|settings (space separated; mupen64plus-* are core options)|what it tests
 retroarch_variants=(
@@ -101,8 +101,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$emulator" in
-  retroarch) variants=("${retroarch_variants[@]}") proc=retroarch suffix="" ;;
-  ares) variants=("${ares_variants[@]}") proc=ares suffix=-ares ;;
+  ares) variants=("${ares_variants[@]}") proc=ares suffix="" ;;
+  retroarch) variants=("${retroarch_variants[@]}") proc=retroarch suffix=-retroarch ;;
   *) die "--emulator is retroarch or ares" ;;
 esac
 
@@ -233,8 +233,8 @@ run_one() {
   exec_line="$(grep '^exec "\$GOTG" play' "$orig")"
   {
     grep -v '^exec "\$GOTG" play' "$orig"
-    # The same shortcut runs ares' twin of the game (env.sh).
-    [[ "$emulator" != ares ]] || echo 'export GOTG_EMULATOR=ares'
+    # The same shortcut runs the game's RetroArch twin (env.sh).
+    [[ "$emulator" != retroarch ]] || echo 'export GOTG_EMULATOR=retroarch'
     [[ -z "$ra" ]] || printf 'export GOTG_RETROARCH_SET=%q\n' "$ra"
     [[ -z "$core" ]] || printf 'export GOTG_RETROARCH_CORE_SET=%q\n' "$core"
     if [[ -n "$mangohud" ]]; then

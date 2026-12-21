@@ -1,5 +1,0 @@
-# env-n64-usa_super_smash_bros-ares {"emulator":"retroarch","isolate":true,"nativePort":true}
-### 1 player(s)
-## log
-### 4 player(s)
-## log

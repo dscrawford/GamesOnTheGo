@@ -4,7 +4,7 @@
 let
   inherit (pkgs) lib;
   helpers = import ../../src/client/env/machinery/helpers.nix { inherit pkgs lib; };
-  n64 = import ../../src/client/env/n64.nix { inherit pkgs lib helpers; };
+  n64 = import ../../src/client/env/alternatives/n64/retroarch.nix { inherit pkgs lib helpers; };
   env = pkgs.writeText "n64-retroarch.json" (builtins.toJSON n64.retroarch);
 in
 pkgs.runCommand "check-retroarch-n64-pads" { nativeBuildInputs = [ pkgs.python3 ]; } ''

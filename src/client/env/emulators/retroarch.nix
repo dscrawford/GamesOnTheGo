@@ -59,9 +59,10 @@ in
       # names is delivered to the core as. Rewritten each launch.
       library ? null,
       remap ? { },
-      # Shell run before RetroArch starts and after it exits, with $state set
-      # and RetroArch's own saves in $state/retroarch/saves: for a platform
-      # whose saves the store keeps in another emulator's files.
+      # Shell run before RetroArch starts and after it exits, with $state and
+      # $saves (the save set's directory) set and RetroArch's own saves in
+      # $state/retroarch/saves: for a platform whose saves the store keeps in
+      # another emulator's files.
       beforeRun ? "",
       afterRun ? "",
       recipe ? null,
@@ -86,6 +87,8 @@ in
       # overlay's restart) is passed on, and afterRun still runs.
       emulator = pkgs.writeShellScriptBin "retroarch" ''
         state="$GOTG_RETROARCH_STATE"
+        # The save set played: another environment's, for a twin.
+        saves="''${GOTG_ENV_SAVES:-$state}"
         ${beforeRun}
         ${pkgs.retroarch-bare}/bin/retroarch "$@" &
         child=$!

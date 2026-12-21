@@ -139,30 +139,35 @@ let
       "setup"
       "expansionPakArgs"
       "retroarch"
+      "notOn"
     ]
     // lib.optionalAttrs (attrs ? setup || attrs ? preLaunch) {
       preLaunch = (attrs.setup or "") + "\n" + (attrs.preLaunch or "");
     };
 
-  # A twin's first launch starts from the saves of the environment it twins,
-  # and from then on keeps its own.
-  importSavesOf = original: ''
-    if [ ! -e "$state/.saves-from-${original}" ]; then
-      from="$(dirname "$state")/${original}/saves"
-      if [ -d "$from" ]; then
-        mkdir -p "$state/saves"
-        cp -rn "$from/." "$state/saves/"
-      fi
-      mkdir -p "$state" && touch "$state/.saves-from-${original}"
-    fi
-  '';
-
+  # A twin plays the save set of the environment it twins (savesOf), with
+  # the same globs, so both emulators read and push one set.
   twin =
-    alt: original: attrs:
-    attrs
+    alt: own: other:
+    other
     // {
-      name = "${original}-${alt}";
-      setup = importSavesOf original + (attrs.setup or "");
+      name = "${own.name}-${alt}";
+      savesOf = own.savesOf or own.name;
+      saves = own.saves or [ ];
+      saveSettings = own.saveSettings or [ ];
+      saveExcludes = own.saveExcludes or [ ];
+    };
+
+  # What "<attr>-<alt>" is for a game the alternative must not run: the game
+  # as it is, saying why. `notOn.<alt>` in the game's file is the reason.
+  stays =
+    alt: own:
+    own
+    // {
+      setup = ''
+        echo ${lib.escapeShellArg "gotg: ${own.name} stays on its own emulator: ${own.notOn.${alt}}"} >&2
+      ''
+      + (own.setup or "");
     };
 
   gameAttrs =
@@ -254,11 +259,16 @@ checkSavesOf (
             altBase = baseFrom (./alternatives + "/${platform}/${alt}.nix");
             onAlt = map (gameAttrs platform altBase) (gamesFor platform);
           in
-          [ (lib.nameValuePair "env-${platform}-${alt}" (twin alt "env-${platform}" altBase)) ]
+          [ (lib.nameValuePair "env-${platform}-${alt}" (twin alt plain altBase)) ]
           ++ lib.zipListsWith (
             own: other:
             lib.nameValuePair "${own.name}-${alt}" (
-              if other.emulator == altBase.emulator then twin alt own.name other else own
+              if (own.notOn or { }) ? ${alt} then
+                stays alt own
+              else if other.emulator == altBase.emulator then
+                twin alt own other
+              else
+                own
             )
           ) games onAlt
         ) (altsFor platform);

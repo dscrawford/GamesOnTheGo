@@ -1,8 +1,8 @@
-# env-n64-usa_mario_party_3-combo-ares {"console":"Nintendo64","emulator":"ares","isolate":true}
+# env-n64-usa_super_mario_64-pc-retroarch {"console":"Nintendo64","emulator":"ares","isolate":true}
 ### 1 player(s)
 ## log
 player 1: danstick Player 1 -> Nintendo64 port 1 (18 inputs)
-## state/env/env-n64-usa_mario_party_3-combo-ares/data/ares/settings.bml
+## state/env/env-n64-usa_super_mario_64-pc-retroarch/data/ares/settings.bml
 Nintendo64
   Input
     Controller.Port.1
@@ -33,7 +33,7 @@ player 1: danstick Player 1 -> Nintendo64 port 1 (18 inputs)
 player 2: danstick Player 2 -> Nintendo64 port 2 (18 inputs)
 player 3: danstick Player 3 -> Nintendo64 port 3 (18 inputs)
 player 4: danstick Player 4 -> Nintendo64 port 4 (18 inputs)
-## state/env/env-n64-usa_mario_party_3-combo-ares/data/ares/settings.bml
+## state/env/env-n64-usa_super_mario_64-pc-retroarch/data/ares/settings.bml
 Nintendo64
   Input
     Controller.Port.4

@@ -1,8 +1,8 @@
-# env-n64-usa_super_mario_64-pc-2p-ares {"emulator":"retroarch","isolate":true}
+# env-n64-retroarch {"emulator":"retroarch","isolate":true}
 ### 1 player(s)
 ## log
 player 1: danstick Player 1 -> RetroArch port 1
-## state/env/env-n64-usa_super_mario_64-pc-2p-ares/config/retroarch/autoconfig/sdl2/gotg-danstick Player 1.cfg
+## state/env/env-n64-retroarch/config/retroarch/autoconfig/sdl2/gotg-danstick Player 1.cfg
 input_driver = "sdl2"
 input_device = "danstick Player 1"
 input_b_btn = "0"
@@ -29,7 +29,7 @@ input_r_x_plus_axis = "+2"
 input_r_x_minus_axis = "-2"
 input_r_y_plus_axis = "+3"
 input_r_y_minus_axis = "-3"
-## state/env/env-n64-usa_super_mario_64-pc-2p-ares/config/retroarch/pads.cfg
+## state/env/env-n64-retroarch/config/retroarch/pads.cfg
 input_player1_reserved_device = "danstick Player 1"
 input_player1_device_reservation_type = "2"
 input_player2_reserved_device = ""
@@ -44,7 +44,7 @@ player 1: danstick Player 1 -> RetroArch port 1
 player 2: danstick Player 2 -> RetroArch port 2
 player 3: danstick Player 3 -> RetroArch port 3
 player 4: danstick Player 4 -> RetroArch port 4
-## state/env/env-n64-usa_super_mario_64-pc-2p-ares/config/retroarch/autoconfig/sdl2/gotg-danstick Player 1.cfg
+## state/env/env-n64-retroarch/config/retroarch/autoconfig/sdl2/gotg-danstick Player 1.cfg
 input_driver = "sdl2"
 input_device = "danstick Player 1"
 input_b_btn = "0"
@@ -71,7 +71,7 @@ input_r_x_plus_axis = "+2"
 input_r_x_minus_axis = "-2"
 input_r_y_plus_axis = "+3"
 input_r_y_minus_axis = "-3"
-## state/env/env-n64-usa_super_mario_64-pc-2p-ares/config/retroarch/autoconfig/sdl2/gotg-danstick Player 2.cfg
+## state/env/env-n64-retroarch/config/retroarch/autoconfig/sdl2/gotg-danstick Player 2.cfg
 input_driver = "sdl2"
 input_device = "danstick Player 2"
 input_b_btn = "0"
@@ -98,7 +98,7 @@ input_r_x_plus_axis = "+2"
 input_r_x_minus_axis = "-2"
 input_r_y_plus_axis = "+3"
 input_r_y_minus_axis = "-3"
-## state/env/env-n64-usa_super_mario_64-pc-2p-ares/config/retroarch/autoconfig/sdl2/gotg-danstick Player 3.cfg
+## state/env/env-n64-retroarch/config/retroarch/autoconfig/sdl2/gotg-danstick Player 3.cfg
 input_driver = "sdl2"
 input_device = "danstick Player 3"
 input_b_btn = "0"
@@ -125,7 +125,7 @@ input_r_x_plus_axis = "+2"
 input_r_x_minus_axis = "-2"
 input_r_y_plus_axis = "+3"
 input_r_y_minus_axis = "-3"
-## state/env/env-n64-usa_super_mario_64-pc-2p-ares/config/retroarch/autoconfig/sdl2/gotg-danstick Player 4.cfg
+## state/env/env-n64-retroarch/config/retroarch/autoconfig/sdl2/gotg-danstick Player 4.cfg
 input_driver = "sdl2"
 input_device = "danstick Player 4"
 input_b_btn = "0"
@@ -152,7 +152,7 @@ input_r_x_plus_axis = "+2"
 input_r_x_minus_axis = "-2"
 input_r_y_plus_axis = "+3"
 input_r_y_minus_axis = "-3"
-## state/env/env-n64-usa_super_mario_64-pc-2p-ares/config/retroarch/pads.cfg
+## state/env/env-n64-retroarch/config/retroarch/pads.cfg
 input_player1_reserved_device = "danstick Player 1"
 input_player1_device_reservation_type = "2"
 input_player2_reserved_device = "danstick Player 2"
