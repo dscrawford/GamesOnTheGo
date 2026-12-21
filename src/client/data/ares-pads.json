@@ -86,7 +86,7 @@
       "Y-Axis/Hi": "lefty+",
 
       "A": "a",
-      "B": "x",
+      "B": ["b", "x"],
       "C-Up": "righty-",
       "C-Down": "righty+",
       "C-Left": "rightx-",
