@@ -11,7 +11,7 @@ name: E2E
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [master, development]
     paths:
       - src/ui/**
       - src/client/**

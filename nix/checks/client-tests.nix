@@ -29,6 +29,7 @@ let
     inherit danstick danstick-rs gotg-killswitch;
     gotg-pads = noCheck packages.gotg-pads;
   };
+
   tools = with pkgs; [
     bats
     parallel # bats --jobs runs test files concurrently through it
@@ -83,27 +84,79 @@ let
         exec bats "$@"
       '';
   };
+
+  # The suite in shards, each its own check and so its own CI runner: on one
+  # 4-core runner the bats alone took 6 of client-tests' 11-13 minutes.
+  # Files are dealt heaviest first to the lightest shard, by test count.
+  shardCount = 3;
+  lib = pkgs.lib;
+  testsDir = ../../tests/client;
+  weigh =
+    file: builtins.length (lib.splitString "\n@test " (builtins.readFile (testsDir + "/${file}")));
+  files = lib.sort (a: b: weigh a > weigh b) (
+    lib.filter (lib.hasSuffix ".bats") (lib.attrNames (builtins.readDir testsDir))
+  );
+  deal =
+    shards: file:
+    let
+      lightest = lib.foldl (
+        best: i: if (lib.elemAt shards i).weight < (lib.elemAt shards best).weight then i else best
+      ) 0 (lib.range 0 (shardCount - 1));
+    in
+    lib.imap0 (
+      i: shard:
+      if i == lightest then
+        {
+          weight = shard.weight + weigh file;
+          files = shard.files ++ [ file ];
+        }
+      else
+        shard
+    ) shards;
+  dealt = lib.foldl deal (lib.genList (_: {
+    weight = 0;
+    files = [ ];
+  }) shardCount) files;
+
+  run =
+    name: shardFiles:
+    pkgs.runCommand name
+      (
+        {
+          nativeBuildInputs = tools;
+          passthru = { inherit padsManifests danstick-rs; };
+        }
+        // testEnv
+      )
+      ''
+        cp -r ${../../tests/client} tests
+        # contract.bats records through tests/contract's proxy and holds the client to its transcript.
+        cp -r ${../../tests/contract} contract
+        chmod -R u+w tests contract
+        export HOME=$TMPDIR
+        # Every test isolates under its own BATS_TEST_TMPDIR and picks
+        # random ports, which is what makes running them concurrently
+        # sound. Bounded rather than nproc: each test can boot a real
+        # gotg-proxy, and the build sandbox shares the machine.
+        # A hung test fails on its own instead of holding the job to its 45 minutes.
+        export BATS_TEST_TIMEOUT=180
+        bats --print-output-on-failure --jobs 8 ${lib.concatMapStringsSep " " (f: "tests/${f}") shardFiles}
+        touch $out
+      '';
+
+  shards = lib.listToAttrs (
+    lib.imap1 (i: shard: {
+      name = "client-tests-${toString i}";
+      value = run "check-client-tests-${toString i}" shard.files;
+    }) dealt
+  );
 in
-pkgs.runCommand "check-client-tests"
-  (
-    {
-      nativeBuildInputs = tools;
-      passthru = { inherit padsManifests danstick-rs runner; };
-    }
-    // testEnv
-  )
-  ''
-    cp -r ${../../tests/client} tests
-    # contract.bats records through tests/contract's proxy and holds the client to its transcript.
-    cp -r ${../../tests/contract} contract
-    chmod -R u+w tests contract
-    export HOME=$TMPDIR
-    # Every test isolates under its own BATS_TEST_TMPDIR and picks
-    # random ports, which is what makes running them concurrently
-    # sound. Bounded rather than nproc: each test can boot a real
-    # gotg-proxy, and the build sandbox shares the machine.
-    # A hung test fails on its own instead of holding the job to its 45 minutes.
-    export BATS_TEST_TIMEOUT=180
-    bats --print-output-on-failure --jobs 8 tests/
-    touch $out
-  ''
+{
+  inherit shards;
+  # The whole suite, for a desk; CI builds the shards (ci-plan.sh ELSEWHERE).
+  all =
+    pkgs.linkFarm "check-client-tests" (lib.mapAttrsToList (name: path: { inherit name path; }) shards)
+    // {
+      inherit padsManifests danstick-rs runner;
+    };
+}

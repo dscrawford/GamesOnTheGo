@@ -1,6 +1,6 @@
 # Build speed: Nix, cargo and CI
 
-Status: implemented in #173 (GOTG), danstick#18 and KubeServer#181. Owner steps at the end.
+Status: implemented in #173 (GOTG), danstick#18 and KubeServer#181. The cache is off until the owner steps at the end are done.
 
 ## Where the time went
 
@@ -45,9 +45,12 @@ Status: implemented in #173 (GOTG), danstick#18 and KubeServer#181. Owner steps 
    nodes substitute from it. Paths signed by cache.nixos.org are never
    stored twice.
 3. **CI** (`.github/actions/nix`): `fallback = true`, so no cache problem
-   can fail a job. Attic when `vars.ATTIC_ENDPOINT` and `secrets.ATTIC_TOKEN`
-   are set, else magic-nix-cache as before (and for forks, which get no
-   secrets). A `packages (cache)` job on each master push builds what a
+   can fail a job. Attic when `vars.ATTIC_ENDPOINT` is set: pushes to master and development
+   pull and push with `ATTIC_TOKEN`, which only the `attic-push` environment
+   holds, and PRs pull with `ATTIC_PULL_TOKEN`. Without it, magic-nix-cache,
+   which cannot hold this repository: GitHub's cache is 10 GB, it held 11.3 GB
+   in 13,401 entries on 2026-12-21, and every PR's writes evict master's, so
+   the environments' gigabytes are never there. A `packages (cache)` job on each master push builds what a
    library's `update self` builds (`gotg`, `gotg-ui`, the overlay, gotg-pads,
    danstick), so a desk or a Deck substitutes it.
 4. **Remote builders**: node1-3 as `ssh-ng` builders for the desktop, two
@@ -102,20 +105,46 @@ Raw timings: [`pr-visuals`, `pr-172/results.tsv`](https://github.com/dscrawford/
 
 ## Owner steps
 
-### 1. Cluster: KubeServer#181
+### 1. Cluster: the cache and the tokens
 
-Create the signing key, merge, make the `gotg` cache and the tokens:
-KubeServer `docs/nix-cache.md` ("First setup"). Note the public key that
-`attic cache info gotg` prints (`gotg:…`). It is `<KEY>` below.
+KubeServer#181 is merged and running (`nix-cache` namespace, cert ready), and
+`https://nix-cache.dcraw.net/gotg/nix-cache-info` answers 401 without a token.
+What is left is KubeServer `docs/nix-cache.md`, "First setup", steps 3 and 4:
 
-### 2. GitHub: GamesOnTheGo settings, Secrets and variables, Actions
+```sh
+# step 3 as written there: the admin token, `cache create gotg`, and the public
+# key `cache info gotg` prints (<KEY> below). Then step 4, with one more token:
+mint --sub gotg-ci    --validity 1y --pull gotg --push gotg   # -> ATTIC_TOKEN (environment secret)
+mint --sub gotg-ci-pr --validity 1y --pull gotg               # -> ATTIC_PULL_TOKEN (repository secret)
+```
 
-- variable `ATTIC_ENDPOINT` = `https://nix-cache.dcraw.net`
-- variable `ATTIC_CACHE` = `gotg`
-- secret `ATTIC_TOKEN` = the `gotg-ci` token
+### 2. GitHub: GamesOnTheGo settings, in this order
 
-The next CI run pulls from and pushes to Attic. Nothing else changes in the
-workflow.
+1. **Environments, New environment `attic-push`.** Under deployment branches
+   and tags, pick "Selected branches and tags" and add `master` and `development`. Do this before
+   step 2: a workflow that names an environment that does not exist creates it
+   with no branch rule.
+2. **In that environment, the secret `ATTIC_TOKEN`** = the `gotg-ci` token.
+   Do not make it a repository secret: a PR's workflow can read any repository
+   secret, and only an environment's branch rule keeps it from a PR.
+3. **Secrets and variables, Actions, repository secret `ATTIC_PULL_TOKEN`** =
+   the `gotg-ci-pr` token. It can only pull.
+4. **Repository variables** `ATTIC_ENDPOINT` = `https://nix-cache.dcraw.net`
+   and `ATTIC_CACHE` = `gotg`. These switch the cache on; set them last.
+5. **Fill it once.** Actions, CI, Run workflow on `master`. With no base, that
+   run builds every check and environment and pushes them. Later master pushes
+   push only what changed.
+
+Check that it works:
+
+- The dispatched run's jobs show "Use the Attic cache", and their post step
+  pushes paths.
+- `curl -sI -H "Authorization: Bearer <gotg-ci-pr token>" https://nix-cache.dcraw.net/gotg/nix-cache-info`
+  returns 200, and `attic cache info gotg` shows the cache growing.
+- On the next PR, a check's log says `copying path … from 'https://nix-cache.dcraw.net/gotg'`
+  for danstick-rs and the SDL3s, and `client-tests` no longer compiles them.
+- A PR job's "Use the Attic cache" step has `skip-push: true`, and no PR job
+  shows a deployment to `attic-push`.
 
 ### 3. Desktop: dotfiles, a new module imported by the desktop host
 

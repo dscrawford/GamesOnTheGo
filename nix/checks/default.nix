@@ -11,7 +11,14 @@
   flake,
 }:
 
-{
+let
+  clientTests = import ./client-tests.nix {
+    inherit pkgs packages;
+    danstickPkgs = flake.inputs.danstick.packages.${pkgs.stdenv.hostPlatform.system};
+  };
+in
+clientTests.shards
+// {
   importer = packages.gotg-importer;
   art-warm = packages.gotg-art-warm;
 
@@ -23,10 +30,7 @@
 
   python-tests = import ./python-tests.nix { inherit pkgs py; };
   shellcheck = import ./shellcheck.nix { inherit pkgs; };
-  client-tests = import ./client-tests.nix {
-    inherit pkgs packages;
-    danstickPkgs = flake.inputs.danstick.packages.${pkgs.stdenv.hostPlatform.system};
-  };
+  client-tests = clientTests.all;
   recipes = import ./recipes.nix { inherit pkgs packages; };
   switchContent = import ./switch-content.nix { inherit pkgs; };
   melondsConfig = import ./melonds-config.nix { inherit pkgs; };
@@ -46,7 +50,10 @@
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
-  inheritsPlatform = import ./inherits-platform.nix { inherit pkgs packages; };
+  # Full tier only (docs/ci-flow.md): built on promotion to master, not per PR.
+  inheritsPlatform = pkgs.lib.addMetaAttrs { ciTier = "full"; } (
+    import ./inherits-platform.nix { inherit pkgs packages; }
+  );
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   marioParty4Pc = import ./mario-party-4-pc.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
