@@ -54,7 +54,9 @@ pkgs.testers.runNixOSTest {
     def shot(name):
         """A frame from gamescope itself: its size, the board's box, its colours."""
         machine.succeed(f"rm -f /tmp/{name}.png")
-        machine.succeed(x + f"gamescopectl screenshot /tmp/{name}.png'")
+        # Type 3, the full composition: the default (base plane) is redrawn
+        # at the game's own 640x480, past the scaler being measured.
+        machine.succeed(x + f"gamescopectl screenshot /tmp/{name}.png 3'")
         machine.wait_until_succeeds(f"test -s /tmp/{name}.png", timeout=60)
         machine.sleep(1)
         box, colours = machine.succeed(f"magick /tmp/{name}.png -format '%@ %k' info:").split()
