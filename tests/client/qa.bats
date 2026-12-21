@@ -787,3 +787,20 @@ fake_checkout() {
   _qa_choose_library
   [ "$GOTG_LIBRARY" = "$TEST_TMP/mine" ]
 }
+
+# --- a run's saves are its own ---
+
+@test "a qa run has no saves remote, so it neither pulls into nor pushes from scratch" {
+  mkdir -p "$GOTG_CONFIG_DIR"
+  echo '{"url": "https://example.invalid", "token": "t"}' >"$GOTG_CONFIG_DIR/api.json"
+  run saves_have_remote
+  [ "$status" -eq 0 ]
+  GOTG_SAVES_OFFLINE=1 run saves_have_remote
+  [ "$status" -eq 1 ]
+}
+
+@test "a gotg started under a qa run keeps the run's saves directory, not the real journal's" {
+  run env GOTG_SAVES_DIR="$TEST_TMP/run/saves" bash -c '. "$GOTG_LIB/common.sh" && printf %s "$GOTG_SAVES_DIR"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "$TEST_TMP/run/saves" ]
+}

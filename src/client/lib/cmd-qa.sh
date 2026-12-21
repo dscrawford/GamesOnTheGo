@@ -891,6 +891,9 @@ cmd_qa() {
   # Scratch launch state, set before play_prepare so every helper that derives
   # a path from env_state_dir agrees on it.
   export GOTG_ENV_STATE_DIR="$rundir/env-state"
+  # Scratch saves too: syncing a scratch state against the real journal
+  # made the next real launch push a stale save over a newer one.
+  export GOTG_SAVES_DIR="$rundir/saves" GOTG_SAVES_OFFLINE=1
   # No zenity: this is a terminal (or CI) workflow even when a display exists.
   export GOTG_NO_DIALOG=1
 
