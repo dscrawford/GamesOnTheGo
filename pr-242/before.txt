@@ -1,0 +1,4 @@
+$ git ls-tree --name-only HEAD src/client/env/games/gamecube/ | grep mario_party_4
+(nothing)
+$ nix eval .#packages.x86_64-linux --apply builtins.attrNames | grep "mario_party_4\|partyboard"
+(nothing)

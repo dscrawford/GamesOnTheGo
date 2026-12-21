@@ -1,0 +1,16 @@
+$ git ls-tree --name-only HEAD src/client/env/games/gamecube/ | grep mario_party_4
+src/client/env/games/gamecube/usa.mario_party_4_rev1.pc.nix
+$ nix eval .#packages.x86_64-linux --apply builtins.attrNames | grep "mario_party_4\|partyboard"
+env-gamecube-usa_mario_party_4_rev1-pc
+partyboard
+$ nix build .#checks.x86_64-linux.marioParty4Pc
+built /nix/store/p4icjydnm41q5v9nrhvb48czgwhan7fd-check-mario-party-4-pc
+$ gotg qa gamecube/usa.mario_party_4_rev1 pc   # Scooter sandbox
+fetching Mario Party 4 (357.9 MB, 1 file(s))
+checksum ok
+installed /workspace/Games/gamecube/usa.mario_party_4_rev1.rvz
+running Mario Party 4 headless for 60s here, standing in for a desktop
+partyboard: CPU ISA level is lower than required
+# Intel(R) Xeon(R) CPU E5-2640 0 @ 2.50GHz: AVX, no AVX2
+$ readelf -n partyboard | grep ISA
+x86 ISA needed: x86-64-baseline, x86-64-v2, x86-64-v3

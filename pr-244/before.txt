@@ -1,0 +1,3 @@
+$ gotg qa gamecube/usa.mario_party_4_rev1 pc   # #242 branch, qa as on master
+fetching the GL this machine needs: v8v8s62p2xbqq80mjc5wmr4sk15xm8iz-mesa-26.2.3
+error: no service configured — run: gotg login
