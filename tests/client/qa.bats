@@ -667,3 +667,123 @@ judge() {
   [[ "$output" == *"  audio      FAIL"* ]]
   [[ "$output" == *"  graphics   skip"* ]]
 }
+
+# --- a machine with no pad, sound server or GL (a container) ---
+
+@test "no pad: no uinput node at all is a run without a pad" {
+  GOTG_QA_UINPUT="$TEST_TMP/no-uinput" run -0 qa_pad_mode
+  [ "$output" = none ]
+  touch "$TEST_TMP/uinput"
+  GOTG_QA_UINPUT="$TEST_TMP/uinput" run -0 qa_pad_mode
+  [ "$output" = uinput ]
+}
+
+@test "no pad: the run says so in run.json, and a rerun still has one by default" {
+  qa_record_run "$TEST_TMP/nopad" usa.zelda "" desktop 60 15 "" "" "" none
+  [ "$(jq .pad "$TEST_TMP/nopad/run.json")" = false ]
+  qa_record_run "$TEST_TMP/pad" usa.zelda "" desktop 60 15 ""
+  [ "$(jq .pad "$TEST_TMP/pad/run.json")" = true ]
+}
+
+@test "no pad: controller and overlay are skipped, and a still screen is no failure" {
+  make_rundir "$TEST_TMP/run" "$QA_FIX/sine.wav" "$QA_FIX/still.mkv"
+  echo '{"pad": false, "overlay_at": 0}' >"$TEST_TMP/run/run.json"
+  run -0 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .pass "$TEST_TMP/run/verdict.json")" = true ]
+  [ "$(jq .checks.controller.pass "$TEST_TMP/run/verdict.json")" = null ]
+  [ "$(jq -r .checks.controller.why "$TEST_TMP/run/verdict.json")" = "no virtual pad: run gotg qa on a desktop" ]
+  [ "$(jq .checks.overlay.pass "$TEST_TMP/run/verdict.json")" = null ]
+}
+
+@test "no pad: the other axes still fail" {
+  make_rundir "$TEST_TMP/run" "$QA_FIX/silent.wav" "$QA_FIX/black.mkv" 139
+  echo '{"pad": false}' >"$TEST_TMP/run/run.json"
+  run -1 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .checks.boots.pass "$TEST_TMP/run/verdict.json")" = false ]
+  [ "$(jq .checks.audio.pass "$TEST_TMP/run/verdict.json")" = false ]
+  [ "$(jq .checks.video.pass "$TEST_TMP/run/verdict.json")" = false ]
+}
+
+@test "sound: a server that answers is used as it is" {
+  make_stub "$TEST_TMP/bin/pactl" 'exit 0'
+  make_stub "$TEST_TMP/bin/pulseaudio" 'touch "$TEST_TMP/started"'
+  PATH="$TEST_TMP/bin:$PATH" _qa_ensure_pulse "$TEST_TMP/run"
+  [ ! -e "$TEST_TMP/started" ]
+  [ -z "${QA_PULSE_PID:-}" ]
+}
+
+@test "sound: with none, the run starts its own on a socket of its own" {
+  # pactl answers only once the stand-in daemon is up, on the socket it was given.
+  make_stub "$TEST_TMP/bin/pactl" '[ -e "$TEST_TMP/up" ] && [ "$PULSE_SERVER" = "unix:$TEST_TMP/run/pulse/native" ]'
+  make_stub "$TEST_TMP/bin/pulseaudio" 'printf "%s\n" "$@" >"$TEST_TMP/args"; touch "$TEST_TMP/up"; sleep 30'
+  PATH="$TEST_TMP/bin:$PATH" _qa_ensure_pulse "$TEST_TMP/run"
+  [ -n "$QA_PULSE_PID" ]
+  grep -q "socket=$TEST_TMP/run/pulse/native" "$TEST_TMP/args"
+  qa_cleanup
+  ! kill -0 "$QA_PULSE_PID" 2>/dev/null || { sleep 0.5; ! kill -0 "$QA_PULSE_PID" 2>/dev/null; }
+}
+
+@test "sound: a server that never comes up is an error naming its log" {
+  make_stub "$TEST_TMP/bin/pactl" 'exit 1'
+  make_stub "$TEST_TMP/bin/pulseaudio" 'echo nope >&2; exit 1'
+  PATH="$TEST_TMP/bin:$PATH" run -1 _qa_ensure_pulse "$TEST_TMP/run"
+  [[ "$output" == *"pulseaudio.log"* ]]
+}
+
+@test "a shell with no XDG_RUNTIME_DIR gets one in the run, private" {
+  unset XDG_RUNTIME_DIR
+  _qa_ensure_runtime_dir "$TEST_TMP/run"
+  [ "$XDG_RUNTIME_DIR" = "$TEST_TMP/run/xdg" ]
+  [ "$(stat -c %a "$XDG_RUNTIME_DIR")" = 700 ]
+  XDG_RUNTIME_DIR=/somewhere _qa_ensure_runtime_dir "$TEST_TMP/run2"
+  [ ! -e "$TEST_TMP/run2/xdg" ]
+}
+
+# A checkout whose library template names the default upstream and server.
+fake_checkout() {
+  local co="$TEST_TMP/co"
+  mkdir -p "$co/templates/library" "$co/src/client"
+  printf '%s\n' '{ inputs.gotg.url = "github:dscrawford/GamesOnTheGo";' \
+    '  inputs.catalog.url = "file+https://gotg.dcraw.net/catalog";' \
+    '  server = "https://gotg.dcraw.net"; }' >"$co/templates/library/flake.nix"
+  git -C "$co" init -q
+  printf '%s' "$co"
+}
+
+@test "library: a checkout with credentials and no library gets one pinned to the checkout" {
+  local co
+  co="$(fake_checkout)"
+  mkdir -p "$GOTG_CONFIG_DIR"
+  jq -n '{url: "https://gotg.example.org", token: "t"}' >"$GOTG_CONFIG_DIR/api.json"
+  chmod 600 "$GOTG_CONFIG_DIR/api.json"
+  make_stub "$TEST_TMP/bin/nix" 'printf "%s\n" "$*" >>"$TEST_TMP/nix.args"'
+  GOTG_ROOT="$co/src/client" GOTG_NIX="$TEST_TMP/bin/nix" run -0 --separate-stderr qa_scratch_library
+  [ "$output" = "$GOTG_STATE_DIR/qa/library" ]
+  grep -q "gotg.url = \"git+file://$co\"" "$output/flake.nix"
+  grep -q 'file+https://gotg.example.org/catalog' "$output/flake.nix"
+  grep -q 'server = "https://gotg.example.org"' "$output/flake.nix"
+  grep -qx "flake update --flake $output --allow-dirty-locks" "$TEST_TMP/nix.args"
+}
+
+@test "library: none is made outside a checkout, without credentials, or for a server that is not https" {
+  local co
+  co="$(fake_checkout)"
+  GOTG_ROOT="$co/src/client" run qa_scratch_library
+  [ "$status" -ne 0 ]
+  mkdir -p "$GOTG_CONFIG_DIR"
+  jq -n '{url: "http://gotg.example.org", token: "t"}' >"$GOTG_CONFIG_DIR/api.json"
+  chmod 600 "$GOTG_CONFIG_DIR/api.json"
+  GOTG_ROOT="$co/src/client" run qa_scratch_library
+  [ "$status" -ne 0 ]
+  jq -n '{url: "https://gotg.example.org", token: "t"}' >"$GOTG_CONFIG_DIR/api.json"
+  cd "$TEST_TMP"
+  GOTG_ROOT="$TEST_TMP" run qa_scratch_library
+  [ "$status" -ne 0 ]
+  [ ! -e "$GOTG_STATE_DIR/qa/library/flake.nix" ]
+}
+
+@test "library: one already configured is left alone" {
+  export GOTG_LIBRARY="$TEST_TMP/mine"
+  _qa_choose_library
+  [ "$GOTG_LIBRARY" = "$TEST_TMP/mine" ]
+}

@@ -249,9 +249,14 @@ qa_verdict() {
       '{pass: ($d <= $max), distance: $d}')"
   fi
 
-  local overlay='{"pass": null}'
+  local overlay='{"pass": null}' pad
   [[ "$(jq -r '.overlay_at // empty' "$rundir/run.json" 2>/dev/null)" == "" ]] ||
     overlay="$(qa_overlay_verdict "$rundir")"
+
+  # A run with no virtual pad pressed nothing, so a still screen says nothing
+  # about the controls, and the overlay's exit chord was never held.
+  pad="$(jq -r 'if .pad == false then "none" else "uinput" end' "$rundir/run.json" 2>/dev/null || echo uinput)"
+  [[ "$pad" != none ]] || overlay='{"pass": null, "why": "no virtual pad: run gotg qa on a desktop"}'
 
   jq -n \
     --argjson boots "$boots" --argjson status "$status" \
@@ -261,7 +266,7 @@ qa_verdict() {
     --argjson silence_max "${GOTG_QA_SILENCE_MAX:-15}" \
     --argjson black_frac_max "${GOTG_QA_BLACK_FRAC_MAX:-0.25}" \
     --argjson freeze_frac_max "${GOTG_QA_FREEZE_FRAC_MAX:-0.65}" \
-    --argjson expected "$expected_duration" \
+    --argjson expected "$expected_duration" --arg pad "$pad" \
     '($video.duration >= $expected * 0.8) as $captured |
     # Frozen time as a share of the input window: splash and menu screens
     # legitimately sit still for seconds, so only a window that is MOSTLY
@@ -279,8 +284,9 @@ qa_verdict() {
         audio: ($audio + {pass: ($audio.rms_db > $rms_min and $audio.longest_silence_in_window <= $silence_max)}),
         video: ($video + {expected_duration: $expected, black_frac: $black_frac,
                           pass: ($captured and $black_frac <= $black_frac_max)}),
-        controller: {pass: ($captured and $freeze_frac <= $freeze_frac_max),
-                     freeze_in_window: $video.freeze_in_window, freeze_frac: $freeze_frac},
+        controller: ({freeze_in_window: $video.freeze_in_window, freeze_frac: $freeze_frac} +
+                     if $pad == "none" then {pass: null, why: "no virtual pad: run gotg qa on a desktop"}
+                     else {pass: ($captured and $freeze_frac <= $freeze_frac_max)} end),
         graphics: $graphics,
         overlay: $overlay
       }

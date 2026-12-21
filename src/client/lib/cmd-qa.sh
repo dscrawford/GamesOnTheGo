@@ -13,7 +13,7 @@ qa_tools_root() { printf '%s/qa/tools' "$GOTG_STATE_DIR"; }
 # Every binary a run needs, named once — also how a stale qa-tools root is
 # detected: a root built before gotg-qa-python was split out passed a check
 # for cage alone, then died on the virtual pad.
-QA_TOOLS=(cage wf-recorder ffmpeg ffprobe magick parecord pactl gotg-qa-python)
+QA_TOOLS=(cage wf-recorder ffmpeg ffprobe magick parecord pactl pulseaudio gotg-qa-python)
 
 qa_tools_have_all() {
   local prefix="${1:-}" tool
@@ -122,6 +122,7 @@ qa_require_bootstrap() {
 
 # The rig must not outlive the run, however the run ends.
 qa_cleanup() {
+  [[ -n "${QA_PULSE_PID:-}" ]] && kill "$QA_PULSE_PID" 2>/dev/null
   [[ -n "${QA_PAD_PID:-}" ]] && kill "$QA_PAD_PID" 2>/dev/null
   [[ -n "${QA_PAD_PID:-}" ]] && wait "$QA_PAD_PID" 2>/dev/null
   [[ -n "${QA_ROUTER_PID:-}" ]] && kill "$QA_ROUTER_PID" 2>/dev/null
@@ -255,16 +256,17 @@ qa_host_lacks_gl() {
 # from memory. A result is worth what the build behind it is, so the
 # client's own path goes in too.
 qa_record_run() {
-  local rundir="$1" id="$2" variant="$3" machine="$4" duration="$5" boot_wait="$6" bless="$7" overlay_at="${8:-}" spec="${9:-}"
+  local rundir="$1" id="$2" variant="$3" machine="$4" duration="$5" boot_wait="$6" bless="$7" overlay_at="${8:-}" spec="${9:-}" pad="${10:-uinput}"
   mkdir -p "$rundir"
   jq -n --arg id "$id" --arg variant "$variant" --arg machine "$machine" --arg spec "$spec" \
     --argjson duration "$duration" --argjson boot_wait "$boot_wait" \
     --argjson bless "$([[ -n "$bless" ]] && echo true || echo false)" \
+    --argjson pad "$([[ "$pad" == none ]] && echo false || echo true)" \
     --arg overlay_at "$overlay_at" \
     --arg gotg "$GOTG_ROOT" --arg at "$(date -Is 2>/dev/null || true)" \
     '{version: 1, id: $id, variant: (if $variant == "" then null else $variant end),
       machine: $machine, duration: $duration, boot_wait: $boot_wait,
-      bless: $bless, gotg: $gotg, at: $at}
+      bless: $bless, pad: $pad, gotg: $gotg, at: $at}
      + (if $overlay_at == "" then {} else {overlay_at: ($overlay_at | tonumber)} end)
      + (if $spec == "" then {} else {spec: $spec} end)' >"$rundir/run.json"
 }
@@ -361,12 +363,13 @@ qa_where() {
 #   QA_OVERLAY_AT QA_SPEC   what was asked for     (_qa_parse_args)
 #   QA_HELP                 1 when --help was shown (_qa_parse_args)
 #   QA_GAME                 the catalog entry       (_qa_resolve_game)
+#   QA_PAD                  uinput, or none         (_qa_preflight)
 #   QA_KILLSWITCH           the overlay binary      (_qa_preflight)
 #   QA_ID QA_PLATFORM       of the game as prepared (_qa_prepare_game)
 #   QA_AUDIO_PID            the parecord to stop    (_qa_start_audio)
 #   QA_CAGE_STATUS          how the session ended   (_qa_run_session)
 #
-# QA_PAD_PID, QA_SINK_MODULE and QA_ROUTER_PID are the ones qa_cleanup reads
+# QA_PAD_PID, QA_SINK_MODULE, QA_ROUTER_PID and QA_PULSE_PID are the ones qa_cleanup reads
 # from the EXIT trap; they are globals for that reason and no other.
 
 # The arguments. Sets the QA_* request globals above; a typo is
@@ -405,6 +408,11 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
                    machine apart when a launch worked here and failed there
                    — no host GL, X11 only, a C locale — applied to the game
                    and nothing else, so one box can stand in for several.
+
+  Where there is no /dev/uinput at all (a container), the run has no pad:
+  controller and overlay are skipped, the rest is graded. With no sound
+  server or host GL either, it starts a pulseaudio of its own and draws
+  with nixpkgs' mesa in software.
 
   Artifacts and verdict.json land under ~/.local/state/gotg/qa/runs.
 EOF
@@ -514,15 +522,34 @@ _qa_resolve_game() {
 # overlay's binary if it was asked for and nothing to draw it (not found
 # later as a failed axis), the uinput node, the QA tools. Sets QA_KILLSWITCH.
 _qa_preflight() {
+  QA_PAD="$(qa_pad_mode)" || exit 1
+  if [[ "$QA_PAD" == none ]]; then
+    warn "no $(qa_uinput) here (a container?): running with no virtual pad; controller and overlay are skipped; check them on a desktop"
+  fi
+
   QA_KILLSWITCH=""
-  [[ -z "$QA_OVERLAY_AT" ]] || QA_KILLSWITCH="$(killswitch_bin)" ||
+  [[ -z "$QA_OVERLAY_AT" || "$QA_PAD" == none ]] || QA_KILLSWITCH="$(killswitch_bin)" ||
     die "--overlay-at needs gotg-killswitch, and there is none on PATH or in GOTG_KILLSWITCH_BIN"
 
-  [[ -w /dev/uinput ]] ||
-    die "cannot write /dev/uinput — the virtual pad needs it.
-     Add yourself to the group that owns it (usually 'input') and log in again."
-
   qa_tools_ensure
+}
+
+qa_uinput() { printf '%s' "${GOTG_QA_UINPUT:-/dev/uinput}"; }
+
+# uinput when the virtual pad can be made; none where the node does not
+# exist at all, as in a container that is never given it. A node that is
+# there but not writable is a permission to fix, not a machine without pads.
+qa_pad_mode() {
+  local node
+  node="$(qa_uinput)"
+  if [[ -w "$node" ]]; then
+    printf 'uinput'
+  elif [[ ! -e "$node" ]]; then
+    printf 'none'
+  else
+    die "cannot write $node — the virtual pad needs it.
+     Add yourself to the group that owns it (usually 'input') and log in again."
+  fi
 }
 
 # The virtual pad, started and waited for. The pad first:
@@ -569,6 +596,47 @@ _qa_seat_pad() {
   fi
 }
 
+# The GOTG checkout this client runs from, or else the one it was run in
+# (`nix run .#gotg -- qa`, whose client is in the store).
+qa_checkout() {
+  local from top
+  for from in "$GOTG_ROOT" "$PWD"; do
+    top="$(git -C "$from" rev-parse --show-toplevel 2>/dev/null)" || continue
+    [[ -f "$top/templates/library/flake.nix" ]] || continue
+    printf '%s' "$top"
+    return 0
+  done
+  return 1
+}
+
+# A library for a machine with credentials and no library, a Scooter sandbox:
+# the template pinned to this checkout, uncommitted changes included because
+# they are what is being graded, and to the api file's server. Re-locked each
+# run, so it follows the tree and the catalog. Prints its directory.
+qa_scratch_library() {
+  local top url dir
+  top="$(qa_checkout)" || return 1
+  service_have || return 1
+  url="$(service_url)"
+  [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || return 1
+  dir="$GOTG_STATE_DIR/qa/library"
+  mkdir -p "$dir"
+  sed -e "s|github:dscrawford/GamesOnTheGo|git+file://$top|" -e "s|https://gotg.dcraw.net|$url|g" \
+    "$top/templates/library/flake.nix" >"$dir/flake.nix"
+  "$(nix_bin)" flake update --flake "$dir" --allow-dirty-locks >&2 || return 1
+  printf '%s' "$dir"
+}
+
+# No library configured: the scratch one, when this is a checkout with
+# credentials. Exports GOTG_LIBRARY for the rest of the run.
+_qa_choose_library() {
+  [[ -z "$(gotg_library)" ]] || return 0
+  local library
+  library="$(qa_scratch_library)" || return 0
+  log "no library configured; building from this checkout: $library"
+  export GOTG_LIBRARY="$library"
+}
+
 # An id is its game as the library builds it, graded as that -- built
 # fresh rather than whatever root is here: a stale root was the first bug a
 # real run ever caught. A spec (--spec) already is one. Sets QA_WANT to the
@@ -594,9 +662,10 @@ _qa_build_game() {
 _qa_prepare_game() {
   local rundir="$1"
   play_prepare "$QA_WANT" "$QA_VARIANT"
-  if [[ "$(jq -r --arg m "$QA_MACHINE" '.[$m].env.GOTG_FOREIGN_GL // ""' "$(qa_machines_json)")" == 1 ]]; then
-    GOTG_FOREIGN_GL=1 foreign_gl_ensure "$PLAY_ATTR"
-  fi
+  # Also where the host has no GL at all (a container): foreign_gl_ensure
+  # asks that itself.
+  GOTG_FOREIGN_GL="$(jq -r --arg m "$QA_MACHINE" '.[$m].env.GOTG_FOREIGN_GL // "0"' "$(qa_machines_json)")" \
+    foreign_gl_ensure "$PLAY_ATTR"
   QA_ID="$(manifest_field "$PLAY_GAME" id)"
   QA_PLATFORM="$(manifest_field "$PLAY_GAME" platform)"
 
@@ -609,10 +678,14 @@ _qa_prepare_game() {
 # QA_ROUTER_PID. $1 the run directory.
 _qa_start_audio() {
   local rundir="$1"
+  _qa_ensure_pulse "$rundir"
   # A null sink of our own: the run is silent in the room, and the monitor
   # source is the recording. Unique per run so two runs cannot cross-record.
   QA_SINK_MODULE="$(pactl load-module module-null-sink "sink_name=gotgqa$$" rate=48000)" ||
     die "could not create a null audio sink (is pipewire-pulse or pulseaudio running?)"
+  # A server the run started is its alone, so its default is the QA sink:
+  # PULSE_SINK alone left SDL playing to the null sink pulseaudio began with.
+  [[ -z "${QA_PULSE_PID:-}" ]] || pactl set-default-sink "gotgqa$$" >/dev/null
 
   # parecord, not ffmpeg's pulse input: measured on this pipewire, ffmpeg
   # attaches to a monitor source and captures pure zeros while parecord hears
@@ -622,6 +695,39 @@ _qa_start_audio() {
 
   qa_audio_route "$rundir" "gotgqa$$" &
   QA_ROUTER_PID=$!
+}
+
+# A sound server for a run on a machine with none, a container's: a
+# pulseaudio of the run's own, on a socket in the run directory, gone with
+# the run. Where one answers (a desktop's pipewire-pulse) it is used as is.
+# Sets QA_PULSE_PID when it starts one. $1 the run directory.
+_qa_ensure_pulse() {
+  local rundir="$1" sock
+  pactl info >/dev/null 2>&1 && return 0
+  sock="$rundir/pulse/native"
+  mkdir -p "$rundir/pulse"
+  log "no sound server answers; starting one for this run"
+  pulseaudio --daemonize=no -n --exit-idle-time=-1 --log-target=stderr \
+    --load="module-native-protocol-unix socket=$sock auth-anonymous=1" \
+    >"$rundir/pulseaudio.log" 2>&1 &
+  QA_PULSE_PID=$!
+  export PULSE_SERVER="unix:$sock"
+  local _
+  for _ in $(seq 1 50); do
+    pactl info >/dev/null 2>&1 && return 0
+    kill -0 "$QA_PULSE_PID" 2>/dev/null || break
+    sleep 0.1
+  done
+  die "could not start a sound server for the run — see $rundir/pulseaudio.log"
+}
+
+# cage refuses to start with no XDG_RUNTIME_DIR, and a container's shell has
+# none; the run directory stands in for it. $1 the run directory.
+_qa_ensure_runtime_dir() {
+  [[ -z "${XDG_RUNTIME_DIR:-}" ]] || return 0
+  mkdir -p "$1/xdg"
+  chmod 700 "$1/xdg"
+  export XDG_RUNTIME_DIR="$1/xdg"
 }
 
 # The machine this run pretends to be. Applied by the session, to
@@ -665,7 +771,8 @@ _qa_run_session() {
     GOTG_FULLSCREEN="${GOTG_FULLSCREEN:-0}" \
     PULSE_SINK="gotgqa$$" SDL_AUDIODRIVER=pulseaudio SDL_AUDIO_DRIVER=pulseaudio \
     GOTG_QA_DIR="$rundir" GOTG_QA_DURATION="$QA_DURATION" \
-    GOTG_QA_OVERLAY_AT="$QA_OVERLAY_AT" GOTG_QA_KILLSWITCH="$QA_KILLSWITCH" \
+    GOTG_QA_OVERLAY_AT="$([[ "$QA_PAD" == none ]] || printf '%s' "$QA_OVERLAY_AT")" \
+    GOTG_QA_KILLSWITCH="$QA_KILLSWITCH" \
     timeout -k 10 "$((QA_DURATION + 90))" \
     cage -- "$GOTG_ROOT/qa/session.sh" "$(env_bin "$PLAY_ATTR")" "$PLAY_TARGET" \
     >"$rundir/session.log" 2>&1 || QA_CAGE_STATUS=$?
@@ -770,6 +877,7 @@ cmd_qa() {
   fi
 
   _qa_resolve_game
+  _qa_choose_library
   _qa_preflight
 
   local rundir
@@ -778,7 +886,7 @@ cmd_qa() {
 
   # What this run is, before it starts: one that dies half way is still one
   # somebody may want to repeat.
-  qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "$QA_BOOT_WAIT" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC"
+  qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "$QA_BOOT_WAIT" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC" "$QA_PAD"
 
   # Scratch launch state, set before play_prepare so every helper that derives
   # a path from env_state_dir agrees on it.
@@ -787,11 +895,14 @@ cmd_qa() {
   export GOTG_NO_DIALOG=1
 
   # Not locals: the EXIT trap runs after this function's scope is gone.
-  QA_PAD_PID="" QA_SINK_MODULE=""
+  QA_PAD_PID="" QA_SINK_MODULE="" QA_PULSE_PID=""
   trap qa_cleanup EXIT
 
-  _qa_start_pad "$rundir"
-  _qa_seat_pad "$rundir"
+  _qa_ensure_runtime_dir "$rundir"
+  if [[ "$QA_PAD" != none ]]; then
+    _qa_start_pad "$rundir"
+    _qa_seat_pad "$rundir"
+  fi
   _qa_build_game
   _qa_prepare_game "$rundir"
   _qa_start_audio "$rundir"
