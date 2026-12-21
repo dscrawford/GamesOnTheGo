@@ -31,6 +31,7 @@ jobs:
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
       envs: ${{ steps.plan.outputs.envs }}
+      env_groups: ${{ steps.plan.outputs.env_groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix
@@ -80,7 +81,7 @@ jobs:
           # Every flake check (nix/checks/default.nix) is a gate; the plan
           # reads them from the flake, so a new one cannot be left out.
           .github/scripts/ci-plan.sh "$BASE" > plan.json
-          jq -r '"checks=\(.checks | tojson)", "envs=\(.envs | tojson)"' plan.json >> "$GITHUB_OUTPUT"
+          jq -r '"checks=\(.checks | tojson)", "envs=\(.envs | tojson)", "env_groups=\(.env_groups | tojson)"' plan.json >> "$GITHUB_OUTPUT"
           {
             echo "Base: \`${BASE:-none, building everything}\`"
             jq -r '"Checks to build: \(.checks | join(", ") | if . == "" then "none" else . end)",
@@ -114,14 +115,20 @@ jobs:
           nix build ".#checks.x86_64-linux.$CHECK" $NIX_FLAGS 2>&1 | tee build.log ||
             { .github/scripts/nix-verdict.sh build.log; exit 1; }
 
-  # checks.environments builds all ~50 launchers; a change touches a few. A
-  # manual run builds all.
+  # checks.environments builds all ~80 launchers; a change touches a few. A
+  # manual run builds all. A runner per platform (and per 8 launchers), capped
+  # so a danstick bump does not take every runner the account has.
   environments:
-    name: environments (changed)
+    name: environments (${{ matrix.group.name }})
     needs: plan
     if: needs.plan.outputs.envs != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.env_groups) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix
@@ -133,7 +140,7 @@ jobs:
           attic-push: ${{ github.event_name == 'push' }}
       - name: Build them
         env:
-          ENVS: ${{ needs.plan.outputs.envs }}
+          ENVS: ${{ toJSON(matrix.group.envs) }}
         shell: bash   # -o pipefail, so the tee keeps nix's failure
         run: |
           mapfile -t envs < <(jq -r '.[]' <<<"$ENVS")
