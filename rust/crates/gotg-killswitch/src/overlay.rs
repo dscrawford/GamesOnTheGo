@@ -483,7 +483,8 @@ impl X11 {
                 AtomEnum::CARDINAL,
                 &[1],
             )?;
-            self.connection.flush()?;
+            // A round trip: SDL maps the window on a connection of its own next.
+            self.connection.get_input_focus()?.reply()?;
             Ok(())
         })();
         if let Err(error) = claimed {
@@ -654,6 +655,11 @@ impl Overlay {
                 SDL_SetBooleanProperty(props, flag, true);
             }
             SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, false);
+            // Mapped only once it is gamescope's overlay: mapped before, it is a
+            // full-screen window on Steam's server and gamescope moves focus to it.
+            if kind == Kind::Gamescope {
+                SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
+            }
             if kind == Kind::LayerShell {
                 SDL_SetBooleanProperty(
                     props,
@@ -713,6 +719,7 @@ impl Overlay {
                     if let Some(x11) = &overlay.x11 {
                         x11.claim_gamescope_slot();
                     }
+                    SDL_ShowWindow(overlay.window);
                 }
                 Kind::LayerShell => {
                     let display = SDL_GetPointerProperty(
