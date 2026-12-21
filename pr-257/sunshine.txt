@@ -1,0 +1,10 @@
+20:56:08.566 Debug: mode -- 1280x800x60
+20:56:08.739 Info: Streaming bitrate is 8108000
+20:56:19.028 Debug: mode -- 1152x720x60
+20:56:19.180 Info: Streaming bitrate is 7308000
+20:56:29.134 Debug: mode -- 1152x720x30
+20:56:29.305 Info: Streaming bitrate is 7308000
+20:56:39.639 Debug: mode -- 1152x720x30
+20:56:39.772 Info: Streaming bitrate is 3428000
+20:56:51.679 Debug: mode -- 1280x800x30
+20:56:51.869 Info: Streaming bitrate is 3428000

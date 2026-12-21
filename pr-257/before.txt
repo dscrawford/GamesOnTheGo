@@ -1,0 +1,3 @@
+$ gotg-killswitch --apply none.json stream.preset=low
+21:09:50.604Z gotg-killswitch: stream.preset=low: not <row id>=<value>
+exit 2

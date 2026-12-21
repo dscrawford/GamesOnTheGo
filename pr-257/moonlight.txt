@@ -1,0 +1,10 @@
+00:00:04 - SDL Info (0): Video bitrate: 11000 kbps
+00:00:12 - SDL Info (0): Video stream is 1280x800x60 (format 0x1)
+00:00:02 - SDL Info (0): Video bitrate: 10000 kbps
+00:00:08 - SDL Info (0): Video stream is 1152x720x60 (format 0x1)
+00:00:03 - SDL Info (0): Video bitrate: 10000 kbps
+00:00:08 - SDL Info (0): Video stream is 1152x720x30 (format 0x1)
+00:00:03 - SDL Info (0): Video bitrate: 5000 kbps
+00:00:09 - SDL Info (0): Video stream is 1152x720x30 (format 0x1)
+00:00:03 - SDL Info (0): Video bitrate: 5000 kbps
+00:00:10 - SDL Info (0): Video stream is 1280x800x30 (format 0x1)
