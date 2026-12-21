@@ -12,7 +12,7 @@ let
   argvOf =
     label: machine: external:
     pkgs.runCommand "ares-machine-argv-${label}" { } ''
-      GOTG_ARES_BIN=${argvPrinter} GOTG_FULLSCREEN=0 GOTG_ENV_STATE="$TMPDIR/state" \
+      HOME=$TMPDIR GOTG_ARES_BIN=${argvPrinter} GOTG_FULLSCREEN=0 GOTG_ENV_STATE="$TMPDIR/state" \
         GOTG_MACHINE=${machine} GOTG_EXTERNAL_DISPLAY=${external} \
         ${packages.env-n64-ares}/bin/gotg-play /nowhere/game.z64 >$out
     '';
