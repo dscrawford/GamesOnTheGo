@@ -26,6 +26,7 @@
 //! stays mapped costs a fullscreen game its direct scanout on wlroots, and
 //! holds gamescope's slot from mangoapp.
 
+use crate::say;
 use std::ffi::{CStr, c_int, c_void};
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -187,8 +188,8 @@ fn gamescope_screen(x_screen: SDL_Rect) -> SDL_Rect {
     };
     let x_size = (x_screen.w.max(1) as u32, x_screen.h.max(1) as u32);
     let (w, h) = output::painted(active.as_deref(), &lit, x_size);
-    eprintln!(
-        "gotg-killswitch: gamescope paints at {w}x{h} (drives {}, Steam's X screen {}x{}, lit {lit:?})",
+    say!(
+        "gamescope paints at {w}x{h} (drives {}, Steam's X screen {}x{}, lit {lit:?})",
         active.as_deref().unwrap_or("?"),
         x_screen.w,
         x_screen.h
@@ -486,7 +487,7 @@ impl X11 {
             Ok(())
         })();
         if let Err(error) = claimed {
-            eprintln!("gotg-killswitch: gamescope's overlay slot: {error}");
+            say!("gamescope's overlay slot: {error}");
         }
     }
 
@@ -575,7 +576,7 @@ impl Overlay {
         let fail = |why: String| NoOverlay { kind, why };
         if kind == Kind::Gamescope {
             let display = gamescope_display();
-            eprintln!("gotg-killswitch: gamescope overlay on display {display}");
+            say!("gamescope overlay on display {display}");
             // SAFETY: the painter is one thread, and nothing has read the
             // environment for X11 yet: SDL is not initialised.
             unsafe { std::env::set_var("DISPLAY", display) };
@@ -599,9 +600,7 @@ impl Overlay {
                 {
                     SDL_SetHint(SDL_HINT_VIDEO_X11_WINDOW_VISUALID, id.as_ptr());
                     if !glx_offers(visual) {
-                        eprintln!(
-                            "gotg-killswitch: no GLX config on visual {visual:#x}; drawing in software"
-                        );
+                        say!("no GLX config on visual {visual:#x}; drawing in software");
                         SDL_SetHint(SDL_HINT_RENDER_DRIVER, c"software".as_ptr());
                     }
                 }

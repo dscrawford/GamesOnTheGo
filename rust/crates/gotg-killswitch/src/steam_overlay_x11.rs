@@ -10,6 +10,7 @@
 //! `GOTG_OVERLAY_STEAM_FILE=<path>` stands in for all of it: the file's
 //! existence is the overlay's state, so the e2e can touch and remove it.
 
+use crate::say;
 use std::path::PathBuf;
 
 use x11rb::connection::Connection as _;
@@ -19,7 +20,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::steam_overlay::{Props, Screen, displays};
+use crate::steam_overlay::{Props, Reading, Screen, Shown, displays};
 
 #[derive(Debug)]
 pub enum Watcher {
@@ -37,22 +38,25 @@ impl Watcher {
         std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY")?;
         match XWatcher::open() {
             Ok(watcher) => {
-                eprintln!("gotg-killswitch: watching Steam on {}", watcher.names().join(" "));
+                say!("watching Steam on {}", watcher.names().join(" "));
                 Some(Self::X(Box::new(watcher)))
             }
             Err(error) => {
-                eprintln!("gotg-killswitch: not watching Steam's overlay: {error}");
+                say!("not watching Steam's overlay: {error}");
                 None
             }
         }
     }
 
-    /// Whether Steam's overlay or menu is up, after taking in whatever X has
-    /// said.
-    pub fn up(&mut self) -> bool {
+    /// What Steam shows, after taking in whatever X has said. The file is an
+    /// overlay window with the input.
+    pub fn read(&mut self) -> Reading {
         match self {
-            Self::File(path) => path.exists(),
-            Self::X(watcher) => watcher.up(),
+            Self::File(path) => Reading {
+                window: path.exists().then_some(Shown::Input),
+                focused_app: None,
+            },
+            Self::X(watcher) => watcher.read(),
         }
     }
 }
@@ -100,10 +104,12 @@ impl XWatcher {
         self.servers.iter().map(|s| s.name.as_str()).collect()
     }
 
-    fn up(&mut self) -> bool {
+    fn read(&mut self) -> Reading {
         // Every server drained each time, so none of them queues events.
-        let ups: Vec<bool> = self.servers.iter_mut().map(Server::up).collect();
-        ups.contains(&true)
+        self.servers
+            .iter_mut()
+            .map(Server::reading)
+            .fold(Reading::default(), Reading::with)
     }
 }
 
@@ -233,22 +239,19 @@ impl Server {
         })
     }
 
-    fn up(&mut self) -> bool {
+    fn reading(&mut self) -> Reading {
         while !self.dead {
             match self.connection.poll_for_event() {
                 Ok(Some(event)) => self.take(event),
                 Ok(None) => break,
                 Err(error) => {
-                    eprintln!(
-                        "gotg-killswitch: no longer watching Steam on {}: {error}",
-                        self.name
-                    );
+                    say!("no longer watching Steam on {}: {error}", self.name);
                     self.dead = true;
                     self.screen = Screen::default();
                 }
             }
         }
-        self.screen.up()
+        self.screen.reading()
     }
 
     fn take(&mut self, event: Event) {

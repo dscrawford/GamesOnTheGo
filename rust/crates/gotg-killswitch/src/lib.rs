@@ -38,6 +38,7 @@ pub mod rebind;
 pub mod scene;
 pub mod seating;
 pub mod shapes;
+pub mod stamp;
 pub mod states;
 pub mod steam_overlay;
 pub mod steam_overlay_x11;
