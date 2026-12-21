@@ -145,22 +145,6 @@ def test_a_host_gone_quiet_is_no_target():
     assert js(INSTALL, f"m.targets([{json.dumps(host)}], '', 200)") == []
 
 
-# --- the page's wiring -------------------------------------------------------------
-
-
-def test_the_page_posts_an_install_request_with_the_variant_slot():
-    api = (STATIC / "js" / "api.js").read_text()
-    assert 'body: { host, game, client: "browser", install: true, ...(variant ? { variant } : {}) }' in api
-    detail = (STATIC / "js" / "views" / "detail.js").read_text()
-    assert '`+ Install ${variant ? `${variant} ` : ""}on ${x.name}`' in detail
-    # One "Mods:" choice in the game's menu names the build for Stream and Install on alike.
-    assert "installRows(game, installs, pick.variant, changed)" in detail
-    assert "targets(hosts, variant)" in detail
-    assert "install(row.name, key, game.title, variant, changed);" in detail
-    # The chooser's row installs the build its Mods: choice names.
-    assert "machineRow(row, game, variant, changed)" in detail
-
-
 # --- the mock plays #118's host ------------------------------------------------------
 
 

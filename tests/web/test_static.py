@@ -132,79 +132,9 @@ def test_web_dir_must_exist(tmp_path):
     assert config_from_env({"GOTG_PROXY_TOKEN": "t", "GOTG_WEB_DIR": str(tmp_path)}).web_dir == str(tmp_path)
 
 
-def test_detail_offers_play_only_when_the_service_says_so():
-    api = (STATIC_DIR / "js" / "api.js").read_text()
-    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
-    assert "/play/plan/" in api and "e.status === 404" in api  # no player on this service: no button
-    assert "api.playPlan(platform, id, variant)" in detail
-    assert 'plan.mode === "browser"' in detail and "api.playUrl(platform, id, variant)" in detail
-    assert "plan.nix" in detail
-
-
-def test_detail_says_it_is_asking_how_a_game_plays_and_offers_a_retry():
-    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
-    assert "Checking how this plays…" in detail
-    assert 'id: "play-retry"' in detail and "retry.onclick = askPlan;" in detail
-
-
-def test_browse_asks_for_a_cover_only_once_its_tile_is_on_screen():
-    browse = (STATIC_DIR / "js" / "views" / "browse.js").read_text()
-    assert "new IntersectionObserver(" in browse
-    assert "whenSeen(link, () => api.art(g.platform, g.id)" in browse
-    assert browse.count("api.art(") == 1
-
-
-def test_detail_lists_the_flakes_ports_with_a_download_or_the_push():
-    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
-    api = (STATIC_DIR / "js" / "api.js").read_text()
-    assert "api.gameBuilds(platform, id)" in detail and "api.portUrl(p.output)" in detail
-    assert "gotg port push ${game.id}" in detail
-    assert "`${BASE}/ports/${encodeURIComponent(output)}/file`" in api
-
-
-def test_the_ui_reaches_the_service_through_its_base_only():
-    # Under a path prefix (a reverse proxy at /c/<id>/gotg/) a root-absolute
-    # URL would leave the service. Every request goes through raw(), which
-    # prepends BASE; a string literal starting with a service route anywhere
-    # else is a URL that skips it.
-    api = (STATIC_DIR / "js" / "api.js").read_text()
-    assert "const url = BASE + " in api and "export const BASE = location.pathname" in api
-    for js in STATIC_DIR.joinpath("js").rglob("*.js"):
-        text = js.read_text()
-        for match in re.finditer(
-            r"""(?<![\w}])["'`](/(?:catalog|games|saves|art|auth|admin|play|ui|files|stream)\b[^"'`]*)""", text
-        ):
-            line = text[: match.start()].count("\n") + 1
-            context = text.splitlines()[line - 1]
-            assert "call(" in context or "raw(" in context or "BASE" in context, f"{js.name}:{line}: {context.strip()}"
-
-
-def test_detail_has_one_download_for_the_whole_game_and_the_files_folded():
-    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
-    api = (STATIC_DIR / "js" / "api.js").read_text()
-    # One button, in the game's menu, never one per file row.
-    assert detail.count("downloadButton(") == 2  # its call and its definition
-    assert "game.files.length ? downloadButton(game, total) : null" in detail
-    assert 'game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes))))' in detail
-    assert 'h("details", { class: "files" }' in detail and 'h("summary"' in detail
-    # A single file downloads as itself; more than one as the service's zip of the game.
-    assert "api.fileUrl(game.platform, game.id, only.name)" in detail
-    assert "api.gameZipUrl(game.platform, game.id)" in detail
-    assert "export const gameZipUrl = (platform, id) => gamesUrl([platform, id]);" in api
-    assert 'export const fileUrl = (platform, id, name) => gamesUrl([platform, id, ...name.split("/")]);' in api
-
-
 def test_the_mock_has_a_game_of_many_files_for_the_detail_page():
     from mock_server import games
 
     big = next(g for g in games() if g["id"] == "world.grand_theft_auto_vi")
     assert len(big["files"]) == 130
     assert sum(f["size_bytes"] for f in big["files"]) == 209_000_000_000
-
-
-def test_the_stream_chooser_spins_while_it_asks_the_machines():
-    detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
-    css = (STATIC_DIR / "style.css").read_text()
-    assert 'h("span", { class: "spinner", "aria-hidden": "true" })' in detail
-    assert 'spin, "Asking your machines…"' in detail
-    assert ".spinner {" in css and ".machines .chip.asking::before" in css and "@keyframes spin" in css

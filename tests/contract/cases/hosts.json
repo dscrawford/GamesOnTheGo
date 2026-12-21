@@ -1,0 +1,296 @@
+[
+ {
+  "name": "a beat registers a host its owner sees",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/hosts",
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "gate": 48100,
+      "addresses": [
+       "192.168.0.10"
+      ],
+      "owner": "alice",
+      "shared": false,
+      "registered_at": "$int",
+      "last_seen": "$int",
+      "expires_at": "$int",
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ],
+      "busy": ""
+     }
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "GET",
+     "path": "/stream/hosts"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "heartbeat": 60,
+      "hosts": [
+       {
+        "name": "desk",
+        "backend": "sunshine",
+        "address": "192.168.0.10",
+        "port": 47989,
+        "gpu": "RTX",
+        "capacity": 1,
+        "gate": 48100,
+        "addresses": [
+         "192.168.0.10"
+        ],
+        "owner": "alice",
+        "shared": false,
+        "registered_at": "$int",
+        "last_seen": "$int",
+        "expires_at": "$int"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "as": "bob",
+    "request": {
+     "method": "GET",
+     "path": "/stream/hosts"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "hosts": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a host that stops beating is gone after three missed beats",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/hosts",
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ]
+     }
+    },
+    "expect": {
+     "status": 200
+    },
+    "advance": 181
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/stream/hosts"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "hosts": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "the host list for a game says whether each can run it",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/hosts",
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ]
+     }
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/stream/hosts",
+     "query": {
+      "game": "n64/usa.the_legend_of_zelda"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 2,
+      "hosts": [
+       {
+        "name": "desk",
+        "game": {
+         "installed": false,
+         "runnable": true
+        }
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "the stream list is the shape the page reads",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/stream/hosts"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "heartbeat": "$int",
+      "hosts": "$list"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "streaming needs the grant",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": "carol",
+    "request": {
+     "method": "GET",
+     "path": "/stream/hosts"
+    },
+    "expect": {
+     "status": 403,
+     "json": {
+      "error": "$str"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a host is deleted by its owner",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/hosts",
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ]
+     }
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "bob",
+    "request": {
+     "method": "DELETE",
+     "path": "/stream/hosts/desk"
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "DELETE",
+     "path": "/stream/hosts/desk"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/stream/hosts"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "hosts": []
+     }
+    }
+   }
+  ]
+ }
+]

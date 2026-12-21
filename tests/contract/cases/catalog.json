@@ -1,0 +1,196 @@
+[
+ {
+  "name": "the catalog lists every game with its files",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/catalog"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 2,
+      "games": "$nonempty"
+     },
+     "capture": {
+      "game": "games.0"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a game names its id, platform, handler, title and files",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/catalog"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "games": [
+       {
+        "id": "usa.the_legend_of_zelda",
+        "platform": "n64",
+        "handler": "single_file",
+        "title": "$str",
+        "files": [
+         {
+          "name": "zelda.z64",
+          "size_bytes": 9
+         }
+        ]
+       },
+       {
+        "id": "world.big_game",
+        "platform": "xboxseries",
+        "handler": "xbox_series_dump",
+        "files": [
+         {
+          "name": "default.xex",
+          "size_bytes": 3
+         },
+         {
+          "name": "game/levels.rpf",
+          "size_bytes": 6
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a member downloads as itself",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/games/n64/usa.the_legend_of_zelda/zelda.z64"
+    },
+    "expect": {
+     "status": 200,
+     "body_b64": "emVsZGEgcm9t"
+    }
+   }
+  ]
+ },
+ {
+  "name": "a game of many files downloads as one zip",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/games/xboxseries/world.big_game"
+    },
+    "expect": {
+     "status": 200,
+     "headers": {
+      "Content-Type": "application/zip"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a game that is not there is a 404",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/games/n64/usa.nothing_here/x.z64"
+    },
+    "expect": {
+     "status": 404
+    }
+   }
+  ]
+ },
+ {
+  "name": "the catalog needs a token",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": null,
+    "request": {
+     "method": "GET",
+     "path": "/catalog"
+    },
+    "expect": {
+     "status": 401
+    }
+   }
+  ]
+ },
+ {
+  "name": "ports of a game list what the flake builds",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/ports/n64/usa.the_legend_of_zelda"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "available": "$list"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a game's play plan says how it plays",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/play/plan/n64/usa.the_legend_of_zelda"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "platform": "n64",
+      "id": "usa.the_legend_of_zelda",
+      "mode": "$str",
+      "nix": "$str"
+     }
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/play/plan/n64/NOT_AN_ID"
+    },
+    "expect": {
+     "status": 404
+    }
+   }
+  ]
+ }
+]
