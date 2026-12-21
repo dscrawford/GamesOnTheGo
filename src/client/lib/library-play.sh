@@ -212,6 +212,11 @@ library_catalog_refresh() {
 
 # `gotg library [ref]`: which library games are played from, or set it.
 cmd_library() {
+  if [[ "${1:-}" == --branch ]]; then
+    shift
+    library_branch "$@"
+    return
+  fi
   local ref="${1:-}"
   if [[ -z "$ref" ]]; then
     local library
@@ -236,6 +241,31 @@ cmd_library() {
   else
     warn "could not add gotg to the flake registry; nix run $ref#ui still works"
   fi
+}
+
+# `gotg library --branch [name]`: the GOTG branch the library follows, or
+# follow another (docs/ci-flow.md: the owner's machines follow development).
+# The pin then moves to that branch's head and gotg and the picker rebuild;
+# `update` and the picker's chip compare with it from then on.
+library_branch() {
+  local branch="${1:-}" library flake
+  library="$(gotg_library)"
+  [[ -n "$library" ]] || die "no library configured; gotg library <flake ref or directory>"
+  flake="$library/flake.nix"
+  if [[ -z "$branch" ]]; then
+    branch="$(sed -nE 's|.*gotg\.url = "github:[^/"]+/[^/"]+/([^"]+)";.*|\1|p' "$flake" 2>/dev/null | head -n1)"
+    [[ -n "$branch" ]] || branch="the repository's default branch"
+    printf '%s\n' "$branch"
+    return 0
+  fi
+  # A slash would need github:'s ?ref= form.
+  [[ "$branch" =~ ^[A-Za-z0-9._-]+$ ]] || die "not a branch name this can follow: $branch"
+  library_writable "$library" || die "the library at $library is not a directory this can write"
+  grep -qE 'gotg\.url = "github:[^/"]+/[^/"]+(/[^"]*)?";' "$flake" ||
+    die "$flake does not name gotg as github:<owner>/<repo>; set its gotg.url by hand"
+  sed -i -E "s|(gotg\.url = \"github:[^/\"]+/[^/\"]+)(/[^\"]*)?\";|\1/$branch\";|" "$flake"
+  log "the library follows $branch"
+  library_update_self
 }
 
 # The picker's chip: the pin moved to origin's head, then the client and the

@@ -148,7 +148,7 @@ nix run .#controllers-cluster -- -k "full_room"                                 
   `.github/scripts/e2e-needed.sh` lists the paths), on the cluster's
   `gotg-cluster` runner once the repository variable `E2E_RUNNER` is
   `gotg-cluster` (until then `e2e ok` only warns: run it yourself); `E2E alarm`
-  fails when master has had no green controller run in 24 h.
+  fails when development has had no green controller run in 24 h.
 - **Never while the user is playing.** The fake pads are real devices, and
   a real daemon in seating mode seats them: one landed as player two in the
   user's game. The suite fails fast if the real socket
@@ -332,7 +332,12 @@ profile and the picker went dead but for the stick
 
 - Conventional prefix, sentence subject: `feat(controllers): …`,
   `fix(dev): …`, `test(ui): …`, `chore(danstick): follow main at <rev>`.
-- Commit straight to `master`; it is a solo repo. Commit only when asked.
+- Work lands on `development`, the default branch: open PRs against it, or
+  commit there. Its CI is the fast tier. `master` moves only by the
+  development -> master promotion, whose full tier builds every environment
+  (`docs/ci-flow.md`). Never open a PR into master. Commit only when asked.
+- The Deck and the desktop follow development (`gotg library --branch
+  development`); server images and the public install build from master.
 - Every commit should leave the unit suites and ruff green; run the client
   check and the e2e when the change touches what they cover.
 
