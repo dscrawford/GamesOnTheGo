@@ -122,7 +122,7 @@ stream_live_put() {
 }
 
 # stream.json: what is in effect, each preset's mode here, the size the host started at.
-# <host> <kind> <native> <preset> <WxH> <fps> <kbps> <launched> <reconnecting> ["<fps> <kbps>" picked]
+# <host> <kind> <native> <preset> <WxH> <fps> <kbps> <launched> <reconnecting> ["<fps> <kbps>" picked] [1: an automatic step]
 stream_live_state() {
   local dir presets="{}" p pick_fps pick_bitrate
   read -r pick_fps pick_bitrate <<<"${10:-0 0}"
@@ -136,10 +136,10 @@ stream_live_state() {
   stream_live_put "$dir/stream.json" "$(jq -nc --argjson pid "$$" --arg host "$1" --arg kind "$2" --arg native "$3" \
     --arg preset "$4" --arg res "$5" --argjson fps "$6" --argjson bitrate "${7:-0}" --arg launched "$8" \
     --argjson reconnecting "${9:-0}" --argjson presets "$presets" \
-    --argjson pick_fps "${pick_fps:-0}" --argjson pick_bitrate "${pick_bitrate:-0}" \
+    --argjson pick_fps "${pick_fps:-0}" --argjson pick_bitrate "${pick_bitrate:-0}" --argjson auto "${11:-0}" \
     '{pid: $pid, host: $host, display: $kind, native: $native, preset: $preset, resolution: $res, fps: $fps,
       bitrate: $bitrate, launched: $launched, reconnecting: ($reconnecting == 1), presets: $presets,
-      pick_fps: $pick_fps, pick_bitrate: $pick_bitrate}')"
+      pick_fps: $pick_fps, pick_bitrate: $pick_bitrate, auto: ($auto == 1)}')"
 }
 
 # The overlay's apply.json, taken: "preset fps bitrate save" once, then it is gone.

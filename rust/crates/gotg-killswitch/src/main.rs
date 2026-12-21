@@ -725,7 +725,8 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
         )));
     // The stream this machine plays, when `gotg stream play` runs (stream.rs).
-    let stream_dir = stream::Dir::from_env();
+    // Not beside the picker: the overlay beside Moonlight balances it, and two would both step.
+    let stream_dir = stream::Dir::from_env().filter(|_| !options.overlay_only);
     let mut stream_stamp = 0;
     // The word for a waiting picker, held locked to the end of this function.
     let mut _said: Option<std::fs::File> = None;
@@ -1030,9 +1031,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         if let Some(dir) = stream_dir.as_ref().filter(|_| menu.stream_due(clock)) {
             stream_stamp = dir.stamp();
             if let Some(step) = menu.stream_seen(dir.live(), dir.stats(), clock) {
-                say!("the stream struggles; stepping down to {}", step.preset.label());
+                say!("auto-balance: the stream goes to {}", step.preset.label());
                 if let Err(error) = dir.apply(step, false) {
-                    say!("could not step the stream down: {error}");
+                    say!("could not change the stream: {error}");
                 }
             }
         }

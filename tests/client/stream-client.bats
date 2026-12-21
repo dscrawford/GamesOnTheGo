@@ -557,6 +557,7 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   # Back on screen, the host is let go of its hold.
   wait_for 5 live_says stream .reconnecting false
   wait_for 5 held_until 0
+  live_says stream .auto false
   [ "$(jq -c .handheld "$GOTG_CONFIG_DIR/stream/client-settings.json")" = '{"preset":"low","fps":30,"bitrate":0}' ]
   rm -f "$HOLD"
   wait "$pid"
@@ -576,6 +577,8 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   echo '{"preset": "low", "fps": 0, "bitrate": 0, "save": false}' >"$(live)/apply.json"
   wait_for 10 grep -q -- '--resolution 1152x720 --fps 60 --bitrate 10000 ' "$EVENTS"
   wait_for 5 live_says stream .preset low
+  # Still Auto's to steer, back up when the stream is clean again.
+  live_says stream .auto true
   [ ! -e "$GOTG_CONFIG_DIR/stream/client-settings.json" ]
   rm -f "$HOLD"
   wait "$pid"

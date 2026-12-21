@@ -13,7 +13,9 @@ pub const FPS: [u32; 5] = [0, 30, 60, 90, 120];
 /// Bitrate caps in kbps; 0 is the preset's own.
 pub const BITRATES: [u32; 6] = [0, 5_000, 10_000, 20_000, 40_000, 80_000];
 
-/// Loss above this, or latency above `LATENCY_MS`, held `BAD_SECONDS`: the stream struggles.
+/// Loss above this, or latency `LATENCY_MS` over the stream's own floor, held
+/// `BAD_SECONDS`: the stream struggles. The floor, not a fixed line: a WAN
+/// round trip (a tailnet's ~90 ms) is not fixed by a smaller picture.
 pub const LOSS_PCT: f64 = 5.0;
 pub const LATENCY_MS: u32 = 40;
 pub const BAD_SECONDS: f64 = 10.0;
@@ -24,6 +26,9 @@ pub const IDR_WINDOW: f64 = 30.0;
 pub const SETTLE_SECONDS: f64 = 60.0;
 /// A suggestion is not repeated for this long.
 pub const SUGGEST_AGAIN: f64 = 300.0;
+/// Auto steps back up after this long clean, doubled each time it had to step down.
+pub const GOOD_SECONDS: f64 = 300.0;
+pub const GOOD_SECONDS_MAX: f64 = 2400.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
@@ -97,6 +102,8 @@ pub struct Live {
     /// The size the host's game was started at: a resume cannot go sharper.
     pub launched: Option<Mode>,
     pub reconnecting: bool,
+    /// An automatic step is in effect: Auto still steers, whatever `preset` says.
+    pub auto: bool,
     /// What was picked for fps and bitrate: 0 for the preset's own.
     pub pick_fps: u32,
     pub pick_bitrate: u32,
@@ -136,6 +143,7 @@ impl Live {
             bitrate: n("bitrate"),
             launched: Mode::parse(s("launched")),
             reconnecting: v.get("reconnecting").and_then(Value::as_bool).unwrap_or(false),
+            auto: v.get("auto").and_then(Value::as_bool).unwrap_or(false),
             pick_fps: n("pick_fps"),
             pick_bitrate: n("pick_bitrate"),
             presets,
@@ -144,6 +152,11 @@ impl Live {
 
     /// Whether a pick of `preset` would be sharper than the host's game was
     /// started at: true only from the next stream on.
+    /// Whether auto-balance applies its steps rather than suggesting them.
+    pub fn steered(&self) -> bool {
+        self.auto || self.preset == Some(Preset::Auto)
+    }
+
     pub fn sharper_later(&self, preset: Preset) -> bool {
         match (self.presets[preset.index()].0, self.launched) {
             (Some(mode), Some(launched)) => mode.height > launched.height,
@@ -363,6 +376,29 @@ pub enum Advice {
     Suggest(Preset),
     /// Apply it now (Auto).
     Step(Preset),
+    /// Apply this higher one now: Auto, clean long enough after a step down.
+    Raise(Preset),
+}
+
+/// One step back up for a stream Auto stepped down: the next preset taller
+/// than what it streams, up to Auto's own size and what the game was started
+/// at (a resume cannot go sharper). At Auto's size it is Auto again.
+pub fn higher(live: &Live) -> Option<Preset> {
+    if !live.auto {
+        return None;
+    }
+    let height = live.mode?.height;
+    let auto = live.presets[Preset::Auto.index()].0?.height;
+    let cap = live.launched.map_or(auto, |l| l.height.min(auto));
+    let next = [Preset::Low, Preset::Balanced, Preset::Sharp]
+        .into_iter()
+        .find(|p| live.presets[p.index()].0.is_some_and(|m| m.height > height))?;
+    let next_height = live.presets[next.index()].0?.height;
+    if next_height >= auto && auto > height && auto <= cap {
+        Some(Preset::Auto)
+    } else {
+        (next_height <= cap).then_some(next)
+    }
 }
 
 /// The preset under `live`'s: Sharp to Balanced to Low. Auto steps to the
@@ -381,16 +417,21 @@ pub fn lower(live: &Live) -> Option<Preset> {
     }
 }
 
-/// Watches the stats and says when the stream has struggled long enough.
-/// It never steps up: a stream that recovers stays where it was put.
+/// Watches the stats and says when the stream has struggled long enough,
+/// and, for Auto, when it has been clean long enough to go back up.
 #[derive(Debug, Clone, Default)]
 pub struct Balancer {
     /// The mode it last judged, and since when: a reconnect starts over.
     connected: Option<(Option<Mode>, f64)>,
     bad_since: Option<f64>,
+    good_since: Option<f64>,
     /// IDR request counts seen, with when.
     idr: Vec<(f64, u32)>,
     said_at: Option<f64>,
+    /// Kept over reconnects: the lowest round trip seen, and how long Auto
+    /// waits clean before stepping up (0 for `GOOD_SECONDS`).
+    floor_ms: Option<u32>,
+    good_wait: f64,
 }
 
 impl Balancer {
@@ -405,6 +446,8 @@ impl Balancer {
                 *self = Self {
                     connected: Some((stats.mode, now)),
                     said_at: self.said_at,
+                    floor_ms: self.floor_ms,
+                    good_wait: self.good_wait,
                     ..Self::default()
                 };
             }
@@ -412,12 +455,19 @@ impl Balancer {
         let since = self.connected.map_or(now, |(_, at)| at);
         self.idr.retain(|&(at, _)| now - at <= IDR_WINDOW);
         self.idr.push((now, stats.idr_requests));
+        if let Some(latency) = stats.latency_ms {
+            self.floor_ms = Some(self.floor_ms.map_or(latency, |f| f.min(latency)));
+        }
         if now - since < SETTLE_SECONDS {
             self.bad_since = None;
+            self.good_since = None;
             return None;
         }
-        let bad =
-            stats.loss_pct.is_some_and(|l| l > LOSS_PCT) || stats.latency_ms.is_some_and(|l| l > LATENCY_MS);
+        let floor = self.floor_ms.unwrap_or(0);
+        let bad = stats.loss_pct.is_some_and(|l| l > LOSS_PCT)
+            || stats
+                .latency_ms
+                .is_some_and(|l| l > floor.saturating_add(LATENCY_MS));
         if !bad {
             self.bad_since = None;
         } else if self.bad_since.is_none() {
@@ -426,10 +476,28 @@ impl Balancer {
         let held_bad = self.bad_since.is_some_and(|at| now - at >= BAD_SECONDS);
         let first = self.idr.first().map_or(stats.idr_requests, |&(_, n)| n);
         let burst = stats.idr_requests.saturating_sub(first) >= IDR_BURST;
-        if !(held_bad || burst) {
-            return None;
+        if held_bad || burst {
+            self.good_since = None;
+        } else {
+            if bad {
+                self.good_since = None;
+            } else if self.good_since.is_none() {
+                self.good_since = Some(now);
+            }
+            let wait = if self.good_wait > 0.0 {
+                self.good_wait
+            } else {
+                GOOD_SECONDS
+            };
+            if !self.good_since.is_some_and(|at| now - at >= wait) {
+                return None;
+            }
+            let up = higher(live)?;
+            self.good_since = None;
+            self.idr.clear();
+            return Some(Advice::Raise(up));
         }
-        let auto = live.preset == Some(Preset::Auto);
+        let auto = live.steered();
         if !auto && self.said_at.is_some_and(|at| now - at < SUGGEST_AGAIN) {
             return None;
         }
@@ -437,6 +505,15 @@ impl Balancer {
         self.said_at = Some(now);
         self.bad_since = None;
         self.idr.clear();
+        if auto {
+            // Stepping down again after a step up: wait longer before the next.
+            self.good_wait = (if self.good_wait > 0.0 {
+                self.good_wait * 2.0
+            } else {
+                GOOD_SECONDS
+            })
+            .min(GOOD_SECONDS_MAX);
+        }
         Some(if auto {
             Advice::Step(to)
         } else {
@@ -700,5 +777,86 @@ mod tests {
             None,
             "settling again"
         );
+    }
+
+    /// What the client writes after Auto stepped down: the step's preset, still Auto's.
+    fn stepped(preset: Preset, mode: &str, auto_mode: &str, launched: &str) -> Live {
+        let mut l = live(preset, mode);
+        l.auto = true;
+        l.presets[Preset::Auto.index()].0 = Mode::parse(auto_mode);
+        l.launched = Mode::parse(launched);
+        l
+    }
+
+    /// Feeds `stats` once a second from `from` to `to`; the first advice, with when.
+    fn run(b: &mut Balancer, l: &Live, s: &Stats, from: u32, to: u32) -> Option<(Advice, u32)> {
+        (from..=to).find_map(|t| b.feed(l, s, 10_000.0 + f64::from(t)).map(|a| (a, t)))
+    }
+
+    #[test]
+    fn a_long_round_trip_alone_is_not_struggling() {
+        // The owner's tailnet: ~90 ms, steady. 40 ms was a line it was always over.
+        let l = live(Preset::Auto, "1920x1080");
+        let mut b = Balancer::default();
+        assert_eq!(run(&mut b, &l, &stats("1920x1080", 90, 0.0, 0), 0, 600), None);
+        assert_eq!(run(&mut b, &l, &stats("1920x1080", 125, 0.0, 0), 601, 700), None);
+    }
+
+    #[test]
+    fn a_round_trip_that_climbs_over_its_floor_still_struggles() {
+        let l = live(Preset::Auto, "1920x1080");
+        let mut b = Balancer::default();
+        run(&mut b, &l, &stats("1920x1080", 90, 0.0, 0), 0, 70);
+        assert_eq!(
+            run(&mut b, &l, &stats("1920x1080", 140, 0.0, 0), 71, 100),
+            Some((Advice::Step(Preset::Low), 81))
+        );
+    }
+
+    #[test]
+    fn auto_steps_back_up_after_clean_minutes_and_waits_longer_after_another_step_down() {
+        let auto = live(Preset::Auto, "1920x1080");
+        let down = stepped(Preset::Low, "1280x720", "1920x1080", "1920x1080");
+        let bad = stats("1920x1080", 20, 9.0, 0);
+        let clean = stats("1280x720", 20, 0.0, 0);
+        let mut b = Balancer::default();
+        assert_eq!(
+            run(&mut b, &auto, &bad, 0, 100),
+            Some((Advice::Step(Preset::Low), 70))
+        );
+        // Settled at 131, then five clean minutes.
+        assert_eq!(run(&mut b, &down, &clean, 71, 430), None);
+        assert_eq!(
+            run(&mut b, &down, &clean, 431, 500),
+            Some((Advice::Raise(Preset::Auto), 431))
+        );
+        // Back at Auto's size it struggles again: the next step up waits ten minutes.
+        assert_eq!(
+            run(&mut b, &auto, &bad, 432, 600),
+            Some((Advice::Step(Preset::Low), 502))
+        );
+        assert_eq!(run(&mut b, &down, &clean, 503, 1162), None);
+        assert_eq!(
+            run(&mut b, &down, &clean, 1163, 1200),
+            Some((Advice::Raise(Preset::Auto), 1163))
+        );
+    }
+
+    #[test]
+    fn a_step_up_goes_no_sharper_than_the_game_was_started_at() {
+        let at_720 = stepped(Preset::Low, "1280x720", "2560x1440", "1920x1080");
+        assert_eq!(higher(&at_720), Some(Preset::Balanced));
+        let at_1080 = stepped(Preset::Balanced, "1920x1080", "2560x1440", "1920x1080");
+        assert_eq!(higher(&at_1080), None);
+        let ok = stepped(Preset::Balanced, "1920x1080", "2560x1440", "2560x1440");
+        assert_eq!(higher(&ok), Some(Preset::Auto));
+    }
+
+    #[test]
+    fn a_hand_picked_preset_is_never_stepped_up() {
+        let l = live(Preset::Low, "1280x720");
+        let mut b = Balancer::default();
+        assert_eq!(run(&mut b, &l, &stats("1280x720", 20, 0.0, 0), 0, 1000), None);
+        assert_eq!(higher(&l), None);
     }
 }
