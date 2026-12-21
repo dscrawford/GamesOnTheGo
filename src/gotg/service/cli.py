@@ -324,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
         "machines": machines,
         "played": played,
         "art": art,
+        # The flake revision the image was built from (nix/packages.nix).
+        "revision": os.environ.get("GOTG_REVISION", "") or "unknown",
     }
     server = make_server(  # noqa: S104 — a container listens on all of its own
         "0.0.0.0", port, config, listener="public" if admin_port else "both", **shared
