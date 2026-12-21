@@ -134,12 +134,16 @@ with sync_playwright() as p:
     expect(page.locator("[data-attr=env-n64-usa_game_00] tr[data-gen]")).to_have_count(2)
     page.screenshot(path=out / "3-saves.png")
 
-    # Conflict: upload based on the stale head? The page's head is h2; make the mock's head move first.
+    # Conflict: the page holds the head it listed; move the mock's head from under it first.
     page.set_input_files(
         "[data-attr=env-n64-usa_game_00] input[type=file]",
         {"name": "b.tar.zst", "mimeType": "application/zstd", "buffer": b"zz"},
     )
-    page.evaluate("fetch('/saves/env-n64-usa_game_00', {method:'PUT', body:'other', headers:{'X-Gotg-Parent':'h2'}})")
+    page.evaluate(
+        """fetch('/saves/env-n64-usa_game_00/meta').then((r) => r.json()).then((head) =>
+             fetch('/saves/env-n64-usa_game_00',
+                   {method: 'PUT', body: 'other', headers: {'X-Gotg-Parent': head.hash}}))"""
+    )
     page.get_by_text("Upload as new head").first.click()
     expect(page.get_by_role("alert")).to_contain_text("Conflict")
     page.screenshot(path=out / "4-conflict.png")

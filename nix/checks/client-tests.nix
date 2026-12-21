@@ -74,7 +74,9 @@ pkgs.runCommand "check-client-tests"
   }
   ''
     cp -r ${../../tests/client} tests
-    chmod -R u+w tests
+    # contract.bats records through tests/contract's proxy and holds the client to its transcript.
+    cp -r ${../../tests/contract} contract
+    chmod -R u+w tests contract
     export HOME=$TMPDIR
     # Every test isolates under its own BATS_TEST_TMPDIR and picks
     # random ports, which is what makes running them concurrently

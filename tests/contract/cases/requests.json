@@ -1,0 +1,267 @@
+[
+ {
+  "name": "a device asks its user's host for a game",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/hosts",
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ]
+     }
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "POST",
+     "path": "/stream/requests",
+     "json": {
+      "host": "desk",
+      "game": "n64/usa.the_legend_of_zelda",
+      "client": "deck"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "id": "$hex16",
+      "user": "alice",
+      "host": "desk",
+      "game": "n64/usa.the_legend_of_zelda",
+      "client": "deck",
+      "install": false,
+      "state": "pending",
+      "reason": "",
+      "created_at": "$int",
+      "updated_at": "$int",
+      "expires_at": "$int",
+      "hold_until": 0,
+      "app": "GOTG game"
+     },
+     "capture": {
+      "id": "id"
+     }
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "GET",
+     "path": "/stream/requests/{id}"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "id": "$hex16",
+      "user": "alice",
+      "host": "desk",
+      "game": "n64/usa.the_legend_of_zelda",
+      "client": "deck",
+      "install": false,
+      "state": "pending",
+      "reason": "",
+      "created_at": "$int",
+      "updated_at": "$int",
+      "expires_at": "$int",
+      "hold_until": 0
+     }
+    }
+   },
+   {
+    "as": "bob",
+    "request": {
+     "method": "GET",
+     "path": "/stream/requests/{id}"
+    },
+    "expect": {
+     "status": 404
+    }
+   }
+  ]
+ },
+ {
+  "name": "a request nobody claims is refused after a minute",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/hosts",
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ]
+     }
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "POST",
+     "path": "/stream/requests",
+     "json": {
+      "host": "desk",
+      "game": "n64/usa.the_legend_of_zelda",
+      "client": "deck"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "capture": {
+      "id": "id"
+     }
+    },
+    "advance": 61
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "GET",
+     "path": "/stream/requests/{id}"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "state": "refused",
+      "reason": "$nonempty"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "an install asks the host and reads how it goes",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/hosts",
+     "json": {
+      "name": "desk",
+      "backend": "sunshine",
+      "address": "192.168.0.10",
+      "port": 47989,
+      "gpu": "RTX",
+      "capacity": 1,
+      "protocol": 1,
+      "platforms": [
+       "n64"
+      ]
+     }
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "POST",
+     "path": "/stream/requests",
+     "json": {
+      "host": "desk",
+      "game": "n64/usa.the_legend_of_zelda",
+      "client": "browser",
+      "install": true
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "id": "$str",
+      "state": "pending",
+      "install": true
+     },
+     "capture": {
+      "id": "id"
+     }
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "GET",
+     "path": "/stream/requests/{id}"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "id": "$id",
+      "state": "$str",
+      "reason": "$str"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a request names a live host of the caller's",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/requests",
+     "json": {
+      "host": "nowhere",
+      "game": "n64/usa.the_legend_of_zelda",
+      "client": "deck"
+     }
+    },
+    "expect": {
+     "status": 404
+    }
+   }
+  ]
+ },
+ {
+  "name": "a request with no client is a 400",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/stream/requests",
+     "json": {
+      "host": "desk",
+      "game": "n64/usa.the_legend_of_zelda"
+     }
+    },
+    "expect": {
+     "status": 400
+    }
+   }
+  ]
+ }
+]

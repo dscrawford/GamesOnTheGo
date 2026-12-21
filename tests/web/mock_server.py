@@ -11,12 +11,17 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from gotg.saves import SavesStore
 from gotg.service import stream_play_page as play
+from gotg.service.play_page import play_plan
+from gotg.service.routes_saves import clean_device
 from gotg.service.routes_static import static_file
 
 PNG = bytes.fromhex(
@@ -193,18 +198,13 @@ MACHINES = [
 class State:
     def __init__(self):
         self.lock = threading.Lock()
-        self.gens = {
-            "env-n64-usa_game_00": [
-                {"generation": 1, "hash": "h1", "size": 1024, "device": "deck", "written_at": "2026-01-01T10:00:00Z"},
-                {
-                    "generation": 2,
-                    "hash": "h2",
-                    "size": 2048,
-                    "device": "desktop",
-                    "written_at": "2026-01-02T10:00:00Z",
-                },
-            ]
-        }
+        # The service's own saves store, so the mock's saves cannot drift from it (tests/contract).
+        self.saves_root = Path(tempfile.mkdtemp(prefix="gotg-mock-saves-"))
+        self.saves_clock = [1_767_261_600]  # 2026-01-01T10:00:00Z
+        self.saves = SavesStore(self.saves_root, clock=lambda: self.saves_clock[0])
+        first = self.saves.save("admin", "env-n64-usa_game_00", b"deck save" * 114, "", "deck").meta
+        self.saves_clock[0] += 86_400
+        self.saves.save("admin", "env-n64-usa_game_00", b"desktop save" * 171, first["hash"], "desktop")
         self.tokens = [
             {
                 "name": "daniel-deck",
@@ -238,6 +238,7 @@ class State:
         ]
         self.requests = {}
         self.steps = {}
+        self.v2 = dict(V2)
         self.installed = {name: set(extra["games"]) for name, extra in V2.items()}
         self.invites = [{"name": "friend", "user": "guest", "created_at": 1700000000, "expires_at": 1900000000}]
 
@@ -289,9 +290,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/auth/whoami":
             return self._json(200, {"name": who, "user": who, "admin": admin, "stream": who not in UNGRANTED})
         if path == "/saves":
-            return self._json(200, {"version": 1, "saves": self._save_list()})
+            known = dict(p.partition(":")[::2] for v in query.get("known", []) for p in v.split(",") if p)
+            return self._json(200, {"version": 1, "saves": self.state.saves.listing(who, known)})
         if path.startswith("/stream/") and who in UNGRANTED:
             return self._json(403, {"error": f"{who} may not stream"})
+        if path == "/stream/hosts" and self.command == "POST":
+            return self._beat(who, json.loads(body or b"null"))
         if path == "/stream/hosts":
             return self._hosts(who, query)
         if path == "/played":
@@ -311,6 +315,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._play(who, *m.groups(), body)
         if path == "/catalog":
             return self._json(200, {"version": 2, "games": games()})
+        m = re.fullmatch(r"/play/plan/([^/]+)/([^/]+)", path)
+        if m:
+            plan = play_plan(*m.groups(), query.get("variant", [""])[-1])
+            return self._json(200, plan) if plan else self._json(404, {"error": "not a game"})
         if path.startswith("/art/"):
             return self._send(200, PNG, "image/png") if "usa.game_0" in path else self._json(404, {"error": "none"})
         if path == "/ports/n64/usa.game_00":
@@ -325,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"version": 1, "available": []})
         m = re.fullmatch(r"/saves/(env-[a-z0-9_-]+)(?:/(meta|history|gen/(\d+)))?", path)
         if m:
-            return self._saves(m, query, body)
+            return self._saves(who, m, query, body)
         if path.startswith("/admin/"):
             if not admin:
                 return self._json(403, {"error": "admin only"})
@@ -334,6 +342,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _own(self, who, name):
         return next((x for x in self.state.hosts if x["owner"] == who and x["name"] == name), None)
+
+    def _beat(self, who, asked):
+        """A host's heartbeat, as the registry takes it: register or refresh, then its v2 record."""
+        record = host(who, asked["name"], asked["backend"], asked["address"], asked["gpu"], asked["capacity"],
+                      asked["port"], seen=0)  # fmt: skip
+        record["registered_at"] = record["last_seen"]
+        self.state.hosts = [x for x in self.state.hosts if (x["owner"], x["name"]) != (who, asked["name"])]
+        self.state.hosts.append(record)
+        extra = v2(asked.get("platforms", ()), asked.get("protocol", 0), asked.get("busy", ""))
+        self.state.v2[asked["name"]] = {**extra, "games": self.state.v2.get(asked["name"], extra)["games"]}
+        return self._json(200, {**record, **{k: v for k, v in extra.items() if k != "games"}})
 
     def _hosts(self, who, query):
         # The registry's rule: the caller's own hosts, then the shared ones, each by name.
@@ -344,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"version": 1, "heartbeat": 60, "hosts": mine + shared})
         out = []
         for x in mine + shared:
-            extra = V2.get(x["name"], v2())
+            extra = self.state.v2.get(x["name"], v2())
             record = {**x, **{k: v for k, v in extra.items() if k != "games"}}
             if game is not None:
                 runnable = extra["protocol"] >= 1 and game.partition("/")[0] in extra["platforms"]
@@ -367,7 +386,7 @@ class Handler(BaseHTTPRequestHandler):
         if not rest and self.command == "POST":
             asked = json.loads(body or b"null")
             target = self._own(who, asked.get("host"))
-            extra = V2.get(asked.get("host"), v2())
+            extra = self.state.v2.get(asked.get("host"), v2())
             if target is None:
                 return self._json(404, {"error": f"no live host of yours named {asked.get('host')!r}"})
             if extra["protocol"] < 1:
@@ -428,47 +447,27 @@ class Handler(BaseHTTPRequestHandler):
                 record.update(state="refused", reason="the mock has no host to start the game")
         return self._send(409, f"{name} is the mock's: there is no bridge behind it".encode(), "text/plain")
 
-    def _save_list(self):
-        out = []
-        for attr, gens in sorted(self.state.gens.items()):
-            head = gens[-1]
-            out.append(
-                {
-                    "attr": attr,
-                    "head": head,
-                    "generations": len(gens),
-                    "devices": sorted({g["device"] for g in gens}),
-                    "overwritten_generations": [],
-                    "has_conflict": False,
-                    "sync": None,
-                }
-            )
-        return out
-
-    def _saves(self, m, query, body):
+    def _saves(self, who, m, query, body):
         attr, what, gen = m.groups()
-        gens = self.state.gens.get(attr, [])
-        head = gens[-1] if gens else None
+        store = self.state.saves
         if self.command == "PUT":
             parent = self.headers.get("X-Gotg-Parent", "")
-            if head and parent != head["hash"] and "force" not in query:
-                return self._json(409, head)
-            new = {
-                "generation": len(gens) + 1,
-                "hash": f"h{len(gens) + 1}",
-                "size": len(body),
-                "device": self.headers.get("X-Gotg-Device", ""),
-                "written_at": "2026-02-01T00:00:00Z",
-            }
-            self.state.gens.setdefault(attr, []).append(new)
-            return self._json(200, new)
+            device = clean_device(self.headers.get("X-Gotg-Device", ""))
+            published = store.save(who, attr, body, parent, device, force="force" in query)
+            return self._json(published.status, published.meta)
+        head = store.meta(who, attr)
         if not head:
             return self._json(404, {"error": "nothing has been pushed"})
         if what == "meta":
             return self._json(200, head)
         if what == "history":
-            return self._json(200, {"generations": [{**g, "current": g is head} for g in reversed(gens)]})
-        return self._send(200, b"bundle", "application/zstd")
+            return self._json(200, {"generations": store.history(who, attr)})
+        found = store.generation_path(who, attr, int(gen)) if gen else (store.bundle_path(who, attr), head)
+        if not found or not found[0]:
+            return self._json(404, {"error": "not kept"})
+        path, record = found
+        extra = {"X-Gotg-Generation": str(record["generation"]), "X-Gotg-Hash": record["hash"]}
+        return self._send(200, path.read_bytes(), "application/zstd", extra)
 
     def _admin(self, path, body):
         s = self.state

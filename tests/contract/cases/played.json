@@ -1,0 +1,93 @@
+[
+ {
+  "name": "a play is noted and listed newest first",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/played/n64/usa.the_legend_of_zelda"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "platform": "n64",
+      "id": "usa.the_legend_of_zelda",
+      "last_played": "$int",
+      "plays": 1
+     }
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/played"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "now": "$int",
+      "played": [
+       {
+        "platform": "n64",
+        "id": "usa.the_legend_of_zelda",
+        "plays": 1
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a play again counts",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/played/n64/usa.the_legend_of_zelda"
+    },
+    "expect": {
+     "status": 200
+    },
+    "advance": 60
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "POST",
+     "path": "/played/n64/usa.the_legend_of_zelda"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "plays": 2,
+      "last_played": 1800000060
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a play of something that is not a game id is a 400",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/played/n64/NOT.A.GAME"
+    },
+    "expect": {
+     "status": 400
+    }
+   }
+  ]
+ }
+]
