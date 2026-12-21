@@ -721,3 +721,159 @@ pending_file() { printf '%s/steam-pending.json' "$GOTG_STATE_DIR"; }
   gotg steam picker
   grep -q "GOTG_UI_FULLSCREEN=1" "$GOTG_STATE_DIR/launchers/gotg-ui.sh"
 }
+
+# --- GOTG's own artwork ------------------------------------------------------
+
+GRID_NAMES=(p.png .png _hero.png _logo.png _icon.ico)
+
+picker_appid() {
+  local appid
+  appid="$(helper list | jq -r --arg e "$GOTG_STATE_DIR/launchers/gotg-ui.sh" \
+    '.[] | select(.exe == $e) | .appid')"
+  ((appid < 0)) && appid=$((appid + 4294967296))
+  printf '%s' "$appid"
+}
+
+grid() { printf '%s/grid' "$(dirname "$SHORTCUTS")"; }
+built_art() { printf '%s/../share/gotg/art' "$(dirname "$GOTG_BIN")"; }
+
+assert_picker_art() {
+  local appid="$1" suffix
+  for suffix in "${GRID_NAMES[@]}"; do
+    [ -f "$(grid)/$appid$suffix" ] || { echo "missing $appid$suffix" >&2; return 1; }
+  done
+  cmp "$(grid)/${appid}p.png" "$(built_art)/capsule.png"
+  cmp "$(grid)/$appid.png" "$(built_art)/wide.png"
+  cmp "$(grid)/${appid}_hero.png" "$(built_art)/hero.png"
+  cmp "$(grid)/${appid}_logo.png" "$(built_art)/logo.png"
+  cmp "$(grid)/${appid}_icon.ico" "$(built_art)/icon.ico"
+}
+
+@test "gotg steam picker gives the entry GOTG's own artwork, under its appid" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  fake_picker
+  gotg steam picker
+  [ "$status" -eq 0 ]
+  local appid
+  appid="$(picker_appid)"
+  [[ "$appid" =~ ^[0-9]+$ ]]
+  assert_picker_art "$appid"
+  # Copies, writable: a link into the store dies with the next gc.
+  [ ! -L "$(grid)/${appid}p.png" ] && [ -w "$(grid)/${appid}p.png" ]
+  # The list icon is read off the shortcut, not found by name.
+  [ "$(helper list | jq -r '.[0].icon')" = "$(grid)/${appid}_icon.ico" ]
+}
+
+@test "with Steam open the pictures land now and the icon field waits" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  fake_picker
+  gotg steam picker
+  local appid
+  appid="$(picker_appid)"
+  rm -rf "$(grid)"
+  helper set-icon --exe "$GOTG_STATE_DIR/launchers/gotg-ui.sh" --icon "" >/dev/null
+  cp "$SHORTCUTS" "$TEST_TMP/before.vdf"
+
+  GOTG_STEAM_RUNNING=1 gotg steam picker
+  [ "$status" -eq 0 ]
+  assert_picker_art "$appid"
+  cmp "$SHORTCUTS" "$TEST_TMP/before.vdf"
+  [ "$(jq -r '.[0].op' "$(pending_file)")" = picker ]
+
+  GOTG_STEAM_RUNNING=0 gotg steam list
+  [ "$status" -eq 0 ]
+  [ ! -f "$(pending_file)" ]
+  [ "$(helper list | jq -r '.[0].icon')" = "$(grid)/${appid}_icon.ico" ]
+}
+
+@test "a picker queued before it was ever in Steam gets its art when Steam closes" {
+  # The queued row is not a game: the flush used to look it up in the
+  # catalog, fail, and drop it.
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  fake_picker
+  GOTG_STEAM_RUNNING=1 gotg steam picker
+  [ "$status" -eq 0 ]
+  [ ! -d "$(grid)" ]
+
+  GOTG_STEAM_RUNNING=0 gotg steam list
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"dropped"* ]]
+  assert_picker_art "$(picker_appid)"
+}
+
+@test "gotg steam art picker puts the artwork back" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  fake_picker
+  gotg steam picker
+  local appid
+  appid="$(picker_appid)"
+  printf 'stale' >"$(grid)/${appid}_hero.png"
+  rm "$(grid)/${appid}p.png"
+
+  gotg steam art picker
+  [ "$status" -eq 0 ]
+  assert_picker_art "$appid"
+}
+
+@test "gotg steam art picker while Steam is open queues only the icon field" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  fake_picker
+  gotg steam picker
+  local appid
+  appid="$(picker_appid)"
+  rm -rf "$(grid)"
+
+  # The icon is already attached, so nothing needs Steam closed.
+  GOTG_STEAM_RUNNING=1 gotg steam art picker
+  [ "$status" -eq 0 ]
+  assert_picker_art "$appid"
+  [ ! -f "$(pending_file)" ]
+
+  helper set-icon --exe "$GOTG_STATE_DIR/launchers/gotg-ui.sh" --icon "" >/dev/null
+  GOTG_STEAM_RUNNING=1 gotg steam art picker
+  [ "$(jq -c '[.[] | [.op, .id]]' "$(pending_file)")" = '[["art","picker"]]' ]
+  GOTG_STEAM_RUNNING=0 gotg steam list
+  [ "$(helper list | jq -r '.[0].icon')" = "$(grid)/${appid}_icon.ico" ]
+}
+
+@test "gotg steam art picker with no entry says how to add one" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  gotg steam art picker
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"gotg steam picker"* ]]
+}
+
+@test "the update's refresh says nothing where there is no Steam or no entry" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  gotg steam art picker --if-present
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ ! -d "$(grid)" ]
+
+  unset GOTG_STEAM_SHORTCUTS
+  HOME="$TEST_TMP/no-steam" gotg steam art picker --if-present
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+}
+
+@test "gotg steam remove picker takes its artwork with it, and nobody else's" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  fake_picker
+  gotg steam picker
+  local appid suffix
+  appid="$(picker_appid)"
+  printf 'other' >"$(grid)/12345p.png"
+
+  # Queued while Steam is open: the entry is still there, so are its pictures.
+  GOTG_STEAM_RUNNING=1 gotg steam remove picker
+  [ "$status" -eq 0 ]
+  assert_picker_art "$appid"
+
+  GOTG_STEAM_RUNNING=0 gotg steam list
+  [ "$status" -eq 0 ]
+  [ "$(helper list | jq 'length')" = 0 ]
+  for suffix in "${GRID_NAMES[@]}"; do
+    [ ! -e "$(grid)/$appid$suffix" ]
+  done
+  [ -f "$(grid)/12345p.png" ]
+}

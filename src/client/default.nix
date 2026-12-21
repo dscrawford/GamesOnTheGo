@@ -25,6 +25,8 @@
   python3,
   nix,
   mesa,
+  # GOTG's own Steam artwork, for the picker's shortcut (art/).
+  gotg-picker-art,
 }:
 
 let
@@ -83,6 +85,7 @@ stdenvNoCC.mkDerivation {
     # GL of its own: named, and fetched there before a game (foreign-gl.sh).
     echo ${(import ./env/foreign-gl.nix { inherit mesa; }).path} >$out/share/gotg/foreign-gl
     chmod +x $out/share/gotg/steam/shortcuts.py
+    ln -s ${gotg-picker-art} $out/share/gotg/art
     chmod +x $out/share/gotg/qa/session.sh $out/share/gotg/qa/pad.py
     install -Dm644 completions/gotg.bash \
       $out/share/bash-completion/completions/gotg

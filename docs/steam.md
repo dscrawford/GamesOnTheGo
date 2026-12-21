@@ -45,6 +45,25 @@ Steam holds a path to a build that has been garbage collected. The shortcut
 names `~/.local/state/gotg/launchers/<name>.sh`, which does not move, and the
 launcher resolves what to run each time it is pressed.
 
+## Artwork is files, found by name
+
+Steam finds a non-Steam entry's pictures in `userdata/<user>/config/grid`,
+named for the shortcut's unsigned 32-bit appid: `<appid>p.png` (the 600x900
+library capsule), `<appid>.png` (the 920x430 header), `<appid>_hero.png`
+(3840x1240 behind the details page), `<appid>_logo.png` (transparent, laid
+over the hero) and `<appid>_icon.ico`. Sizes are Steam's own
+([Library Assets](https://partner.steamgames.com/doc/store/assets/libraryassets)).
+A name it does not know is ignored without a word. The grid files can be
+written with Steam open and show after a restart; the list icon is the
+exception, read off the shortcut's `icon` field, so it waits like any other
+shortcut change.
+
+What GOTG does: games get theirs from SteamGridDB or libretro-thumbnails
+(`gotg steam art <id>`). The picker's entry gets GOTG's own, drawn at build
+time from the logo and the theme (`src/client/art`): `gotg steam picker` and
+`gotg update self` install it, `gotg steam art picker` puts it back, and
+`gotg steam remove picker` takes it away.
+
 ## Game Mode has nowhere to print
 
 **Symptom:** a launch fails and there is no error anywhere.

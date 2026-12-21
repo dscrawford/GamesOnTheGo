@@ -73,8 +73,10 @@ let
 in
 envs
 // rec {
+  gotg-picker-art = pkgs.callPackage ../src/client/art { };
+
   gotg = pkgs.callPackage ../src/client {
-    inherit gotg-pads gotg-killswitch;
+    inherit gotg-pads gotg-killswitch gotg-picker-art;
     inherit (danstickPkgs) danstick danstick-rs;
   };
 
