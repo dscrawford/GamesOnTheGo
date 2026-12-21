@@ -509,7 +509,8 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   [ "$(jq -r '.presets.low.resolution' "$(live)/stream.json")" = 1152x720 ]
   echo '{"preset": "low", "fps": 30, "bitrate": 0}' >"$(live)/apply.json"
   wait_for 10 grep -q -- '--resolution 1152x720 --fps 30 --bitrate 10000 ' "$EVENTS"
-  grep -qx resumed "$EVENTS"
+  # The stub writes its argv first and `resumed` only after its trap and env lines.
+  wait_for 10 grep -qx resumed "$EVENTS"
   grep -qx 'moonlight quit' "$EVENTS"
   # Back on screen, the host is let go of its hold.
   wait_for 5 live_says stream .reconnecting false
