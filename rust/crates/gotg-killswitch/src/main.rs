@@ -720,7 +720,11 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 None
             }
         });
-    let mut menu = MenuDriver::new(loading::Session::from_env())
+    let session = loading::Session::from_env();
+    if let Some(why) = no_states_row(options, keyboard.is_some(), session.is_some()) {
+        eprintln!("gotg-killswitch: the menu has no save states: {why}");
+    }
+    let mut menu = MenuDriver::new(session)
         .with_targets(views::targets(console))
         .with_states(keyboard.is_some())
         .with_back(!options.leave.is_empty())
@@ -1268,6 +1272,27 @@ fn press_state(
     });
 }
 
+/// Why the menu has no states row for an environment that has states: the
+/// row is otherwise just missing, and which guard hid it is the question.
+fn no_states_row(options: &Options, keyboard: bool, session: bool) -> Option<&'static str> {
+    if options.states.is_none() {
+        return None;
+    }
+    if options.overlay_only {
+        return Some("a draw-only overlay (--overlay-only)");
+    }
+    if !keyboard {
+        return Some("no keyboard to press the emulator's hotkeys with");
+    }
+    if options.client.is_empty() || options.saves.is_empty() {
+        return Some("no --client or --saves to list the slots with");
+    }
+    if !session {
+        return Some("no play session (GOTG_SESSION_DIR unset or not a directory)");
+    }
+    None
+}
+
 /// Which way out, for the picker waiting on the game; written before the game
 /// is stopped, or the picker could look before it is there.
 fn say_leaving(options: &Options, leave: Leave) -> Option<std::fs::File> {
@@ -1396,6 +1421,46 @@ mod tests {
             "a flag with no value"
         );
         assert!(parse(&args(&["--pid", "99999999999"])).is_err(), "past any pid");
+    }
+
+    #[test]
+    fn a_missing_states_row_says_which_guard_hid_it() {
+        let full = [
+            "--pid",
+            "7",
+            "--states",
+            "slots=1;save=F5;load=F7",
+            "--client",
+            "/c",
+            "--saves",
+            "env-n64",
+        ];
+        let options = parse(&args(&full)).unwrap();
+        assert_eq!(no_states_row(&options, true, true), None);
+        assert!(no_states_row(&options, false, true).unwrap().contains("keyboard"));
+        assert!(
+            no_states_row(&options, true, false)
+                .unwrap()
+                .contains("GOTG_SESSION_DIR")
+        );
+        let without_client = parse(&args(&full[..6])).unwrap();
+        assert!(
+            no_states_row(&without_client, true, true)
+                .unwrap()
+                .contains("--client")
+        );
+        let overlay = parse(&args(&[&full[..], &["--overlay-only"]].concat())).unwrap();
+        assert!(
+            no_states_row(&overlay, true, true)
+                .unwrap()
+                .contains("--overlay-only")
+        );
+        let no_states = parse(&args(&["--pid", "7"])).unwrap();
+        assert_eq!(
+            no_states_row(&no_states, false, false),
+            None,
+            "nothing to offer, nothing to say"
+        );
     }
 
     #[test]
