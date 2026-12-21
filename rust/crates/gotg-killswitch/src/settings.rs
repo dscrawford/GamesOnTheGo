@@ -32,7 +32,9 @@ pub enum Apply {
 pub enum Read {
     /// What was last applied or remembered.
     Stored,
-    Gamescope { atom: String },
+    Gamescope {
+        atom: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,10 +157,7 @@ impl Table {
     /// so the menu never offers a choice that cannot be carried out.
     pub fn parse(text_in: &str) -> Result<Self, String> {
         let root: Value = serde_json::from_str(text_in).map_err(|e| e.to_string())?;
-        let rows = root
-            .get("rows")
-            .and_then(Value::as_array)
-            .ok_or("no rows")?;
+        let rows = root.get("rows").and_then(Value::as_array).ok_or("no rows")?;
         let mut out: Vec<Row> = Vec::new();
         for (n, row) in rows.iter().enumerate() {
             let at = format!("row {n}");
@@ -204,6 +203,17 @@ impl Table {
         Ok(Self { rows: out })
     }
 
+    /// The environment's table, `GOTG_SETTINGS`; None, and a line on
+    /// stderr, when it is named but unreadable.
+    pub fn from_env() -> Option<Self> {
+        let path = std::env::var_os("GOTG_SETTINGS").filter(|p| !p.is_empty())?;
+        std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| Self::parse(&text))
+            .inspect_err(|why| crate::say!("{}: {why}", path.to_string_lossy()))
+            .ok()
+    }
+
     pub fn row(&self, id: &str) -> Option<&Row> {
         self.rows.iter().find(|r| r.id == id)
     }
@@ -211,9 +221,14 @@ impl Table {
     /// The sections in the table's order, each with the rows this session
     /// can carry out; empty sections are left out.
     pub fn sections(&self, session: Session) -> Vec<(String, Vec<usize>)> {
+        self.sections_where(|_, row| session.has(row.needs()))
+    }
+
+    /// The sections of the rows `keep` takes, by their place and row.
+    pub fn sections_where(&self, keep: impl Fn(usize, &Row) -> bool) -> Vec<(String, Vec<usize>)> {
         let mut out: Vec<(String, Vec<usize>)> = Vec::new();
         for (n, row) in self.rows.iter().enumerate() {
-            if !session.has(row.needs()) {
+            if !keep(n, row) {
                 continue;
             }
             match out.iter_mut().find(|(name, _)| *name == row.section) {
@@ -277,10 +292,7 @@ pub fn resolve(table: &Table, store: &Value, scope: &Scope) -> BTreeMap<String, 
         ),
         (
             Layer::Game,
-            machine.and_then(|m| {
-                m.get("game")?
-                    .get(format!("{}/{}", scope.console, scope.game))
-            }),
+            machine.and_then(|m| m.get("game")?.get(format!("{}/{}", scope.console, scope.game))),
         ),
     ];
     table
@@ -376,10 +388,7 @@ mod tests {
             t.sections(Session { gamescope: true }),
             vec![("Video".into(), vec![0, 2]), ("Audio".into(), vec![1])]
         );
-        assert_eq!(
-            t.sections(Session::default()),
-            vec![("Audio".into(), vec![1])]
-        );
+        assert_eq!(t.sections(Session::default()), vec![("Audio".into(), vec![1])]);
         assert!(plan(&t.rows[1], "100").is_err(), "pactl is a later slice");
         assert_eq!(t.rows[1].choices[0].label, "100", "label defaults to value");
     }

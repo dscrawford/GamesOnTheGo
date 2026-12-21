@@ -16,8 +16,12 @@ use crate::hover::Target;
 use crate::leaving::Leave;
 use crate::loading::{self, Listing, SaveLine, Session};
 use crate::menu::{Action, Menu, Row, StreamOffer, View};
+use crate::settings::{self, Layer, Read, Session as Backends, Table};
+use crate::settings_apply::{Job, Outcome};
+use crate::settings_menu::Settings;
 use crate::states::{self, StateLine};
 use crate::stream::{self, Advice, Balancer, Choice, Live, Preset, Stats};
+use std::collections::BTreeMap;
 
 /// The longest the bar says a save is loading: the wrapper pushes, restores
 /// and starts the game again, and a game slow to start is not waited on.
@@ -61,6 +65,8 @@ pub enum Step {
     Stream { owner: i32, choice: Choice },
     /// The menu closed with the pad at `node` asking danstick for a seat.
     Seat { owner: i32, node: String },
+    /// Hand the settings worker this; the menu stays down.
+    Setting(Job),
 }
 
 /// The client's files are looked at this often.
@@ -113,6 +119,10 @@ pub struct MenuDriver {
     /// says of it until when.
     suggested: Option<Preset>,
     stream_saying: Option<(Saying, f64)>,
+    /// The settings table, what this session can carry out, and the values
+    /// the menu opens on: the last applied or read back, else remembered.
+    settings: Option<(Table, Backends)>,
+    setting_values: BTreeMap<String, (String, Layer)>,
 }
 
 impl MenuDriver {
@@ -136,6 +146,67 @@ impl MenuDriver {
     pub fn with_states(mut self, offer: bool) -> Self {
         self.offer_states = offer;
         self
+    }
+
+    pub fn with_settings(mut self, table: Option<Table>, backends: Backends) -> Self {
+        self.settings = table.map(|table| (table, backends));
+        self.setting_values = self
+            .settings
+            .as_ref()
+            .map(|(table, _)| {
+                table
+                    .rows
+                    .iter()
+                    .map(|row| (row.id.clone(), (row.default.clone(), Layer::Default)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self
+    }
+
+    /// Reads of every row that has one, for the loop to send as the menu
+    /// opens: what the program does now, rather than what was last said.
+    pub fn setting_reads(&self) -> Vec<Job> {
+        let Some((table, backends)) = &self.settings else {
+            return Vec::new();
+        };
+        table
+            .rows
+            .iter()
+            .filter(|row| row.read != Read::Stored && backends.has(row.needs()))
+            .map(|row| Job {
+                id: row.id.clone(),
+                value: String::new(),
+                steps: Vec::new(),
+                read: row.read.clone(),
+            })
+            .collect()
+    }
+
+    /// What the worker said of a job: the open menu's line and the value
+    /// the next menu opens on.
+    pub fn setting_done(&mut self, outcome: &Outcome, now: f64) {
+        let Some((table, _)) = &self.settings else {
+            return;
+        };
+        match outcome {
+            Outcome::Applied { id, value, now: raw } => {
+                let Some(row) = table.row(id) else { return };
+                let read = raw.as_deref().and_then(|raw| row.choice_for(raw));
+                if let Some(effect) = read.or(Some(value.as_str()).filter(|v| !v.is_empty())) {
+                    self.setting_values
+                        .insert(id.clone(), (effect.to_owned(), Layer::Game));
+                }
+                if let Some(open) = self.menu.as_mut() {
+                    open.setting_applied(id, value, read);
+                }
+            }
+            Outcome::Failed { id, .. } => {
+                if let Some(open) = self.menu.as_mut() {
+                    open.setting_failed(id, now);
+                }
+            }
+        }
     }
 
     pub fn with_back(mut self, offer: bool) -> Self {
@@ -315,6 +386,9 @@ impl MenuDriver {
             offer.suggested = self.suggested;
             opened = opened.with_stream(offer);
         }
+        if let Some((table, backends)) = &self.settings {
+            opened = opened.with_settings(Settings::new(table, *backends, &self.setting_values));
+        }
         if self.offer_back {
             opened = opened.with_back();
         }
@@ -421,6 +495,25 @@ impl MenuDriver {
                 self.menu = None;
                 self.suggested = None;
                 Some(Step::Stream { owner, choice })
+            }
+            Action::Setting { id, value } => {
+                let (table, _) = self.settings.as_ref()?;
+                let row = table.row(&id)?;
+                match settings::plan(row, &value) {
+                    Ok(steps) => Some(Step::Setting(Job {
+                        id,
+                        value,
+                        steps,
+                        read: row.read.clone(),
+                    })),
+                    Err(why) => {
+                        crate::say!("{why}");
+                        if let Some(open) = self.menu.as_mut() {
+                            open.setting_failed(&id, now);
+                        }
+                        None
+                    }
+                }
             }
             Action::State { at, save } => {
                 self.menu = None;

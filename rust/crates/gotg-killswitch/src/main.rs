@@ -836,7 +836,20 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         .with_back(!options.leave.is_empty())
         .with_refresh(stream::display_refresh(std::path::Path::new(
             &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
-        )));
+        )))
+        .with_settings(
+            gotg_killswitch::settings::Table::from_env().filter(|_| options.draw),
+            gotg_killswitch::settings::Session {
+                gamescope: std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some(),
+            },
+        );
+    // The menu's settings are carried out here, off the loop (settings_apply).
+    let mut settings_worker = {
+        let display = std::env::var("DISPLAY").ok();
+        gotg_killswitch::settings_apply::Worker::spawn(move || {
+            gotg_killswitch::settings_apply::Gamescope::open(display.as_deref())
+        })
+    };
     // The stream this machine plays, when `gotg stream play` runs (stream.rs).
     // Not beside the picker: the overlay beside Moonlight balances it, and two would both step.
     let stream_dir = stream::Dir::from_env().filter(|_| !options.overlay_only);
@@ -1059,6 +1072,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     }
                 }
                 Opening::Opened(owner) => {
+                    for job in menu.setting_reads() {
+                        settings_worker.send(job, std::time::Instant::now());
+                    }
                     listeners.focused.clear();
                     send_focus(&mut link, &listeners.focused, owner, true);
                     if !options.quiet || painter::streamed() {
@@ -1070,6 +1086,12 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 }
                 Opening::Unseated => {}
             }
+        }
+        for outcome in settings_worker.poll(std::time::Instant::now()) {
+            if let gotg_killswitch::settings_apply::Outcome::Failed { id, why } = &outcome {
+                say!("{id}: {why}");
+            }
+            menu.setting_done(&outcome, clock);
         }
         let step = menu.drive(
             || views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons),
@@ -1121,6 +1143,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 }
                 close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
             }
+            Some(Step::Setting(job)) => settings_worker.send(job, std::time::Instant::now()),
             Some(Step::Exit { owner }) => send_focus(&mut link, &listeners.focused, owner, false),
             Some(Step::Rebind { owner, player }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);

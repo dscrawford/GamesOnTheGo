@@ -53,13 +53,7 @@ impl Backend for Gamescope {
         let Step::Atom { atom, values } = step;
         let atom = self.atom(atom)?;
         self.conn
-            .change_property32(
-                PropMode::REPLACE,
-                self.root,
-                atom,
-                AtomEnum::CARDINAL,
-                values,
-            )
+            .change_property32(PropMode::REPLACE, self.root, atom, AtomEnum::CARDINAL, values)
             .map_err(|e| e.to_string())?
             .check()
             .map_err(|e| e.to_string())?;
@@ -83,7 +77,7 @@ impl Backend for Gamescope {
 }
 
 /// One choice to carry out: its row, its value and the steps it plans to.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub id: String,
     pub value: String,

@@ -150,7 +150,12 @@ killswitch_start() {
   local -a leave=()
   [[ "${GOTG_LEAVE:-}" != /* || ! -d "${GOTG_LEAVE%/*}" ]] || leave=(--leave "$GOTG_LEAVE")
 
-  "$bin" --pid "$pid" --hold-ms "$hold" ${console[@]+"${console[@]}"} ${picture[@]+"${picture[@]}"} \
+  # The menu's settings sections (docs/overlay-settings.md); the painter reads it too.
+  local table=""
+  [[ -z "$attr" ]] || table="$(env_root "$attr")/share/gotg/settings.json"
+  [[ -f "$table" ]] || table=""
+
+  GOTG_SETTINGS="$table" "$bin" --pid "$pid" --hold-ms "$hold" ${console[@]+"${console[@]}"} ${picture[@]+"${picture[@]}"} \
     ${saves[@]+"${saves[@]}"} ${states[@]+"${states[@]}"} ${leave[@]+"${leave[@]}"} &
   log "${C_DIM}hold L + R and Select for half a second for the menu; L + R and Start for $((hold / 1000))s stops the game${C_RESET}"
 }

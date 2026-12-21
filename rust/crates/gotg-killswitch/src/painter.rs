@@ -250,6 +250,7 @@ pub fn paint() -> i32 {
     let mut states_for: Option<usize> = None;
     let stream_dir = crate::stream::Dir::from_env();
     let (mut stream_live, mut stream_stats, mut stream_for) = (None, None, None);
+    let settings = crate::settings::Table::from_env();
     loop {
         // Asleep until the kill switch sends something new: it sends only
         // when the picture changed, so an unchanged bar costs no redraws.
@@ -294,6 +295,7 @@ pub fn paint() -> i32 {
             states: &states,
             stream_live: stream_live.as_ref(),
             stream_stats: stream_stats.as_ref(),
+            settings: settings.as_ref(),
             panel_height,
             rebind: frame.rebind,
             menu: frame.menu,

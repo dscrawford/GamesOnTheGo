@@ -115,6 +115,7 @@ pub fn menu_frame(
             browse: view.saves,
         },
         stream: frame::StreamWords::new(view.stream_row, view.stream.as_ref(), stream_stamp),
+        settings: frame::SettingsWords::new(&view.settings),
     }
 }
 
@@ -178,6 +179,7 @@ mod tests {
             states_row: false,
             stream_row: false,
             stream: None,
+            settings: Default::default(),
             back_row: false,
             saves: None,
             hover: None,
