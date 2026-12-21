@@ -120,6 +120,8 @@ impl Backend for Retroarch {
 pub struct Backends {
     pub gamescope: Result<Gamescope, String>,
     pub retroarch: Result<Retroarch, String>,
+    /// `{state}` in a log read: the launch's `GOTG_ENV_STATE`.
+    pub state: Option<String>,
 }
 
 impl Backends {
@@ -128,9 +130,28 @@ impl Backends {
         Self {
             gamescope: Gamescope::open(display),
             retroarch: port.map_or_else(|| Err("RetroArch: no command port".into()), Retroarch::open),
+            state: std::env::var("GOTG_ENV_STATE").ok().filter(|s| !s.is_empty()),
         }
     }
+
+    fn log_tail(&self, file: &str) -> Option<String> {
+        use std::io::{Read as _, Seek as _, SeekFrom};
+        let path = match (file.contains("{state}"), &self.state) {
+            (false, _) => file.to_owned(),
+            (true, Some(state)) => file.replace("{state}", state),
+            (true, None) => return None,
+        };
+        let mut log = std::fs::File::open(path).ok()?;
+        let len = log.metadata().ok()?.len();
+        log.seek(SeekFrom::Start(len.saturating_sub(LOG_TAIL))).ok()?;
+        let mut tail = Vec::new();
+        log.read_to_end(&mut tail).ok()?;
+        Some(String::from_utf8_lossy(&tail).into_owned())
+    }
 }
+
+/// How much of a log's end a read looks through.
+const LOG_TAIL: u64 = 256 * 1024;
 
 impl Backend for Backends {
     fn apply(&self, step: &Step, deadline: Instant) -> Result<(), String> {
@@ -151,6 +172,7 @@ impl Backend for Backends {
     fn read(&self, read: &Read, deadline: Instant) -> Option<Vec<u32>> {
         match read {
             Read::Gamescope { .. } => self.gamescope.as_ref().ok()?.read(read, deadline),
+            Read::Log { file, .. } => read.from_log(&self.log_tail(file)?),
             Read::Stored => None,
         }
     }
@@ -264,8 +286,19 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
             return Outcome::Failed { id: job.id, why };
         }
     }
+    let want = job.read.raw_of(&job.value);
+    // Short of the poll's own deadline, so a log that never names the choice
+    // still comes back as what it does say.
+    let settled = deadline - Duration::from_millis(300);
+    let now = loop {
+        let now = backend.read(&job.read, deadline);
+        if !job.read.settles() || now == want || Instant::now() >= settled {
+            break now;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
     Outcome::Applied {
-        now: backend.read(&job.read, deadline),
+        now,
         id: job.id,
         value: job.value,
     }
@@ -306,12 +339,63 @@ mod tests {
     }
 
     #[test]
+    fn a_log_read_waits_for_the_line_naming_the_choice() {
+        let dir = std::env::temp_dir().join(format!("gotg-log-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let log = dir.join("ra.log");
+        std::fs::write(&log, "Applying shader: \"/s/nearest.slangp\"\n").expect("log");
+        let listener = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let backends = Backends {
+            gamescope: Err("X: no display".into()),
+            retroarch: Retroarch::open(port),
+            state: Some(dir.display().to_string()),
+        };
+        let writer = {
+            let log = log.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                let mut text = std::fs::read_to_string(&log).expect("read");
+                text.push_str("Applying shader: \"/s/bilinear.slangp\"\n");
+                std::fs::write(&log, text).expect("append");
+            })
+        };
+        let names = vec![
+            ("nearest".to_owned(), "/nearest.slangp".to_owned()),
+            ("bilinear".to_owned(), "/bilinear.slangp".to_owned()),
+        ];
+        let read = Read::Log {
+            file: "{state}/ra.log".into(),
+            after: "Applying shader:".into(),
+            names,
+        };
+        let job = Job {
+            id: "video.shader".into(),
+            value: "bilinear".into(),
+            steps: vec![Step::Command("SET_SHADER /s/bilinear.slangp".into())],
+            read,
+        };
+        let out = run(&backends, job);
+        writer.join().expect("writer");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            out,
+            Outcome::Applied {
+                id: "video.shader".into(),
+                value: "bilinear".into(),
+                now: Some(vec![1]),
+            }
+        );
+    }
+
+    #[test]
     fn retroarch_gets_one_datagram_and_gamescope_steps_fail_without_a_display() {
         let listener = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
         let port = listener.local_addr().expect("addr").port();
         let backends = Backends {
             gamescope: Err("X: no display".into()),
             retroarch: Retroarch::open(port),
+            state: None,
         };
         let soon = Instant::now() + STEP_DEADLINE;
         backends

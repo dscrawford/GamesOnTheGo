@@ -37,6 +37,41 @@ pub enum Read {
     Gamescope {
         atom: String,
     },
+    /// The last line of `file` holding `after`, named by the first choice
+    /// whose text it contains; `{state}` is the environment's state directory.
+    Log {
+        file: String,
+        after: String,
+        names: Vec<(String, String)>,
+    },
+}
+
+impl Read {
+    /// A log only says what took effect once the program gets to it, so its
+    /// read-back is waited on until it names the choice applied.
+    pub fn settles(&self) -> bool {
+        matches!(self, Self::Log { .. })
+    }
+
+    /// What a read-back of `value` would be.
+    pub fn raw_of(&self, value: &str) -> Option<Vec<u32>> {
+        let Self::Log { names, .. } = self else {
+            return None;
+        };
+        let at = names.iter().position(|(choice, _)| choice == value)?;
+        Some(vec![u32::try_from(at).ok()?])
+    }
+
+    /// The choice in effect in `log`'s text, as a raw read-back.
+    pub fn from_log(&self, log: &str) -> Option<Vec<u32>> {
+        let Self::Log { after, names, .. } = self else {
+            return None;
+        };
+        let line = log.lines().rev().find(|l| l.contains(after.as_str()))?;
+        let said = &line[line.find(after.as_str())? + after.len()..];
+        let at = names.iter().position(|(_, text)| said.contains(text.as_str()))?;
+        Some(vec![u32::try_from(at).ok()?])
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +101,10 @@ impl Row {
 
     /// The choice a raw read-back names, by the apply table run backwards.
     pub fn choice_for(&self, raw: &[u32]) -> Option<&str> {
+        if let Read::Log { names, .. } = &self.read {
+            let at = usize::try_from(*raw.first()?).ok()?;
+            return names.get(at).map(|(choice, _)| choice.as_str());
+        }
         let Apply::Gamescope { values, .. } = &self.apply else {
             return None;
         };
@@ -165,7 +204,7 @@ fn retroarch(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, Strin
     Ok(Apply::Retroarch { commands })
 }
 
-fn read(row: &Value, apply: &Apply, at: &str) -> Result<Read, String> {
+fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read, String> {
     let Some(read) = row.get("read") else {
         return Ok(Read::Stored);
     };
@@ -176,6 +215,27 @@ fn read(row: &Value, apply: &Apply, at: &str) -> Result<Read, String> {
                 return Err(format!("{at}: a gamescope read needs a gamescope apply"));
             };
             Ok(Read::Gamescope { atom: atom.clone() })
+        }
+        "log" => {
+            let said = read
+                .get("values")
+                .and_then(Value::as_object)
+                .ok_or_else(|| format!("{at}: a log read has no values"))?;
+            let names = choices
+                .iter()
+                .map(|c| {
+                    said.get(&c.value)
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.is_empty())
+                        .map(|t| (c.value.clone(), t.to_owned()))
+                        .ok_or_else(|| format!("{at}: no log text for {}", c.value))
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Read::Log {
+                file: text(read, "file", at)?.to_owned(),
+                after: text(read, "after", at)?.to_owned(),
+                names,
+            })
         }
         other => Err(format!("{at}: unknown read {other}")),
     }
@@ -218,7 +278,7 @@ impl Table {
                 return Err(format!("{at}: default {default} is not a choice"));
             }
             let apply = apply(row, &choices, &at)?;
-            let read = read(row, &apply, &at)?;
+            let read = read(row, &apply, &choices, &at)?;
             out.push(Row {
                 section: text(row, "section", &at)?.to_owned(),
                 label: text(row, "label", &at)?.to_owned(),
@@ -431,6 +491,29 @@ mod tests {
                 atom: "GAMESCOPE_NEW_SCALING_SCALER".into()
             }
         );
+    }
+
+    #[test]
+    fn a_log_read_names_the_choice_in_the_last_line_that_says_so() {
+        let row = json!({ "id": "video.shader", "section": "Video", "label": "Shader",
+            "choices": [ {"value": "nearest"}, {"value": "bilinear"} ], "default": "nearest",
+            "apply": { "via": "retroarch", "commands": {
+                "nearest": "SET_SHADER /s/nearest.slangp", "bilinear": "SET_SHADER /s/bilinear.slangp" } },
+            "read": { "via": "log", "file": "{state}/ra.log", "after": "[Shaders] Applying shader:",
+                "values": { "nearest": "/nearest.slangp", "bilinear": "/bilinear.slangp" } } });
+        let t = table(vec![row.clone()]).expect("parses");
+        let r = &t.rows[0];
+        let log = "[INFO] [Shaders] Applying shader: \"/s/bilinear.slangp\".\n\
+                   [INFO] [Shaders] Applying shader: \"/s/nearest.slangp\".\n\
+                   [INFO] [Video] bilinear.slangp is a word here\n";
+        assert_eq!(r.read.from_log(log), Some(vec![0]));
+        assert_eq!(r.choice_for(&[0]), Some("nearest"));
+        assert_eq!(r.read.raw_of("bilinear"), Some(vec![1]));
+        assert_eq!(r.read.from_log("[INFO] [Video] nothing yet\n"), None);
+        assert!(r.read.settles());
+        let mut short = row;
+        short["read"]["values"] = json!({ "nearest": "/nearest.slangp" });
+        assert!(table(vec![short]).is_err());
     }
 
     #[test]
