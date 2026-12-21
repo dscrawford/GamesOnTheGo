@@ -8,7 +8,20 @@
   ...
 }:
 let
-  python = pkgs.python3.withPackages (_: [ ]);
+  # Every game with a file in `files`, by its stem.
+  srm = mode: files: ''
+    for f in ${files}; do
+      [ -f "$f" ] || continue
+      stem="''${f##*/}"
+      case "$stem" in
+        *.[234].pak) stem="''${stem%.?.pak}" ;;
+        *) stem="''${stem%.*}" ;;
+      esac
+      ${pkgs.python3}/bin/python3 -I ${./emulators/n64-srm.py} ${mode} \
+        "$state/saves/Nintendo 64" "$stem" "$state/retroarch/saves/$stem.srm" \
+        || echo "gotg: could not ${mode} the N64 save for $stem" >&2
+    done
+  '';
 in
 helpers.retroarchPlatform {
   platform = "n64";
@@ -44,19 +57,13 @@ helpers.retroarchPlatform {
     mupen64plus-parallel-rdp-divot-filter = "False";
     mupen64plus-parallel-rdp-gamma-dither = "False";
   };
-  # This environment's state is where ares kept its saves. Each game's are
-  # converted once, the first time RetroArch has none for it.
-  importSaves = ''
-    for f in "$state/saves/Nintendo 64"/*.eeprom "$state/saves/Nintendo 64"/*.ram \
-      "$state/saves/Nintendo 64"/*.flash "$state/saves/Nintendo 64"/*.pak; do
-      [ -f "$f" ] || continue
-      stem="$(basename "$f")"; stem="''${stem%.*}"; stem="''${stem%.[234]}"
-      srm="$state/saves/retroarch/$stem.srm"
-      [ -e "$srm" ] && continue
-      ${python}/bin/python3 -I ${./emulators/n64-srm.py} "$state/saves/Nintendo 64" "$stem" "$srm" \
-        && echo "carried ares' save for $stem over to RetroArch" >&2
-    done
-  '';
+  # The store keeps ares' files, by the names ares gives them, and they stay
+  # the saves: each launch builds RetroArch's .srm from them, and each exit
+  # splits it back (n64-srm.py). Mario Party's saves carried from ares this
+  # way, and the ares twin reads what RetroArch wrote.
+  beforeRun = srm "pack" ''"$state/saves/Nintendo 64"/*.eeprom "$state/saves/Nintendo 64"/*.ram "$state/saves/Nintendo 64"/*.flash "$state/saves/Nintendo 64"/*.pak'';
+  afterRun = srm "unpack" ''"$state/retroarch/saves"/*.srm'';
+
 }
 // {
   expansionPakArgs = [ ];

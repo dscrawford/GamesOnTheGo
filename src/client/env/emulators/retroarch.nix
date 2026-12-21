@@ -17,12 +17,14 @@ let
     video_windowed_fullscreen = "true";
     # The overlay takes focus over the game; a pause then would freeze it.
     pause_nonactive = "false";
-    input_joypad_driver = "udev";
+    input_menu_toggle_gamepad_combo = "0";
+    input_joypad_driver = "sdl2";
     input_autodetect_enable = "true";
-    # The overlay presses these for its save-state menu (saveStates below).
-    input_save_state = "f5";
-    input_load_state = "f7";
+    # RetroArch's own F2 and F4, which the overlay presses (saveStates below).
     state_slot = "1";
+    # The save is on disk within seconds of the game writing it, not only at
+    # a clean exit.
+    autosave_interval = "10";
     savestate_auto_load = "false";
     savestate_auto_save = "false";
     quit_press_twice = "true";
@@ -57,9 +59,11 @@ in
       # names is delivered to the core as. Rewritten each launch.
       library ? null,
       remap ? { },
-      # Shell run at the end of preLaunch, with $ra (RetroArch's directory
-      # under {state}) set: the one-time import of another emulator's saves.
-      importSaves ? "",
+      # Shell run before RetroArch starts and after it exits, with $state set
+      # and RetroArch's own saves in $state/retroarch/saves: for a platform
+      # whose saves the store keeps in another emulator's files.
+      beforeRun ? "",
+      afterRun ? "",
       recipe ? null,
     }:
     let
@@ -78,7 +82,20 @@ in
         '') (lib.filter (m: !lib.hasSuffix "-external" m) machines);
     in
     {
-      emulator = pkgs.retroarch-bare;
+      # RetroArch, between beforeRun and afterRun. A TERM (the kill switch, the
+      # overlay's restart) is passed on, and afterRun still runs.
+      emulator = pkgs.writeShellScriptBin "retroarch" ''
+        state="$GOTG_RETROARCH_STATE"
+        ${beforeRun}
+        ${pkgs.retroarch-bare}/bin/retroarch "$@" &
+        child=$!
+        trap 'kill -TERM "$child" 2>/dev/null' TERM INT HUP
+        status=0
+        wait "$child" || status=$?
+        while kill -0 "$child" 2>/dev/null; do wait "$child" || status=$?; done
+        ${afterRun}
+        exit "$status"
+      '';
       bin = "retroarch";
       isolate = true;
       fullscreenFlag = "--fullscreen";
@@ -87,29 +104,40 @@ in
       # Not preLaunch, which a game's file replaces: default.nix runs this first.
       setup = ''
         ra="$state/config/retroarch"
-        mkdir -p "$ra/autoconfig/udev" "$state/saves/retroarch" "$state/states" "$state/system"
-        # RetroArch reads one autoconfig directory, and danstick writes its
-        # players' profiles into it, so the shipped database is copied in.
+        mkdir -p "$ra/autoconfig/sdl2" "$state/retroarch/saves" "$state/states" "$state/system"
+        # RetroArch reads one autoconfig directory, and gotg writes its seats'
+        # profiles into it (pads-retroarch.sh), so the shipped database is
+        # copied in for a pad nobody seated.
         if [ ! -e "$ra/autoconfig/.seeded" ]; then
           cp -rn --no-preserve=mode ${pkgs.retroarch-joypad-autoconfig}/share/libretro/autoconfig/. "$ra/autoconfig/"
           touch "$ra/autoconfig/.seeded"
         fi
-        touch "$ra/danstick.cfg"
+        touch "$ra/pads.cfg"
 
         cfg=${cfgFor "default"} opts=${optsFor "default"}
         case "''${GOTG_MACHINE:-}:''${GOTG_EXTERNAL_DISPLAY:-0}" in
         ${pick (m: "cfg=${cfgFor m} opts=${optsFor m}")}
         esac
         {
-          cat "$cfg" "$ra/danstick.cfg"
+          cat "$cfg" "$ra/pads.cfg"
           printf '%s = "%s"\n' \
-            savefile_directory "$state/saves/retroarch" \
+            savefile_directory "$state/retroarch/saves" \
             savestate_directory "$state/states" \
             system_directory "$state/system" \
             joypad_autoconfig_dir "$ra/autoconfig" \
             input_remapping_directory "$ra/remaps" \
             core_options_path "$ra/core-options.cfg"
         } >"$ra/gotg.cfg"
+        # A one-off over all of it (scripts/deck-n64-bench.sh): `key = "value"`
+        # lines, for RetroArch and for the core.
+        gotg_ra_over() {
+          [ -n "$2" ] || return 0
+          printf '%s\n' "$2" >"$1.over"
+          awk -F' = ' 'NR == FNR { ours[$1] = 1; print; next } !($1 in ours)' "$1.over" "$1" >"$1.new"
+          mv "$1.new" "$1"
+          rm -f "$1.over"
+        }
+        gotg_ra_over "$ra/gotg.cfg" "''${GOTG_RETROARCH_SET:-}"
 
         # Core options are RetroArch's file to write too: ours replace their
         # own keys in it each launch, and the rest are left as they were.
@@ -117,11 +145,12 @@ in
         awk -F' = ' 'NR == FNR { ours[$1] = 1; print; next } !($1 in ours)' \
           "$opts" "$ra/core-options.cfg" >"$ra/core-options.cfg.new"
         mv "$ra/core-options.cfg.new" "$ra/core-options.cfg"
+        gotg_ra_over "$ra/core-options.cfg" "''${GOTG_RETROARCH_CORE_SET:-}"
         ${lib.optionalString (remap != { }) ''
           mkdir -p "$ra/remaps/${library}"
           cp --no-preserve=mode ${cfgFile "${platform}.rmp" remap} "$ra/remaps/${library}/${library}.rmp"
         ''}
-        ${importSaves}
+        export GOTG_RETROARCH_STATE="$state"
       '';
       args = [
         "{fullscreen}"
@@ -140,8 +169,8 @@ in
       saveStates = {
         files = "states/{game}.state{slot}";
         slots = 1;
-        save = [ "F5" ];
-        load = [ "F7" ];
+        save = [ "F2" ];
+        load = [ "F4" ];
       };
     };
 }

@@ -30,10 +30,8 @@
   recipes = import ./recipes.nix { inherit pkgs packages; };
   switchContent = import ./switch-content.nix { inherit pkgs; };
   melondsConfig = import ./melonds-config.nix { inherit pkgs; };
-  retroarchN64Pads = import ./retroarch-n64-pads.nix {
-    inherit pkgs;
-    danstick = flake.inputs.danstick;
-  };
+  retroarchN64Pads = import ./retroarch-n64-pads.nix { inherit pkgs; };
+  n64Srm = import ./n64-srm.nix { inherit pkgs; };
   threedsCia = import ./threeds-cia.nix { inherit pkgs; };
   platforms = import ./platforms.nix { inherit pkgs py; };
   environments = import ./environments.nix { inherit pkgs packages; };

@@ -1,11 +1,14 @@
-"""Build mupen64plus-next's .srm for one game from the save files ares kept for it.
+"""Between ares' N64 save files and mupen64plus-next's one .srm per game.
 
-Usage: n64-srm.py <ares saves dir> <rom stem> <out.srm>
+  n64-srm.py pack   <ares saves dir> <rom stem> <srm>   before a launch
+  n64-srm.py unpack <ares saves dir> <rom stem> <srm>   after it
 
-The .srm is the core's save_memory_data (libretro/libretro_memory.h): EEPROM,
-four controller paks, SRAM, then FlashRAM. ares writes every one of them in
-the cartridge's big-endian order; the core keeps SRAM and FlashRAM as host
-(little-endian) 32-bit words, and EEPROM and paks byte for byte.
+ares' files (<stem>.eeprom, .ram, .flash, .pak, .2.pak ...) are the saves the
+store holds; the .srm is built from them and split back into them. The .srm
+is the core's save_memory_data (libretro/libretro_memory.h): EEPROM, four
+controller paks, SRAM, FlashRAM. ares writes every part in the cartridge's
+big-endian order; the core keeps SRAM and FlashRAM as little-endian 32-bit
+words, and EEPROM and paks byte for byte.
 """
 
 import os
@@ -14,13 +17,17 @@ import sys
 
 EEPROM, MEMPAK, SRAM, FLASH = 0x800, 0x8000, 0x8000, 0x20000
 PAGE = 256
+PAKS = (".pak", ".2.pak", ".3.pak", ".4.pak")
+OFF_PAK = EEPROM
+OFF_SRAM = EEPROM + 4 * MEMPAK
+OFF_FLASH = OFF_SRAM + SRAM
+SIZE = OFF_FLASH + FLASH
 
 
 def blank_mempak():
     """format_mempak (mupen64plus-core mempak.c), with a random serial like the core's."""
     mem = bytearray(MEMPAK)
-    serial = os.urandom(24)
-    head = serial + struct.pack(">HBB", 0x0001, 0x01, 0x00)
+    head = os.urandom(24) + struct.pack(">HBB", 0x0001, 0x01, 0x00)
     accu = sum(struct.unpack(">14H", head)) & 0xFFFF
     block = head + struct.pack(">HH", accu, (0xFFF2 - accu) & 0xFFFF)
     for i in (1, 3, 4, 6):
@@ -31,41 +38,86 @@ def blank_mempak():
     index[1] = sum(index[10:256]) & 0xFF
     mem[PAGE : 2 * PAGE] = index
     mem[2 * PAGE : 3 * PAGE] = index
-    return mem
+    return bytes(mem)
 
 
-def read(path, size, fill):
-    try:
-        with open(path, "rb") as f:
-            data = f.read(size)
-    except FileNotFoundError:
-        return None
-    return data + bytes([fill]) * (size - len(data))
+def blank():
+    return b"\xff" * EEPROM + b"".join(blank_mempak() for _ in PAKS) + b"\xff" * (SRAM + FLASH)
 
 
 def swap32(data):
     return b"".join(data[i : i + 4][::-1] for i in range(0, len(data), 4))
 
 
-def main(saves, stem, out):
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def write(path, data):
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+
+
+def parts():
+    """(ares suffix, offset in the .srm, size, word-swapped) for each save part."""
+    yield ".eeprom", 0, EEPROM, False
+    for n, suffix in enumerate(PAKS):
+        yield suffix, OFF_PAK + n * MEMPAK, MEMPAK, False
+    yield ".ram", OFF_SRAM, SRAM, True
+    yield ".flash", OFF_FLASH, FLASH, True
+
+
+def pack(saves, stem, srm):
+    """The .srm, from ares' files over whatever the .srm already held."""
     base = os.path.join(saves, stem)
-    eeprom = read(base + ".eeprom", EEPROM, 0xFF)
-    sram = read(base + ".ram", SRAM, 0xFF)
-    flash = read(base + ".flash", FLASH, 0xFF)
-    paks = [read(base + (".pak" if n == 1 else f".{n}.pak"), MEMPAK, 0) for n in (1, 2, 3, 4)]
-    if eeprom is None and sram is None and flash is None and all(p is None for p in paks):
-        return 1
-    srm = (
-        (eeprom or b"\xff" * EEPROM)
-        + b"".join(p or blank_mempak() for p in paks)
-        + swap32(sram or b"\xff" * SRAM)
-        + swap32(flash or b"\xff" * FLASH)
-    )
-    with open(out + ".tmp", "wb") as f:
-        f.write(srm)
-    os.replace(out + ".tmp", out)
+    found = {s: read(base + s) for s, *_ in parts()}
+    if all(v is None for v in found.values()):
+        return 0
+    out = bytearray(read(srm) or blank())
+    out[len(out) :] = blank()[len(out) :]
+    for suffix, offset, size, swap in parts():
+        data = found[suffix]
+        if data is None:
+            continue
+        data = data[:size].ljust(size, b"\0" if "pak" in suffix else b"\xff")
+        out[offset : offset + size] = swap32(data) if swap else data
+    write(srm, bytes(out[:SIZE]))
+    return 0
+
+
+def unpack(saves, stem, srm):
+    """ares' files, from the .srm: those ares had, and any the game has since written."""
+    data = read(srm)
+    if data is None or len(data) < SIZE:
+        return 0
+    base = os.path.join(saves, stem)
+    os.makedirs(saves, exist_ok=True)
+    for suffix, offset, size, swap in parts():
+        part = data[offset : offset + size]
+        part = swap32(part) if swap else part
+        old = read(base + suffix)
+        if old is None:
+            if "pak" in suffix:
+                # A pak the core formatted and no game wrote a note to.
+                if not any(part[3 * PAGE :]):
+                    continue
+            elif part == b"\xff" * size:
+                continue
+            elif suffix == ".eeprom" and part[0x200:] == b"\xff" * (size - 0x200):
+                part = part[:0x200]
+        else:
+            part = part[: len(old)]
+            if part == old:
+                continue
+        write(base + suffix, part)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:4]))
+    mode, *rest = sys.argv[1:]
+    sys.exit({"pack": pack, "unpack": unpack}[mode](*rest))

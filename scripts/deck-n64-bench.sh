@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC1091,SC2012
-# Frame pacing of an ares N64 game on a Steam Deck, one ares setting at a time.
+# Frame pacing of an N64 game on a Steam Deck, one setting at a time:
+# RetroArch's (the default) or, with --emulator ares, ares'.
 #
 # Run over ssh on the Deck, in Game Mode, with nobody playing. Each run starts
 # the game through its own Steam shortcut (only a Steam launch is shown in
-# Game Mode), with one extra `--setting` on ares' command line. It records
-# MangoHud frame times, the PipeWire xruns of ares' audio stream, ares' CPU and
-# the GPU's load for a fixed window, then quits the game. The Steam launcher
-# is swapped for a copy with the extra arguments during the run and put back
-# afterwards, even on Ctrl-C.
+# Game Mode), with one setting changed. It records MangoHud frame times, the
+# PipeWire xruns of the emulator's audio stream, its CPU and the GPU's load
+# for a fixed window, then quits the game. The Steam launcher is swapped for
+# a copy with the change during the run and put back afterwards, even on
+# Ctrl-C.
 #
 # For the same scene every run, make a save state once, in a board scene, in
-# slot 1 (F5, or the GOTG menu's Save state) and leave --state at its default:
-# each run loads it with ares' --save-state 1. Without one, runs measure the
-# title screen.
+# slot 1 (F2 on RetroArch, F5 on ares, or the GOTG menu's Save state) and
+# leave --state at its default: each run loads it. Without one, runs measure
+# the title screen.
 #
 #   scripts/deck-n64-bench.sh                     every variant, combo-mp2
-#   scripts/deck-n64-bench.sh --only base,lat20   just these
+#   scripts/deck-n64-bench.sh --only base,uhd     just these
 #   scripts/deck-n64-bench.sh --list              the variants and what they set
 #
 # Results: ~/gotg-bench/<time>/summary.tsv, plus a directory per run with
-# the frame-time CSV, ares' command line and the audio/GPU samples.
+# the frame-time CSV, the command line and the audio/GPU samples.
 set -euo pipefail
 
 game=usa.mario_party_3
@@ -34,8 +35,29 @@ launcher=""
 mangohud=""
 out="$HOME/gotg-bench/$(date +%Y%m%d-%H%M%S)"
 
+emulator=retroarch
+
+# name|settings (space separated; mupen64plus-* are core options)|what it tests
+retroarch_variants=(
+  "base||whatever the launcher sets today"
+  "sd|mupen64plus-parallel-rdp-upscaling=1x|native resolution"
+  "hd|mupen64plus-parallel-rdp-upscaling=2x|2x internal resolution"
+  "uhd|mupen64plus-parallel-rdp-upscaling=4x|4x internal resolution"
+  "rsp|mupen64plus-rsp-plugin=parallel|ParaLLEl-RSP instead of HLE"
+  "async|mupen64plus-parallel-rdp-synchronous=False|ParaLLEl-RDP without waiting on the GPU each frame"
+  "threaded|video_threaded=true|RetroArch's video on its own thread"
+  "swap2|video_max_swapchain_images=2|two swapchain images: less latency, less slack"
+  "swap3|video_max_swapchain_images=3|three swapchain images"
+  "delay|video_frame_delay_auto=true|automatic frame delay"
+  "lat32|audio_latency=32|smaller audio buffer"
+  "lat96|audio_latency=96|larger audio buffer"
+  "norate|audio_rate_control=false|no dynamic rate control"
+  "gliden|mupen64plus-rdp-plugin=gliden64 video_driver=glcore|GLideN64 on OpenGL, for comparison"
+  "base2||the baseline again, for run-to-run noise"
+)
+
 # name|ares settings (space separated)|what it tests
-variants=(
+ares_variants=(
   "base||whatever the launcher passes today"
   "lat20|Audio/Latency=20|smaller audio buffer: shorter bursts of emulation"
   "lat40|Audio/Latency=40|smaller audio buffer"
@@ -64,25 +86,33 @@ while [[ $# -gt 0 ]]; do
     --duration) duration="$2"; shift 2 ;;
     --state) state="$2"; shift 2 ;;
     --only) only="$2"; shift 2 ;;
+    --emulator) emulator="$2"; shift 2 ;;
     --gameid) gameid="$2"; shift 2 ;;
     --launcher) launcher="$2"; shift 2 ;;
     --mangohud) mangohud="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
     --list)
-      for v in "${variants[@]}"; do IFS='|' read -r n s d <<<"$v"; printf '%-10s %-45s %s\n' "$n" "${s:--}" "$d"; done
+      list="${emulator}_variants[@]"
+      for v in "${!list}"; do IFS='|' read -r n s d <<<"$v"; printf '%-10s %-45s %s\n' "$n" "${s:--}" "$d"; done
       exit 0 ;;
     -h | --help) sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument $1 (see --help)" ;;
   esac
 done
 
+case "$emulator" in
+  retroarch) variants=("${retroarch_variants[@]}") proc=retroarch suffix="" ;;
+  ares) variants=("${ares_variants[@]}") proc=ares suffix=-ares ;;
+  *) die "--emulator is retroarch or ares" ;;
+esac
+
 [[ "$(id -u)" != 0 ]] || die "run as the Deck's user, not root"
 pgrep -x steam >/dev/null || die "Steam is not running; start Game Mode first"
-! pgrep -x ares >/dev/null || die "ares is already running: somebody is playing"
+! pgrep -x "$proc" >/dev/null || die "$proc is already running: somebody is playing"
 command -v python3 >/dev/null || die "needs python3 (SteamOS has it)"
 export DISPLAY="${DISPLAY:-:0}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
-env_name="env-n64-${game//./_}${variant:+-$variant}"
+env_name="env-n64-${game//./_}${variant:+-$variant}$suffix"
 env_state="${XDG_STATE_HOME:-$HOME/.local/state}/gotg/env/$env_name"
 
 # The Steam shortcut for this game: its launcher path and its id, read out of
@@ -113,7 +143,7 @@ PY
 grep -q '^exec "\$GOTG" play' "$launcher" || die "$launcher is not a gotg launcher"
 log "shortcut $gameid -> $launcher"
 
-# MangoHud from nixpkgs: ares is a Nix build, and a host MangoHud's libraries
+# MangoHud from nixpkgs: the emulator is a Nix build, and a host MangoHud's libraries
 # do not resolve under Nix's loader.
 if [[ -z "$mangohud" ]]; then
   mangohud="$(nix build --no-link --print-out-paths nixpkgs#mangohud 2>/dev/null | head -1)/bin/mangohud" || true
@@ -122,18 +152,24 @@ fi
 
 save_state=()
 if [[ "$state" != none ]]; then
-  if compgen -G "$env_state/saves/*/*.bs$state" >/dev/null; then
+  if [[ "$emulator" == ares ]] && compgen -G "$env_state/saves/*/*.bs$state" >/dev/null; then
     save_state=(--save-state "$state")
+  elif [[ "$emulator" == retroarch ]] && compgen -G "$env_state/states/*.state$state" >/dev/null; then
+    save_state=(--entryslot "$state")
   else
-    log "no save state in slot $state under $env_state/saves: measuring from boot"
+    log "no save state in slot $state under $env_state: measuring from boot"
   fi
 fi
 
 mkdir -p "$out"
 cp -p "$launcher" "$out/launcher.orig"
+# RetroArch writes core options back into the file it read them from.
+options="$env_state/config/retroarch/core-options.cfg"
+[[ ! -f "$options" ]] || cp -p "$options" "$out/core-options.orig"
 restore() {
   cp -p "$out/launcher.orig" "$launcher"
-  pkill -TERM -x ares 2>/dev/null || true
+  [[ ! -f "$out/core-options.orig" ]] || cp -p "$out/core-options.orig" "$options"
+  pkill -TERM -x "$proc" 2>/dev/null || true
 }
 trap restore EXIT
 trap 'exit 130' INT TERM
@@ -160,7 +196,7 @@ cat "$out/machine.txt" >&2
 
 gpu_busy="$(ls /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | head -1)"
 
-# ares' audio stream in pw-top: QUANT and ERR (xruns) for the node ares owns.
+# The emulator's audio stream in pw-top: QUANT and ERR (xruns) for its node.
 audio_line() {
   local pid="$1" id
   id="$(pw-dump 2>/dev/null | python3 -I -c '
@@ -178,16 +214,29 @@ for o in json.load(sys.stdin):
 cpu_ticks() { awk '{ print $14 + $15 }' "/proc/$1/stat" 2>/dev/null || echo 0; }
 
 run_one() {
-  local name="$1" settings="$2" dir="$out/$1" args=() s pid="" t0 c0 c1 a0 a1
+  local name="$1" settings="$2" dir="$out/$1" args=() s pid="" t0 c0 c1 a0 a1 ra="" core=""
   mkdir -p "$dir"
-  for s in $settings; do args+=(--setting "$s"); done
+  for s in $settings; do
+    if [[ "$emulator" == ares ]]; then
+      args+=(--setting "$s")
+    elif [[ "$s" == mupen64plus-* ]]; then
+      core+="${s%%=*} = \"${s#*=}\""$'\n'
+    else
+      ra+="${s%%=*} = \"${s#*=}\""$'\n'
+    fi
+  done
   args+=("${save_state[@]}")
+  [[ ! -f "$out/core-options.orig" ]] || cp -p "$out/core-options.orig" "$options"
 
   local orig exec_line
   orig="$out/launcher.orig"
   exec_line="$(grep '^exec "\$GOTG" play' "$orig")"
   {
     grep -v '^exec "\$GOTG" play' "$orig"
+    # The same shortcut runs ares' twin of the game (env.sh).
+    [[ "$emulator" != ares ]] || echo 'export GOTG_EMULATOR=ares'
+    [[ -z "$ra" ]] || printf 'export GOTG_RETROARCH_SET=%q\n' "$ra"
+    [[ -z "$core" ]] || printf 'export GOTG_RETROARCH_CORE_SET=%q\n' "$core"
     if [[ -n "$mangohud" ]]; then
       printf 'export MANGOHUD_CONFIG=%q\n' "no_display,log_interval=0,autostart_log=$warmup,log_duration=$duration,output_folder=$dir"
       printf '%s' "${exec_line/#exec \"\$GOTG\"/exec $(printf %q "$mangohud") \"\$GOTG\"}"
@@ -201,15 +250,15 @@ run_one() {
   log "$name: ${settings:-(no change)}"
   steam "steam://rungameid/$gameid" >/dev/null 2>&1 &
   for _ in $(seq 1 180); do
-    pid="$(pgrep -nx ares || true)"
+    pid="$(pgrep -nx "$proc" || true)"
     [[ -z "$pid" ]] || break
     sleep 1
   done
-  [[ -n "$pid" ]] || { log "$name: ares never started; see the game's log in ~/.local/state/gotg/logs"; return 0; }
-  tr '\0' '\n' <"/proc/$pid/cmdline" >"$dir/ares-cmdline.txt"
+  [[ -n "$pid" ]] || { log "$name: $proc never started; see the game's log in ~/.local/state/gotg/logs"; return 0; }
+  tr '\0' '\n' <"/proc/$pid/cmdline" >"$dir/cmdline.txt"
 
   sleep "$warmup"
-  kill -0 "$pid" 2>/dev/null || { log "$name: ares exited during warmup"; return 0; }
+  kill -0 "$pid" 2>/dev/null || { log "$name: $proc exited during warmup"; return 0; }
   a0="$(audio_line "$pid")"; c0="$(cpu_ticks "$pid")"; t0=$SECONDS
   : >"$dir/gpu.txt"
   for _ in $(seq 1 "$duration"); do
@@ -222,9 +271,9 @@ run_one() {
   echo "$(( (c1 - c0) * 100 / $(getconf CLK_TCK) / (SECONDS - t0) ))" >"$dir/cpu-percent.txt"
 
   sleep 3
-  pkill -TERM -x ares || true
-  for _ in $(seq 1 20); do pgrep -x ares >/dev/null || break; sleep 1; done
-  pkill -KILL -x ares 2>/dev/null || true
+  pkill -TERM -x "$proc" || true
+  for _ in $(seq 1 20); do pgrep -x "$proc" >/dev/null || break; sleep 1; done
+  pkill -KILL -x "$proc" 2>/dev/null || true
   sleep 6
 }
 

@@ -1,12 +1,13 @@
 """Every N64 control the overlay draws reaches that N64 input through RetroArch.
 
 Each link is read from its own source, none restated here:
-  the drawing          config/controllers/n64.yaml `anchors:`
-  clone -> RetroPad    danstick's Control::retroarch_key, and a layout's overrides
+  the drawing          config/controllers/n64.yaml `anchors:`, which danstick
+                       walks: control c is the clone's SDL element c
+  SDL -> RetroPad      the profile gotg writes per seat (pads-retroarch.sh)
   RetroPad -> RetroPad the environment's remap
   RetroPad -> N64      mupen64plus-next's inputGetKeys, with alt-map off
 
-Usage: retroarch-n64-pads.py <n64.yaml> <danstick src> <core src> <env.json>
+Usage: retroarch-n64-pads.py <n64.yaml> <pads-retroarch.sh> <core src> <env.json>
 """
 
 import json
@@ -72,23 +73,45 @@ def anchors(path):
     return out
 
 
-def _table(text, fn):
-    body = text[text.index(f"fn {fn}") :]
-    body = body[: body.index("\n    }\n")]
-    return dict(re.findall(r'Control::(\w+) => "([a-z0-9_]+)"', body))
+# SDL_GameControllerButton and SDL_GameControllerAxis.
+SDL_BUTTON = [
+    "a",
+    "b",
+    "x",
+    "y",
+    "back",
+    "guide",
+    "start",
+    "leftstick",
+    "rightstick",
+    "leftshoulder",
+    "rightshoulder",
+    "dpup",
+    "dpdown",
+    "dpleft",
+    "dpright",
+]
+SDL_AXIS = ["leftx", "lefty", "rightx", "righty", "lefttrigger", "righttrigger"]
+HALF = {"left": ("leftx", "-"), "right": ("leftx", "+"), "up": ("lefty", "-"), "down": ("lefty", "+")}
 
 
-def danstick_keys(src, layout):
-    """Canonical control -> the RetroArch autoconfig key danstick writes for it."""
-    text = (src / "rust/crates/danstick-core/src/control.rs").read_text()
-    name = _table(text, "as_str")
-    key = _table(text, "retroarch_key")
-    keys = {name[v]: key[v] for v in key}
-    data = json.loads((src / f"rust/crates/danstick-core/data/layouts/{layout}.json").read_text())
-    for control in data["controls"]:
-        if control.get("retroarch"):
-            keys[control["canonical"]] = control["retroarch"]
-    return keys
+def sdl_element(control):
+    """The bind a control's SDL element is, as RetroArch's SDL2 driver numbers it."""
+    m = re.match(r"(left|right)stick_(left|right|up|down)$", control)
+    if m:
+        axis, sign = HALF[m.group(2)]
+        axis = axis.replace("left", m.group(1), 1)
+        return f"{sign}{SDL_AXIS.index(axis)}"
+    if control in SDL_AXIS:
+        return f"+{SDL_AXIS.index(control)}"
+    return str(SDL_BUTTON.index(control))
+
+
+def gotg_profile(script):
+    text = Path(script).read_text()
+    body = text[text.index("GOTG_RETROARCH_PAD='") + 20 :]
+    body = body[: body.index("'")]
+    return {v: k for k, v in re.findall(r'(\w+) = "([^"]+)"', body)}
 
 
 def core_table(core_src):
@@ -110,8 +133,8 @@ def core_table(core_src):
     return table
 
 
-def main(yaml, danstick, core, env):
-    danstick, core = Path(danstick), Path(core)
+def main(yaml, pads, core, env):
+    core = Path(core)
     env = json.loads(Path(env).read_text())
     assert env["coreOptions"].get("mupen64plus-alt-map") == "False", "alt-map is not pinned off"
     remap = {
@@ -124,24 +147,21 @@ def main(yaml, danstick, core, env):
     drawn = anchors(yaml)
     assert len(drawn) == 18, drawn
     failed = []
-    # An N64 walk, and a pad walked only generically (danstick's universal
-    # scope, the same keys as its 360 clone): the clone's controls are the same
-    # in both, and only danstick's layout overrides differ.
-    for layout in ("n64", "generic"):
-        keys = danstick_keys(danstick, layout)
-        for control, want in drawn.items():
-            key = keys.get(control)
-            got = None
-            if key:
-                stem = key.removeprefix("input_").removesuffix("_btn")
-                if stem in ANALOG:
-                    got = ANALOG[stem]
-                elif stem in RETROPAD:
-                    got = table.get(remap.get(RETROPAD[stem], RETROPAD[stem]))
-            if got != want:
-                failed.append(f"  {layout} walk: {control} (drawn as {want}) -> {key} -> {got}")
-            else:
-                print(f"{layout:8} {control:17} {key:22} -> {got}")
+    profile = gotg_profile(pads)
+    for control, want in drawn.items():
+        bind = sdl_element(control)
+        key = profile.get(bind)
+        got = None
+        if key:
+            stem = re.sub(r"_(btn|axis)$", "", key.removeprefix("input_"))
+            if stem in ANALOG:
+                got = ANALOG[stem]
+            elif stem in RETROPAD:
+                got = table.get(remap.get(RETROPAD[stem], RETROPAD[stem]))
+        if got != want:
+            failed.append(f"  {control} (drawn as {want}) -> SDL {bind} -> {key} -> {got}")
+        else:
+            print(f"{control:17} SDL {bind:3} {key:22} -> {got}")
     if failed:
         print("N64 controls that do not reach what the drawing says:\n" + "\n".join(failed), file=sys.stderr)
         return 1

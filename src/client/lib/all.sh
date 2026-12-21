@@ -49,6 +49,8 @@ source "$GOTG_LIB/pads-ryujinx.sh"
 source "$GOTG_LIB/pads-cemu.sh"
 # shellcheck source=lib/pads-melonds.sh
 source "$GOTG_LIB/pads-melonds.sh"
+# shellcheck source=lib/pads-retroarch.sh
+source "$GOTG_LIB/pads-retroarch.sh"
 # shellcheck source=lib/pads-azahar.sh
 source "$GOTG_LIB/pads-azahar.sh"
 # shellcheck source=lib/pads-pcsx2.sh

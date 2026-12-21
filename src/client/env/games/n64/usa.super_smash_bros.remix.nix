@@ -67,4 +67,9 @@ in
   args = lib.concatMap (
     a: if a == "{target}" then base.expansionPakArgs ++ [ rom ] else [ a ]
   ) base.args;
+
+  # The emulator names states after the ROM it ran, the patched one.
+  saveStates = base.saveStates // {
+    files = lib.replaceStrings [ "{game}" ] [ "smashremix" ] base.saveStates.files;
+  };
 }
