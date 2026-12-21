@@ -32,16 +32,16 @@ pkgs.runCommand "check-ares-machine" { } ''
   settings() { grep -A1 -x -- --setting "$1" | grep -v -x -e --setting -e --; }
   last() { settings "$1" | grep "^$2=" | tail -1; }
 
-  [ "$(last ${desktop} Video/Quality)" = Video/Quality=UHD ] || fail "desktop: $(settings ${desktop})"
+  ! settings ${desktop} | grep -q '^Video/' \
+    || fail "a desktop got the Deck's profile: $(settings ${desktop})"
+  [ "$(tail -1 ${desktop})" = /nowhere/game.z64 ] || fail "desktop: the ROM is not last"
   [ "$(last ${desktop} Audio/Latency)" = Audio/Latency=60 ] || fail "desktop latency pin"
 
-  for run in ${desktop} ${handheld} ${docked}; do
+  for run in ${handheld} ${docked}; do
+    [ "$(last $run Video/Quality)" = Video/Quality=HD ] || fail "$run: $(settings $run)"
     [ "$(last $run Video/DisableVideoInterfaceProcessing)" = Video/DisableVideoInterfaceProcessing=true ] \
       || fail "$run: VI filter on: $(settings $run)"
     [ "$(tail -1 $run)" = /nowhere/game.z64 ] || fail "$run: the ROM is not last"
-  done
-  for run in ${handheld} ${docked}; do
-    [ "$(last $run Video/Quality)" = Video/Quality=HD ] || fail "$run: $(settings $run)"
   done
   for run in ${unknown}; do
     ! settings $run | grep -q '^Video/' || fail "an unknown machine got a profile: $(settings $run)"

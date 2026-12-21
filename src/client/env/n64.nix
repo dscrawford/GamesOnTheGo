@@ -13,22 +13,15 @@ helpers.aresPlatform {
   # PaperBoat's HD pack is the first mod to travel as an extra: a .o2r beside
   # the ROM, which the game's launcher links in (gotg_extra).
   recipe = helpers.bundleRecipe [ "*.o2r" ];
-  # Per machine, inherited by every ares N64 variant (the Mario Party combos,
-  # Smash Remix) along with the args. paraLLEl-RDP at 2x ("HD") on a Deck,
-  # its panel or a television, where full speed and even pacing come before
-  # sharpness; 4x ("UHD") on a desktop. The VI filter (anti-aliasing, divot,
-  # dither) is off everywhere: it blurs the upscaled picture back down.
+  # The Deck's profile (panel and television), inherited by every ares N64
+  # variant (the Mario Party combos, Smash Remix) along with the args.
+  # paraLLEl-RDP at 2x ("HD"): full speed and even pacing come before
+  # sharpness. The VI filter (anti-aliasing, divot, dither) is off: it blurs
+  # the upscaled picture back down. A desktop keeps ares' defaults.
   # scripts/deck-n64-bench.sh measures the Deck's choice;
   # docs/research/n64-on-deck.md has the numbers.
-  machineSettings =
-    let
-      sharp = quality: {
-        "Video/Quality" = quality;
-        "Video/DisableVideoInterfaceProcessing" = "true";
-      };
-    in
-    {
-      deck = sharp "HD";
-      desktop = sharp "UHD";
-    };
+  machineSettings.deck = {
+    "Video/Quality" = "HD";
+    "Video/DisableVideoInterfaceProcessing" = "true";
+  };
 }
