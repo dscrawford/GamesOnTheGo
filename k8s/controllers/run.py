@@ -91,6 +91,15 @@ def cert_dir() -> str:
     return str(path)
 
 
+def policy() -> str:
+    # Ours too: a runner pod has no /etc/containers/policy.json, and the only
+    # source copied is the archive this run just built.
+    path = CACHE / "policy.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"default": [{"type": "insecureAcceptAnything"}]}\n')
+    return str(path)
+
+
 def push(image: pathlib.Path, tag: str) -> None:
     ref = f"docker://{PUSH_REGISTRY}/{REPOSITORY}:{tag}"
     have = run(
@@ -102,7 +111,15 @@ def push(image: pathlib.Path, tag: str) -> None:
         return
     started = time.monotonic()
     copied = run(
-        ["skopeo", "copy", f"--dest-cert-dir={cert_dir()}", "--dest-tls-verify=false", f"docker-archive:{image}", ref],
+        [
+            "skopeo",
+            "copy",
+            f"--policy={policy()}",
+            f"--dest-cert-dir={cert_dir()}",
+            "--dest-tls-verify=false",
+            f"docker-archive:{image}",
+            ref,
+        ],
         capture_output=True,
     )
     if copied.returncode != 0:
