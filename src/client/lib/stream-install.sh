@@ -118,7 +118,10 @@ stream_install_run() {
     flock 8
   fi
   (
-    if [[ -n "$STREAM_DESK_API_FILE" ]]; then export GOTG_API_FILE="$STREAM_DESK_API_FILE"; else unset GOTG_API_FILE; fi
+    # The heartbeat's unit gives it the owner's file; the desk's login is what a streamed game syncs as.
+    local desk="$STREAM_DESK_API_FILE"
+    [[ "$desk" != "$(stream_api_file)" ]] || desk=""
+    if [[ -n "$desk" ]]; then export GOTG_API_FILE="$desk"; else unset GOTG_API_FILE; fi
     GOTG_PROGRESS_LINES=1 exec "$(stream_gotg)" install "$game" ${variant:+"$variant"} 2>&1
   ) | stream_install_watch "$key" || rc=$?
   if ((rc != 0)); then
