@@ -1865,6 +1865,26 @@ metroid_on_desk() {
   wait_for 10 eval '[ "$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" "$GOTG_SERVICE_URL/stream/requests/'"$id"'" | jq -r .state)" = ended ]'
 }
 
+@test "an install cut off with the heartbeat is refused at the next beat, not left claimed" {
+  game_host
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0 HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  local id job
+  id="$(ask_install gba/usa.metroid_fusion)"
+  gotg stream inbox
+  wait_for 10 request_says "$id" "claimed building the emulator · 3 of 12"
+  # The unit stopped: its cgroup, the install job with it.
+  job="$(cat "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.pid")"
+  kill -KILL "$job"
+  wait_for 5 eval '! kill -0 '"$job"' 2>/dev/null'
+  gotg stream beat
+  [ "$status" -eq 0 ]
+  request_says "$id" "refused the install on desk was cut off (its host restarted); ask again"
+  [ ! -e "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.ids" ]
+  rm -f "$HOLD"
+}
+
 @test "a second request for a game installing joins it, and both hear the end" {
   game_host
   fake_installer
