@@ -226,8 +226,11 @@ qa_overlay_verdict() {
 # pad gotg seated configured in its port. A game not on RetroArch has no such
 # log: {"pass": null}. Prints the check's JSON.
 qa_retroarch_verdict() {
-  local rundir="$1" cfg log want_joypad want_video
-  cfg="$(compgen -G "$rundir/env-state/*/config/retroarch/gotg.cfg" | head -n 1 || true)"
+  local rundir="$1" log want_joypad want_video
+  local f cfg=""
+  for f in "$rundir"/env-state/*/config/retroarch/gotg.cfg; do
+    [[ -f "$f" ]] && cfg="$f" && break
+  done
   log="${cfg%/*}/retroarch.log"
   if [[ -z "$cfg" ]]; then
     jq -n '{pass: null}'
