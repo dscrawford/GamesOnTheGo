@@ -181,6 +181,12 @@ in
           touch "$ra/autoconfig/.seeded"
         fi
         touch "$ra/pads.cfg"
+        # RetroArch's own file, which its menu saves to. It must exist: with
+        # no --config file RetroArch skips --appendconfig (configuration.c,
+        # config_load_file), so a first launch ran on its defaults, none of
+        # gotg.cfg: udev, no seats, glcore.
+        [ -s "$ra/retroarch.cfg" ] ||
+          echo "# RetroArch's own settings; gotg.cfg is appended over them each launch." >"$ra/retroarch.cfg"
 
         cfg=${cfgFor "default"} opts=${optsFor "default"} gotg_ra_machine=default
         case "''${GOTG_MACHINE:-}:''${GOTG_EXTERNAL_DISPLAY:-0}" in
@@ -224,6 +230,11 @@ in
       '';
       args = [
         "{fullscreen}"
+        # What RetroArch ran with, for gotg qa: the config it loaded and
+        # appended, its joypad and video drivers, the pads it seated.
+        "--verbose"
+        "--log-file"
+        "{state}/config/retroarch/retroarch.log"
         "--config"
         "{state}/config/retroarch/retroarch.cfg"
         "--appendconfig"

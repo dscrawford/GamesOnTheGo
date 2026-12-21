@@ -44,6 +44,7 @@
   fullscreen = import ./fullscreen.nix { inherit pkgs; };
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
+  retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
   inheritsPlatform = import ./inherits-platform.nix { inherit pkgs packages; };
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };

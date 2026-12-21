@@ -220,6 +220,61 @@ qa_overlay_verdict() {
 # this, and it was the first failure a real run produced. It fails the video
 # axis, and it means the freeze window may lie beyond the capture, so the
 # controller axis cannot silently pass off the back of an empty trim.
+# What RetroArch ran with, from the log the launcher has it write
+# (config/retroarch/retroarch.log under the game's state): gotg.cfg appended
+# over its own file, the joypad and video drivers gotg.cfg names, and each
+# pad gotg seated configured in its port. A game not on RetroArch has no such
+# log: {"pass": null}. Prints the check's JSON.
+qa_retroarch_verdict() {
+  local rundir="$1" cfg log want_joypad want_video
+  cfg="$(compgen -G "$rundir/env-state/*/config/retroarch/gotg.cfg" | head -n 1 || true)"
+  log="${cfg%/*}/retroarch.log"
+  if [[ -z "$cfg" ]]; then
+    jq -n '{pass: null}'
+    return 0
+  fi
+  if [[ ! -f "$log" ]]; then
+    jq -n '{pass: false, why: "RetroArch wrote no log (retroarch.log)"}'
+    return 0
+  fi
+  want_joypad="$(sed -n 's/^input_joypad_driver = "\(.*\)"$/\1/p' "$cfg" | tail -n 1)"
+  want_video="$(sed -n 's/^video_driver = "\(.*\)"$/\1/p' "$cfg" | tail -n 1)"
+  # Seats as gotg wrote them: "<port>\t<name>".
+  local seats
+  seats="$(sed -n 's/^input_player\([0-9]*\)_reserved_device = "\(..*\)"$/\1\t\2/p' "$cfg")"
+
+  jq -n --rawfile log "$log" --arg joypad "$want_joypad" --arg video "$want_video" \
+    --arg seats "$seats" '
+    ($log | split("\n")) as $lines |
+    def found($re): [$lines[] | capture($re)? | .v];
+    (found("\\[Config\\] Appending config: \"(?<v>[^\"]*)\"") | map(select(endswith("/gotg.cfg"))) | length > 0) as $appended |
+    (found("\\[Config\\] (?<v>Config not found at: .*|Failed to append config: .*)")) as $config_errors |
+    (found("Found joypad driver: \"(?<v>[^\"]*)\"") | last) as $got_joypad |
+    # The driver the settings asked for: logged when a core forces another
+    # (cached) or when it is used as configured.
+    (found("\\[Video\\] (Using configured \"|\")(?<v>[^\"]*)\"( saved as cached driver)?") ) as $videos |
+    ($seats | split("\n") | map(select(. != "") | split("\t") | {port: .[0], name: .[1]})) as $want_seats |
+    [$want_seats[] | . as $s |
+      select([$lines[] | select(contains("[Autoconf] \($s.name) configured in port \($s.port)"))] | length == 0)
+      | "\($s.name) in port \($s.port)"] as $unseated |
+    {
+      appended: $appended,
+      config_errors: $config_errors,
+      joypad_driver: $got_joypad, want_joypad_driver: $joypad,
+      video_drivers: $videos, want_video_driver: $video,
+      seats: ($want_seats | length), unseated: $unseated
+    } |
+    .why = ([
+      (if $appended then empty else "gotg.cfg was not appended: RetroArch ran on its defaults" end),
+      ($config_errors[]),
+      (if $joypad == "" or $got_joypad == $joypad then empty else "joypad driver \($got_joypad // "none"), gotg.cfg says \($joypad)" end),
+      ($videos[] | select($video != "" and . != $video) | "video driver \(.), gotg.cfg says \($video)"),
+      ($unseated[] | "not configured: \(.)")
+    ]) |
+    .pass = (.why | length == 0) |
+    if .pass then del(.why) else .why |= join("; ") end'
+}
+
 qa_verdict() {
   local rundir="$1" window_start="$2" expected_duration="$3"
 
@@ -258,8 +313,12 @@ qa_verdict() {
   pad="$(jq -r 'if .pad == false then "none" else "uinput" end' "$rundir/run.json" 2>/dev/null || echo uinput)"
   [[ "$pad" != none ]] || overlay='{"pass": null, "why": "no virtual pad: run gotg qa on a desktop"}'
 
+  local retroarch
+  retroarch="$(qa_retroarch_verdict "$rundir")"
+
   jq -n \
     --argjson boots "$boots" --argjson status "$status" \
+    --argjson retroarch "$retroarch" \
     --argjson audio "$audio" --argjson video "$video" \
     --argjson graphics "$graphics" --argjson overlay "$overlay" \
     --argjson rms_min "${GOTG_QA_RMS_MIN:--45}" \
@@ -286,7 +345,14 @@ qa_verdict() {
                           pass: ($captured and $black_frac <= $black_frac_max)}),
         controller: ({freeze_in_window: $video.freeze_in_window, freeze_frac: $freeze_frac} +
                      if $pad == "none" then {pass: null, why: "no virtual pad: run gotg qa on a desktop"}
-                     else {pass: ($captured and $freeze_frac <= $freeze_frac_max)} end),
+                     else {pass: ($captured and $freeze_frac <= $freeze_frac_max)} end
+                     # On RetroArch a moving screen proves nothing about the
+                     # pads (attract loops move): each seated pad must also be
+                     # configured in its port, through the joypad driver
+                     # gotg.cfg names.
+                     | if $retroarch.pass == false and .pass != null
+                       then .pass = false | .why = "RetroArch: \($retroarch.why)" else . end),
+        retroarch: $retroarch,
         graphics: $graphics,
         overlay: $overlay
       }

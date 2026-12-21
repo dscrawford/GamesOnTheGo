@@ -140,6 +140,81 @@ make_rundir() {
   [ "$(jq .checks.controller.pass "$TEST_TMP/run/verdict.json")" = "false" ]
 }
 
+# --- RetroArch: what it actually ran with ---
+
+# A RetroArch game's state as the launcher leaves it: gotg.cfg with two pads
+# seated, and the log RetroArch wrote, its lines as RetroArch 1.22 prints them.
+make_retroarch_run() {
+  local run="$1" ra="$1/env-state/env-n64/config/retroarch"
+  make_rundir "$run" "$QA_FIX/sine.wav" "$QA_FIX/moving.mkv"
+  mkdir -p "$ra"
+  cat >"$ra/gotg.cfg" <<'CFG'
+video_driver = "vulkan"
+input_joypad_driver = "sdl2"
+input_player1_reserved_device = "danstick Player 1"
+input_player1_device_reservation_type = "2"
+input_player2_reserved_device = "danstick Player 2"
+input_player2_device_reservation_type = "2"
+input_player3_reserved_device = ""
+input_player3_device_reservation_type = "0"
+CFG
+  cat >"$ra/retroarch.log" <<'LOG'
+[INFO] [Config] Loading config: "/s/config/retroarch/retroarch.cfg".
+[INFO] [Config] Appending config: "/s/config/retroarch/gotg.cfg".
+[INFO] [Video] Using HW render, vulkan driver forced.
+[INFO] [Input] Found joypad driver: "sdl2".
+[INFO] [Autoconf] danstick Player 1 configured in port 1.
+[INFO] [Autoconf] danstick Player 2 configured in port 2.
+LOG
+}
+
+@test "retroarch: a run on gotg.cfg, its drivers and its seats passes" {
+  make_retroarch_run "$TEST_TMP/run"
+  run -0 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .checks.retroarch.pass "$TEST_TMP/run/verdict.json")" = "true" ]
+  [ "$(jq .checks.controller.pass "$TEST_TMP/run/verdict.json")" = "true" ]
+}
+
+@test "retroarch: a first launch on RetroArch's defaults fails, and fails the controller" {
+  # The Deck, 4403e4d: no retroarch.cfg yet, so --appendconfig was skipped.
+  make_retroarch_run "$TEST_TMP/run"
+  cat >"$TEST_TMP/run/env-state/env-n64/config/retroarch/retroarch.log" <<'LOG'
+[ERROR] [Config] Config not found at: "/s/config/retroarch/retroarch.cfg".
+[INFO] [Video] "glcore" saved as cached driver.
+[INFO] [Input] Found joypad driver: "udev".
+[INFO] [Autoconf] Xbox 360 Controller configured in port 1.
+LOG
+  run -1 qa_verdict "$TEST_TMP/run" 1 6
+  local v="$TEST_TMP/run/verdict.json"
+  [ "$(jq .checks.retroarch.pass "$v")" = "false" ]
+  [ "$(jq .checks.controller.pass "$v")" = "false" ]
+  jq -r .checks.retroarch.why "$v" | grep -q 'gotg.cfg was not appended'
+  jq -r .checks.retroarch.why "$v" | grep -q 'joypad driver udev, gotg.cfg says sdl2'
+  jq -r .checks.retroarch.why "$v" | grep -q 'video driver glcore, gotg.cfg says vulkan'
+  jq -r .checks.retroarch.why "$v" | grep -q 'not configured: danstick Player 2 in port 2'
+}
+
+@test "retroarch: a seated pad RetroArch put in another port fails the controller" {
+  make_retroarch_run "$TEST_TMP/run"
+  sed -i 's/Player 2 configured in port 2/Player 2 configured in port 3/' \
+    "$TEST_TMP/run/env-state/env-n64/config/retroarch/retroarch.log"
+  run -1 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .checks.controller.pass "$TEST_TMP/run/verdict.json")" = "false" ]
+}
+
+@test "retroarch: a RetroArch game that wrote no log fails" {
+  make_retroarch_run "$TEST_TMP/run"
+  rm "$TEST_TMP/run/env-state/env-n64/config/retroarch/retroarch.log"
+  run -1 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .checks.retroarch.pass "$TEST_TMP/run/verdict.json")" = "false" ]
+}
+
+@test "retroarch: a game on another emulator has no RetroArch opinion" {
+  make_rundir "$TEST_TMP/run" "$QA_FIX/sine.wav" "$QA_FIX/moving.mkv"
+  run -0 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .checks.retroarch.pass "$TEST_TMP/run/verdict.json")" = "null" ]
+}
+
 # --- process ancestry, which decides whose audio is the run's ---
 
 # The name in /proc/<pid>/stat is the process's own to choose and may hold
