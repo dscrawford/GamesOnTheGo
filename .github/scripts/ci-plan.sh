@@ -4,7 +4,7 @@
 # result is already known from the base's run. Evaluating every check,
 # package and devShell here is also the "flake evaluates" gate.
 #
-#   ci-plan.sh <base-rev|"">      prints {"checks":[…],"envs":[…]}
+#   ci-plan.sh <base-rev|"">      prints {"checks":[…],"envs":[…],"env_groups":[{name,envs}…]}
 #
 # The checks come from the flake, not from a list here: a hand-kept list ran
 # 10 of 32. `environments` is left out; it is built per changed env-* package.
@@ -19,7 +19,7 @@ set -euo pipefail
 # that check. Bump this whenever runs start building more, so the next runs
 # build everything once instead of trusting a base that never built it.
 PLAN_RULES=2
-ELSEWHERE='["environments"]'
+ELSEWHERE='["environments", "client-tests"]'
 
 base="${1:-}"
 all_checks=false
@@ -96,4 +96,12 @@ jq -sc --argjson elsewhere "$ELSEWHERE" --argjson all "$all_checks" --slurpfile 
              | select(. as $c | $elsewhere | index($c) | not) | select($all or changed("checks." + .))],
     envs: [$head | keys[] | select(startswith("packages.env-")) | select(changed(.))
            | ltrimstr("packages.")]
-  }' "$work/head.jsonl"
+  }
+  # A runner per platform, whose launchers share an emulator, and per 8 of
+  # them: N64 has 34, three of them ports that each compile for 20-40 minutes.
+  | .env_groups = [.envs | group_by(ltrimstr("env-") | split("-")[0])[]
+                   | (.[0] | ltrimstr("env-") | split("-")[0]) as $p
+                   | [range(0; length; 8) as $i | .[$i:$i + 8]] | length as $n
+                   | to_entries[]
+                   | {name: (if $n > 1 then "\($p) \(.key + 1)/\($n)" else $p end), envs: .value}]
+  ' "$work/head.jsonl"
