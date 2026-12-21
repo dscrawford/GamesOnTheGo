@@ -3,10 +3,12 @@ import { h } from "../dom.js";
 import * as model from "../model.js";
 
 // The picker's tile: the cover alone, or the title and platform when there is none.
-export function tile(g) {
-  const link = h("a", { class: "tile", href: `#/game/${encodeURIComponent(g.platform)}/${encodeURIComponent(g.id)}`,
+export function tile(g, kept = new Set()) {
+  const offline = kept.has(`${g.platform}/${g.id}`);
+  const link = h("a", { class: `tile${offline ? " kept" : ""}`, href: `#/game/${encodeURIComponent(g.platform)}/${encodeURIComponent(g.id)}`,
     "aria-label": g.title, "data-title": g.title },
-    h("div", { class: "t" }, g.title, h("small", {}, `${g.platform} · ${model.regionOf(g)}`)));
+    h("div", { class: "t" }, g.title, h("small", {}, `${g.platform} · ${model.regionOf(g)}`)),
+    offline ? h("span", { class: "kept-badge", title: "Downloaded: plays offline" }, "✓ Offline") : null);
   whenSeen(link, () => api.art(g.platform, g.id).then((url) => {
     if (!url) return;
     link.prepend(h("img", { src: url, alt: "", loading: "lazy" }));
@@ -33,7 +35,9 @@ function whenSeen(el, then) {
 }
 
 export async function browse(root, ctx) {
-  const [{ games }, played] = await Promise.all([api.catalog(), api.played()]);
+  const [{ games }, played, keptRows] = await Promise.all([api.catalog(), api.played(),
+    ctx.account ? api.Offline.list(ctx.account).catch(() => []) : []]);
+  const kept = new Set(keptRows.map((r) => `${r.platform}/${r.id}`));
   const sort = ctx.q.get("sort");
   const state = { platform: ctx.q.get("platform") ?? "", region: ctx.q.get("region") ?? "", search: ctx.q.get("q") ?? "",
     sort: sort in model.SORTS ? sort : "recent" };
@@ -50,7 +54,8 @@ export async function browse(root, ctx) {
     oninput: (e) => { state.search = e.target.value; pageNo = 0; draw(); } });
   const results = h("div");
   root.replaceChildren(
-    h("div", { class: "bar" }, h("h1", {}, "Games"), select("platform", "platform", model.platforms(games)),
+    ctx.offline ? await offlineBanner(games.length) : "",
+    h("div", { class: "bar" }, h("h1", {}, ctx.offline ? "Downloaded games" : "Games"), select("platform", "platform", model.platforms(games)),
       select("region", "region", model.regions(games)), order, search),
     results);
 
@@ -60,7 +65,7 @@ export async function browse(root, ctx) {
     pageNo = Math.min(pageNo, last);
     const go = (n) => () => { pageNo = n; draw(); };
     results.replaceChildren(
-      h("div", { class: "grid" }, model.page(found, pageNo).map(tile)),
+      h("div", { class: "grid" }, model.page(found, pageNo).map((g) => tile(g, kept))),
       // The picker's corner line; native replaceChildren would print a bare `false`, h() skips it.
       h("div", { class: "status" },
         ...(found.length > model.PER_PAGE ? [h("div", { class: "pager" },
@@ -70,4 +75,18 @@ export async function browse(root, ctx) {
         h("p", { id: "count" }, `${found.length} game${found.length === 1 ? "" : "s"}`)));
   }
   draw();
+}
+
+/** Offline: what this is, and until when it plays without the service. */
+export async function offlineBanner(count) {
+  const kept = api.offlineAccount();
+  const until = new Date(kept.until).toLocaleDateString();
+  if (kept.expired) {
+    return h("div", { class: "banner bad", id: "offline-expired" },
+      `Offline, and ${kept.account} last reached the service ${Math.floor((Date.now() - kept.checkedAt) / 86400000)} days ago. ` +
+      "Connect once to keep playing your downloads offline; they are still on this device.");
+  }
+  return h("div", { class: "banner offline-banner", id: "offline-banner" },
+    count ? `Offline: the ${count} game${count === 1 ? "" : "s"} downloaded to this device for ${kept.account}. Plays offline until ${until}; saves sync when the network is back.`
+      : "Offline, and nothing is downloaded to this device yet. With a network, open a game and choose “Download for offline”.");
 }

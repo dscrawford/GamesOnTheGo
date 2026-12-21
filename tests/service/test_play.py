@@ -261,8 +261,10 @@ def test_page_policy_keeps_the_port_read_from_a_port_file(tmp_path):
 
 
 def test_script_fetches_the_rom_from_the_catalogs_byte_hosts():
-    script = play_page.routes()["play/app.js"][0].decode()
-    assert "catalog.files_urls" in script
+    # The byte-host fetch is shared with the library's "Download for offline" (offline.js).
+    script = play_page.routes()["play/offline.js"][0].decode()
+    assert "byteHosts" in play_page.routes()["play/app.js"][0].decode()
+    assert "catalog.files_urls" in play_page.routes()["play/app.js"][0].decode()
     assert '"/auth/bearer"' in script  # a cookie session's bearer for a cross-origin host
     assert 'credentials: base ? "omit"' in script  # this site's cookie never goes to a byte host
 
@@ -280,8 +282,11 @@ def test_player_reaches_the_service_through_its_base_only():
 
 def test_script_uses_the_saves_api_with_parent_and_pull_first():
     script = play_page.routes()["play/app.js"][0].decode()
-    assert "X-Gotg-Parent" in script and "/saves/" in script and "/games/" in script
-    assert script.index("lastFiles = await pull()") < script.index("await download(rom)")
+    shared = play_page.routes()["play/offline.js"][0].decode()
+    assert "X-Gotg-Parent" in script and "/saves/" in script and "/games/" in shared
+    assert '"X-Gotg-Parent": row.parent' in shared  # a device save pushes on the generation it came from
+    # The save is settled (pulled, or the device's kept, or chosen) before the ROM is fetched.
+    assert script.index("files = await startingSave()") < script.index("await romBlob(rom)")
 
 
 def test_ejs_assets_are_served_from_the_directory_only(served):

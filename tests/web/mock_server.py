@@ -20,9 +20,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from gotg.saves import SavesStore
 from gotg.service import stream_play_page as play
+from gotg.service import web_install
 from gotg.service.play_page import play_plan
+from gotg.service.play_page import routes as player_routes
 from gotg.service.routes_saves import clean_device
-from gotg.service.routes_static import static_file
+from gotg.service.routes_static import STATIC_DIR, static_file
 
 PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cfc0f01f0005000201"
@@ -273,6 +275,11 @@ class Handler(BaseHTTPRequestHandler):
             found = play.page_for(path.lstrip("/"))
             if found:
                 return self._send(200, found[0], found[1])
+        # The worker the library registers, and the player's files it keeps for offline.
+        if path == "/sw.js":
+            return self._send(200, web_install.worker(STATIC_DIR, "mock"), "text/javascript")
+        if path.lstrip("/") in player_routes():
+            return self._send(200, *player_routes()[path.lstrip("/")])
         if path.startswith("/ui/"):
             found = static_file(path.lstrip("/"))
             if not found:
