@@ -14,6 +14,8 @@
   patch,
   # Games after Mario Party 3, in order.
   extra,
+  # `prefers.<alt> = "<why>"`, for a cut the platform's emulator cannot run.
+  prefers ? { },
 }:
 let
   # `id`/`var` are the catalog game and its variable; md5s are the dumps the
@@ -160,10 +162,7 @@ in
       [ a ]
   ) base.args;
 
-  # github.com/Rainchus/Mp3-Combination#faq: the other games' minigames
-  # crash on less accurate emulators; it names Project64 4.0's interpreter
-  # and ares.
-  prefers.ares = "Mp3-Combination's FAQ says minigames from the other Mario Parties crash on less accurate emulators, and recommends ares";
+  inherit prefers;
 
   inherit (base) saves;
   saveExcludes = base.saveExcludes or [ ];
