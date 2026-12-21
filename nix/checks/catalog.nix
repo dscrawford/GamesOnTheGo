@@ -58,9 +58,18 @@ let
       expr = env "n64" "usa.donkey_kong_64" "../x" ? error;
       expected = true;
     };
-    testVariantsAreTheFilesBesideAGames = {
+    # The files beside a game's own, and the platform's other emulators.
+    testVariantsAreTheFilesBesideAGamesAndTheAlternatives = {
       expr = lib.sort lib.lessThan (catalog.variantsOf { inherit envDir; platform = "n64"; id = "usa.super_mario_64"; });
-      expected = [ "pc" "pc-2p" "pc-3p" "pc-4p" ];
+      expected = [ "ares" "pc" "pc-2p" "pc-3p" "pc-4p" ];
+    };
+    testAPlatformWithNoAlternativesOffersOnlyItsFiles = {
+      expr = lib.all (v: v != "ares") (catalog.variantsOf { inherit envDir; platform = "snes"; id = "usa.super_mario_world"; });
+      expected = true;
+    };
+    testAnAlternativeIsTheGamesOwnEnvironmentsTwin = {
+      expr = (catalog.envFor { inherit envDir; platform = "n64"; id = "usa.donkey_kong_64"; variant = "ares"; }).attr;
+      expected = "env-n64-usa_donkey_kong_64-ares";
     };
   };
 in
