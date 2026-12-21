@@ -845,3 +845,45 @@ record_inhibit() {
   sleep 0.2
   [ ! -e "$INHIBIT_CALLS" ]
 }
+
+# --- the branch a library follows (docs/ci-flow.md) -------------------------------
+
+@test "a library following development asks development's head, and is behind it" {
+  jq '.nodes.gotg.original.ref = "development"' "$GOTG_LIBRARY/flake.lock" >"$TEST_TMP/l" && mv "$TEST_TMP/l" "$GOTG_LIBRARY/flake.lock"
+  export LIBRARY_LATEST="bbbbbbbb"
+  gotg update --check
+  [ "$status" -eq 0 ]
+  grep -qx "flake metadata --refresh --json github:dscrawford/GamesOnTheGo/development" "$NIX_LOG"
+  [ "$(jq -r .gotg.url <<<"$output")" = github:dscrawford/GamesOnTheGo/development ]
+  [ "$(jq -r .gotg.behind <<<"$output")" = true ]
+}
+
+@test "library --branch points the library at that branch and updates to it; bare, it says which" {
+  printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n}\n' >"$GOTG_LIBRARY/flake.nix"
+  gotg library --branch
+  [ "$output" = "the repository's default branch" ]
+  prep_self_update
+  tools_current
+  : >"$NIX_LOG"
+  gotg library --branch development
+  [ "$status" -eq 0 ]
+  grep -qF 'inputs.gotg.url = "github:dscrawford/GamesOnTheGo/development";' "$GOTG_LIBRARY/flake.nix"
+  grep -q "^flake update gotg catalog --flake $GOTG_LIBRARY\$" "$NIX_LOG"
+  gotg library --branch
+  [ "$output" = development ]
+  # And back: the ref is replaced, not appended to.
+  gotg library --branch master
+  grep -qF 'inputs.gotg.url = "github:dscrawford/GamesOnTheGo/master";' "$GOTG_LIBRARY/flake.nix"
+}
+
+@test "library --branch refuses a name github: cannot take, and a url it does not recognise" {
+  printf '{ inputs.gotg.url = "github:dscrawford/GamesOnTheGo"; }\n' >"$GOTG_LIBRARY/flake.nix"
+  gotg library --branch feat/x
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"not a branch name"* ]]
+  printf '{ inputs.gotg.url = "path:/src/gotg"; }\n' >"$GOTG_LIBRARY/flake.nix"
+  gotg library --branch development
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"set its gotg.url by hand"* ]]
+  grep -qF 'path:/src/gotg' "$GOTG_LIBRARY/flake.nix"
+}
