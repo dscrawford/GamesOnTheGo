@@ -64,7 +64,11 @@ let
   fenced =
     sunshine:
     sunshine.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [ ./patches/sunshine-dmabuf-fence.patch ];
+      patches = (old.patches or [ ]) ++ [
+        ./patches/sunshine-dmabuf-fence.patch
+        # Each pad named by the client's seat ("Sunshine P2 ..."): the host seats it there (ordering.rs).
+        ./patches/sunshine-client-seat.patch
+      ];
     });
 in
 envs

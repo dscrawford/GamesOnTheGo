@@ -1,0 +1,12 @@
+--- a/src/platform/virtualhid_input.cpp
++++ b/src/platform/virtualhid_input.cpp
+@@ -613,7 +613,8 @@
+ 
+     const auto &selection = profile_for_metadata(metadata);
+     auto profile = selection.profile();
+-    profile.name = std::format("Sunshine {}", profile.name);
++    // GOTG: the client's seat in the name, so the host seats the pad there.
++    profile.name = std::format("Sunshine P{} {}", id.clientRelativeIndex + 1, profile.name);
+     if (config::input.gamepad != "auto"sv) {
+       BOOST_LOG(info) << "Gamepad "sv << id.globalIndex << " will be "sv << profile.name << " (manual selection)"sv;
+     } else {

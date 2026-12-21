@@ -716,6 +716,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         .map(|seats| Borrowing::new(seats, &std::env::var("DANSTICK_PAD_IDENTITY").unwrap_or_default()));
     let mut link = Link::new(std::env::var("GOTG_OVERLAY_DANSTICK_SOCKET").ok().as_deref());
     let mut sent_seats = SentSeats::new(std::env::var("GOTG_STREAM_SEATS_FILE").ok());
+    let mut ordering = gotg_killswitch::ordering::Ordering::default();
     let mut bar = Bar::new(SLIDE_SECONDS);
     let mut painter = Painter::default();
     // Asked once: without a window there is no walking a pad's buttons, and a
@@ -831,6 +832,14 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             sent_seats.write(&line);
         }
         listeners.settle(link.fd().is_some(), |line| link.send(line));
+        // The host's seats follow the client's, whatever order Sunshine's pads arrived in.
+        if options.relay
+            && link.fd().is_some()
+            && let Some(line) = ordering.due(listeners.rebind.seated())
+        {
+            say!("moving a pad to its client's seat: {line}");
+            link.send(&line);
+        }
         if let Some(watcher) = steam.as_mut() {
             let reading = watcher.read();
             let word = steam_gate.step(reading, menu.reloading(), clock);
