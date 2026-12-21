@@ -1,9 +1,9 @@
 # The ares N64 machine profile (alternatives/n64/ares.nix) reaches ares as
 # `--setting` arguments, after the pins it overrides, and only on the machines
 # it names. Run like ares-system.nix: the generated launcher with ares swapped
-# for an argv printer (GOTG_ARES_BIN), once per machine. The Mario Party combos (the game the profile was measured on) build
-# their own command line from the platform's, so theirs is checked for the
-# placeholder having survived that.
+# for an argv printer (GOTG_ARES_BIN), once per machine. The Mario Party
+# combos (the game the profile was measured on) build their own command line
+# from the platform's, so theirs is checked for the placeholder surviving.
 { pkgs, packages }:
 let
   argvPrinter = pkgs.writeShellScript "print-argv" ''
