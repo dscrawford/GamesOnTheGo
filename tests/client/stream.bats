@@ -1628,6 +1628,29 @@ EOF
   [ ! -e "$GOTG_STREAM_DIR/g$id" ]
 }
 
+@test "a streamed game's saves really go up, and the request says pushed" {
+  # Every other test here matches "saves " alone, which "saves not pushed: …" passes too.
+  game_host
+  export GOTG_ENV_DIR="$TEST_TMP/env" GOTG_DATA="$TEST_TMP/data"
+  mkdir -p "$GOTG_ENV_DIR" "$GOTG_DATA"
+  : >"$GOTG_ENV_DIR/gba.nix"
+  echo '{}' >"$GOTG_DATA/overrides.json"
+  add_game gba usa.donkey_kong_country.gba "rom" "Donkey Kong Country"
+  fake_env env-gba '["saves/**"]'
+  mkdir -p "$GOTG_ENV_STATE_DIR/env-gba/saves"
+  printf 'level 3' >"$GOTG_ENV_STATE_DIR/env-gba/saves/dkc.sav"
+  # The catalog cached from the service: the fake library's nix has none to give.
+  GOTG_LIBRARY="" "$GOTG_BIN" refresh >/dev/null 2>&1
+  gotg stream request desk "$GAME"
+  [ "$status" -eq 0 ]
+  local id="$output"
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [ "$(request_record "$id" | jq -r .reason)" = "the game exited; saves pushed as dan" ]
+  gotg saves status env-gba
+  [[ "$output" != *"nothing pushed yet"* ]]
+}
+
 @test "a variant and a version reach gotg play" {
   game_host
   mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country.hd"
