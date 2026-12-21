@@ -1,0 +1,50 @@
+1..49
+ok 1 a button becomes group 3 and its raw index
+ok 2 a hat becomes a pair of pseudo-axes, exactly as ares wrote them
+ok 3 a second identical pad differs only by slot
+ok 4 an element this controller lacks binds nothing rather than guessing
+ok 5 the rewrite touches one console's Gamepad block and nothing else
+ok 6 a console the table does not cover is left alone
+ok 7 an axis binds one direction at a time, and the sign says which
+ok 8 a trigger needs no sign — it rests at one end and travels one way
+ok 9 the stick doubles as the D-pad on a console that never had one
+ok 10 an input whose elements this pad all lack is left as ares had it
+ok 11 a true analog axis is reached one level deeper
+ok 12 with nothing pinned, seating follows SDL and drops what cannot be bound
+ok 13 naming one controller is enough — it leads and the rest follow behind
+ok 14 a pinned order is followed exactly
+ok 15 a pinned controller that is not attached leaves no gap
+ok 16 an unparseable order file falls back to SDL rather than refusing to launch
+ok 17 a handheld's pad has no port number
+ok 18 a virgin environment gets its section created and bound in one pass
+ok 19 a missing console section is appended without touching its neighbours
+ok 20 a seeded section nests analog axes the way ares does
+ok 21 a second port joins an existing section rather than duplicating it
+ok 22 ensuring an already complete block changes nothing
+ok 23 a sibling port's pad block is never credited to an empty container
+ok 24 an Input block in a sibling section is not an anchor
+ok 25 a console with settings but no Input gets one beside them
+ok 26 a port that exists without its pad gets one, keeping its siblings
+ok 27 a console whose name prefixes another is told apart, both ways
+ok 28 a section ares wrote itself is recognised whole and never reshaped
+ok 29 empty bindings refuse to seed a section rather than writing a husk
+ok 30 four controllers seed four ports under one Input
+ok 31 a file whose last line lacks a newline still gets a clean section
+ok 32 a saved video driver of None is healed to OpenGL at launch
+ok 33 healing the video driver leaves an audio driver of None alone
+ok 34 a working video driver is not rewritten
+ok 35 no settings file — a first launch — is left alone
+ok 36 ares' default SDL audio migrates to the measured-good PulseAudio pair
+ok 37 an audio driver chosen by hand is not migrated
+ok 38 the video and audio heals compose on one scarred file
+ok 39 the Mega Drive binds the pad ares actually connects, not the one beside it
+ok 40 the shipped table sends the Mega Drive's three buttons to three inputs
+ok 41 every N64 control danstick walks reaches the ares input it is drawn as
+ok 42 N64 B keeps the clone's X for a pad nobody walked as an N64
+ok 43 every ares console's walked controls reach the inputs they are drawn as
+ok 44 the Mega Drive and PlayStation follow the letters their drawings name
+ok 45 once danstick has published, the seats are its clones by player, found by GUID
+ok 46 a raw pad is never seated beside danstick's, however early SDL lists it
+ok 47 players are seated in danstick's order, not SDL's
+ok 48 a published player SDL does not list is nobody, and no raw pad takes its place
+ok 49 with nothing published the seating is what it always was
