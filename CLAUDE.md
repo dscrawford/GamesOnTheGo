@@ -146,7 +146,9 @@ nix run .#controllers-cluster -- -k "full_room"                                 
   `src/client/lib/danstick.sh`, gotg-killswitch's `seating`/`rebind`, or the
   danstick pin: run the e2e. CI runs it on such a PR too (status `e2e ok`,
   `.github/scripts/e2e-needed.sh` lists the paths), on the cluster's
-  `gotg-cluster` runner; `E2E alarm` fails when master has had no green run in 24 h.
+  `gotg-cluster` runner once the repository variable `E2E_RUNNER` is
+  `gotg-cluster` (until then `e2e ok` only warns: run it yourself); `E2E alarm`
+  fails when master has had no green controller run in 24 h.
 - **Never while the user is playing.** The fake pads are real devices, and
   a real daemon in seating mode seats them: one landed as player two in the
   user's game. The suite fails fast if the real socket

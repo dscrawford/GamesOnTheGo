@@ -5,6 +5,9 @@ name: E2E
 # runner (KubeServer src/actions-runner). The repo is public: a fork's PR never
 # reaches that runner (the job below refuses it, and Actions holds an outside
 # contributor's run for approval). A maintainer dispatches it for a fork.
+# Until the repository variable E2E_RUNNER is gotg-cluster (set once that runner
+# is registered) the suite is skipped rather than left queued for ever; e2e ok
+# warns, and E2E alarm keeps failing, as no controller run has passed.
 on:
   pull_request:
   push:
@@ -70,7 +73,9 @@ jobs:
   controllers:
     name: controller e2e (cluster)
     needs: changes
-    if: needs.changes.outputs.needed == 'true' && needs.changes.outputs.fork != 'true'
+    if: >-
+      vars.E2E_RUNNER == 'gotg-cluster' &&
+      needs.changes.outputs.needed == 'true' && needs.changes.outputs.fork != 'true'
     runs-on: gotg-cluster
     timeout-minutes: 90
     env:
@@ -115,10 +120,15 @@ jobs:
           FORK: ${{ needs.changes.outputs.fork }}
           CHANGES: ${{ needs.changes.result }}
           RESULT: ${{ needs.controllers.result }}
+          RUNNER: ${{ vars.E2E_RUNNER }}
         run: |
-          echo "changes: $CHANGES, needed: $NEEDED, fork: $FORK, controllers: $RESULT"
+          echo "changes: $CHANGES, needed: $NEEDED, fork: $FORK, runner: ${RUNNER:-none}, controllers: $RESULT"
           [[ "$CHANGES" == success ]] || exit 1
           [[ "$NEEDED" == true ]] || exit 0
+          if [[ "$RUNNER" != gotg-cluster ]]; then
+            echo "::warning title=e2e not run::no gotg-cluster runner is registered yet (repository variable E2E_RUNNER); this change is not covered by the controller e2e"
+            exit 0
+          fi
           if [[ "$FORK" == true ]]; then
             echo "::error title=e2e not run::a fork's PR does not reach the cluster runner; a maintainer runs E2E by workflow_dispatch on a branch holding these commits after reading them"
             exit 1
