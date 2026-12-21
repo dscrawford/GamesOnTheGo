@@ -65,21 +65,48 @@ in
       # another emulator's files.
       beforeRun ? "",
       afterRun ? "",
+      # Per game, by catalog id (or <id>.<variant>): { options, machine.<m> },
+      # written as RetroArch's per-game .opt over the layers above.
+      games ? { },
       recipe ? null,
     }:
     let
       machines = lib.unique (lib.attrNames machineSettings ++ lib.attrNames machineCoreOptions);
       cfgFor = m: cfgFile "retroarch-${platform}-${m}.cfg" (settings // (machineSettings.${m} or { }));
-      optsFor =
-        m: cfgFile "core-options-${platform}-${m}.cfg" (coreOptions // (machineCoreOptions.${m} or { }));
+      optionsOn = m: coreOptions // (machineCoreOptions.${m} or { });
+      optsFor = m: cfgFile "core-options-${platform}-${m}.cfg" (optionsOn m);
+      # A per-game .opt replaces the global options file, so it holds them all.
+      gameOptions =
+        key: m:
+        let
+          g = games.${key};
+        in
+        optionsOn m // (g.options or { }) // ((g.machine or { }).${m} or { });
+      tuned = lib.filterAttrs (_: g: g ? options || g ? machine) games;
+      optMachines = lib.unique (
+        [ "default" ]
+        ++ machines
+        ++ lib.concatMap (g: lib.attrNames (g.machine or { })) (lib.attrValues tuned)
+      );
+      gameOpts = pkgs.linkFarm "retroarch-${platform}-game-options" (
+        lib.concatMap (
+          key:
+          map (m: {
+            name = "${key}.${m}.opt";
+            path = pkgs.writeText "${key}.${m}.opt" (
+              "# gotg: ${key}, ${m}\n" + lib.concatLines (lib.mapAttrsToList cfgLine (gameOptions key m))
+            );
+          }) optMachines
+        ) (lib.attrNames tuned)
+      );
       # deck-external's arm first: without one, a docked Deck is a deck.
       pick =
         f:
         lib.concatMapStrings (m: ''
-          ${lib.removeSuffix "-external" m}:1) ${f m} ;;
+          ${lib.removeSuffix "-external" m}:1) ${f m} gotg_ra_machine=${m} ;;
         '') (lib.filter (lib.hasSuffix "-external") machines)
         + lib.concatMapStrings (m: ''
-          ${m}:*) ${f m} ;;
+          ${m}:*) ${f m} gotg_ra_machine=${m} ;;
         '') (lib.filter (m: !lib.hasSuffix "-external" m) machines);
     in
     {
@@ -89,8 +116,29 @@ in
         state="$GOTG_RETROARCH_STATE"
         # The save set played: another environment's, for a twin.
         saves="''${GOTG_ENV_SAVES:-$state}"
+        ${lib.optionalString (tuned != { }) ''
+          # RetroArch reads a game's .opt by the content's name, which only
+          # the command line knows; ours are rewritten each launch.
+          content="''${!#}" key="''${GOTG_GAME_KEY:-''${GOTG_GAME_ID:-}}"
+          dir="$state/config/retroarch/${library}"
+          mkdir -p "$dir"
+          grep -l '^# gotg: ' "$dir"/*.opt 2>/dev/null | xargs -r rm -f
+          opt=${gameOpts}/"$key.''${GOTG_RETROARCH_MACHINE:-default}.opt"
+          [ -f "$opt" ] || opt=${gameOpts}/"$key.default.opt"
+          if [ -n "$key" ] && [ -f "$opt" ]; then
+            name="''${content##*/}"
+            cp --no-preserve=mode "$opt" "$dir/''${name%.*}.opt"
+            if [ -n "''${GOTG_RETROARCH_CORE_SET:-}" ]; then
+              printf '%s\n' "$GOTG_RETROARCH_CORE_SET" >"$dir/over"
+              awk -F' = ' 'NR == FNR { ours[$1] = 1; print; next } !($1 in ours)' "$dir/over" "$dir/''${name%.*}.opt" >"$dir/new"
+              mv "$dir/new" "$dir/''${name%.*}.opt"
+              rm -f "$dir/over"
+            fi
+            echo "gotg: RetroArch options for $key ($GOTG_RETROARCH_MACHINE)" >&2
+          fi
+        ''}
         ${beforeRun}
-        ${pkgs.retroarch-bare}/bin/retroarch "$@" &
+        "''${GOTG_RETROARCH_BIN:-${pkgs.retroarch-bare}/bin/retroarch}" "$@" &
         child=$!
         trap 'kill -TERM "$child" 2>/dev/null' TERM INT HUP
         status=0
@@ -117,7 +165,7 @@ in
         fi
         touch "$ra/pads.cfg"
 
-        cfg=${cfgFor "default"} opts=${optsFor "default"}
+        cfg=${cfgFor "default"} opts=${optsFor "default"} gotg_ra_machine=default
         case "''${GOTG_MACHINE:-}:''${GOTG_EXTERNAL_DISPLAY:-0}" in
         ${pick (m: "cfg=${cfgFor m} opts=${optsFor m}")}
         esac
@@ -129,6 +177,8 @@ in
             system_directory "$state/system" \
             joypad_autoconfig_dir "$ra/autoconfig" \
             input_remapping_directory "$ra/remaps" \
+            rgui_config_directory "$ra" \
+            game_specific_options true \
             core_options_path "$ra/core-options.cfg"
         } >"$ra/gotg.cfg"
         # A one-off over all of it (scripts/deck-n64-bench.sh): `key = "value"`
@@ -153,7 +203,7 @@ in
           mkdir -p "$ra/remaps/${library}"
           cp --no-preserve=mode ${cfgFile "${platform}.rmp" remap} "$ra/remaps/${library}/${library}.rmp"
         ''}
-        export GOTG_RETROARCH_STATE="$state"
+        export GOTG_RETROARCH_STATE="$state" GOTG_RETROARCH_MACHINE="$gotg_ra_machine"
       '';
       args = [
         "{fullscreen}"
@@ -166,7 +216,14 @@ in
         "{target}"
       ];
       # For checks: what the pads go through on their way to the core.
-      retroarch = { inherit coreOptions remap; };
+      retroarch = {
+        inherit
+          coreOptions
+          remap
+          gameOptions
+          gameOpts
+          ;
+      };
       recipes = lib.optionalAttrs (recipe != null) recipe;
       saves = [ "saves/**" ];
       saveStates = {

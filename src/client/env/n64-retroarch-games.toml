@@ -1,0 +1,149 @@
+# Per-game core options for N64 on RetroArch (n64.nix), one table per
+# game: its catalog id, or <id>.<variant> for a game file's variant.
+#
+# Layers, each over the one before: the core's built-in database (save type,
+# CountPerOp, Expansion Pak, paks; compiled in, never written here), the
+# platform's options, the machine's (deck, desktop), a game's `options`, and
+# last a game's own `machine.<name>`. A game with either is written to
+# RetroArch as a per-game .opt; one with neither says why it needs none.
+#
+# Sources are pinned to mupen64plus-libretro-nx 6752836, the core nixpkgs
+# builds. Never set mupen64plus-CountPerOp for a game the database knows: any
+# value but 0 replaces the database's.
+
+[games."usa.super_smash_bros.remix"]
+why = """\
+The core's database knows Smash Remix only up to 1.2.0, with CountPerOp 1; \
+2.x falls back to 2. The Expansion Pak is required by Remix's readme."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L14069-L14111",
+  "https://github.com/JSsixtyfour/smashremix/blob/master/readme.md",
+]
+options = { mupen64plus-CountPerOp = "1", mupen64plus-ForceDisableExtraMem = "False" }
+
+[games."usa.bugs_life"]
+why = """\
+The database has no save type for it: it saves to a Controller Pak only, so \
+port 1 keeps one whatever the platform sets."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L2197-L2203",
+]
+options = { mupen64plus-pak1 = "memory" }
+
+[games."usa.mario_party"]
+why = "The database sets 4 players, 4 Kbit EEPROM and CountPerOp 1; no ParaLLEl-RDP issue is known."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L9478-L9483",
+]
+
+[games."usa.mario_party_2"]
+why = """\
+The database sets 4 players, 4 Kbit EEPROM and CountPerOp 1. Loading a save \
+state can freeze it (libretro#612, open): QA covers that."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L9507-L9512",
+  "https://github.com/libretro/mupen64plus-libretro-nx/issues/612",
+]
+
+[games."usa.mario_party_3"]
+why = "The database sets 4 players, 16 Kbit EEPROM and CountPerOp 1; its open bugs are GLideN64's."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L9541-L9546",
+  "https://github.com/gonetz/GLideN64/issues/2588",
+]
+
+[games."usa.paper_mario"]
+why = """\
+The database sets flash and CountPerOp 1. Its sprites are TEX_RECTs, kept \
+seam-free when upscaled by native-tex-rect, which is on by default."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L11869-L11874",
+  "https://www.libretro.com/index.php/parallel-rdp-how-the-upscaled-rendering-works/",
+]
+
+[games."usa.mario_tennis"]
+why = """\
+The database sets 16 Kbit EEPROM. It must stay on ParaLLEl-RDP: GLideN64 \
+crashes every few minutes under RetroArch (libretro#481)."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L9581-L9586",
+  "https://github.com/libretro/mupen64plus-libretro-nx/issues/481",
+]
+
+[games."usa.diddy_kong_racing_rev1"]
+why = """\
+The database sets 4 players and a Controller Pak, which the platform's \
+port 1 already has (time-trial ghosts)."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L3637-L3642",
+]
+
+[games."usa.conkers_bad_fur_day"]
+why = """\
+ParaLLEl-RDP is correct for it; one report of slowdown in the opening bar \
+scene on weak hardware (libretro#522) is checked on the Deck."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L3174-L3178",
+  "https://github.com/libretro/mupen64plus-libretro-nx/issues/522",
+]
+
+[games."jpn.doubutsu_no_mori"]
+why = "The database sets flash and a Controller Pak; no source reports a problem under ParaLLEl."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L4309-L4313",
+]
+
+[games."usa.snowboard_kids_2"]
+why = "The database sets 4 players and 4 Kbit EEPROM; no game-specific source either way. Runs as a native port by default."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L14198-L14202",
+]
+
+[games."usa.super_mario_64"]
+why = """\
+The database sets 4 Kbit EEPROM. Upscaled, the painting before the first \
+Bowser stage only animates with native texture LOD (parallel-rdp#22)."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L15144-L15147",
+  "https://github.com/Themaister/parallel-rdp/issues/22",
+]
+machine.deck = { mupen64plus-parallel-rdp-native-texture-lod = "True" }
+
+[games."usa.super_smash_bros"]
+why = "The database sets SRAM, 4 players and CountPerOp 1; its open bugs are GLideN64's. Runs as a native port by default."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L15366-L15371",
+]
+
+[games."usa.donkey_kong_64"]
+why = "The database sets 16 Kbit EEPROM, 4 players and the Expansion Pak, which is on. Runs as a native port by default."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L4134-L4139",
+]
+
+# Upscaled, ParaLLEl-RDP corrupts some of OoT's and Majora's pre-rendered
+# backgrounds in this build (libretro#649; the fix, parallel-rdp#74, is not
+# merged), so they stay at 1x on every machine, the Deck's 2x included.
+[games."usa.legend_of_zelda_ocarina_of_time_rev2"]
+why = "Upscaling corrupts pre-rendered backgrounds in this core build. Runs as a native port by default."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/issues/649",
+  "https://github.com/Themaister/parallel-rdp/pull/74",
+]
+options = { mupen64plus-parallel-rdp-upscaling = "1x" }
+
+[games."usa.legend_of_zelda_ocarina_of_time_master_quest"]
+why = "Upscaling corrupts pre-rendered backgrounds in this core build. Runs as a native port by default."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/issues/649",
+  "https://github.com/Themaister/parallel-rdp/pull/74",
+]
+options = { mupen64plus-parallel-rdp-upscaling = "1x" }
+
+[games."usa.legend_of_zelda_majoras_mask"]
+why = "Upscaling corrupts pre-rendered backgrounds and pause transitions in this core build. Runs as a native port by default."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/issues/649",
+  "https://github.com/Themaister/parallel-rdp/pull/74",
+]
+options = { mupen64plus-parallel-rdp-upscaling = "1x" }

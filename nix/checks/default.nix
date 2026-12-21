@@ -31,6 +31,7 @@
   switchContent = import ./switch-content.nix { inherit pkgs; };
   melondsConfig = import ./melonds-config.nix { inherit pkgs; };
   retroarchN64Pads = import ./retroarch-n64-pads.nix { inherit pkgs; };
+  retroarchN64Options = import ./retroarch-n64-options.nix { inherit pkgs; };
   n64Srm = import ./n64-srm.nix { inherit pkgs; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
   threedsCia = import ./threeds-cia.nix { inherit pkgs; };
