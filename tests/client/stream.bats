@@ -554,6 +554,12 @@ playing_request() {
   [ "$status" -ne 0 ]
 }
 
+catches_usr1() {
+  local mask
+  mask="$(sed -n 's/^SigCgt:[[:space:]]*//p' "/proc/$1/status" 2>/dev/null)"
+  [[ -n "$mask" ]] && (((16#$mask >> 9) & 1))
+}
+
 @test "the real kill switch's SIGUSR1 is its menu's Exit: the game stopped, then its saves pushed" {
   local ks
   ks="$(command -v gotg-killswitch 2>/dev/null || true)"
@@ -564,7 +570,8 @@ playing_request() {
   "$ks" --pid "$game" --poll-ms 50 --grace-ms 500 --quiet --no-overlay \
     --saves env-n64 --client "$TEST_TMP/client" &
   local watcher=$!
-  sleep 0.5
+  # Its USR1 handler set (SigCgt bit 10): sent sooner, the default action killed it.
+  wait_for 10 catches_usr1 "$watcher"
   kill -USR1 "$watcher"
   wait_for 10 gone "$watcher"
   gone "$game"
@@ -2182,13 +2189,10 @@ real_killswitch() {
   # Its own id: the lookup reads all of /proc, where parallel runs keep kill switches too.
   local big sid="s$BASHPID"
   big="$(head -c 60000 /dev/zero | tr '\0' x)"
-  env -i GOTG_STREAM_SESSION="$sid" B1="$big" B2="$big" B3="$big" PATH="$PATH" \
-    "$(command -v bash)" -c 'exec -a /x/libexec/gotg-killswitch bash -c "while :; do sleep 0.1; done"' &
-  local ks=$!
-  KS_REAL=$ks
-  wait_for 5 grep -q gotg-killswitch "/proc/$ks/cmdline"
-  [ "$(GOTG_PROC=/proc stream_session_killswitch "$sid")" = "$ks" ]
-  kill "$ks"
+  # Waited for by its ready file: its cmdline names gotg-killswitch before the exec too.
+  GOTG_STREAM_SESSION="$sid" B1="$big" B2="$big" B3="$big" real_killswitch "$BASHPID"
+  [ "$(GOTG_PROC=/proc stream_session_killswitch "$sid")" = "$KS_REAL" ]
+  kill "$KS_REAL"
 }
 
 @test "once the game the kill switch watches has gone, the session's plumbing is reaped at once" {

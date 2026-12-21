@@ -996,10 +996,12 @@ nvidia_tree() {
   printf 'event: wolf::core::events::PauseStreamEvent\ndata: {"session_id":8}\n\nevent: wolf::core::events::ResumeStreamEvent\ndata: {"session_id":8}\n\n' \
     >"$T/events"
   STUB_EVENTS="$T/events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
-  GOTG_STREAM_END_AFTER=0.5 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  # A grace the Resume cannot miss; 0.5 s raced it.
+  GOTG_STREAM_END_AFTER=3 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
   PIDS+=($!)
-  sleep 2
+  for _ in $(seq 50); do grep -q "session 8: its client came back" "$T/inputs.log" && break; sleep 0.1; done
   grep -q "session 8: its client came back" "$T/inputs.log"
+  sleep 3.5
   [ -z "$(requests POST /api/v1/sessions/stop)" ]
 }
 
@@ -1016,8 +1018,11 @@ clientless() {
   stub serverinfo 52989
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
-  wait_for POST /stream/hosts
-  sleep 1.5
+  # Once the pause is heard, the next beat says what it made of it.
+  for _ in $(seq 50); do [ -e "$T/shared/gotg-stream-host/clientless/8" ] && break; sleep 0.1; done
+  local n
+  n="$(requests POST /stream/hosts | wc -l)"
+  for _ in $(seq 30); do (($(requests POST /stream/hosts | wc -l) > n)) && break; sleep 0.1; done
 }
 
 @test "a game whose client left does not make the host busy to its owner during the grace" {
