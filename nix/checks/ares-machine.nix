@@ -38,6 +38,10 @@ pkgs.runCommand "check-ares-machine" { } ''
       || fail "$run: VI filter on: $(settings $run)"
     [ "$(tail -1 $run)" = /nowhere/game.z64 ] || fail "$run: the ROM is not last"
   done
+  # The overlay's F5 and F7 arrive while its menu has the focus.
+  for run in ${desktop} ${handheld} ${docked} ${unknown}; do
+    [ "$(last $run Input/Defocus)" = Input/Defocus=Allow ] || fail "$run: hotkeys dropped unfocused: $(settings $run)"
+  done
   for run in ${unknown}; do
     ! settings $run | grep -q '^Video/' || fail "an unknown machine got a profile: $(settings $run)"
   done
@@ -48,6 +52,7 @@ pkgs.runCommand "check-ares-machine" { } ''
       || fail "$env: no Deck profile"
     grep -qF ' ''${gotg_machine_args[@]+"''${gotg_machine_args[@]}"} ' "$gp" \
       || fail "$env: {machine} is not on the command line"
+    grep -qF 'Input/Defocus=Allow' "$gp" || fail "$env: hotkeys dropped unfocused"
   done
   touch $out
 ''

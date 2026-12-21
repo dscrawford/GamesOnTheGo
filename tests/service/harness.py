@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import unittest
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -294,3 +295,25 @@ class _Remote:
     """What `Served.port` reads, for a server in another process."""
 
     server_port: int
+
+
+def replay(machine: type) -> None:
+    """Run `machine` on the committed failing cases only (tests/hypothesis-examples), nothing new."""
+    from hypothesis import Phase, settings
+    from hypothesis.database import DirectoryBasedExampleDatabase, ReadOnlyDatabase
+    from hypothesis.stateful import run_state_machine_as_test
+
+    examples = Path(__file__).resolve().parents[1] / "hypothesis-examples"
+    if not any(p.is_dir() for p in examples.iterdir()):
+        return
+    try:
+        run_state_machine_as_test(
+            machine,
+            settings=settings(
+                derandomize=False,
+                database=ReadOnlyDatabase(DirectoryBasedExampleDatabase(examples)),
+                phases=[Phase.explicit, Phase.reuse],
+            ),
+        )
+    except unittest.SkipTest:
+        pass  # Examples are committed for another machine only: nothing to replay here.

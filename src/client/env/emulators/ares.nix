@@ -66,6 +66,12 @@
         "{fullscreen}"
         "--setting"
         "Paths/Saves={state}/saves/"
+        # Hotkeys while another window has focus. ares drops them otherwise
+        # unless it is in true fullscreen (input/hotkeys.cpp, pollHotkeys), and
+        # --pseudofullscreen is not: the overlay's menu holds the focus when it
+        # presses F5 or F7. Pause, the default, also froze the game under it.
+        "--setting"
+        "Input/Defocus=Allow"
 
         # Audio latency, and it is not a preference — it is the difference
         # between sound and crackling.
