@@ -133,6 +133,8 @@ let
 
   # What a platform says beyond mkEnv's arguments. `setup` is the platform's
   # own preLaunch, which a game's preLaunch adds to rather than replaces.
+  # RetroArch finds a game's row of its options table by gameKey, the game
+  # file's name; a platform environment goes by the id the launch names.
   finish =
     attrs:
     removeAttrs attrs [
@@ -140,9 +142,15 @@ let
       "expansionPakArgs"
       "retroarch"
       "prefers"
+      "gameKey"
     ]
     // lib.optionalAttrs (attrs ? setup || attrs ? preLaunch) {
       preLaunch = (attrs.setup or "") + "\n" + (attrs.preLaunch or "");
+    }
+    // lib.optionalAttrs (attrs ? retroarch && attrs ? gameKey) {
+      env = (attrs.env or { }) // {
+        GOTG_GAME_KEY = attrs.gameKey;
+      };
     };
 
   # A twin plays the save set of the environment it twins (savesOf), with
@@ -217,6 +225,7 @@ let
     }
     // {
       name = attrFor platform id variant;
+      gameKey = fileName;
       legacyPaths = scopeLegacyToGame id (merged.legacyPaths or [ ]);
     };
   # One save set read two ways would be a pull refused, or a save left out.

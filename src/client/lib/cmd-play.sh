@@ -291,5 +291,8 @@ play_prepare() {
   # shared environment.
   export GOTG_PLAY_TARGET="$PLAY_TARGET"
   export GOTG_GAME_VERSION="$version"
+  # Which game a platform environment runs: RetroArch's per-game options.
+  GOTG_GAME_ID="$(manifest_field "$game" id)"
+  export GOTG_GAME_ID
 }
 

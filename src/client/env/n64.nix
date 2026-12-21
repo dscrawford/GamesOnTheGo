@@ -29,7 +29,9 @@ helpers.retroarchPlatform {
   recipe = helpers.bundleRecipe [ "*.o2r" ];
   coreOptions = {
     mupen64plus-rdp-plugin = "parallel";
-    mupen64plus-rsp-plugin = "hle";
+    # What runs anyway: with ParaLLEl-RDP the core swaps HLE for ParaLLEl-RSP
+    # (libretro.c, "falling back to Parallel RSP").
+    mupen64plus-rsp-plugin = "parallel";
     # The Expansion Pak, which Smash Remix and the Mario Party combos need.
     mupen64plus-ForceDisableExtraMem = "False";
     # The table nix/checks/retroarch-n64-pads.nix walks: A on RetroPad B, B
@@ -61,7 +63,7 @@ helpers.retroarchPlatform {
   # retroarch/kept.
   beforeRun = srm "pack" ''"$saves/saves/Nintendo 64"/*.eeprom "$saves/saves/Nintendo 64"/*.ram "$saves/saves/Nintendo 64"/*.flash "$saves/saves/Nintendo 64"/*.pak'';
   afterRun = srm "unpack" ''"$state/retroarch/saves"/*.srm'';
-
+  inherit ((builtins.fromTOML (builtins.readFile ./n64-retroarch-games.toml))) games;
 }
 // {
   expansionPakArgs = [ ];
