@@ -34,7 +34,6 @@ pkgs.testers.runNixOSTest {
       pkgs.imagemagick
       pkgs.feh
       pkgs.xorg.xprop
-      pkgs.xorg.xwininfo
       packages.gotg-killswitch
     ];
   };
@@ -54,12 +53,14 @@ pkgs.testers.runNixOSTest {
 
     def shot(name):
         """A frame from gamescope itself: its size, the board's box, its colours."""
-        machine.succeed(f"rm -f /tmp/{name}.png")
-        # Type 3, the full composition: the default (base plane) is redrawn
-        # at the game's own 640x480, past the scaler being measured.
-        machine.succeed(x + f"gamescopectl screenshot /tmp/{name}.png 3'")
-        machine.wait_until_succeeds(f"test -s /tmp/{name}.png", timeout=60)
-        machine.sleep(1)
+        machine.succeed("rm -f /tmp/gamescope.png")
+        # Type 3 (full composition) via the root window: gamescopectl drops the type.
+        machine.succeed(x + "xprop -root -f GAMESCOPECTRL_REQUEST_SCREENSHOT 32c -set GAMESCOPECTRL_REQUEST_SCREENSHOT 3'")
+        # gamescope drops the request once the file is written.
+        machine.wait_until_succeeds(
+            x + "xprop -root GAMESCOPECTRL_REQUEST_SCREENSHOT' | grep -q 'not found'", timeout=60
+        )
+        machine.succeed(f"test -s /tmp/gamescope.png && mv /tmp/gamescope.png /tmp/{name}.png")
         size, box, colours = machine.succeed(f"magick /tmp/{name}.png -format '%wx%h %@ %k' info:").split()
         machine.copy_from_machine(f"/tmp/{name}.png")
         print(f"{name}: frame {size}, board {box}, {colours} colours")
@@ -71,15 +72,6 @@ pkgs.testers.runNixOSTest {
         for pair in pairs:
             assert f"{pair} now={pair.split('=')[1]} " in out, f"read-back of {pair}: {out}"
         machine.sleep(2)
-
-    # What gamescope composes: every screenshot type's size, and the windows.
-    for kind in (1, 2, 3, 4):
-        machine.succeed(f"rm -f /tmp/kind{kind}.png")
-        machine.execute(x + f"gamescopectl screenshot /tmp/kind{kind}.png {kind}'")
-        machine.sleep(2)
-        print(f"type {kind}:", machine.execute(f"magick /tmp/kind{kind}.png -format '%wx%h %@ %k' info:")[1])
-    print(machine.execute(x + "xwininfo -root -tree'")[1])
-    print(machine.execute("cat /tmp/gamescope.log")[1])
 
     apply("video.scaler=fit", "video.filter=nearest")
     fit, sharp = shot("fit-nearest")
