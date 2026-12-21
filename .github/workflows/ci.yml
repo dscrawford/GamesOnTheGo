@@ -255,7 +255,11 @@ jobs:
       - env:
           HEAD: ${{ github.event.pull_request.head.label }}
           OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # The PR that brings this file lands before development exists.
+          gh api "repos/$GITHUB_REPOSITORY/branches/development" >/dev/null 2>&1 ||
+            { echo "::notice::no development branch yet"; exit 0; }
           [ "$HEAD" = "$OWNER:development" ] ||
             { echo "::error::master takes only the development -> master promotion; open this against development"; exit 1; }
 
