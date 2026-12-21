@@ -109,13 +109,13 @@ async function startOffline(reason) {
   document.body.classList.add("offline");
   // Back online: open again for real, which also pushes what was saved meanwhile.
   // Only once the service answers: "online" is the radio, not the route to it.
-  addEventListener("online", async function back() {
+  const back = async () => {
+    if (!navigator.onLine) return;
     const ok = await fetch(`${api.BASE}/healthz`, { cache: "no-store" }).then((r) => r.ok, () => false);
-    if (ok) {
-      removeEventListener("online", back);
-      location.reload();
-    }
-  });
+    if (ok) location.reload();
+  };
+  addEventListener("online", back);
+  setInterval(back, 5000);
   addEventListener("hashchange", render);
   render();
 }
