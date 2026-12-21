@@ -133,11 +133,19 @@ teardown() {
 }
 
 @test "a game with no mods has no variants" {
-  add_game n64 "usa.zelda.z64" "rom" "Zelda"
+  add_game snes "usa.zelda.sfc" "rom" "Zelda"
   gotg refresh
   gotg complete variants usa.zelda
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "an N64 game with no mods offers ares, the emulator it ran on before" {
+  add_game n64 "usa.zelda.z64" "rom" "Zelda"
+  gotg refresh
+  gotg complete variants usa.zelda
+  [ "$status" -eq 0 ]
+  [ "$output" = ares ]
 }
 
 @test "names with spaces and punctuation survive the round trip" {
