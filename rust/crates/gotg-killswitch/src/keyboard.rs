@@ -91,6 +91,18 @@ impl Keyboard {
         result
     }
 
+    /// Each chord in turn, a frame apart: a hotkey is a press the emulator
+    /// saw go down since the last frame, and two in one frame are one.
+    pub fn press_each(&self, chords: &[Vec<u16>]) -> io::Result<()> {
+        for (at, chord) in chords.iter().enumerate() {
+            if at > 0 {
+                std::thread::sleep(Duration::from_millis(HELD_MS));
+            }
+            self.press(chord)?;
+        }
+        Ok(())
+    }
+
     fn key(&self, code: u16, value: i32) -> io::Result<()> {
         self.event(EV_KEY, code, value)?;
         self.event(EV_SYN, 0, 0)

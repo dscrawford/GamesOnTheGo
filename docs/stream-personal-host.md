@@ -166,6 +166,12 @@ and says which; with none answering it exits 13 naming each. So put the LAN
 address first: at home that is the one used, and off-site the tailnet one.
 `gotg stream status` shows the list on its `addresses` row.
 
+The service connects to a host's bridge, so it refuses a heartbeat with a
+loopback, link-local, multicast or unspecified address, or one in 10.0.0.0/8
+or 172.16.0.0/12 (the cluster's pod and service ranges); a hostname is
+checked when the service resolves it. A LAN on one of those ranges is let in
+by the operator with `GOTG_STREAM_ALLOW_NETWORKS=10.0.5.0/24` (comma-separated CIDRs).
+
 `host` then pairs the bridge with GOTG's Sunshine when `gotg-stream-bridge
 paired` says it is not: it runs `gotg-stream-bridge pair --json`, which
 prints the PIN as a flushed JSON line (`python -I` ignores

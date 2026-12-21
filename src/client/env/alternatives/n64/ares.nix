@@ -28,7 +28,16 @@ let
         cp -p "$f" "$to"
       done
     }
-    [ "$saves" = "$state" ] || copy "$saves" "$state"
+    if [ "$saves" != "$state" ]; then
+      copy "$saves" "$state"
+      # Save states made when env-n64 itself ran ares are this twin's now;
+      # one already here is never replaced.
+      for f in "$saves/saves/Nintendo 64"/*.bs[0-9]; do
+        [ -f "$f" ] && [ ! -e "$state/saves/Nintendo 64/''${f##*/}" ] || continue
+        mkdir -p "$state/saves/Nintendo 64"
+        cp -p "$f" "$state/saves/Nintendo 64/"
+      done
+    fi
     "''${GOTG_ARES_BIN:-${pkgs.ares}/bin/ares}" "$@" &
     child=$!
     trap 'kill -TERM "$child" 2>/dev/null' TERM INT HUP

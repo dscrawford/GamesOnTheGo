@@ -358,12 +358,20 @@ pads_seating() {
     published="$(danstick_published 2>/dev/null || true)"
   fi
   if [[ -n "$published" && "$published" != "[]" ]]; then
+    # One pad per seat and one seat per pad, each carrying the name danstick
+    # gave it (.seat): what an emulator reading SDL's gamepad name sees.
     jq -c --argjson published "$published" '
       [ .[] | select(.gamepad and .map != null) ] as $pads
-      | [ $published | sort_by(.player)[] as $seat
-          | ( $pads[] | select(.identity == $seat.guid) )
-            // ( $pads[] | select(.name == $seat.name) )
-            // empty ]
+      | reduce ($published | sort_by(.player)[]) as $seat ({seated: [], used: []};
+          .used as $used
+          | (first(range($pads | length) | select(. as $k | any($used[]; . == $k) | not)
+              | select($pads[.].identity == $seat.guid))
+             // first(range($pads | length) | select(. as $k | any($used[]; . == $k) | not)
+              | select($pads[.].name == $seat.name))
+             // null) as $i
+          | if $i == null then .
+            else .seated += [$pads[$i] + {seat: $seat.name}] | .used += [$i] end)
+      | .seated
     ' <<<"$1"
     return 0
   fi

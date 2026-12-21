@@ -575,6 +575,11 @@ fn main() {
         );
         return;
     }
+    // The menu's slot presses with no menu: tests/e2e drives an emulator's
+    // save states through the overlay's own keyboard with it.
+    if args.len() == 2 && args[0] == "--press-states" {
+        std::process::exit(press_states(&args[1]));
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{USAGE}");
         return;
@@ -725,7 +730,8 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
         )));
     // The stream this machine plays, when `gotg stream play` runs (stream.rs).
-    let stream_dir = stream::Dir::from_env();
+    // Not beside the picker: the overlay beside Moonlight balances it, and two would both step.
+    let stream_dir = stream::Dir::from_env().filter(|_| !options.overlay_only);
     let mut stream_stamp = 0;
     // The word for a waiting picker, held locked to the end of this function.
     let mut _said: Option<std::fs::File> = None;
@@ -1032,9 +1038,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         if let Some(dir) = stream_dir.as_ref().filter(|_| menu.stream_due(clock)) {
             stream_stamp = dir.stamp();
             if let Some(step) = menu.stream_seen(dir.live(), dir.stats(), clock) {
-                say!("the stream struggles; stepping down to {}", step.preset.label());
+                say!("auto-balance: the stream goes to {}", step.preset.label());
                 if let Err(error) = dir.apply(step, false) {
-                    say!("could not step the stream down: {error}");
+                    say!("could not change the stream: {error}");
                 }
             }
         }
@@ -1256,8 +1262,8 @@ fn press_state(
     let (Some(spec), Some(keyboard), Some(line)) = (options.states.as_ref(), keyboard, line) else {
         return;
     };
-    let chord = spec.chord(save, line.slot);
-    if chord.is_empty() {
+    let presses = spec.presses(save, line.slot);
+    if presses.is_empty() {
         return;
     }
     if !options.quiet {
@@ -1269,10 +1275,50 @@ fn press_state(
         say!("{what} slot {}", line.slot);
     }
     std::thread::spawn(move || {
-        if let Err(error) = keyboard.press(&chord) {
+        if let Err(error) = keyboard.press_each(&presses) {
             say!("could not press the emulator's hotkey: {error}");
         }
     });
+}
+
+/// `--press-states SPEC`: the overlay keyboard for SPEC, then `save N` or
+/// `load N` per line of stdin, each answered once pressed.
+fn press_states(text: &str) -> i32 {
+    use std::io::BufRead;
+    let Some(spec) = Spec::parse(text) else {
+        say!("save states not understood ({text})");
+        return 2;
+    };
+    let keyboard = match Keyboard::create(&spec.codes()) {
+        Ok(keyboard) => keyboard,
+        Err(error) => {
+            say!("no keyboard for save states ({error})");
+            return 1;
+        }
+    };
+    println!("ready");
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let (save, slot) = match line.split_once(' ') {
+            Some(("save", n)) => (true, n),
+            Some(("load", n)) => (false, n),
+            _ => {
+                println!("? {line}");
+                continue;
+            }
+        };
+        let Some(slot) = slot.parse().ok().filter(|n| (1..=spec.slots).contains(n)) else {
+            println!("? {line}");
+            continue;
+        };
+        match keyboard.press_each(&spec.presses(save, slot)) {
+            Ok(()) => println!("pressed {line}"),
+            Err(error) => {
+                say!("could not press the emulator's hotkey: {error}");
+                return 1;
+            }
+        }
+    }
+    0
 }
 
 /// Why the menu has no states row for an environment that has states: the

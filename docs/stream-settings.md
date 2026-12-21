@@ -62,11 +62,16 @@ bitrate in game. Applying a change reconnects Moonlight; the host's game keeps r
    left/right changes the value, A held 0.5 s applies (`Action::StreamApply`).
    The painter draws the rows and the "now" line from the files, like the saves
    words. `scene.rs` lays it out.
-5. **Auto-balance** (`stream.rs`). Over a 10 s window: loss > 5 %, or latency
-   > 40 ms, or 3+ IDR requests in 30 s. It never acts within 60 s of a reconnect,
-   and never steps up by itself. A preset picked by hand gets a bar: "Stream
-   struggling: Low latency? hold Select". Auto applies the next lower preset
-   by itself.
+5. **Auto-balance** (`stream.rs`). Over a 10 s window: loss > 5 %, or a round
+   trip 40 ms over the lowest this stream has had (a steady WAN link is not
+   struggling), or 3+ IDR requests in 30 s. It never acts within 60 s of a
+   reconnect. A preset picked by hand gets a bar: "Stream struggling: Low
+   latency? hold Select". Auto applies the next lower preset by itself,
+   keeping a picked bitrate cap, and marks `stream.json` `auto` so it still
+   steers. After 5 clean minutes it steps back up one preset, never sharper
+   than the game was started at; each later step down doubles that wait
+   (to 40 min). Only the overlay beside Moonlight balances, never the
+   picker's (`--overlay-only`).
 
 | preset | mode | fps | bitrate |
 |---|---|---|---|

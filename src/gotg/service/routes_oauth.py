@@ -15,6 +15,7 @@ import secrets
 import sys
 import urllib.parse
 
+from ..tokens import is_web_session
 from .oauth import ProviderError, allowed, pkce_pair, safe_next, user_slug
 
 STATE_COOKIE = "gotg_oauth_state"
@@ -154,9 +155,11 @@ class OAuthRoutes:
     # --- sessions -----------------------------------------------------------
 
     def _session_user(self) -> str | None:
-        """The person behind the session cookie, or None."""
+        """The person behind the browser sign-in cookie, or None. Another of their
+        tokens sent as the cookie is not a session, so it cannot mint more tokens."""
         name = self._cookie_principal()
-        return self.token_store.user_for(name) if name else None
+        user = self.token_store.user_for(name) if name else None
+        return user if user and is_web_session(name, user) else None
 
     def _mint(self, user: str, kind: str, ttl: float) -> tuple[str, str]:
         name = f"{user}-{kind}-{secrets.token_hex(3)}"

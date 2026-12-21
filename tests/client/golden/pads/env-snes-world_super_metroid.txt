@@ -1,7 +1,7 @@
 # env-snes-world_super_metroid {"console":"SuperFamicom","emulator":"ares","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> SuperFamicom port 1 (12 inputs)
+player 1: Xbox 360 Controller -> SuperFamicom port 1 (12 inputs)
 ## state/env/env-snes-world_super_metroid/data/ares/settings.bml
 SuperFamicom
   Input
@@ -21,10 +21,10 @@ SuperFamicom
         Y: 0300724daa2a0000bb5b000010000000/0/3/2;;
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> SuperFamicom port 1 (12 inputs)
-player 2: danstick Player 2 -> SuperFamicom port 2 (12 inputs)
-player 3: danstick Player 3 -> SuperFamicom port 3 (12 inputs)
-player 4: danstick Player 4 -> SuperFamicom port 4 (12 inputs)
+player 1: Xbox 360 Controller -> SuperFamicom port 1 (12 inputs)
+player 2: Xbox 360 Controller -> SuperFamicom port 2 (12 inputs)
+player 3: Xbox 360 Controller -> SuperFamicom port 3 (12 inputs)
+player 4: Xbox 360 Controller -> SuperFamicom port 4 (12 inputs)
 ## state/env/env-snes-world_super_metroid/data/ares/settings.bml
 SuperFamicom
   Input

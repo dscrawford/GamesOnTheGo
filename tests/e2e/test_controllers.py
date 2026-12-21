@@ -27,7 +27,7 @@ from __future__ import annotations
 import struct
 import time
 
-from fakepad import ABS_X, BTN_SOUTH, BTN_START, FakePad, event_node, kernel_names
+from fakepad import ABS_X, BTN_EAST, BTN_SELECT, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, FakePad, event_node, kernel_names
 
 from gotg_ui import config, pads
 from gotg_ui import keys as keys_rule
@@ -1011,3 +1011,59 @@ def test_letting_go_loses_the_place_and_says_so(daemon, sdl):
         assert claimed is not None, "the pad that kept holding never took a seat"
         assert claimed["name"] == "E2E Other Pad"
         assert claimed["player"] == 1, "the seat the other pad gave up was not the one taken"
+
+
+def _write_thin_profile(daemon, name: str) -> None:
+    """The Deck's file from 2026-12-20: a walk ended three presses in, A on the third key."""
+    import json
+    import re
+    from pathlib import Path
+
+    walk = {"layout": "generic", "buttons": {
+        "a": {"kind": "button", "index": 2},
+        "b": {"kind": "button", "index": 0},
+        "x": {"kind": "button", "index": 1},
+    }}
+    signature = f"045e:028e:{name}"
+    devices = Path(daemon.env["XDG_DATA_HOME"]) / "danstick" / "devices"
+    devices.mkdir(parents=True, exist_ok=True)
+    (devices / (re.sub(r"[^A-Za-z0-9._-]+", "_", signature) + ".json")).write_text(
+        json.dumps({"signature": signature, "mappings": {"": walk, "console:generic": walk}})
+    )
+
+
+def test_a_three_control_walk_leaves_the_picker_and_the_chords_whole(daemon, sdl):
+    """UI controls can never be unbound: the walk is the game's, the picker and overlay are the pad's."""
+    name = "E2E Thin Pad"
+    _write_thin_profile(daemon, name)
+    with FakePad(name) as pad:
+        picker = Picker(_socket(daemon), sdl)
+        picker.run(1.0)
+        assert picker.claim(pad, 1), "holding a button seated nobody"
+        picker.run(1.0)
+
+        # The picker's own names (buttons.py); danstick's are only on the `native` watch below.
+        for code, wanted in [
+            (BTN_SOUTH, pads.A), (BTN_EAST, pads.B), (BTN_TL, pads.LB),
+            (BTN_TR, pads.RB), (BTN_SELECT, pads.BACK), (BTN_START, pads.START),
+        ]:
+            picker.pressed.clear()
+            pad.tap(code)
+            picker.run(0.6)
+            assert picker.pressed == [wanted], f"{code:#x} should be {wanted} in the picker, got {picker.pressed}"
+
+        # The overlay's chords and menu read the pad's own controls through `native`.
+        daemon.send({"cmd": "native"})
+        daemon.drain(0.5)
+        heard = set()
+        for code in (BTN_TL, BTN_TR, BTN_SELECT, BTN_START):
+            pad.down(code)
+        for event in daemon.drain(1.0):
+            if event.get("event") == "native" and event.get("down"):
+                heard.add(event.get("control"))
+        for code in (BTN_TL, BTN_TR, BTN_SELECT, BTN_START):
+            pad.up(code)
+        assert {"leftshoulder", "rightshoulder", "back", "start"} <= heard, (
+            f"L+R+Select and L+R+Start must reach the overlay whatever the walk; heard {sorted(heard)}"
+        )
+        picker.close()

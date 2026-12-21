@@ -33,6 +33,7 @@
   retroarchN64Pads = import ./retroarch-n64-pads.nix { inherit pkgs; };
   retroarchN64Options = import ./retroarch-n64-options.nix { inherit pkgs; };
   n64Srm = import ./n64-srm.nix { inherit pkgs; };
+  n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
   threedsCia = import ./threeds-cia.nix { inherit pkgs; };
   platforms = import ./platforms.nix { inherit pkgs py; };
@@ -44,6 +45,7 @@
   fullscreen = import ./fullscreen.nix { inherit pkgs; };
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
+  retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
   inheritsPlatform = import ./inherits-platform.nix { inherit pkgs packages; };
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };

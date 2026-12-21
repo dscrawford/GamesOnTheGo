@@ -106,6 +106,7 @@ fake_moonlight() {
     '      conf="$XDG_CONFIG_HOME/Moonlight Game Streaming Project/Moonlight.conf"' \
     '      mkdir -p "$(dirname "$conf")"; a="${2%:*}"; a="${a#[}"; a="${a%]}"' \
     '      sed "s/^1\\\\manualaddress=.*/1\\\\manualaddress=$a/" "$TEST_TMP/paired.conf" >"$conf"' \
+    '      echo "1\\manualport=${2##*:}" >>"$conf"' \
     '    fi' \
     '    while :; do sleep 0.1; done ;;' \
     '  stream)' \
@@ -517,11 +518,37 @@ exiting_overlay() {
   answer_on_loopback
   paired_conf
   sed -i 's/^1\\manualaddress=.*/1\\manualaddress=127.0.0.2/' "$(conf)"
+  echo "1\\manualport=$PORT" >>"$(conf)"
   ADDRESSES='["127.0.0.2", "127.0.0.1"]' beat desk
   gotg stream play desk "$GAME"
   [ "$status" -eq 0 ]
   ! grep -q ' pair ' "$EVENTS"
   grep -q " stream 127.0.0.1:$PORT GOTG game " "$EVENTS"
+}
+
+@test "two hosts on one address are paired, and forgotten, apart by port" {
+  # A cluster's slots: one node, ports 47989 + 1000n.
+  load_client_libs
+  mkdir -p "$(dirname "$(conf)")"
+  printf '%s\n' '[hosts]' '1\hostname=slot0' '1\manualaddress=192.168.0.6' '1\manualport=47989' \
+    '1\srvcert=@ByteArray(-----BEGIN CERTIFICATE-----\nA\n-----END CERTIFICATE-----\n)' \
+    '2\hostname=slot1' '2\manualaddress=192.168.0.6' '2\manualport=48989' \
+    '2\srvcert=@ByteArray(-----BEGIN CERTIFICATE-----\nB\n-----END CERTIFICATE-----\n)' 'size=2' >"$(conf)"
+  stream_moonlight_paired 47989 192.168.0.6
+  stream_moonlight_paired 48989 192.168.0.6
+  ! stream_moonlight_paired 49989 192.168.0.6
+  stream_moonlight_forget 48989 192.168.0.6
+  ! stream_moonlight_paired 48989 192.168.0.6
+  stream_moonlight_paired 47989 192.168.0.6
+  # A conf with no port is Moonlight's default.
+  sed -i '/^1\\manualport=/d' "$(conf)"
+  stream_moonlight_paired 47989 192.168.0.6
+}
+
+@test "without XDG_RUNTIME_DIR the live stream directory is this user's own, not /tmp" {
+  load_client_libs
+  unset XDG_RUNTIME_DIR
+  [ "$(stream_live_dir)" = "$GOTG_STATE_DIR/stream-live" ]
 }
 
 @test "a host with one address is streamed from untried, as before" {
@@ -557,6 +584,7 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   # Back on screen, the host is let go of its hold.
   wait_for 5 live_says stream .reconnecting false
   wait_for 5 held_until 0
+  live_says stream .auto false
   [ "$(jq -c .handheld "$GOTG_CONFIG_DIR/stream/client-settings.json")" = '{"preset":"low","fps":30,"bitrate":0}' ]
   rm -f "$HOLD"
   wait "$pid"
@@ -576,6 +604,8 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   echo '{"preset": "low", "fps": 0, "bitrate": 0, "save": false}' >"$(live)/apply.json"
   wait_for 10 grep -q -- '--resolution 1152x720 --fps 60 --bitrate 10000 ' "$EVENTS"
   wait_for 5 live_says stream .preset low
+  # Still Auto's to steer, back up when the stream is clean again.
+  live_says stream .auto true
   [ ! -e "$GOTG_CONFIG_DIR/stream/client-settings.json" ]
   rm -f "$HOLD"
   wait "$pid"

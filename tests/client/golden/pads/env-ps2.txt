@@ -1,7 +1,7 @@
 # env-ps2 {"emulator":"pcsx2","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> PS2 port 1
+player 1: Xbox 360 Controller -> PS2 port 1
 ## state/env/env-ps2/config/PCSX2/inis/PCSX2.ini
 [Pad1]
 Type = DualShock2
@@ -36,8 +36,8 @@ SmallMotor = SDL-0/SmallMotor
 Type = None
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> PS2 port 1
-player 2: danstick Player 2 -> PS2 port 2
+player 1: Xbox 360 Controller -> PS2 port 1
+player 2: Xbox 360 Controller -> PS2 port 2
 ## state/env/env-ps2/config/PCSX2/inis/PCSX2.ini
 [Pad1]
 Type = DualShock2

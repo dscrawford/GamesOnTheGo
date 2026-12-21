@@ -210,6 +210,16 @@ nvidia_without_lspci() {
   [ "$output" = 0 ]
 }
 
+@test "an Intel iGPU beside an NVIDIA card does not force VA-API on the plain backend" {
+  mkdir -p "$GOTG_SYS/class/drm/card0/device" "$GOTG_SYS/class/drm/card1/device"
+  echo 0x8086 >"$GOTG_SYS/class/drm/card0/device/vendor"
+  echo 0x10de >"$GOTG_SYS/class/drm/card1/device/vendor"
+  gotg stream host --name desk --encoder default
+  [ "$status" -eq 0 ]
+  run grep -c '^encoder' "$(sunshine_dir)/sunshine.conf"
+  [ "$output" = 0 ]
+}
+
 @test "an AMD or Intel host encodes through VA-API, never Sunshine's Vulkan probe; NVENC and no GPU are left to Sunshine" {
   # The Deck: Sunshine's own probe chose h264_vulkan, and an hevc_vulkan that
   # streamed two green bands.
@@ -497,6 +507,37 @@ playing_request() {
   wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
   kill -0 "$SESSION_PID"
   stop_watcher
+  # Still held: left running, they kept bats waiting on its output.
+  kill "$KS_PID" "$SESSION_PID" 2>/dev/null || true
+}
+
+@test "a launch whose client never connects is ended after the grace" {
+  # Moonlight's "Initial Ping Timeout": no CONNECTED, no DISCONNECTED, and the
+  # app kept the host busy until somebody ended it by hand.
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0
+  export GOTG_STREAM_CONNECT_GRACE=2 GOTG_STREAM_WATCH_LOOK=0
+  start_watcher
+  live_session s1 game
+  wait_for 5 grep -q "no client connected in 2 s: ending the session" "$TEST_TMP/watch.err"
+  wait_for 10 gone "$SESSION_PID"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
+@test "a launch whose client connects in the grace is not ended" {
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0
+  export GOTG_STREAM_CONNECT_GRACE=2 GOTG_STREAM_WATCH_LOOK=0
+  start_watcher
+  live_session s1 game
+  sunshine_says "CLIENT CONNECTED"
+  wait_for 5 clients_are 1
+  sleep 3
+  kill -0 "$SESSION_PID"
+  ! grep -q "ending the session" "$TEST_TMP/watch.err"
+  stop_watcher
+  kill "$KS_PID" "$SESSION_PID" 2>/dev/null || true
 }
 
 @test "a game that exits takes its clients with it, so a later client's leaving ends the session" {
@@ -1135,7 +1176,7 @@ session_process() {
 @test "host run again without flags keeps the name and every setting the last run gave" {
   make_stub "$TEST_TMP/bin/systemd-inhibit" 'exec "$@"'
   export GOTG_SYSTEMD_INHIBIT="$TEST_TMP/bin/systemd-inhibit"
-  gotg stream host --name desktop --port 48000 --capacity 2 --gpu "Big GPU" --address 10.0.0.5 \
+  gotg stream host --name desktop --port 48000 --capacity 2 --gpu "Big GPU" --address 192.168.1.5 \
     --keep-awake --encoder default --end-after 90
   [ "$status" -eq 0 ]
   local before
@@ -1145,7 +1186,7 @@ session_process() {
   gotg stream host
   [ "$status" -eq 0 ]
   [ "$(jq -c . "$GOTG_CONFIG_DIR/stream.json")" = "$before" ]
-  [[ "$stderr" == *"keeping the address 10.0.0.5 (this machine's default route is 192.168.0.99; --address changes it)"* ]]
+  [[ "$stderr" == *"keeping the address 192.168.1.5 (this machine's default route is 192.168.0.99; --address changes it)"* ]]
   [ "$(jq -r '"\(.keep_awake) \(.encoder) \(.attr) \(.end_after)"' "$GOTG_CONFIG_DIR/stream-host.json")" = \
     "true default stream-backend 90" ]
   grep -q "^ExecStart=$TEST_TMP/bin/systemd-inhibit " "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
@@ -1628,6 +1669,29 @@ EOF
   [ ! -e "$GOTG_STREAM_DIR/g$id" ]
 }
 
+@test "a streamed game's saves really go up, and the request says pushed" {
+  # Every other test here matches "saves " alone, which "saves not pushed: …" passes too.
+  game_host
+  export GOTG_ENV_DIR="$TEST_TMP/env" GOTG_DATA="$TEST_TMP/data"
+  mkdir -p "$GOTG_ENV_DIR" "$GOTG_DATA"
+  : >"$GOTG_ENV_DIR/gba.nix"
+  echo '{}' >"$GOTG_DATA/overrides.json"
+  add_game gba usa.donkey_kong_country.gba "rom" "Donkey Kong Country"
+  fake_env env-gba '["saves/**"]'
+  mkdir -p "$GOTG_ENV_STATE_DIR/env-gba/saves"
+  printf 'level 3' >"$GOTG_ENV_STATE_DIR/env-gba/saves/dkc.sav"
+  # The catalog cached from the service: the fake library's nix has none to give.
+  GOTG_LIBRARY="" "$GOTG_BIN" refresh >/dev/null 2>&1
+  gotg stream request desk "$GAME"
+  [ "$status" -eq 0 ]
+  local id="$output"
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [ "$(request_record "$id" | jq -r .reason)" = "the game exited; saves pushed as dan" ]
+  gotg saves status env-gba
+  [[ "$output" != *"nothing pushed yet"* ]]
+}
+
 @test "a variant and a version reach gotg play" {
   game_host
   mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country.hd"
@@ -1840,6 +1904,37 @@ metroid_on_desk() {
   wait_for 10 grep -q '^install gba/usa.metroid_fusion ' "$TEST_TMP/install.log"
   grep -qx 'install gba/usa.metroid_fusion GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
   wait_for 10 eval '[ "$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" "$GOTG_SERVICE_URL/stream/requests/'"$id"'" | jq -r .state)" = ended ]'
+}
+
+# <pid> and everything under it, parent first, as a cgroup's kill leaves no
+# parent to see its child die; read off /proc (the check has no procps).
+kill_tree() {
+  local stat children=() child
+  for stat in /proc/[0-9]*/stat; do
+    child="$(awk -v p="$1" '{ sub(/.*\) /, ""); if ($2 == p) print FILENAME }' "$stat" 2>/dev/null)" || continue
+    [[ -z "$child" ]] || { child="${child%/stat}"; children+=("${child##*/}"); }
+  done
+  kill -KILL "$1" 2>/dev/null || true
+  for child in ${children[@]+"${children[@]}"}; do kill_tree "$child"; done
+}
+
+@test "an install cut off with the heartbeat is refused at the next beat, not left claimed" {
+  game_host
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0 HOLD="$TEST_TMP/hold"
+  touch "$HOLD"
+  local id job
+  id="$(ask_install gba/usa.metroid_fusion)"
+  gotg stream inbox
+  wait_for 10 request_says "$id" "claimed building the emulator · 3 of 12"
+  # The unit stopped: its cgroup, the install job and all under it.
+  job="$(cat "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.pid")"
+  kill_tree "$job"
+  wait_for 5 eval '! kill -0 '"$job"' 2>/dev/null'
+  gotg stream beat
+  [ "$status" -eq 0 ]
+  request_says "$id" "refused the install on desk was cut off (its host restarted); ask again"
+  [ ! -e "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.ids" ]
 }
 
 @test "a second request for a game installing joins it, and both hear the end" {

@@ -10,7 +10,15 @@ STREAM_RECONNECT_HOLD="${GOTG_STREAM_RECONNECT_HOLD:-30}"
 
 stream_settings_file() { printf '%s/client-settings.json' "$(stream_conf_dir)"; }
 # Found by the overlay beside the picker, which started before this stream: a fixed place.
-stream_live_dir() { printf '%s/gotg/stream' "${XDG_RUNTIME_DIR:-/tmp/gotg-$(id -u)}"; }
+# Never a guessable /tmp path, which another user could make first; the
+# overlay reads only XDG_RUNTIME_DIR's.
+stream_live_dir() {
+  if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    printf '%s/gotg/stream' "$XDG_RUNTIME_DIR"
+  else
+    printf '%s/stream-live' "$GOTG_STATE_DIR"
+  fi
+}
 
 stream_display_kind() { if stream_external_display; then echo docked; else echo handheld; fi; }
 
@@ -122,7 +130,7 @@ stream_live_put() {
 }
 
 # stream.json: what is in effect, each preset's mode here, the size the host started at.
-# <host> <kind> <native> <preset> <WxH> <fps> <kbps> <launched> <reconnecting> ["<fps> <kbps>" picked]
+# <host> <kind> <native> <preset> <WxH> <fps> <kbps> <launched> <reconnecting> ["<fps> <kbps>" picked] [1: an automatic step]
 stream_live_state() {
   local dir presets="{}" p pick_fps pick_bitrate
   read -r pick_fps pick_bitrate <<<"${10:-0 0}"
@@ -136,10 +144,10 @@ stream_live_state() {
   stream_live_put "$dir/stream.json" "$(jq -nc --argjson pid "$$" --arg host "$1" --arg kind "$2" --arg native "$3" \
     --arg preset "$4" --arg res "$5" --argjson fps "$6" --argjson bitrate "${7:-0}" --arg launched "$8" \
     --argjson reconnecting "${9:-0}" --argjson presets "$presets" \
-    --argjson pick_fps "${pick_fps:-0}" --argjson pick_bitrate "${pick_bitrate:-0}" \
+    --argjson pick_fps "${pick_fps:-0}" --argjson pick_bitrate "${pick_bitrate:-0}" --argjson auto "${11:-0}" \
     '{pid: $pid, host: $host, display: $kind, native: $native, preset: $preset, resolution: $res, fps: $fps,
       bitrate: $bitrate, launched: $launched, reconnecting: ($reconnecting == 1), presets: $presets,
-      pick_fps: $pick_fps, pick_bitrate: $pick_bitrate}')"
+      pick_fps: $pick_fps, pick_bitrate: $pick_bitrate, auto: ($auto == 1)}')"
 }
 
 # The overlay's apply.json, taken: "preset fps bitrate save" once, then it is gone.

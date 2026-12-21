@@ -20,8 +20,15 @@ let
     input_menu_toggle_gamepad_combo = "0";
     input_joypad_driver = "sdl2";
     input_autodetect_enable = "true";
-    # RetroArch's own F2 and F4, which the overlay presses (saveStates below).
-    state_slot = "1";
+    # The keys the overlay presses (saveStates below), pinned over anything
+    # bound in RetroArch's menu. No state_slot: RetroArch sets the slot to 0
+    # whenever content loads (command.c, command_event_set_savestate_auto_index),
+    # so the overlay steps to its slot with F7 and back with F6.
+    input_save_state = "f2";
+    input_load_state = "f4";
+    input_state_slot_increase = "f7";
+    input_state_slot_decrease = "f6";
+    savestate_auto_index = "false";
     # The save is on disk within seconds of the game writing it, not only at
     # a clean exit.
     autosave_interval = "10";
@@ -181,6 +188,12 @@ in
           touch "$ra/autoconfig/.seeded"
         fi
         touch "$ra/pads.cfg"
+        # RetroArch's own file, which its menu saves to. It must exist: with
+        # no --config file RetroArch skips --appendconfig (configuration.c,
+        # config_load_file), so a first launch ran on its defaults, none of
+        # gotg.cfg: udev, no seats, glcore.
+        [ -s "$ra/retroarch.cfg" ] ||
+          echo "# RetroArch's own settings; gotg.cfg is appended over them each launch." >"$ra/retroarch.cfg"
 
         cfg=${cfgFor "default"} opts=${optsFor "default"} gotg_ra_machine=default
         case "''${GOTG_MACHINE:-}:''${GOTG_EXTERNAL_DISPLAY:-0}" in
@@ -224,6 +237,11 @@ in
       '';
       args = [
         "{fullscreen}"
+        # What RetroArch ran with, for gotg qa: the config it loaded and
+        # appended, its joypad and video drivers, the pads it seated.
+        "--verbose"
+        "--log-file"
+        "{state}/config/retroarch/retroarch.log"
         "--config"
         "{state}/config/retroarch/retroarch.cfg"
         "--appendconfig"
@@ -240,14 +258,20 @@ in
           gameOptions
           gameOpts
           ;
+        # The settings every launch appends, for tests/e2e's save states.
+        cfg = cfgFor "default";
       };
       recipes = lib.optionalAttrs (recipe != null) recipe;
       saves = [ "saves/**" ];
+      # Slot N is RetroArch's slot N (.stateN); its slot 0 (.state, no
+      # digit) is never one of ours.
       saveStates = {
         files = "states/{game}.state{slot}";
-        slots = 1;
+        slots = 4;
         save = [ "F2" ];
         load = [ "F4" ];
+        up = [ "F7" ];
+        down = [ "F6" ];
       };
     };
 }

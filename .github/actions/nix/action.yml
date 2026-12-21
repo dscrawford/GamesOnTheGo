@@ -12,15 +12,18 @@ inputs:
     description: The cache's name on that server (vars.ATTIC_CACHE)
     default: gotg
   attic-token:
-    description: A pull+push token for it (secrets.ATTIC_TOKEN)
+    description: "A token for it: pull+push (secrets.ATTIC_TOKEN) on master pushes only, pull-only (secrets.ATTIC_PULL_TOKEN) on PRs"
     default: ""
+  attic-push:
+    description: "true: push what the job builds. Only a master push, whose token may write"
+    default: "false"
   cache:
     description: "false: Nix and fallback only (plan builds nothing of ours, and a cache's upload step would hold its outputs back)"
     default: "true"
 runs:
   using: composite
   steps:
-    - uses: DeterminateSystems/nix-installer-action@main
+    - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       with:
         # fallback: a narinfo the cache served but whose NAR it then refused
         # (GitHub's 418 "rate limit exceeded") was a failed job; now it is a
@@ -31,16 +34,17 @@ runs:
           stalled-download-timeout = 60
     - name: Use the Attic cache
       if: inputs.cache == 'true' && inputs.attic-endpoint != '' && inputs.attic-token != ''
-      uses: ryanccn/attic-action@v0.5
+      uses: ryanccn/attic-action@dc99f5eb1d5c0495aa26f7b56337b30011fa153e # v0.5.2
       continue-on-error: true
       with:
         inputs-from: .
         endpoint: ${{ inputs.attic-endpoint }}
         cache: ${{ inputs.attic-cache }}
         token: ${{ inputs.attic-token }}
+        skip-push: ${{ inputs.attic-push != 'true' }}
     # Until the cluster cache exists (and for a fork's PR, which gets no
     # secrets): GitHub's cache, whose throttling the fallback above absorbs.
-    - uses: DeterminateSystems/magic-nix-cache-action@main
+    - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
       if: inputs.cache == 'true' && (inputs.attic-endpoint == '' || inputs.attic-token == '')
       continue-on-error: true
       with:

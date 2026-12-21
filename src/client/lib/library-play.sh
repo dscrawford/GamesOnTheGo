@@ -150,6 +150,17 @@ library_play() {
   manifest_cached || manifest_ensure
   local game attr root exe
   game="$(manifest_find "$want")"
+  # GOTG_EMULATOR picks a platform's other emulator for every game on this
+  # machine: the library's "<game>.<emulator>", when no variant was asked.
+  local platform
+  platform="$(manifest_field "$game" platform)"
+  if [[ -n "${GOTG_EMULATOR:-}" && -f "$GOTG_ENV_DIR/alternatives/$platform/$GOTG_EMULATOR.nix" ]]; then
+    if [[ -z "$variant" ]]; then
+      variant="$GOTG_EMULATOR"
+    elif [[ "$variant" != "$GOTG_EMULATOR" ]]; then
+      warn "GOTG_EMULATOR=$GOTG_EMULATOR: the library has no $variant on $GOTG_EMULATOR; running $variant as it is"
+    fi
+  fi
   attr="$(library_attr "$game" "$variant")"
   root="$(library_games_dir)/$attr"
   if library_current "$library" "$attr"; then

@@ -611,6 +611,8 @@ pkgs.runCommand "gotg-env-${name}"
       manifest = padsManifest;
       inherit nativePort;
     };
+    # inheritsPlatform greps this text without building what it names.
+    passthru.launcher = app;
   }
   ''
     mkdir -p $out/bin $out/share/gotg

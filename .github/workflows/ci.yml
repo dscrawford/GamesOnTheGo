@@ -32,7 +32,7 @@ jobs:
       checks: ${{ steps.plan.outputs.checks }}
       envs: ${{ steps.plan.outputs.envs }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix
         with:
           cache: false
@@ -74,12 +74,20 @@ jobs:
         id: plan
         env:
           BASE: ${{ steps.base.outputs.base }}
+          EVENT: ${{ github.event_name }}
+          ATTIC_ENDPOINT: ${{ vars.ATTIC_ENDPOINT }}
         run: |
           nej="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#nix-eval-jobs)"
           export NIX_EVAL_JOBS="$nej/bin/nix-eval-jobs"
-          # Every flake check (nix/checks/default.nix) is a gate, read from
-          # the flake so a new one is built without being listed here.
+          # Every flake check (nix/checks/default.nix) is a gate; the plan
+          # reads them from the flake, so a new one cannot be left out.
           .github/scripts/ci-plan.sh "$BASE" > plan.json
+          # An hour a PR on a cold runner with no binary cache: these two wait
+          # for master's push until the cache is on (vars.ATTIC_ENDPOINT).
+          if [ "$EVENT" = pull_request ] && [ -z "$ATTIC_ENDPOINT" ]; then
+            jq '.checks -= ["inheritsPlatform"] | .envs = []' plan.json > plan.fast.json
+            mv plan.fast.json plan.json
+          fi
           jq -r '"checks=\(.checks | tojson)", "envs=\(.envs | tojson)"' plan.json >> "$GITHUB_OUTPUT"
           {
             echo "Base: \`${BASE:-none, building everything}\`"
@@ -98,12 +106,14 @@ jobs:
       matrix:
         check: ${{ fromJSON(needs.plan.outputs.checks) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          attic-token: ${{ secrets.ATTIC_TOKEN }}
+          # PR code must not hold a token that writes what desks substitute.
+          attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.event_name == 'push' }}
       - env:
           CHECK: ${{ matrix.check }}
         shell: bash   # -o pipefail, so the tee keeps nix's failure
@@ -121,12 +131,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          attic-token: ${{ secrets.ATTIC_TOKEN }}
+          # PR code must not hold a token that writes what desks substitute.
+          attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.event_name == 'push' }}
       - name: Build them
         env:
           ENVS: ${{ needs.plan.outputs.envs }}
@@ -148,12 +160,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
-          attic-token: ${{ secrets.ATTIC_TOKEN }}
+          # PR code must not hold a token that writes what desks substitute.
+          attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.event_name == 'push' }}
       - shell: bash
         run: |
           # shellcheck disable=SC2086
@@ -165,8 +179,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - run: uvx ruff check src/ui tests/ui tests/e2e
 
   k8s-manifests:
@@ -174,15 +188,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fill the templates' placeholders
         run: |
           mkdir -p /tmp/k8s
           sed -e 's/@TAG@/ci/' -e 's/@SHARDS@/3/' k8s/controllers/job.yaml > /tmp/k8s/controllers-job.yaml
       - name: kubeconform
         run: |
-          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
-            | tar -xz -C /tmp kubeconform
+          curl -fsSL -o /tmp/kubeconform.tar.gz \
+            https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          echo "95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73  /tmp/kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
           /tmp/kubeconform -strict -summary -kubernetes-version 1.30.0 /tmp/k8s
       - name: run.py compiles
         run: python3 -m py_compile k8s/controllers/run.py
@@ -192,7 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: shellcheck install.sh uninstall.sh
       - run: bash -n install.sh && bash -n uninstall.sh
       - run: bash install.sh --server https://gotg.example.org --dry-run

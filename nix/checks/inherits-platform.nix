@@ -7,8 +7,9 @@
 # bug: the launch worked, the game ran, and an NKit warning nobody could click
 # sat in front of it.
 #
-# Grepped from the built launchers rather than asserted about the nix, because
-# what went missing is text in a script, and that is what can be looked for.
+# Grepped from each launcher's script, because what went missing is text in a
+# script. Read without its references: the emulators it names took 30 minutes
+# to build here, and building them is the `environments` job's.
 #
 # The flake's own environments, as environments.nix has them, not a second
 # import of src/client/env: that one was given neither danstick-rs nor
@@ -51,24 +52,25 @@ let
     ];
   };
 
+  launcherOf =
+    name: env:
+    pkgs.writeText "${name}-gotg-play" (builtins.unsafeDiscardStringContext env.launcher.text);
+
   # A native port (Animal Crossing's decompilation, PaperBoat) is not the
   # platform's emulator at all, so it carries none of the emulator's settings
-  # and is not what this is looking for; the launcher says so with
-  # share/gotg/native-port. The first time this check ran it named Animal
+  # and is not what this is looking for (`nativePort`, which also writes
+  # share/gotg/native-port). The first time this check ran it named Animal
   # Crossing, for having no Dolphin settings in a launcher that runs no Dolphin.
   checkOne =
     platform: needles:
     lib.mapAttrsToList (name: env: ''
-      launcher="${env}/bin/gotg-play"
-      if [ ! -e "${env}/share/gotg/native-port" ]; then
-      : # a platform with nothing to carry (wiiu) leaves the body empty
+      launcher="${launcherOf name env}"
       ${lib.concatMapStringsSep "\n" (needle: ''
         grep -qF ${lib.escapeShellArg needle} "$launcher" ||
           { echo "${name} lost ${needle} — a game file replaced the platform's preLaunch instead of adding to it" >&2
             exit 1; }
       '') needles}
-      fi
-    '') (familyOf platform);
+    '') (lib.filterAttrs (_: env: !env.pads.nativePort) (familyOf platform));
 in
 pkgs.runCommand "check-inherits-platform" { } ''
   ${lib.concatStringsSep "\n" (lib.flatten (lib.mapAttrsToList checkOne mustCarry))}

@@ -226,12 +226,18 @@ impl MenuDriver {
             }
             Advice::Step(preset) => {
                 self.stream_saying = Some((Saying::StreamStepped(preset), now + STREAM_SAYING_SECONDS));
+                // The picked cap stays: a step changes the size, not the link's budget.
                 Some(Choice {
                     preset,
                     fps: live.pick_fps,
-                    bitrate: 0,
+                    bitrate: live.pick_bitrate,
                 })
             }
+            Advice::Raise(preset) => Some(Choice {
+                preset,
+                fps: live.pick_fps,
+                bitrate: live.pick_bitrate,
+            }),
         }
     }
 
@@ -560,6 +566,17 @@ mod tests {
         assert!(matches!(driver.saying(at), Saying::StreamStepped(Preset::Low)));
         assert!(driver.wants_bar(at));
         assert_eq!(driver.saying(at + STREAM_SAYING_SECONDS), Saying::Nothing);
+    }
+
+    #[test]
+    fn an_automatic_step_keeps_the_picked_bitrate_cap() {
+        let mut driver = MenuDriver::new(None);
+        let mut capped = live("auto", false);
+        capped.pick_bitrate = 10_000;
+        let stepped = (0..=80).find_map(|s| {
+            driver.stream_seen(Some(capped.clone()), Some(struggling()), 10_000.0 + f64::from(s))
+        });
+        assert_eq!(stepped.map(|c| c.bitrate), Some(10_000));
     }
 
     #[test]
