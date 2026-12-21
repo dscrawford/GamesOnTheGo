@@ -1,0 +1,8 @@
+video.shader=nearest now=nearest raw=[0]
+nearest: 1152x720 33
+video.shader=bilinear now=bilinear raw=[1]
+bilinear: 1152x720 17848
+video.shader=crt now=crt raw=[2]
+crt: 1152x720 57315
+video.shader=nearest now=nearest raw=[0]
+nearest: 1152x720 36

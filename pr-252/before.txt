@@ -1,0 +1,6 @@
+$ gotg-killswitch --apply env-n64/share/gotg/settings.json video.shader=nearest
+video.shader=nearest now=set
+$ gotg-killswitch --apply env-n64/share/gotg/settings.json video.shader=bilinear
+video.shader=bilinear now=set
+$ gotg-killswitch --apply env-n64/share/gotg/settings.json video.shader=crt
+video.shader=crt now=set
