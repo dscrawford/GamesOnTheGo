@@ -294,3 +294,22 @@ class _Remote:
     """What `Served.port` reads, for a server in another process."""
 
     server_port: int
+
+
+def replay(machine: type) -> None:
+    """Run `machine` on the committed failing cases only (tests/hypothesis-examples), nothing new."""
+    from hypothesis import Phase, settings
+    from hypothesis.database import DirectoryBasedExampleDatabase, ReadOnlyDatabase
+    from hypothesis.stateful import run_state_machine_as_test
+
+    examples = Path(__file__).resolve().parents[1] / "hypothesis-examples"
+    if not any(p.is_dir() for p in examples.iterdir()):
+        return
+    run_state_machine_as_test(
+        machine,
+        settings=settings(
+            derandomize=False,
+            database=ReadOnlyDatabase(DirectoryBasedExampleDatabase(examples)),
+            phases=[Phase.explicit, Phase.reuse],
+        ),
+    )
