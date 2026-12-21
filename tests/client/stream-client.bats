@@ -112,6 +112,7 @@ fake_moonlight() {
     '  stream)' \
     '    echo "moonlight hides ${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-nothing}" >>"$EVENTS"' \
     '    echo "moonlight sees only ${STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT:-anything}; steam ignores ${SDL_GAMECONTROLLER_IGNORE_DEVICES-unset}" >>"$EVENTS"' \
+    '    echo "moonlight env allow=${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD-unset} steam=${SteamVirtualGamepadInfo-unset} hidapi=${SDL_JOYSTICK_HIDAPI-unset} udev_off=${SDL_JOYSTICK_DISABLE_UDEV-unset} seat_nodes=${GOTG_MOONLIGHT_SEAT_NODES-unset}" >>"$EVENTS"' \
     '    if [ -n "${UNKNOWN_ONCE:-}" ] && [ ! -e "$TEST_TMP/unknown-said" ]; then' \
     '      : >"$TEST_TMP/unknown-said"; echo "Computer desk has not been paired. Please open Moonlight to pair before streaming."; exit 1; fi' \
     '    [ "${OUTCOME:-ended}" != none ] || exit "${MOONLIGHT_RC:-0}"' \
@@ -161,9 +162,10 @@ s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
   [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --vsync --multi-controller --no-swap-gamepad-buttons" ]
   [ "${lines[5]}" = "moonlight hides nothing" ]
   [ "${lines[6]}" = "moonlight sees only anything; steam ignores unset" ]
-  [ "${lines[7]}" = "claimed $GAME" ]
-  [ "${lines[8]}" = "saves pull env-n64" ]
-  [ "${#lines[@]}" -eq 9 ]
+  [ "${lines[7]}" = "moonlight env allow=unset steam=unset hidapi=unset udev_off=unset seat_nodes=unset" ]
+  [ "${lines[8]}" = "claimed $GAME" ]
+  [ "${lines[9]}" = "saves pull env-n64" ]
+  [ "${#lines[@]}" -eq 10 ]
 }
 
 @test "a Moonlight that already holds the host's certificate is not paired again" {
@@ -425,6 +427,87 @@ deck_here() {
   grep -qx 'moonlight sees only 0x045e/0x028e; steam ignores unset' "$EVENTS"
   # The overlay first, so the clones are 360 pads by the time Moonlight looks.
   [ "$(grep -n '^overlay ' "$EVENTS" | cut -d: -f1)" -lt "$(grep -n '^moonlight hides' "$EVENTS" | head -1 | cut -d: -f1)" ]
+}
+
+# <eventN> <name> <vendor>: a node as sysfs describes it, and its /dev/input entry.
+input_node() {
+  mkdir -p "$GOTG_SYS/class/input/$1/device/id" "$GOTG_DEV_INPUT"
+  printf '%s\n' "$2" >"$GOTG_SYS/class/input/$1/device/name"
+  printf '%s\n' "$3" >"$GOTG_SYS/class/input/$1/device/id/vendor"
+  : >"$GOTG_DEV_INPUT/$1"
+}
+
+@test "a docked Deck under Steam: Moonlight is shown the seated clones alone, each as its seat" {
+  # 2026-12-21, GTA VI: Moonlight sent eleven pads; the host seated four nobody held.
+  paired_conf
+  export GOTG_DEV_INPUT="$TEST_TMP/dev-input" GOTG_BWRAP="$TEST_TMP/bwrap" GOTG_EXTERNAL_DISPLAY=1 GOTG_MACHINE=deck
+  mkdir -p "$XDG_RUNTIME_DIR/danstick"
+  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/danstick/danstick.sock"
+  local n lines=""
+  for n in 1 2 3 4; do
+    lines+="030000005e0400008e02000014010000,danstick Player $n,a:b0,platform:Linux,"$'\n'
+    input_node "event$((19 + n))" "danstick Player $n" 045e
+  done
+  printf 'export SDL_GAMECONTROLLERCONFIG=%q\n' "$lines" >"$XDG_RUNTIME_DIR/danstick/env.sh"
+  # Steam's copy of each clone, of the Deck and of the 8BitDo; the 8BitDo itself.
+  for n in 0 1 2 3 4 5; do input_node "event$((5 + n))" "Microsoft X-Box 360 pad $n" 28de; done
+  input_node event30 "8BitDo Ultimate 2 Wireless" 2dc8
+  # The client's overlay: the Deck seated, the 8BitDo not, and a seat file naming a raw pad
+  # as a clone, which is never believed.
+  make_stub "$GOTG_KILLSWITCH_BIN" 'echo "overlay $*" >>"$EVENTS"' \
+    'printf "%s\n" "[{\"seat\":1,\"clone\":\"/dev/input/event20\",\"pad\":\"Microsoft X-Box 360 pad 0\"},{\"seat\":2,\"clone\":\"/dev/input/event30\",\"pad\":\"8BitDo\"}]" >"$GOTG_STREAM_SEATS_FILE"'
+  # bwrap as Moonlight's view: what it binds, and the rest run as is.
+  make_stub "$GOTG_BWRAP" '[ "$*" != "--dev-bind / / true" ] || exit 0' \
+    'echo "bwrap $*" >>"$EVENTS"' \
+    'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+  export HOLD="$TEST_TMP/hold"
+  : >"$HOLD"
+  SteamVirtualGamepadInfo=/tmp/steam-pads SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 \
+    SDL_GAMECONTROLLER_IGNORE_DEVICES=0x045e/0x028e,0x28de/0x1205,0x2dc8/0x310b \
+    "$GOTG_BIN" stream play desk "$GAME" >"$TEST_TMP/out" 2>&1 3>&- &
+  local pid=$!
+  wait_for 10 grep -q 'gotg: sending' "$GOTG_STATE_DIR/stream-client.log"
+
+  local pads="$XDG_RUNTIME_DIR/gotg/stream-pads"
+  # One seated Deck is one pad: its clone, as seat 1's node, and nothing else.
+  [ "$(ls "$pads/links")" = event9001 ]
+  [ "$(readlink "$pads/links/event9001")" = "$pads/real/event20" ]
+  grep -qx 'gotg: sending 1 pad(s): Microsoft X-Box 360 pad 0 as player 1' "$GOTG_STATE_DIR/stream-client.log"
+  grep -q "seat 2's clone event30 is not one of danstick's" "$TEST_TMP/out"
+  run "$GOTG_BIN" stream status
+  [ "$status" -eq 0 ]
+  [ "$output" = "pads       sending 1 pad(s): Microsoft X-Box 360 pad 0 as player 1" ]
+
+  # Moonlight runs over those links, with none of Steam's ways round them.
+  grep -qx "bwrap --die-with-parent --dev-bind / / --dev-bind $GOTG_DEV_INPUT $pads/real --bind $pads/links /dev/input -- $GOTG_MOONLIGHT stream .*" "$EVENTS"
+  grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=1 seat_nodes=9000' "$EVENTS"
+  grep -qx 'moonlight sees only 0x045e/0x028e; steam ignores unset' "$EVENTS"
+
+  # Seat 3 taken mid-stream: its link comes, as player 3; seat 1 leaving takes its own away.
+  printf '%s\n' '[{"seat":3,"clone":"/dev/input/event22","pad":"8BitDo Ultimate 2 Wireless"}]' \
+    >"$pads/seats.json.new"
+  touch -d '+2 seconds' "$pads/seats.json.new"
+  mv "$pads/seats.json.new" "$pads/seats.json"
+  wait_for 5 grep -qx 'gotg: sending 1 pad(s): 8BitDo Ultimate 2 Wireless as player 3' "$GOTG_STATE_DIR/stream-client.log"
+  [ "$(ls "$pads/links")" = event9003 ]
+
+  rm -f "$HOLD"
+  wait_for 20 eval '! kill -0 '"$pid"' 2>/dev/null'
+}
+
+@test "with no bwrap beside Moonlight, Steam's pads are still kept from it, and it says so" {
+  paired_conf
+  export GOTG_BWRAP="$TEST_TMP/no-bwrap"
+  mkdir -p "$XDG_RUNTIME_DIR/danstick"
+  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/danstick/danstick.sock"
+  printf 'export SDL_GAMECONTROLLERCONFIG=%q\n' "030000005e0400008e02000014010000,danstick Player 1,a:b0,platform:Linux," \
+    >"$XDG_RUNTIME_DIR/danstick/env.sh"
+  SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SteamVirtualGamepadInfo=/tmp/steam-pads \
+    run "$GOTG_BIN" stream play desk "$GAME"
+  [ "$status" -eq 0 ]
+  grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=unset seat_nodes=unset' "$EVENTS"
+  [[ "$output" == *"no bwrap beside Moonlight"* ]]
+  ! grep -q '^bwrap' "$EVENTS"
 }
 
 # The overlay's Exit as gotg-killswitch does it: SIGTERM, the grace (5 s

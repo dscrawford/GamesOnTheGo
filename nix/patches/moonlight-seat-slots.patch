@@ -1,0 +1,44 @@
+--- a/app/streaming/input/gamepad.cpp
++++ b/app/streaming/input/gamepad.cpp
+@@ -34,6 +34,19 @@
+     TOUCHPAD_FLAG,
+ };
+ 
++// GOTG: Moonlight sees a seat's clone as /dev/input/event<base + seat> (docs/stream-controllers.md),
++// so each takes its seat's slot and the host's player N is the client's seat N, gaps and all.
++static int gotgSeatSlot(const char* path)
++{
++    static const int base = qEnvironmentVariableIntValue("GOTG_MOONLIGHT_SEAT_NODES");
++    const char prefix[] = "/dev/input/event";
++    if (base <= 0 || path == nullptr || strncmp(path, prefix, sizeof(prefix) - 1) != 0) {
++        return -1;
++    }
++    int slot = atoi(path + sizeof(prefix) - 1) - base - 1;
++    return (slot >= 0 && slot < MAX_GAMEPADS) ? slot : -1;
++}
++
+ GamepadState*
+ SdlInputHandler::findStateForGamepad(SDL_JoystickID id)
+ {
+@@ -519,6 +532,10 @@
+         // is connected at all. This pretty much screws any attempt to use
+         // the gamepad in single player games, so just assign them in order from 0.
+         i = 0;
++        int gotgSlot = gotgSeatSlot(SDL_GameControllerPath(controller));
++        if (gotgSlot >= 0 && m_GamepadState[gotgSlot].controller == NULL) {
++            i = gotgSlot;
++        }
+ 
+         for (; i < MAX_GAMEPADS; i++) {
+             SDL_assert(m_GamepadState[i].controller != controller);
+@@ -981,7 +998,9 @@
+ 
+             if (!m_IgnoreDeviceGuids.contains(guidStr, Qt::CaseInsensitive))
+             {
+-                mask |= (1 << count++);
++                int gotgSlot = gotgSeatSlot(SDL_JoystickPathForIndex(i));
++                mask |= gotgSlot >= 0 ? (1 << gotgSlot) : (1 << count);
++                count++;
+             }
+         }
+     }

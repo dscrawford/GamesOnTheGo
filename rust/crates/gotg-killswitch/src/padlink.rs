@@ -45,6 +45,8 @@ pub struct Link {
     /// another device's once it has gone.
     icons: HashMap<String, u8>,
     resolve: fn(&str, &str) -> u8,
+    /// The last `state` line, whole, for a reader that wants more of it than [`Event::State`] keeps.
+    last_state: Option<Vec<u8>>,
 }
 
 /// Nodes remembered at most; more than any room holds, and a bound for a
@@ -73,7 +75,13 @@ impl Link {
             next_try: 0.0,
             icons: HashMap::new(),
             resolve: crate::icons::resolve,
+            last_state: None,
         }
+    }
+
+    /// The `state` line read since the last call, if one was.
+    pub fn take_state(&mut self) -> Option<Vec<u8>> {
+        self.last_state.take()
     }
 
     /// Where it connects, if anywhere.
@@ -191,6 +199,9 @@ impl Link {
             {
                 if crate::painter::streamed() {
                     tell(&event, &mut self.seats_told);
+                }
+                if matches!(event, events::Event::State { .. }) {
+                    self.last_state = Some(line.to_vec());
                 }
                 events::apply(&event, pairing, now, &mut icon_of);
                 rebind.apply(&event, now);

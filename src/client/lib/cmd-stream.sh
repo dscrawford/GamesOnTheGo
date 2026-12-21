@@ -925,7 +925,14 @@ stream_pair() {
 
 stream_status() {
   [[ $# -eq 0 ]] || die "usage: gotg stream status"
-  [[ -f "$(stream_file)" ]] || die "this machine is not a stream host; run: gotg stream host"
+  # A stream playing here: what Moonlight is sending its host.
+  local pads=""
+  [[ ! -d "$(stream_live_dir)" ]] || pads="$(stream_pads_said)"
+  [[ -z "$pads" ]] || printf '%-10s %s\n' pads "$pads"
+  if [[ ! -f "$(stream_file)" ]]; then
+    [[ -z "$pads" ]] || return 0
+    die "this machine is not a stream host; run: gotg stream host"
+  fi
   local name backend address port state root running encoder note capture output clients registry uhid session
   name="$(jq -r .name "$(stream_file)")"
   backend="$(jq -r .backend "$(stream_file)")"

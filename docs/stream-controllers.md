@@ -24,14 +24,17 @@ keep a killswitch on the host with no picture.
    --platform <console>` before Moonlight. Joining, rebinding, reordering, the
    Stream settings (#155) and Exit all happen here. Exit stops `gotg stream
    play`, which quits the host's app, and the host pushes the saves.
-3. **Moonlight sees the clones alone.** `--stream-seats` asks danstick for the
-   360 identity and a reserved clone per seat, keeping every seat, and gives
-   back the old identity when it ends (`borrowing.rs`). `gotg stream play`
-   waits for the 360 clones, then hands Moonlight
-   `STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x045e/0x028e` with Steam's
-   `SDL_GAMECONTROLLER_IGNORE_DEVICES` unset, since Steam lists the clones'
-   ids among the pads it wraps. Clones are published by seat, so Moonlight's
-   controller N is player N, and a pad seated mid-stream already has its clone.
+3. **Moonlight sees the seated clones alone.** `--stream-seats` asks danstick for the
+   360 identity and a reserved clone per seat, and writes the seats on the air to
+   `$XDG_RUNTIME_DIR/gotg/stream-pads/seats.json` (`sending.rs`). Moonlight runs
+   under bwrap over a `/dev/input` of its own: one link per seated clone, named
+   `event<9000 + seat>`, kept current by `stream_pads_sync`, and the patched Moonlight
+   (`moonlight-seat-slots.patch`) gives that clone gamepad slot seat - 1. Steam's
+   variables are taken out of its environment: with
+   `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD` set, SDL opens every Steam
+   virtual pad (28de:11ff) whatever the EXCEPT list says, which is how a docked
+   Deck sent eleven pads on 2026-12-21. The stream log and `gotg stream status`
+   say `sending N pad(s): ...`.
 4. **The host relays** (`GOTG_KILLSWITCH_RELAY=1` in `stream_game_play`, so
    `gotg-killswitch --relay`): no painter, no menu, no chords, no walk.
    SIGUSR1 is still Exit. Its `seating` carries
