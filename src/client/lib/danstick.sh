@@ -480,7 +480,7 @@ danstick_sdl_config() {
 # Every destination is named, including the ones this environment is not: an
 # unnamed one means the real location, and the point is that nothing lands in
 # the home. ares is gotg's own writer, so danstick's goes to scratch, and so
-# does RetroArch's, which gotg never runs -- unnamed, it is
+# does RetroArch's for every other emulator -- unnamed, it is
 # ~/.config/retroarch on any machine where RetroArch has run.
 danstick_emit() {
   local attr="$1" manifest emulator state pads scratch
@@ -488,17 +488,23 @@ danstick_emit() {
   manifest="$(env_pads_manifest "$attr")"
   [[ -f "$manifest" ]] || return 1
   emulator="$(jq -r '.emulator // ""' "$manifest")"
-  case "$emulator" in ryujinx | cemu | dolphin) ;; *) return 1 ;; esac
+  case "$emulator" in ryujinx | cemu | dolphin | retroarch) ;; *) return 1 ;; esac
   pads="$(danstick_published)" || return 1
 
   state="$(env_state_dir "$attr")"
   scratch="$state/danstick-scratch"
   mkdir -p "$scratch" || return 1
   local ryujinx="$scratch/Config.json" cemu="$scratch/cemu" dolphin="$scratch/dolphin-emu"
+  local retroarch="$scratch/retroarch"
   case "$emulator" in
     ryujinx) ryujinx="$(pads_ryujinx_config "$attr")" ;;
     cemu) cemu="$(pads_cemu_config_dir "$attr")/controllerProfiles" ;;
     dolphin) dolphin="$state/config/dolphin-emu" ;;
+    # danstick writes only into a RetroArch directory that exists.
+    retroarch)
+      retroarch="$state/config/retroarch"
+      mkdir -p "$retroarch/autoconfig/udev"
+      ;;
   esac
 
   local written
@@ -507,7 +513,7 @@ danstick_emit() {
     --cemu-dir "$cemu" \
     --dolphin-dir "$dolphin" \
     --ares-settings "$scratch/settings.bml" \
-    --retroarch-dir "$scratch/retroarch" \
+    --retroarch-dir "$retroarch" \
     --env-file "$scratch/env.sh" <<<"$pads" 2>/dev/null)" || return 1
   rm -rf "$scratch"
   # Only the file this environment reads counts as written; the scratch ones

@@ -10,6 +10,8 @@ let
   patches = pkgs.callPackage ../../src/client/env/mods/mario-party-combo-patch.nix { };
   combo = packages.env-n64-usa_mario_party_3-combo;
   comboMp2 = packages.env-n64-usa_mario_party_3-combo-mp2;
+  comboAres = packages.env-n64-usa_mario_party_3-combo-ares;
+  comboMp2Ares = packages.env-n64-usa_mario_party_3-combo-mp2-ares;
 in
 pkgs.runCommand "check-mario-party-combo"
   {
@@ -32,9 +34,16 @@ pkgs.runCommand "check-mario-party-combo"
 
     # The order the bases are joined in: the launcher's own text.
     order() { grep -o 'cat "\$work/[a-z0-9]*"' "$1/bin/gotg-play" | sed 's,.*work/,,;s,",,' | tr '\n' ' '; }
+    # RetroArch's core gives the Expansion Pak unless told not to; ares'
+    # setting is a person's to turn off, so its twin forces it.
     for env in ${combo} ${comboMp2}; do
       gp=$(readlink -f $env/bin/gotg-play)
-      grep -q 'Nintendo64/ExpansionPak=true' "$gp" || fail "$env: no Expansion Pak"
+      grep -q 'mupen64plus-ForceDisableExtraMem = "False"' $(grep -o '/nix/store/[^ ]*core-options-n64-default.cfg' "$gp" | head -1) \
+        || fail "$env: no Expansion Pak"
+      grep -q "mario-party-3-.*\.z64' \"\$@\"" "$gp" || fail "$env: RetroArch is not given the patched ROM"
+    done
+    for env in ${comboAres} ${comboMp2Ares}; do
+      grep -q 'Nintendo64/ExpansionPak=true' "$(readlink -f $env/bin/gotg-play)" || fail "$env: no Expansion Pak"
     done
     [ "$(order $(readlink -f ${combo}))" = 'mp3 mp2 mp1 ' ] || fail "combo base order: $(order $(readlink -f ${combo}))"
     [ "$(order $(readlink -f ${comboMp2}))" = 'mp3 mp2 ' ] || fail "combo-mp2 base order: $(order $(readlink -f ${comboMp2}))"

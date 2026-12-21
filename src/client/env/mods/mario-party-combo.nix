@@ -141,18 +141,15 @@ in
     fi
   '';
 
-  # Expansion Pak (8 MB) is forced; ares reads the save type from the header.
+  # Expansion Pak (8 MB) is forced; the emulator reads the save type from the header.
   args = pkgs.lib.concatMap (
     a:
     if a == "{target}" then
-      [
-        "--setting"
-        "Nintendo64/ExpansionPak=true"
-        "{state}/${variant}/mario-party-3-${variant}.z64"
-      ]
+      base.expansionPakArgs ++ [ "{state}/${variant}/mario-party-3-${variant}.z64" ]
     else
       [ a ]
   ) base.args;
 
-  inherit (base) saves saveExcludes;
+  inherit (base) saves;
+  saveExcludes = base.saveExcludes or [ ];
 }

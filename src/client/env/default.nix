@@ -52,9 +52,21 @@ let
     "foreign-gl"
   ] (nixNames ./.);
 
-  baseFor =
+  # Another emulator for a whole platform, beside its own:
+  # alternatives/<platform>/<name>.nix. Every environment of the platform gets
+  # a twin on it, "<attr>-<name>".
+  altsFor =
     platform:
-    import (./. + "/${platform}.nix") {
+    let
+      dir = ./alternatives + "/${platform}";
+    in
+    if builtins.pathExists dir then nixNames dir else [ ];
+
+  baseFor = platform: baseFrom (./. + "/${platform}.nix");
+
+  baseFrom =
+    file:
+    import file {
       inherit
         pkgs
         lib
@@ -119,8 +131,42 @@ let
     id: paths:
     map (entry: entry // { from = lib.replaceStrings [ "/*." ] [ "/${id}." ] entry.from; }) paths;
 
-  gameEnv =
-    platform: fileName:
+  # What a platform says beyond mkEnv's arguments. `setup` is the platform's
+  # own preLaunch, which a game's preLaunch adds to rather than replaces.
+  finish =
+    attrs:
+    removeAttrs attrs [
+      "setup"
+      "expansionPakArgs"
+      "retroarch"
+    ]
+    // lib.optionalAttrs (attrs ? setup || attrs ? preLaunch) {
+      preLaunch = (attrs.setup or "") + "\n" + (attrs.preLaunch or "");
+    };
+
+  # A twin's first launch starts from the saves of the environment it twins,
+  # and from then on keeps its own.
+  importSavesOf = original: ''
+    if [ ! -e "$state/.saves-from-${original}" ]; then
+      from="$(dirname "$state")/${original}/saves"
+      if [ -d "$from" ]; then
+        mkdir -p "$state/saves"
+        cp -rn "$from/." "$state/saves/"
+      fi
+      mkdir -p "$state" && touch "$state/.saves-from-${original}"
+    fi
+  '';
+
+  twin =
+    alt: original: attrs:
+    attrs
+    // {
+      name = "${original}-${alt}";
+      setup = importSavesOf original + (attrs.setup or "");
+    };
+
+  gameAttrs =
+    platform: platformBase: fileName:
     let
       inherit (splitGame fileName) id variant;
 
@@ -130,7 +176,6 @@ let
       # out: a ROM hack of a game whose plain environment is a native port
       # (Smash Remix beside BattleShip) needs the emulator, not the port.
       plainFile = ./games + "/${platform}/${id}.nix";
-      platformBase = baseFor platform;
       patchFile = ./games + "/${platform}/${fileName}.nix";
       args = {
         inherit
@@ -164,13 +209,11 @@ let
       patch = removeAttrs (import patchFile (args // { inherit base; })) [ "onPlatform" ];
       merged = merge base patch;
     in
-    mkEnv (
-      merged
-      // {
-        name = attrFor platform id variant;
-        legacyPaths = scopeLegacyToGame id (merged.legacyPaths or [ ]);
-      }
-    );
+    merged
+    // {
+      name = attrFor platform id variant;
+      legacyPaths = scopeLegacyToGame id (merged.legacyPaths or [ ]);
+    };
   # One save set read two ways would be a pull refused, or a save left out.
   checkSavesOf =
     envs:
@@ -195,19 +238,33 @@ let
 in
 checkSavesOf (
   lib.listToAttrs (
-    map (
+    lib.concatMap (
       platform:
-      lib.nameValuePair "env-${platform}" (mkEnv (baseFor platform // { name = "env-${platform}"; }))
-    ) platforms
-    ++ lib.concatMap (
-      platform:
-      map (
-        fileName:
-        let
-          inherit (splitGame fileName) id variant;
-        in
-        lib.nameValuePair (attrFor platform id variant) (gameEnv platform fileName)
-      ) (gamesFor platform)
+      let
+        plain = baseFor platform // {
+          name = "env-${platform}";
+        };
+        games = map (gameAttrs platform (baseFor platform)) (gamesFor platform);
+        # A game that runs something else (a native port) keeps running it
+        # under the twin's name, with its own state, so that "<attr>-<alt>"
+        # always names an environment and the client never has to ask.
+        twins = lib.concatMap (
+          alt:
+          let
+            altBase = baseFrom (./alternatives + "/${platform}/${alt}.nix");
+            onAlt = map (gameAttrs platform altBase) (gamesFor platform);
+          in
+          [ (lib.nameValuePair "env-${platform}-${alt}" (twin alt "env-${platform}" altBase)) ]
+          ++ lib.zipListsWith (
+            own: other:
+            lib.nameValuePair "${own.name}-${alt}" (
+              if other.emulator == altBase.emulator then twin alt own.name other else own
+            )
+          ) games onAlt
+        ) (altsFor platform);
+      in
+      map (attrs: lib.nameValuePair attrs.name (mkEnv (finish attrs))) ([ plain ] ++ games)
+      ++ map (p: lib.nameValuePair p.name (mkEnv (finish p.value))) twins
     ) platforms
   )
 )

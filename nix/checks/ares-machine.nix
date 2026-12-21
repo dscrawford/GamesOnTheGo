@@ -13,7 +13,7 @@ let
   argvOf =
     label: machine: external:
     pkgs.runCommand "ares-machine-argv-${label}" { } ''
-      cp ${packages.env-n64}/bin/gotg-play launcher
+      cp ${packages.env-n64-ares}/bin/gotg-play launcher
       chmod +w launcher
       sed -E -i 's#/nix/store/[a-z0-9]+-ares-[0-9.]+/bin/ares#${argvPrinter}#' launcher
       grep -qF '${argvPrinter}' launcher || { echo "ares not found in the launcher" >&2; exit 1; }
@@ -47,7 +47,7 @@ pkgs.runCommand "check-ares-machine" { } ''
     ! settings $run | grep -q '^Video/' || fail "an unknown machine got a profile: $(settings $run)"
   done
 
-  for env in ${packages.env-n64-usa_mario_party_3-combo} ${packages.env-n64-usa_mario_party_3-combo-mp2}; do
+  for env in ${packages.env-n64-usa_mario_party_3-combo-ares} ${packages.env-n64-usa_mario_party_3-combo-mp2-ares}; do
     gp=$(readlink -f $env/bin/gotg-play)
     grep -q "deck:\*) gotg_machine_args=(.*'Video/Quality=HD'" "$gp" \
       || fail "$env: no Deck profile"

@@ -413,6 +413,9 @@ pads_configure() {
       pads_cemu_configure "$attr"
       danstick_emit "$attr" || true
       ;;
+    # RetroArch binds pads from its autoconfig profiles; danstick's seat its
+    # players in order.
+    retroarch) danstick_emit "$attr" || true ;;
     *) return 0 ;;
   esac
 }
