@@ -2,6 +2,7 @@
 
   n64-srm.py pack   <ares saves dir> <rom stem> <srm> <kept dir>   before a launch
   n64-srm.py unpack <ares saves dir> <rom stem> <srm> <kept dir>   after it
+  n64-srm.py sync   <ares saves dir> <rom stem> <srm> <kept dir>   during it
   n64-srm.py verify <ares saves dir>     every game there, round-tripped in a
                                          copy; the directory is only read
 
@@ -13,7 +14,9 @@ big-endian order; the core keeps SRAM and FlashRAM as little-endian 32-bit
 words, and EEPROM and paks byte for byte.
 
 Unpack changes nothing unless the game wrote since the pack, and copies every
-ares file it replaces into the kept directory first, named for when.
+ares file it replaces into the kept directory first, named for when. Pack
+never loses a .srm the game wrote that no unpack carried out (an exit cut
+short): the newer side wins, and the .srm is kept before it is replaced.
 """
 
 import hashlib
@@ -84,13 +87,37 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _ares_digest(found):
+    return _digest(b"".join(s.encode() + (b"-" if v is None else b"+" + v) for s, v in sorted(found.items())))
+
+
+def _keep(path, kept, name):
+    os.makedirs(kept, exist_ok=True)
+    when = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    dest, n = os.path.join(kept, f"{name}.{when}"), 1
+    while os.path.exists(dest):
+        dest, n = os.path.join(kept, f"{name}.{when}.{n}"), n + 1
+    shutil.copy2(path, dest)
+
+
 def pack(saves, stem, srm, kept=None):
     """The .srm, from ares' files over whatever the .srm already held."""
+    kept = kept or os.path.join(os.path.dirname(srm), "kept")
     base = os.path.join(saves, stem)
     found = {s: read(base + s) for s, *_ in parts()}
+    old = read(srm)
+    if old is not None and len(old) >= SIZE and (read(srm + ".packed") or b"").decode() != _digest(old):
+        # The game wrote and no unpack ran. Unless the ares files moved too
+        # (a pull) and are the newer, the .srm is the save.
+        packed_ares = (read(srm + ".ares") or b"").decode()
+        ares_moved = packed_ares != _ares_digest(found)
+        newest = max((os.path.getmtime(base + s) for s, v in found.items() if v is not None), default=0)
+        if not ares_moved or os.path.getmtime(srm) >= newest:
+            unpack(saves, stem, srm, kept)
+            found = {s: read(base + s) for s, *_ in parts()}
     if all(v is None for v in found.values()):
         return 0
-    out = bytearray(read(srm) or blank())
+    out = bytearray(old or blank())
     out[len(out) :] = blank()[len(out) :]
     for suffix, offset, size, swap in parts():
         data = found[suffix]
@@ -99,8 +126,11 @@ def pack(saves, stem, srm, kept=None):
         data = data[:size].ljust(size, b"\0" if "pak" in suffix else b"\xff")
         out[offset : offset + size] = swap32(data) if swap else data
     out = bytes(out[:SIZE])
+    if old is not None and old != out:
+        _keep(srm, kept, os.path.basename(srm))
     write(srm, out)
     write(srm + ".packed", _digest(out).encode())
+    write(srm + ".ares", _ares_digest(found).encode())
     return 0
 
 
@@ -130,12 +160,20 @@ def unpack(saves, stem, srm, kept):
             part = part[: len(old)]
             if part == old:
                 continue
-            os.makedirs(kept, exist_ok=True)
-            when = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-            shutil.copy2(base + suffix, os.path.join(kept, f"{stem}{suffix}.{when}"))
+            _keep(base + suffix, kept, stem + suffix)
         write(base + suffix, part)
     write(srm + ".packed", _digest(data).encode())
+    write(srm + ".ares", _ares_digest({s: read(base + s) for s, *_ in parts()}).encode())
     return 0
+
+
+def sync(saves, stem, srm, kept):
+    """Unpack while the game runs, from a .srm that held still across a moment."""
+    first = read(srm)
+    time.sleep(0.5)
+    if first is None or read(srm) != first:
+        return 0
+    return unpack(saves, stem, srm, kept)
 
 
 def verify(saves):
@@ -172,4 +210,4 @@ def verify(saves):
 
 if __name__ == "__main__":
     mode, *rest = sys.argv[1:]
-    sys.exit({"pack": pack, "unpack": unpack, "verify": verify}[mode](*rest))
+    sys.exit({"pack": pack, "unpack": unpack, "sync": sync, "verify": verify}[mode](*rest))

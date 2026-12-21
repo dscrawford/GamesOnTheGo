@@ -6,6 +6,8 @@
   pkgs,
   # The flake's own commit, "" for a dirty tree.
   gotgRev ? "",
+  # What the service images report on /version: the commit, or the dirty one it started from.
+  imageRev ? "unknown",
   # danstick's packages for this system (the flake input's).
   danstickPkgs,
   # The uv2nix workspace and its Python set for this system.
@@ -308,6 +310,7 @@ envs
         "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
         "GOTG_WEB_DIR=/share/gotg-web"
         "GOTG_EJS_DIR=/share/emulatorjs"
+        "GOTG_REVISION=${imageRev}"
       ];
       ExposedPorts = {
         "8080/tcp" = { };
@@ -363,7 +366,10 @@ envs
     ];
     config = {
       Entrypoint = [ (pkgs.lib.getExe gotg-proxy) ];
-      Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
+      Env = [
+        "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+        "GOTG_REVISION=${imageRev}"
+      ];
       ExposedPorts = {
         "8080/tcp" = { };
       };

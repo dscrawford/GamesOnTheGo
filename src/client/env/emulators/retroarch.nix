@@ -65,6 +65,9 @@ in
       # another emulator's files.
       beforeRun ? "",
       afterRun ? "",
+      # Shell run every 30 s while RetroArch runs, so the save set (and the
+      # store's watcher) sees a save made mid-session, not only at exit.
+      duringRun ? "",
       # Per game, by catalog id (or <id>.<variant>): { options, machine.<m> },
       # written as RetroArch's per-game .opt over the layers above.
       games ? { },
@@ -140,10 +143,24 @@ in
         ${beforeRun}
         "''${GOTG_RETROARCH_BIN:-${pkgs.retroarch-bare}/bin/retroarch}" "$@" &
         child=$!
+        ${lib.optionalString (duringRun != "") ''
+          # Ends within a second of RetroArch, after any sync it is in.
+          (
+            n=0
+            while sleep 1 && kill -0 "$child" 2>/dev/null; do
+              n=$((n + 1))
+              [ $((n % 30)) -ne 0 ] || { ${duringRun} }
+            done
+          ) &
+          during=$!
+        ''}
         trap 'kill -TERM "$child" 2>/dev/null' TERM INT HUP
         status=0
         wait "$child" || status=$?
         while kill -0 "$child" 2>/dev/null; do wait "$child" || status=$?; done
+        ${lib.optionalString (duringRun != "") ''
+          wait "$during" 2>/dev/null
+        ''}
         ${afterRun}
         exit "$status"
       '';

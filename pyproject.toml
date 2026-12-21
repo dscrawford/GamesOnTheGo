@@ -26,6 +26,8 @@ dev = ["pytest>=8", "pytest-randomly>=3.15"]
 # meta.mainProgram values and the image Entrypoints all use them.
 gotg-proxy = "gotg.service.cli:main"
 gotg-importer = "gotg.indexer.cli:main"
+# Post-deploy checks, run from the service image (KubeServer config/GOTG/smoke.yaml).
+gotg-smoke = "gotg.smoke:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

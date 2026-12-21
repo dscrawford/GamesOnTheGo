@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Decide what CI builds: each listed check, and each env-* package, whose
-# drvPath differs from <base>'s. The same drvPath is the same build, so its
+# Decide what CI builds: each check (all the flake has but `environments`,
+# unless some are listed), and each env-* package, whose drvPath differs from
+# <base>'s. The same drvPath is the same build, so its
 # result is already known from the base's run. Evaluating every check,
 # package and devShell here is also the "flake evaluates" gate.
 #
-#   ci-plan.sh <base-rev|""> <check>...      prints {"checks":[…],"envs":[…]}
+#   ci-plan.sh <base-rev|""> [<check>...]    prints {"checks":[…],"envs":[…]}
 #
 # No usable base (empty, all zeros, not fetchable, does not evaluate) means
 # build everything listed. Import-from-derivation is off so planning takes
@@ -62,6 +63,11 @@ else
 fi
 
 evaluate "$PWD" head || { log "the flake does not evaluate at HEAD"; exit 1; }
+
+# checks.environments is every launcher at once; the changed ones are built
+# on their own below.
+[[ "$listed" != "[]" ]] || listed="$(jq -sc '[.[].key | select(startswith("checks."))
+  | ltrimstr("checks.") | select(. != "environments")] | unique' "$work/head.jsonl")"
 
 if [[ -n "$base_pid" ]] && ! wait "$base_pid"; then
   log "base $base does not evaluate; building everything"

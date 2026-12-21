@@ -200,6 +200,45 @@ wait_for() {
   [[ "$stderr" == *"alice-stream-000000 left dbus-daemon(201) xdg-document-portal(202); ending them"* ]]
 }
 
+@test "a saves push the session left is waited for, not ended, before its token goes" {
+  # The menu's Exit: the kill switch stops the game, then runs gotg saves push
+  # in the session's runtime dir; the reaper killed it about a second later.
+  service
+  local p="$T/fakeproc" rt="$XDG_RUNTIME_DIR/gotg-stream/000000/runtime"
+  sleep 1.5 &
+  local push=$!
+  mkdir -p "$p/201" "$p/$push"
+  printf 'XDG_RUNTIME_DIR=%s\0' "$rt" >"$p/201/environ"
+  printf 'XDG_RUNTIME_DIR=%s\0' "$rt" >"$p/$push/environ"
+  echo dbus-daemon >"$p/201/comm"
+  echo gotg >"$p/$push/comm"
+  printf '/x/bin/gotg\0saves\0push\0n64/usa.zelda\0' >"$p/$push/cmdline"
+  printf '#!%s\necho "$*" >>"%s/kills"\n' "$BASH" "$T" >"$T/kill"
+  chmod +x "$T/kill"
+  sleep 0.1 &
+  GOTG_STREAM_PROC="$p" GOTG_STREAM_KILL="$T/kill" GOTG_STREAM_REAP_GRACE=0 \
+    host revoke-after $! alice-stream-000000
+  [ "$(cat "$T/kills")" = $'-TERM 201\n-KILL 201' ]
+  # Revoked only once the push had finished.
+  ! kill -0 "$push" 2>/dev/null
+  [ -n "$(requests DELETE /stream/sessions/alice-stream-000000)" ]
+}
+
+@test "a leftover whose environment is past a pipe's buffer is still found" {
+  # pipefail: grep -q left at its match, tr died of SIGPIPE, and the pipeline failed.
+  service
+  local p="$T/fakeproc" rt="$XDG_RUNTIME_DIR/gotg-stream/000000/runtime"
+  mkdir -p "$p/201"
+  { printf 'XDG_RUNTIME_DIR=%s\0' "$rt"; head -c 200000 /dev/zero | tr '\0' x; printf '\0'; } >"$p/201/environ"
+  echo xdg-document-portal >"$p/201/comm"
+  printf '#!%s\necho "$*" >>"%s/kills"\n' "$BASH" "$T" >"$T/kill"
+  chmod +x "$T/kill"
+  sleep 0.1 &
+  GOTG_STREAM_PROC="$p" GOTG_STREAM_KILL="$T/kill" GOTG_STREAM_REAP_GRACE=0 \
+    host revoke-after $! alice-stream-000000
+  [ "$(cat "$T/kills")" = $'-TERM 201\n-KILL 201' ]
+}
+
 @test "a session waits for Wolf's display, and gives up on one that never comes" {
   service
   rm "$XDG_RUNTIME_DIR/wayland-1"
@@ -789,6 +828,15 @@ EOF
   [ "$(states | tail -1)" = '["ended","the game exited with status 3"]' ]
 }
 
+@test "a game stopped from the menu gets its saves pushed with the session's token" {
+  # Exit leaves a non-zero status; the kill switch's own push is no promise.
+  STUB_REQUEST="$ZELDA" service
+  SESSION_RUNS_PICKER=1 PLAY_EXIT=143 host game
+  wait_for DELETE /stream/sessions/
+  grep -Eq '^saves saves push n64/usa.zelda hd config=\{"url":"http://127.0.0.1:[0-9]+","token":"gotg_session-token"\}$' "$GOTG_CALLS"
+  [ "$(states | tail -2 | paste -sd" ")" = '["playing","closing: the game exited, saving"] ["ended","the game exited with status 143"]' ]
+}
+
 @test "a request this host cannot start is refused with the reason, and no token is minted" {
   STUB_REQUEST='{"id":"00000000000000aa","game":"../../etc","state":"claimed"}' service
   host game
@@ -996,10 +1044,12 @@ nvidia_tree() {
   printf 'event: wolf::core::events::PauseStreamEvent\ndata: {"session_id":8}\n\nevent: wolf::core::events::ResumeStreamEvent\ndata: {"session_id":8}\n\n' \
     >"$T/events"
   STUB_EVENTS="$T/events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
-  GOTG_STREAM_END_AFTER=0.5 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
+  # A grace the Resume cannot miss; 0.5 s raced it.
+  GOTG_STREAM_END_AFTER=3 GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
   PIDS+=($!)
-  sleep 2
+  for _ in $(seq 50); do grep -q "session 8: its client came back" "$T/inputs.log" && break; sleep 0.1; done
   grep -q "session 8: its client came back" "$T/inputs.log"
+  sleep 3.5
   [ -z "$(requests POST /api/v1/sessions/stop)" ]
 }
 
@@ -1016,8 +1066,11 @@ clientless() {
   stub serverinfo 52989
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
-  wait_for POST /stream/hosts
-  sleep 1.5
+  # Once the pause is heard, the next beat says what it made of it.
+  for _ in $(seq 50); do [ -e "$T/shared/gotg-stream-host/clientless/8" ] && break; sleep 0.1; done
+  local n
+  n="$(requests POST /stream/hosts | wc -l)"
+  for _ in $(seq 30); do (($(requests POST /stream/hosts | wc -l) > n)) && break; sleep 0.1; done
 }
 
 @test "a game whose client left does not make the host busy to its owner during the grace" {

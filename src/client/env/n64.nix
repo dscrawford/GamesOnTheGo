@@ -63,6 +63,7 @@ helpers.retroarchPlatform {
   # retroarch/kept.
   beforeRun = srm "pack" ''"$saves/saves/Nintendo 64"/*.eeprom "$saves/saves/Nintendo 64"/*.ram "$saves/saves/Nintendo 64"/*.flash "$saves/saves/Nintendo 64"/*.pak'';
   afterRun = srm "unpack" ''"$state/retroarch/saves"/*.srm'';
+  duringRun = srm "sync" ''"$state/retroarch/saves"/*.srm'';
   inherit ((builtins.fromTOML (builtins.readFile ./n64-retroarch-games.toml))) games;
 }
 // {

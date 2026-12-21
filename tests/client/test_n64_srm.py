@@ -125,3 +125,81 @@ def test_verify_round_trips_a_directory_without_touching_it(saves, capsys):
     assert srm.verify(str(saves)) == 0
     assert {p.name: (p.read_bytes(), p.stat().st_mtime) for p in saves.iterdir()} == before
     assert "3 games, 0 files changed" in capsys.readouterr().out
+
+
+def test_a_launch_after_an_exit_cut_short_keeps_what_the_game_wrote(saves, tmp_path):
+    """Power off, OOM, the kill switch's cgroup.kill: the .srm was written, never unpacked."""
+    old, new = os.urandom(512), os.urandom(512)
+    (saves / "mp.eeprom").write_bytes(old)
+    out, kept = tmp_path / "mp.srm", tmp_path / "kept"
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    play(out, 0, new)
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    assert out.read_bytes()[:512] == new
+    assert (saves / "mp.eeprom").read_bytes() == new
+    assert [p.read_bytes() for p in kept.glob("mp.eeprom.*")] == [old]
+
+
+def test_a_newer_pulled_save_wins_and_the_srm_it_replaces_is_kept(saves, tmp_path):
+    """Both sides moved: another machine's save arrived after this one's last write."""
+    first, here, pulled = os.urandom(512), os.urandom(512), os.urandom(512)
+    (saves / "mp.eeprom").write_bytes(first)
+    out, kept = tmp_path / "mp.srm", tmp_path / "kept"
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    play(out, 0, here)
+    os.utime(out, (100, 100))
+    (saves / "mp.eeprom").write_bytes(pulled)
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    assert out.read_bytes()[:512] == pulled
+    assert [p.read_bytes()[:512] for p in kept.glob("mp.srm.*")] == [here]
+
+
+def test_an_older_pulled_save_does_not_replace_a_newer_srm(saves, tmp_path):
+    first, pulled, here = os.urandom(512), os.urandom(512), os.urandom(512)
+    (saves / "mp.eeprom").write_bytes(first)
+    out, kept = tmp_path / "mp.srm", tmp_path / "kept"
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    (saves / "mp.eeprom").write_bytes(pulled)
+    os.utime(saves / "mp.eeprom", (100, 100))
+    play(out, 0, here)
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    assert out.read_bytes()[:512] == here
+    assert (saves / "mp.eeprom").read_bytes() == here
+    assert [p.read_bytes() for p in kept.glob("mp.eeprom.*")] == [pulled]
+
+
+def test_every_srm_a_pack_replaces_is_kept_first(saves, tmp_path):
+    a, b = os.urandom(512), os.urandom(512)
+    (saves / "mp.eeprom").write_bytes(a)
+    out, kept = tmp_path / "mp.srm", tmp_path / "kept"
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    before = out.read_bytes()
+    (saves / "mp.eeprom").write_bytes(b)
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    assert [p.read_bytes() for p in kept.glob("mp.srm.*")] == [before]
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    assert len(list(kept.glob("mp.srm.*"))) == 1
+
+
+def test_sync_during_play_reaches_the_ares_files(saves, tmp_path):
+    """What the store's watcher pushes mid-session: the ares files, not the .srm."""
+    old, new = os.urandom(512), os.urandom(512)
+    (saves / "mp.eeprom").write_bytes(old)
+    out, kept = tmp_path / "mp.srm", tmp_path / "kept"
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    srm.sync(str(saves), "mp", str(out), str(kept))
+    assert (saves / "mp.eeprom").read_bytes() == old
+    play(out, 0, new)
+    srm.sync(str(saves), "mp", str(out), str(kept))
+    assert (saves / "mp.eeprom").read_bytes() == new
+
+
+def test_sync_leaves_a_srm_being_written(saves, tmp_path, monkeypatch):
+    (saves / "mp.eeprom").write_bytes(os.urandom(512))
+    out, kept = tmp_path / "mp.srm", tmp_path / "kept"
+    srm.pack(str(saves), "mp", str(out), str(kept))
+    before = (saves / "mp.eeprom").read_bytes()
+    reads = iter([b"\x00" * srm.SIZE, b"\x01" * srm.SIZE])
+    monkeypatch.setattr(srm, "read", lambda path: next(reads) if path == str(out) else open(path, "rb").read())
+    srm.sync(str(saves), "mp", str(out), str(kept))
+    assert (saves / "mp.eeprom").read_bytes() == before

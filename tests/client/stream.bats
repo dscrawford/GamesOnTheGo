@@ -153,6 +153,16 @@ hosts_json() {
   grep -q '^WantedBy=graphical-session.target$' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
 }
 
+# 2026-12-21: Sunshine was OOM-killed and restarted; BindsTo stopped the
+# heartbeat and nothing started it again, so the host left the registry.
+@test "the heartbeat is started again whenever the backend is, as the bridge is" {
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  local unit="$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  grep -q '^BindsTo=gotg-stream-backend.service$' "$unit"
+  sed -n '/^\[Install\]/,$p' "$unit" | grep -qx 'WantedBy=gotg-stream-backend.service'
+}
+
 # The owner's desktop: an RTX 3080 Ti, no lspci, the NVIDIA driver loaded.
 nvidia_without_lspci() {
   make_stub "$GOTG_LSPCI" 'exit 127'
@@ -433,9 +443,9 @@ stop_watcher() {
   stop_watcher
 }
 
-# A request of dan's for a game on desk, claimed and playing: its id.
+# A request of dan's (or [token]'s) for a game on desk, claimed and playing: its id.
 playing_request() {
-  local id auth="Authorization: Bearer $DAN_TOKEN"
+  local id auth="Authorization: Bearer ${1:-$DAN_TOKEN}"
   jq -nc '{name: "desk", backend: "sunshine", address: "192.168.0.42", port: 47989, gpu: "", capacity: 1,
     protocol: 1, platforms: ["n64"], busy: "", games_hash: ""}' |
     curl -fsS -H "$auth" -X POST --data-binary @- "$GOTG_SERVICE_URL/stream/hosts" >/dev/null
@@ -464,6 +474,28 @@ playing_request() {
   kill -0 "$SESSION_PID"
   wait_for 10 gone "$SESSION_PID"
   [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
+@test "on a host --as another user, the watcher reads the hold as that user" {
+  # The request is the owner's; the desk's login got a 404 and the game ended mid-reconnect.
+  owner_api
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0 --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  local id
+  id="$(playing_request "$OWNER_TOKEN")"
+  live_session s1 game
+  make_stub "$BACKEND/bin/gotg-stream-session" \
+    'case "$1" in --list) kill -0 '"$SESSION_PID"' 2>/dev/null && echo "{\"id\": \"s1\", \"pid\": '"$SESSION_PID"', \"request\": \"'"$id"'\"}" ;; esac; true'
+  # As `stream run` has it under the backend's unit: no GOTG_API_FILE.
+  unset GOTG_API_FILE
+  start_watcher
+  curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" -X POST -d '{"hold": 4}' "$GOTG_SERVICE_URL/stream/requests/$id" >/dev/null
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 5 grep -q "the client is reconnecting: the session is kept [0-9]* s more" "$TEST_TMP/watch.err"
+  kill -0 "$SESSION_PID"
   stop_watcher
 }
 
@@ -544,6 +576,12 @@ playing_request() {
   [ "$status" -ne 0 ]
 }
 
+catches_usr1() {
+  local mask
+  mask="$(sed -n 's/^SigCgt:[[:space:]]*//p' "/proc/$1/status" 2>/dev/null)"
+  [[ -n "$mask" ]] && (((16#$mask >> 9) & 1))
+}
+
 @test "the real kill switch's SIGUSR1 is its menu's Exit: the game stopped, then its saves pushed" {
   local ks
   ks="$(command -v gotg-killswitch 2>/dev/null || true)"
@@ -554,7 +592,8 @@ playing_request() {
   "$ks" --pid "$game" --poll-ms 50 --grace-ms 500 --quiet --no-overlay \
     --saves env-n64 --client "$TEST_TMP/client" &
   local watcher=$!
-  sleep 0.5
+  # Its USR1 handler set (SigCgt bit 10): sent sooner, the default action killed it.
+  wait_for 10 catches_usr1 "$watcher"
   kill -USR1 "$watcher"
   wait_for 10 gone "$watcher"
   gone "$game"
@@ -1785,6 +1824,24 @@ metroid_on_desk() {
   [ ! -e "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.pid" ]
 }
 
+@test "on a host --as another user, the heartbeat's inbox still installs as the desk's login" {
+  # The heartbeat's unit sets GOTG_API_FILE to the owner's file; the install took it for the desk's.
+  owner_api
+  game_host
+  gotg stream host --name desk --as "$OWNER_API"
+  [ "$status" -eq 0 ]
+  fake_installer
+  export GOTG_STREAM_INSTALL_EVERY=0
+  local id
+  id="$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
+    -d '{"host": "desk", "game": "gba/usa.metroid_fusion", "client": "deck", "install": true}' | jq -r .id)"
+  run --separate-stderr env GOTG_API_FILE="$OWNER_API" "$GOTG_BIN" stream inbox
+  [ "$status" -eq 0 ]
+  wait_for 10 grep -q '^install gba/usa.metroid_fusion ' "$TEST_TMP/install.log"
+  grep -qx 'install gba/usa.metroid_fusion GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
+  wait_for 10 eval '[ "$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" "$GOTG_SERVICE_URL/stream/requests/'"$id"'" | jq -r .state)" = ended ]'
+}
+
 @test "a second request for a game installing joins it, and both hear the end" {
   game_host
   fake_installer
@@ -2172,13 +2229,10 @@ real_killswitch() {
   # Its own id: the lookup reads all of /proc, where parallel runs keep kill switches too.
   local big sid="s$BASHPID"
   big="$(head -c 60000 /dev/zero | tr '\0' x)"
-  env -i GOTG_STREAM_SESSION="$sid" B1="$big" B2="$big" B3="$big" PATH="$PATH" \
-    "$(command -v bash)" -c 'exec -a /x/libexec/gotg-killswitch bash -c "while :; do sleep 0.1; done"' &
-  local ks=$!
-  KS_REAL=$ks
-  wait_for 5 grep -q gotg-killswitch "/proc/$ks/cmdline"
-  [ "$(GOTG_PROC=/proc stream_session_killswitch "$sid")" = "$ks" ]
-  kill "$ks"
+  # Waited for by its ready file: its cmdline names gotg-killswitch before the exec too.
+  GOTG_STREAM_SESSION="$sid" B1="$big" B2="$big" B3="$big" real_killswitch "$BASHPID"
+  [ "$(GOTG_PROC=/proc stream_session_killswitch "$sid")" = "$KS_REAL" ]
+  kill "$KS_REAL"
 }
 
 @test "once the game the kill switch watches has gone, the session's plumbing is reaped at once" {
