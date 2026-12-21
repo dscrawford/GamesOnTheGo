@@ -1042,9 +1042,10 @@ def test_a_three_control_walk_leaves_the_picker_and_the_chords_whole(daemon, sdl
         assert picker.claim(pad, 1), "holding a button seated nobody"
         picker.run(1.0)
 
+        # The picker's own names (buttons.py); danstick's are only on the `native` watch below.
         for code, wanted in [
-            (BTN_SOUTH, "a"), (BTN_EAST, "b"), (BTN_TL, "leftshoulder"),
-            (BTN_TR, "rightshoulder"), (BTN_SELECT, "back"), (BTN_START, "start"),
+            (BTN_SOUTH, pads.A), (BTN_EAST, pads.B), (BTN_TL, pads.LB),
+            (BTN_TR, pads.RB), (BTN_SELECT, pads.BACK), (BTN_START, pads.START),
         ]:
             picker.pressed.clear()
             pad.tap(code)
