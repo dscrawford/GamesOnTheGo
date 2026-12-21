@@ -207,17 +207,15 @@ def test_the_admin_port_and_urls_come_from_the_environment():
         admin_port_from_env({"GOTG_ADMIN_PORT": "eighty"})
 
 
-def test_the_listing_of_invites_is_only_the_open_ones(token_store, monkeypatch):
+def test_the_listing_of_invites_is_only_the_open_ones(tmp_path, clock):
+    token_store = TokenStore(tmp_path / "invites.db", clock=clock)
     token_store.mint_invite("open-deck")
     claimed = token_store.mint_invite("used-deck")
     token_store.claim(claimed)
     token_store.mint_invite("gone-deck", ttl=1)
     token_store.mint_invite("cancelled-deck")
     token_store.revoke("cancelled-deck")
-    import time as real_time
-
-    later = real_time.time() + 5
-    monkeypatch.setattr("gotg.tokens.time.time", lambda: later)
+    clock.advance(5)
     assert [i["name"] for i in token_store.invites()] == ["open-deck"]
 
 

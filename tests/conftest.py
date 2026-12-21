@@ -7,3 +7,38 @@ _src = Path(__file__).resolve().parent.parent / "src"
 # toolkit, so gotg_ui lives beside it rather than under it.
 sys.path.insert(0, str(_src))
 sys.path.insert(0, str(_src / "ui"))
+
+# The service harness is a module of tests/service (see its docstring); these
+# fixtures are here so tests/web and anything later share one clock.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "service"))
+
+import harness  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture
+def clock() -> harness.FakeClock:
+    return harness.FakeClock()
+
+
+@pytest.fixture
+def ids() -> harness.SeededIds:
+    return harness.SeededIds(0)
+
+
+@pytest.fixture
+def world(tmp_path):
+    """`harness.world` under this test's own temp dir: every store, one fake clock, seeded ids, port 0."""
+    with harness.world(tmp_path) as w:
+        yield w
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    if report.failed:
+        funcargs = getattr(item, "funcargs", {})
+        seeds = [f.seed for f in (funcargs.get("ids"), getattr(funcargs.get("world"), "ids", None)) if f]
+        if seeds:
+            report.sections.append(("seeded ids", f"SeededIds seed: {seeds[0]}"))
+    return report

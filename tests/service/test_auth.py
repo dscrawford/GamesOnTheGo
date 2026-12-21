@@ -8,7 +8,6 @@ stub, because the cache and its failure modes are the feature.
 
 import json
 import socket
-import time
 
 import pytest
 from harness import send, serve
@@ -327,12 +326,15 @@ def test_validate_refuses_an_admin_token_that_matches(token_store):
 # --- introspection: the library pod ------------------------------------------
 
 
+LIBRARY_CACHE_TTL = 0.4
+
+
 @pytest.fixture
-def two_pods(tmp_path, token_store):
+def two_pods(tmp_path, token_store, clock):
     api_config = Config(token=LEGACY, admin_token=ADMIN)
     with serve(api_config, token_store=token_store) as api:
         library_config = Config(token=LEGACY, auth_url=api.url)
-        with serve(library_config, auth_cache_ttl=0.4, auth_neg_ttl=0.2) as library:
+        with serve(library_config, auth_cache_ttl=LIBRARY_CACHE_TTL, auth_neg_ttl=0.2, monotonic=clock) as library:
             yield api.server, api.url, library.url
 
 
@@ -347,7 +349,7 @@ def test_a_personal_token_authenticates_on_the_library_pod(two_pods, token_store
     assert json.loads(body)["name"] == "frank"
 
 
-def test_revocation_reaches_the_library_after_the_cache_expires(two_pods, token_store):
+def test_revocation_reaches_the_library_after_the_cache_expires(two_pods, token_store, clock):
     _, api_url, library_url = two_pods
     code = token_store.mint_invite("grace")
     _, body = claim(api_url, code)
@@ -357,7 +359,7 @@ def test_revocation_reaches_the_library_after_the_cache_expires(two_pods, token_
     token_store.revoke("grace")
     # Cached: still good inside the TTL, refused after it.
     assert call(f"{library_url}/auth/whoami", token=token)[0] == 200
-    time.sleep(0.5)
+    clock.advance(LIBRARY_CACHE_TTL + 1)
     assert call(f"{library_url}/auth/whoami", token=token)[0] == 401
 
 

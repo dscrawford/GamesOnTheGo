@@ -12,6 +12,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .._http import NO_REDIRECT_OPENER
@@ -34,11 +35,12 @@ class TokenCache:
 
     value: str = ""
     expires_at: float = 0.0
+    clock: Callable[[], float] = time.time
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def get(self, config: Config) -> str:
         with self.lock:
-            if self.value and time.time() < self.expires_at - REFRESH_MARGIN:
+            if self.value and self.clock() < self.expires_at - REFRESH_MARGIN:
                 return self.value
 
             body = urllib.parse.urlencode(
@@ -57,5 +59,5 @@ class TokenCache:
                 payload = json.loads(response.read())
 
             self.value = payload["access_token"]
-            self.expires_at = time.time() + float(payload.get("expires_in", 0))
+            self.expires_at = self.clock() + float(payload.get("expires_in", 0))
             return self.value

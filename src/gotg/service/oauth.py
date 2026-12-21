@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .._http import NO_REDIRECT_OPENER
@@ -107,13 +108,14 @@ def allowed(identity: Identity, allowlist: tuple[str, ...]) -> bool:
 class _Pending:
     """A bounded, expiring map of single-use entries."""
 
-    def __init__(self, ttl: float):
+    def __init__(self, ttl: float, monotonic: Callable[[], float] = time.monotonic):
         self.ttl = ttl
+        self._monotonic = monotonic
         self._items: dict[str, tuple[float, dict]] = {}
         self._lock = threading.Lock()
 
     def put(self, key: str, value: dict) -> bool:
-        now = time.monotonic()
+        now = self._monotonic()
         with self._lock:
             self._sweep(now)
             if len(self._items) >= MAX_PENDING:
@@ -124,16 +126,16 @@ class _Pending:
     def pop(self, key: str) -> dict | None:
         with self._lock:
             hit = self._items.pop(key, None)
-        return hit[1] if hit and hit[0] > time.monotonic() else None
+        return hit[1] if hit and hit[0] > self._monotonic() else None
 
     def get(self, key: str) -> dict | None:
         """The live entry itself, mutable under the caller's care."""
         with self._lock:
             hit = self._items.get(key)
-        return hit[1] if hit and hit[0] > time.monotonic() else None
+        return hit[1] if hit and hit[0] > self._monotonic() else None
 
     def find(self, predicate) -> tuple[str, dict] | None:
-        now = time.monotonic()
+        now = self._monotonic()
         with self._lock:
             for key, (expires, value) in self._items.items():
                 if expires > now and predicate(value):
@@ -146,10 +148,11 @@ class _Pending:
 
 
 class OAuth:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, monotonic: Callable[[], float] = time.monotonic):
         self.config = config
-        self.states = _Pending(STATE_TTL)
-        self.devices = _Pending(DEVICE_TTL)
+        self._monotonic = monotonic
+        self.states = _Pending(STATE_TTL, monotonic)
+        self.devices = _Pending(DEVICE_TTL, monotonic)
         self._endpoints: Endpoints | None = None
         self._lock = threading.Lock()
 
@@ -290,7 +293,7 @@ class OAuth:
             # Whoever pops it first gets the token; a racing poll finds it gone.
             taken = self.devices.pop(device_code)
             return ("approved", taken["user"]) if taken else ("expired", None)
-        now = time.monotonic()
+        now = self._monotonic()
         early = now - entry["last_poll"] < DEVICE_INTERVAL
         entry["last_poll"] = now
         return ("slow_down" if early else "pending"), None

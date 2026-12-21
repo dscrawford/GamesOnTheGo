@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-from harness import send, serve
-from test_stream_hosts import ADMIN, STREAM, Clock
+from harness import FakeClock, send, serve
+from test_stream_hosts import ADMIN, STREAM
 
 from gotg.played import PlayedStore, from_saves, game_of_attr
 from gotg.saves import SavesStore
@@ -17,7 +17,7 @@ from gotg.tokens import TokenStore
 
 @pytest.fixture
 def clock():
-    return Clock()
+    return FakeClock(1_000_000)
 
 
 @pytest.fixture

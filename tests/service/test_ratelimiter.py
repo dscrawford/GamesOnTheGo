@@ -8,36 +8,26 @@ arithmetic can be asserted exactly.
 from __future__ import annotations
 
 import pytest
+from harness import FakeClock
 
 from gotg.service.ratelimit import RateLimiter
 
 
-class Clock:
-    def __init__(self, now: float = 1000.0):
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
 def test_the_bucket_starts_full_and_a_burst_costs_nothing():
-    clock = Clock()
+    clock = FakeClock(1000.0)
     limiter = RateLimiter(rate=1.0, burst=3.0, now=clock)
     assert [limiter.reserve(0.0) for _ in range(3)] == [(True, 0.0)] * 3
 
 
 def test_the_next_slot_is_a_whole_interval_away_when_the_bucket_is_empty():
-    clock = Clock()
+    clock = FakeClock(1000.0)
     limiter = RateLimiter(rate=2.0, burst=1.0, now=clock)
     limiter.reserve(0.0)
     assert limiter.reserve(10.0) == (True, pytest.approx(0.5))
 
 
 def test_reservations_queue_rather_than_share_a_slot():
-    clock = Clock()
+    clock = FakeClock(1000.0)
     limiter = RateLimiter(rate=1.0, burst=1.0, now=clock)
     limiter.reserve(0.0)
     delays = [limiter.reserve(10.0)[1] for _ in range(3)]
@@ -45,7 +35,7 @@ def test_reservations_queue_rather_than_share_a_slot():
 
 
 def test_time_refills_the_bucket_at_the_rate_up_to_the_burst():
-    clock = Clock()
+    clock = FakeClock(1000.0)
     limiter = RateLimiter(rate=1.0, burst=2.0, now=clock)
     limiter.reserve(0.0)
     limiter.reserve(0.0)
@@ -58,7 +48,7 @@ def test_time_refills_the_bucket_at_the_rate_up_to_the_burst():
 
 
 def test_a_refused_reservation_takes_nothing():
-    clock = Clock()
+    clock = FakeClock(1000.0)
     limiter = RateLimiter(rate=1.0, burst=1.0, now=clock)
     limiter.reserve(0.0)
     assert limiter.reserve(0.5) == (False, pytest.approx(1.0))
@@ -68,20 +58,20 @@ def test_a_refused_reservation_takes_nothing():
 
 
 def test_the_wait_the_caller_will_hold_is_inclusive():
-    clock = Clock()
+    clock = FakeClock(1000.0)
     limiter = RateLimiter(rate=1.0, burst=1.0, now=clock)
     limiter.reserve(0.0)
     assert limiter.reserve(1.0)[0] is True
 
 
 def test_a_zero_rate_is_no_limit_at_all():
-    clock = Clock()
+    clock = FakeClock(1000.0)
     limiter = RateLimiter(rate=0.0, burst=1.0, now=clock)
     assert [limiter.reserve(0.0) for _ in range(50)] == [(True, 0.0)] * 50
 
 
 def test_a_negative_rate_and_a_tiny_burst_are_clamped():
-    limiter = RateLimiter(rate=-5.0, burst=0.0, now=Clock())
+    limiter = RateLimiter(rate=-5.0, burst=0.0, now=FakeClock(1000.0))
     assert limiter.rate == 0.0
     assert limiter.burst == 1.0
 

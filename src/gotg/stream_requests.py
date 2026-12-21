@@ -13,6 +13,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from ._db import connect
@@ -116,8 +117,9 @@ def _box(user: str | None, host_owner: str | None) -> tuple[str, str]:
 
 
 class RequestStore:
-    def __init__(self, db: Path, clock=time.time):
+    def __init__(self, db: Path, clock=time.time, new_id: Callable[[], str] | None = None):
         self._clock = clock
+        self._new_id = new_id or (lambda: secrets.token_hex(8))
         self._lock = threading.Lock()
         self._arrived = threading.Condition()
         self._db = connect(Path(db))
@@ -165,7 +167,7 @@ class RequestStore:
             row = self._db.execute(
                 "INSERT INTO stream_requests (id, user, host_owner, host, game, variant, version, client, install,"
                 " state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?) RETURNING *",
-                (secrets.token_hex(8), user, host_owner, host, game, variant, version, client, int(install), now, now),
+                (self._new_id(), user, host_owner, host, game, variant, version, client, int(install), now, now),
             ).fetchone()
         self._wake()
         return _record(row)

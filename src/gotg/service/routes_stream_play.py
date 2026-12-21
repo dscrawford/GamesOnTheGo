@@ -13,7 +13,6 @@ the whole of the authorisation. stream_play_page.py says why the relay carries t
 
 from __future__ import annotations
 
-import time
 import urllib.error
 import urllib.request
 
@@ -101,7 +100,7 @@ class StreamPlayRoutes:
         if host is None:
             return
         key = play.ticket_key(self.config.token)
-        ticket = play.issue(key, owner, name, self.command, path, body, time.time())
+        ticket = play.issue(key, owner, name, self.command, path, body, self.clock())
         request = urllib.request.Request(
             play.gate_url(host["address"], host["gate"], path),
             data=body if self.command != "DELETE" else None,
@@ -147,7 +146,7 @@ class StreamPlayRoutes:
             method,
             path,
             digest,
-            time.time(),
+            self.clock(),
         )
         if found is None or found["user"] != owner or not NAME_RE.match(str(found["host"])):
             self._problem(403, "not a ticket for this host's owner")

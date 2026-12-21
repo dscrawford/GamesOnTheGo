@@ -18,6 +18,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -128,18 +129,27 @@ def _hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def mint_token() -> tuple[str, str]:
-    token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+def mint_token(urlsafe: Callable[[int], str] = secrets.token_urlsafe) -> tuple[str, str]:
+    token = TOKEN_PREFIX + urlsafe(32)
     display = f"{TOKEN_PREFIX}…{token[-4:]}"
     return token, display
 
 
-def mint_code() -> str:
-    return INVITE_PREFIX + secrets.token_urlsafe(32)
+def mint_code(urlsafe: Callable[[int], str] = secrets.token_urlsafe) -> str:
+    return INVITE_PREFIX + urlsafe(32)
 
 
 class TokenStore:
-    def __init__(self, db: Path):
+    def __init__(
+        self,
+        db: Path,
+        clock: Callable[[], float] = time.time,
+        token_urlsafe: Callable[[int], str] = secrets.token_urlsafe,
+        token_hex: Callable[[int], str] = secrets.token_hex,
+    ):
+        self._clock = clock
+        self._urlsafe = token_urlsafe
+        self._hex = token_hex
         self.db = Path(db)
         self.db.parent.mkdir(parents=True, exist_ok=True)
         self._write_lock = threading.Lock()
@@ -219,8 +229,8 @@ class TokenStore:
         user = default_user(name) if user is None else user
         if not NAME_RE.match(user) or user in RESERVED_NAMES:
             raise ValueError(f"not a usable user name: {user!r}")
-        code = mint_code()
-        now = time.time()
+        code = mint_code(self._urlsafe)
+        now = self._clock()
         # token_ttl rides the invite row: people get non-expiring tokens by
         # default — revocation is the control — but an invite can carry one.
         with self._write_lock, self._write:
@@ -239,9 +249,9 @@ class TokenStore:
         # junk that cannot match a code would serialize against real claims.
         if not CODE_RE.match(code):
             return Absent
-        now = int(time.time())
+        now = int(self._clock())
         code_hash = _hash(code)
-        token, display = mint_token()
+        token, display = mint_token(self._urlsafe)
         with self._write_lock, self._write:
             consumed = self._write.execute(
                 "UPDATE invites SET claimed_at = ? WHERE code_hash = ? AND claimed_at IS NULL AND expires_at > ?",
@@ -284,8 +294,8 @@ class TokenStore:
             return self._insert(name, user, ttl)
 
     def _insert(self, name: str, user: str, ttl: float | None) -> str:
-        now = int(time.time())
-        token, display = mint_token()
+        now = int(self._clock())
+        token, display = mint_token(self._urlsafe)
         self._write.execute(
             "INSERT INTO tokens (name, user, token_hash, display, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
             (name, user, _hash(token), display, now, None if ttl is None else int(now + ttl)),
@@ -304,7 +314,7 @@ class TokenStore:
             if len(self._stream_sessions(self._write, user)) >= MAX_STREAM_SESSIONS:
                 raise TooManySessions(user)
             while True:
-                name = stream_session_name(user, secrets.token_hex(3))
+                name = stream_session_name(user, self._hex(3))
                 try:
                     return name, self._insert(name, user, ttl)
                 except sqlite3.IntegrityError:
@@ -315,17 +325,16 @@ class TokenStore:
         with self._read() as conn:
             return self._stream_sessions(conn, user)
 
-    @staticmethod
-    def _stream_sessions(conn: sqlite3.Connection, user: str) -> list[str]:
+    def _stream_sessions(self, conn: sqlite3.Connection, user: str) -> list[str]:
         rows = conn.execute(
             "SELECT name FROM tokens WHERE user = ? AND revoked_at IS NULL"
             " AND (expires_at IS NULL OR expires_at > ?) AND name LIKE '%-stream-%' ORDER BY name",
-            (user, int(time.time())),
+            (user, int(self._clock())),
         ).fetchall()
         return [r["name"] for r in rows if is_stream_session(r["name"])]
 
     def verify(self, token: str) -> str | None:
-        now = time.time()
+        now = self._clock()
         with self._read() as conn:
             row = conn.execute(
                 "SELECT name, expires_at, revoked_at, last_used_at FROM tokens WHERE token_hash = ?",
@@ -353,7 +362,7 @@ class TokenStore:
         """Closes outstanding invites too: an unclaimed invite mints a
         replacement and retires the live token as it does it, so leaving one
         open would let a leaked link outlive the revocation that answered it."""
-        now = int(time.time())
+        now = int(self._clock())
         with self._write_lock, self._write:
             tokens = self._write.execute(
                 "UPDATE tokens SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL",
@@ -377,7 +386,7 @@ class TokenStore:
         with self._write_lock, self._write:
             done = self._write.execute(
                 'INSERT OR IGNORE INTO grants (user, "grant", granted_at) VALUES (?, ?, ?)',
-                (user, grant, int(time.time())),
+                (user, grant, int(self._clock())),
             )
             return done.rowcount > 0
 
@@ -388,7 +397,7 @@ class TokenStore:
         sessions were started under the grant, and a host must not keep using them.
         """
         _check_grant(user, grant)
-        now = int(time.time())
+        now = int(self._clock())
         with self._write_lock, self._write:
             done = self._write.execute(
                 'UPDATE grants SET revoked_at = ? WHERE user = ? AND "grant" = ? AND revoked_at IS NULL',
@@ -419,7 +428,7 @@ class TokenStore:
     def invites(self) -> list[dict]:
         """The invites still open: unclaimed, uncancelled, unexpired. Never a
         code -- only its hash is kept, and not that either here."""
-        now = int(time.time())
+        now = int(self._clock())
         with self._read() as conn:
             rows = conn.execute(
                 "SELECT name, user, created_at, expires_at FROM invites"

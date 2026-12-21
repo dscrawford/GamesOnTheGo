@@ -1,7 +1,8 @@
-"""One way to start the service on a free port and one way to talk to it.
+"""One way to start the service and one way to talk to it, on one clock.
 
-One context manager starts and stops the service on a free port; `call()`
-always answers `(status, headers, body)`.
+`serve()` binds port 0 and reads the port back, so no port is chosen before it
+is bound; `world()` adds every store on one `FakeClock` and one `SeededIds`;
+`call()` always answers `(status, headers, body)`.
 
 It is a module and not `conftest.py` because test files import from it by
 name (as they do `test_proxy`), and `tests/conftest.py` already owns that name
@@ -10,21 +11,36 @@ name (as they do `test_proxy`), and `tests/conftest.py` already owns that name
 
 from __future__ import annotations
 
+import base64
+import os
+import random
+import re
+import shutil
 import socket
+import subprocess
+import sys
 import threading
+import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
+from gotg.hosts import HostStore
+from gotg.machines import MachineStore
+from gotg.played import PlayedStore
+from gotg.saves import SavesStore
 from gotg.service.app import Config, make_server
+from gotg.tokens import TokenStore
 
 CLIENT_TOKEN = "client-token"
 
 
 def free_port() -> int:
+    """Only for a port a child process must be told before it starts; anything bound here uses 0."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
@@ -88,8 +104,8 @@ def _run(server: HTTPServer, token: str | None = CLIENT_TOKEN) -> Served:
 
 @contextmanager
 def serve(config: Config, *args, **kwargs) -> Iterator[Served]:
-    """The service on a free port with `config` (the rest goes to `make_server` as given), stopped on exit."""
-    server = make_server("127.0.0.1", free_port(), config, *args, **kwargs)
+    """The service on port 0 with `config` (the rest goes to `make_server` as given), stopped on exit."""
+    server = make_server("127.0.0.1", 0, config, *args, **kwargs)
     try:
         yield _run(server, config.token or None)
     finally:
@@ -99,10 +115,175 @@ def serve(config: Config, *args, **kwargs) -> Iterator[Served]:
 
 @contextmanager
 def serve_stub(handler: type[BaseHTTPRequestHandler]) -> Iterator[Served]:
-    """A stub upstream (a bare `HTTPServer`) on a free port, stopped on exit."""
-    server = HTTPServer(("127.0.0.1", free_port()), handler)
+    """A stub upstream (a bare `HTTPServer`) on port 0, stopped on exit."""
+    server = HTTPServer(("127.0.0.1", 0), handler)
     try:
         yield _run(server, None)
     finally:
         server.shutdown()
         server.server_close()
+
+
+class FakeClock:
+    """One clock for every store and the handler. Never moves unless a test moves it."""
+
+    def __init__(self, now: float = 1_800_000_000.0):
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class SeededIds:
+    """Deterministic stand-ins for `secrets.token_hex` / `token_urlsafe`."""
+
+    def __init__(self, seed: int = 0):
+        self.seed = seed
+        self._rng = random.Random(seed)
+        self._lock = threading.Lock()
+
+    def _bytes(self, n: int) -> bytes:
+        with self._lock:
+            return self._rng.randbytes(n)
+
+    def hex(self, n: int) -> str:
+        return self._bytes(n).hex()
+
+    def urlsafe(self, n: int) -> str:
+        return base64.urlsafe_b64encode(self._bytes(n)).rstrip(b"=").decode()
+
+
+def eventually(predicate: Callable[[], object], timeout: float = 10, every: float = 0.05) -> object:
+    """Poll `predicate` until it is truthy; the one place a test waits on something outside the process."""
+    deadline = time.monotonic() + timeout
+    while True:
+        found = predicate()
+        if found or time.monotonic() >= deadline:
+            return found
+        time.sleep(every)
+
+
+@dataclass(frozen=True)
+class World:
+    served: Served
+    clock: FakeClock
+    ids: SeededIds
+    tokens: TokenStore
+    saves: SavesStore
+    hosts: HostStore
+    machines: MachineStore
+    played: PlayedStore
+    root: Path
+
+    def token_for(self, name: str, user: str | None = None, ttl: float | None = None) -> str:
+        """A bearer for `name` (user `user`, default the same), minted on the world's clock."""
+        return self.tokens.issue(name, user or name, ttl)
+
+    def call(self, method: str, path: str, as_: str | None = None, **kwargs) -> tuple[int, dict[str, str], bytes]:
+        """`served.call`, as the person `as_` when given (a token is minted for them once)."""
+        if as_ is not None:
+            kwargs["token"] = self._bearers.setdefault(as_, self.token_for(as_))
+        return self.served.call(method, path, **kwargs)
+
+    @property
+    def _bearers(self) -> dict[str, str]:
+        return self.__dict__.setdefault("_bearer_cache", {})
+
+
+@contextmanager
+def world(
+    root: Path,
+    *,
+    seed: int = 0,
+    now: float = 1_800_000_000.0,
+    listener: str = "both",
+    config: Config | None = None,
+    **kwargs,
+) -> Iterator[World]:
+    """Every store under `root`, one FakeClock, one SeededIds, the server bound to port 0.
+
+    The seed is in the assertion message of anything that fails inside, via the
+    `ids` fixture's report; pass the same seed to see the same ids again.
+    """
+    clock = FakeClock(now)
+    ids = SeededIds(seed)
+    tokens = TokenStore(root / "state" / "tokens.db", clock=clock, token_urlsafe=ids.urlsafe, token_hex=ids.hex)
+    saves = SavesStore(root / "saves", clock=clock)
+    hosts = HostStore(root / "state" / "hosts.db", clock=clock, new_id=lambda: ids.hex(8))
+    machines = MachineStore(root / "state" / "machines.db", clock=clock)
+    played = PlayedStore(root / "state" / "played.db", clock=clock)
+    config = config or Config(token=CLIENT_TOKEN, admin_token="admin-token")
+    with serve(
+        config,
+        store=saves,
+        token_store=tokens,
+        hosts=hosts,
+        machines=machines,
+        played=played,
+        listener=listener,
+        clock=clock,
+        monotonic=clock,
+        **kwargs,
+    ) as served:
+        yield World(served, clock, ids, tokens, saves, hosts, machines, played, root)
+
+
+_LISTENING = re.compile(r"^gotg service on :(\d+),")
+
+
+@contextmanager
+def world_subprocess(root: Path, timeout: float = 30, **env: str) -> Iterator[Served]:
+    """The packaged entry point (`gotg-proxy`) with PORT=0, ready when it prints the port it bound.
+
+    It runs on the real clock: a test here must not depend on a TTL.
+    """
+    exe = shutil.which("gotg-proxy")
+    entry = "import sys; from gotg.service.cli import main; sys.exit(main())"
+    argv = [exe] if exe else [sys.executable, "-c", entry]
+    src = str(Path(__file__).resolve().parents[2] / "src")
+    environment = {
+        "PATH": os.environ.get("PATH", ""),
+        "PYTHONPATH": src,
+        "PYTHONUNBUFFERED": "1",
+        "HOME": str(root),
+        "PORT": "0",
+        "GOTG_PROXY_TOKEN": CLIENT_TOKEN,
+        **env,
+    }
+    child = subprocess.Popen(
+        argv, env=environment, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    lines: list[str] = []
+    port: list[int] = []
+
+    def read() -> None:
+        assert child.stdout is not None
+        for line in child.stdout:
+            lines.append(line)
+            found = _LISTENING.match(line)
+            if found and not port:
+                port.append(int(found.group(1)))
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        if not eventually(lambda: port or child.poll() is not None, timeout=timeout) or not port:
+            raise RuntimeError(f"gotg-proxy never said its port:\n{''.join(lines)}")
+        yield Served(_Remote(port[0]), f"http://127.0.0.1:{port[0]}", CLIENT_TOKEN)  # type: ignore[arg-type]
+    finally:
+        child.terminate()
+        try:
+            child.wait(10)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+@dataclass(frozen=True)
+class _Remote:
+    """What `Served.port` reads, for a server in another process."""
+
+    server_port: int

@@ -9,7 +9,6 @@ out on this side.
 import re
 import sqlite3
 import threading
-import time
 
 import pytest
 
@@ -195,12 +194,11 @@ def test_revoking_one_name_leaves_another_name_s_invite_alone(store):
     ],
     ids=["no-ttl-now", "no-ttl-forever", "before", "at-the-second", "after", "zero-ttl", "negative-ttl"],
 )
-def test_token_expiry_is_a_closed_bound_at_the_second(store, monkeypatch, token_ttl, advance, verifies):
-    now = time.time()
-    monkeypatch.setattr(time, "time", lambda: now)
+def test_token_expiry_is_a_closed_bound_at_the_second(tmp_path, clock, token_ttl, advance, verifies):
+    store = TokenStore(tmp_path / "tokens.db", clock=clock)
     code = store.mint_invite("kate", token_ttl=token_ttl)
     _, token = store.claim(code)
-    monkeypatch.setattr(time, "time", lambda: now + advance)
+    clock.advance(advance)
     assert (store.verify(token) == "kate") is verifies
 
 
@@ -344,7 +342,8 @@ def test_a_usable_name_mints(store, good):
     assert store.mint_invite(good).startswith("gotgi_")
 
 
-def test_last_used_writes_are_throttled(store, monkeypatch):
+def test_last_used_writes_are_throttled(tmp_path, clock, monkeypatch):
+    store = TokenStore(tmp_path / "tokens.db", clock=clock)
     code = store.mint_invite("judy")
     _, token = store.claim(code)
 
@@ -357,13 +356,11 @@ def test_last_used_writes_are_throttled(store, monkeypatch):
 
     monkeypatch.setattr(store, "_touch_last_used", counting)
 
-    now = time.time()
-    monkeypatch.setattr(time, "time", lambda: now)
     for _ in range(5):
         assert store.verify(token) == "judy"
     assert len(writes) <= 1
 
-    monkeypatch.setattr(time, "time", lambda: now + 120)
+    clock.advance(120)
     assert store.verify(token) == "judy"
     assert len(writes) <= 2
 
