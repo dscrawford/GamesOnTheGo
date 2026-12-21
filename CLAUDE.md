@@ -127,7 +127,7 @@ nix run .#controllers-cluster -- -k "full_room"                                 
   host GL it draws with nixpkgs' mesa (cage on pixman, llvmpipe). With no
   library configured, in a checkout that is logged in, it builds from a
   scratch library pinned to this tree, uncommitted changes included.
-  In a Scooter sandbox the broker adds the `qa` user's token to every request
+  In a Scooter sandbox the broker adds GOTG's read-only library token to every request
   for gotg.dcraw.net and gotg-files.dcraw.net (KubeServer
   `src/scooter/scooter.nix`), so the token typed at login is a placeholder:
 
