@@ -74,12 +74,20 @@ jobs:
         id: plan
         env:
           BASE: ${{ steps.base.outputs.base }}
+          EVENT: ${{ github.event_name }}
+          ATTIC_ENDPOINT: ${{ vars.ATTIC_ENDPOINT }}
         run: |
           nej="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#nix-eval-jobs)"
           export NIX_EVAL_JOBS="$nej/bin/nix-eval-jobs"
           # Every flake check (nix/checks/default.nix) is a gate, read from
           # the flake so a new one is built without being listed here.
           .github/scripts/ci-plan.sh "$BASE" > plan.json
+          # An hour a PR on a cold runner with no binary cache: these two wait
+          # for master's push until the cache is on (vars.ATTIC_ENDPOINT).
+          if [ "$EVENT" = pull_request ] && [ -z "$ATTIC_ENDPOINT" ]; then
+            jq '.checks -= ["inheritsPlatform"] | .envs = []' plan.json > plan.fast.json
+            mv plan.fast.json plan.json
+          fi
           jq -r '"checks=\(.checks | tojson)", "envs=\(.envs | tojson)"' plan.json >> "$GITHUB_OUTPUT"
           {
             echo "Base: \`${BASE:-none, building everything}\`"
