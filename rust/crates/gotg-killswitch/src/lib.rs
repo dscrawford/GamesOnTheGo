@@ -39,6 +39,8 @@ pub mod rebind;
 pub mod scene;
 pub mod seating;
 pub mod sending;
+pub mod settings;
+pub mod settings_apply;
 pub mod shapes;
 pub mod stamp;
 pub mod states;

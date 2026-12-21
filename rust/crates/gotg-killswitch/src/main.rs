@@ -96,6 +96,8 @@ const USAGE: &str =
                        [--quiet] [--no-overlay] [--overlay-only] [--relay] [--stream-seats N]
                        [--saves ENV --client PATH] [--states SPEC] [--leave FILE]
        gotg-killswitch --output    the size the overlay takes under gamescope, and why
+       gotg-killswitch --apply <settings.json> <id>=<value>...
+                                   carry settings out as the menu does, and read them back
 
 Watches every controller SDL can see. When both shoulders (or both
 triggers) and Start are held together for the hold time, the process
@@ -610,6 +612,10 @@ fn main() {
     if args.len() == 2 && args[0] == "--press-states" {
         std::process::exit(press_states(&args[1]));
     }
+    // A setting carried out as the menu does, for checks and `gotg qa`.
+    if args.first().is_some_and(|a| a == "--apply") {
+        std::process::exit(apply_settings(&args[1..]));
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{USAGE}");
         return;
@@ -623,6 +629,74 @@ fn main() {
         }
     };
     std::process::exit(run(&options));
+}
+
+/// `--apply <settings.json> <id>=<value>...`: each through the worker the
+/// menu uses, then its read-back. 0 only when every read-back is the choice.
+fn apply_settings(args: &[String]) -> i32 {
+    use gotg_killswitch::settings::{Table, plan};
+    use gotg_killswitch::settings_apply::{Gamescope, Job, Outcome, Worker};
+    use std::time::{Duration, Instant};
+    let Some((path, pairs)) = args.split_first().filter(|(_, p)| !p.is_empty()) else {
+        eprint!("{USAGE}");
+        return 2;
+    };
+    let table = match std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())
+        .and_then(|t| Table::parse(&t))
+    {
+        Ok(table) => table,
+        Err(why) => {
+            say!("{path}: {why}");
+            return 2;
+        }
+    };
+    let display = std::env::var("DISPLAY").ok();
+    let mut worker = Worker::spawn(move || Gamescope::open(display.as_deref()));
+    let mut failed = false;
+    for pair in pairs {
+        let Some((row, value)) = pair
+            .split_once('=')
+            .and_then(|(id, value)| Some((table.row(id)?, value)))
+        else {
+            say!("{pair}: not <row id>=<value>");
+            return 2;
+        };
+        let steps = match plan(row, value) {
+            Ok(steps) => steps,
+            Err(why) => {
+                say!("{why}");
+                return 2;
+            }
+        };
+        let job = Job {
+            id: row.id.clone(),
+            value: value.to_owned(),
+            steps,
+            read: row.read.clone(),
+        };
+        worker.send(job, Instant::now());
+        let outcome = loop {
+            if let Some(outcome) = worker.poll(Instant::now()).pop() {
+                break outcome;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let id = &row.id;
+        match outcome {
+            Outcome::Applied { now: Some(raw), .. } => {
+                let now = row.choice_for(&raw).unwrap_or("?");
+                println!("{id}={value} now={now} raw={raw:?}");
+                failed |= now != value;
+            }
+            Outcome::Applied { now: None, .. } => println!("{id}={value} now=set"),
+            Outcome::Failed { why, .. } => {
+                println!("{id}={value} failed: {why}");
+                failed = true;
+            }
+        }
+    }
+    i32::from(failed)
 }
 
 fn run(options: &Options) -> i32 {
