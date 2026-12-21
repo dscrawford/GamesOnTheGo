@@ -499,6 +499,34 @@ playing_request() {
   stop_watcher
 }
 
+@test "a launch whose client never connects is ended after the grace" {
+  # Moonlight's "Initial Ping Timeout": no CONNECTED, no DISCONNECTED, and the
+  # app kept the host busy until somebody ended it by hand.
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0
+  export GOTG_STREAM_CONNECT_GRACE=2 GOTG_STREAM_WATCH_LOOK=0
+  start_watcher
+  live_session s1 game
+  wait_for 5 grep -q "no client connected in 2 s: ending the session" "$TEST_TMP/watch.err"
+  wait_for 10 gone "$SESSION_PID"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
+@test "a launch whose client connects in the grace is not ended" {
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 0
+  export GOTG_STREAM_CONNECT_GRACE=2 GOTG_STREAM_WATCH_LOOK=0
+  start_watcher
+  live_session s1 game
+  sunshine_says "CLIENT CONNECTED"
+  wait_for 5 clients_are 1
+  sleep 3
+  kill -0 "$SESSION_PID"
+  ! grep -q "ending the session" "$TEST_TMP/watch.err"
+  stop_watcher
+}
+
 @test "a game that exits takes its clients with it, so a later client's leaving ends the session" {
   # 2026-12-19: two games exited on their own (no DISCONNECTED), the count
   # read 3, and a crashed client's game ran on past --end-after.
