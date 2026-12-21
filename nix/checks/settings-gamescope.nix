@@ -34,6 +34,7 @@ pkgs.testers.runNixOSTest {
       pkgs.imagemagick
       pkgs.feh
       pkgs.xorg.xprop
+      pkgs.xorg.xwininfo
       packages.gotg-killswitch
     ];
   };
@@ -59,7 +60,9 @@ pkgs.testers.runNixOSTest {
         machine.succeed(x + f"gamescopectl screenshot /tmp/{name}.png 3'")
         machine.wait_until_succeeds(f"test -s /tmp/{name}.png", timeout=60)
         machine.sleep(1)
-        box, colours = machine.succeed(f"magick /tmp/{name}.png -format '%@ %k' info:").split()
+        size, box, colours = machine.succeed(f"magick /tmp/{name}.png -format '%wx%h %@ %k' info:").split()
+        machine.copy_from_machine(f"/tmp/{name}.png")
+        print(f"{name}: frame {size}, board {box}, {colours} colours")
         return box, int(colours)
 
     def apply(*pairs):
@@ -68,6 +71,15 @@ pkgs.testers.runNixOSTest {
         for pair in pairs:
             assert f"{pair} now={pair.split('=')[1]} " in out, f"read-back of {pair}: {out}"
         machine.sleep(2)
+
+    # What gamescope composes: every screenshot type's size, and the windows.
+    for kind in (1, 2, 3, 4):
+        machine.succeed(f"rm -f /tmp/kind{kind}.png")
+        machine.execute(x + f"gamescopectl screenshot /tmp/kind{kind}.png {kind}'")
+        machine.sleep(2)
+        print(f"type {kind}:", machine.execute(f"magick /tmp/kind{kind}.png -format '%wx%h %@ %k' info:")[1])
+    print(machine.execute(x + "xwininfo -root -tree'")[1])
+    print(machine.execute("cat /tmp/gamescope.log")[1])
 
     apply("video.scaler=fit", "video.filter=nearest")
     fit, sharp = shot("fit-nearest")
