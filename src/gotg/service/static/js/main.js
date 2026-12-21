@@ -109,8 +109,8 @@ async function startOffline(reason) {
   document.body.classList.add("offline");
   // Back online: open again for real, which also pushes what was saved meanwhile.
   // Only once the service answers: "online" is the radio, not the route to it.
+  // Not gated on navigator.onLine: it can say false with a working route (a host with only loopback).
   const back = async () => {
-    if (!navigator.onLine) return;
     const ok = await fetch(`${api.BASE}/healthz`, { cache: "no-store" }).then((r) => r.ok, () => false);
     if (ok) location.reload();
   };
