@@ -57,11 +57,14 @@ bitrate in game. Applying a change reconnects Moonlight; the host's game keeps r
 4. **Overlay** (Rust). `stream.rs` (pure, tested): presets and their modes,
    fps choices clipped to the display refresh the overlay's SDL reports,
    bitrate steps, parsing `stream.json`/`stats.json`, and the auto-balance
-   policy. `menu.rs` gets a `Row::Stream` above Back/Exit, only while a stream
-   directory is live. A opens it, up/down picks preset / fps / bitrate,
-   left/right changes the value, A held 0.5 s applies (`Action::StreamApply`).
-   The painter draws the rows and the "now" line from the files, like the saves
-   words. `scene.rs` lays it out.
+   policy. The section is a settings section (docs/overlay-settings.md):
+   `stream::rows` builds its three rows (`stream.preset`, `stream.fps`,
+   `stream.bitrate`, `via: stream`) from `stream.json`, only while a stream is
+   live, and the menu shows them like any other. A applies one row: the
+   `stream` backend writes `apply.json` with the other two kept, and reads the
+   value back from `stats.json`, which is what Moonlight's log says. The painter
+   builds the same rows from the same files and adds the "now" line and the
+   suggestion. `checks.settings-stream` runs it on a real Sunshine and Moonlight.
 5. **Auto-balance** (`stream.rs`). Over a 10 s window: loss > 5 %, or a round
    trip 40 ms over the lowest this stream has had (a steady WAN link is not
    struggling), or 3+ IDR requests in 30 s. It never acts within 60 s of a
@@ -84,7 +87,11 @@ fps: 30/60/90/120 up to the refresh rate. bitrate: Moonlight's default, or 5/10/
 
 ## Test / QA plan
 
-- Rust: `stream.rs` and the `menu.rs` row tests. `nix build .#checks.x86_64-linux.rust`.
+- Rust: `stream.rs`, the stream backend in `settings_apply.rs`, and the driver's
+  Stream section. `nix build .#checks.x86_64-linux.rust`.
+- `checks.settings-stream`: Sunshine on Xvfb with x264, GOTG's Moonlight under
+  cage, `stream_play_moonlight` as the client, each pick through
+  `gotg-killswitch --apply`; Sunshine's log shows the mode and bitrate asked for.
 - Bats: `tests/client/stream-settings.bats` covers presets, the saved choice
   per display, an apply relaunching without `--quit-after`, the final exit
   sending `quit`, a TERM sending `quit`, and the host hold. Fast loop from gotg-snags, then

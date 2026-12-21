@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::settings::{Apply, Choice as SettingChoice, Read, Row, StreamField};
+
 /// The presets, in the menu's order: the first three step down to the next.
 pub const PRESETS: [Preset; 4] = [Preset::Low, Preset::Balanced, Preset::Sharp, Preset::Auto];
 /// fps choices; 0 is the preset's own (the client's default).
@@ -265,6 +267,162 @@ impl Choice {
     }
 }
 
+impl Choice {
+    /// `apply.json` read back: a pick handed over and not yet taken.
+    pub fn parse(text: &str) -> Option<Self> {
+        let v: Value = serde_json::from_str(text).ok()?;
+        let n = |key: &str| {
+            v.get(key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        Some(Self {
+            preset: Preset::from_key(v.get("preset")?.as_str()?)?,
+            fps: n("fps").unwrap_or(0),
+            bitrate: n("bitrate").unwrap_or(0),
+        })
+    }
+
+    /// The pick in effect in `live`.
+    pub fn of(live: &Live) -> Self {
+        Self {
+            preset: live.preset.unwrap_or(Preset::Auto),
+            fps: live.pick_fps,
+            bitrate: live.pick_bitrate,
+        }
+    }
+
+    /// This pick with one Stream row's choice changed.
+    pub fn with(self, field: StreamField, value: &str) -> Result<Self, String> {
+        let number = || {
+            value
+                .parse::<u32>()
+                .map_err(|_| format!("{value} is not a number"))
+        };
+        Ok(match field {
+            StreamField::Preset => Self {
+                preset: Preset::from_key(value).ok_or_else(|| format!("no preset {value}"))?,
+                ..self
+            },
+            StreamField::Fps => Self {
+                fps: number()?,
+                ..self
+            },
+            StreamField::Bitrate => Self {
+                bitrate: number()?,
+                ..self
+            },
+        })
+    }
+
+    /// This pick's value for a Stream row.
+    pub fn value(self, field: StreamField) -> String {
+        match field {
+            StreamField::Preset => self.preset.key().to_owned(),
+            StreamField::Fps => self.fps.to_string(),
+            StreamField::Bitrate => self.bitrate.to_string(),
+        }
+    }
+}
+
+pub const PRESET_ID: &str = "stream.preset";
+pub const FPS_ID: &str = "stream.fps";
+pub const BITRATE_ID: &str = "stream.bitrate";
+
+/// The Stream section's rows for `live`, after the table's own: the
+/// presets at their sizes here, the fps `fps` offers, and the bitrate caps.
+/// The painter builds the same from the same files, so the rows' places and
+/// choices match the killswitch's; only the words follow `live`.
+pub fn rows(live: &Live, fps: &[u32]) -> Vec<Row> {
+    let preset_label = |p: Preset| match live.presets[p.index()] {
+        (Some(mode), _) if p != Preset::Auto => format!("{} ({})", p.label(), mode.text()),
+        _ => p.label().to_owned(),
+    };
+    let row = |id: &str, label: &str, field, choices: Vec<SettingChoice>, default: &str| {
+        let values = choices.iter().map(|c| c.value.clone()).collect();
+        Row {
+            id: id.to_owned(),
+            section: "Stream".to_owned(),
+            label: label.to_owned(),
+            default: default.to_owned(),
+            choices,
+            apply: Apply::Stream(field),
+            read: Read::Stream { field, values },
+        }
+    };
+    let choice = |value: String, label: String| SettingChoice { value, label };
+    vec![
+        row(
+            PRESET_ID,
+            "Preset",
+            StreamField::Preset,
+            PRESETS
+                .iter()
+                .map(|&p| choice(p.key().to_owned(), preset_label(p)))
+                .collect(),
+            Preset::Auto.key(),
+        ),
+        row(
+            FPS_ID,
+            "Frame rate",
+            StreamField::Fps,
+            fps.iter()
+                .map(|&f| {
+                    let label = if f == 0 {
+                        "The preset's".to_owned()
+                    } else {
+                        format!("{f} fps")
+                    };
+                    choice(f.to_string(), label)
+                })
+                .collect(),
+            "0",
+        ),
+        row(
+            BITRATE_ID,
+            "Bitrate",
+            StreamField::Bitrate,
+            BITRATES
+                .iter()
+                .map(|&b| {
+                    let label = if b == 0 {
+                        "The preset's".to_owned()
+                    } else {
+                        format!("at most {}", mbps(b))
+                    };
+                    choice(b.to_string(), label)
+                })
+                .collect(),
+            "0",
+        ),
+    ]
+}
+
+/// The value of `field` in effect, by what Moonlight says the stream is
+/// (`stats`) against what the client asked it for (`live`): None while it
+/// reconnects, or when Moonlight streams something else.
+pub fn read_back(live: &Live, stats: &Stats, field: StreamField) -> Option<String> {
+    if live.reconnecting {
+        return None;
+    }
+    let mode = stats.mode?;
+    let pick = Choice::of(live);
+    let holds = match field {
+        StreamField::Preset => {
+            live.presets[pick.preset.index()].0 == Some(mode)
+                || (pick.preset == Preset::Auto && live.mode == Some(mode))
+        }
+        StreamField::Fps => stats.fps == live.fps && (pick.fps == 0 || pick.fps == live.fps),
+        // With no cap Moonlight picks its own, which any rate it says is.
+        StreamField::Bitrate => {
+            stats.bitrate > 0
+                && (live.bitrate == 0 || stats.bitrate == live.bitrate)
+                && (pick.bitrate == 0 || pick.bitrate == live.bitrate)
+        }
+    };
+    holds.then(|| pick.value(field))
+}
+
 /// The client's stream directory, while a stream runs.
 #[derive(Debug, Clone)]
 pub struct Dir {
@@ -305,6 +463,11 @@ impl Dir {
                 .map_or(0, |d| d.as_millis() as u32)
         };
         modified("stats.json") ^ modified("stream.json").rotate_left(16)
+    }
+
+    /// A pick handed over that the client has not taken yet.
+    pub fn pending(&self) -> Option<Choice> {
+        Choice::parse(&fs::read_to_string(self.path.join("apply.json")).ok()?)
     }
 
     /// Hand the client a pick: written whole, then put in place.
