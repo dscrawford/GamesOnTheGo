@@ -85,10 +85,13 @@ class TokensMachine(RuleBasedStateMachine):
         user = name.split("-")[0]
         self.invites.append(Invite(name, user, code, self.now + ttl, token_ttl))
 
+    # Off-by-ones live at the second an invite expires: a claim may first wait for it.
     @precondition(lambda self: self.invites)
-    @rule(data=st.data())
-    def claim(self, data):
+    @rule(data=st.data(), at=st.sampled_from([None, -1, 0, 1]))
+    def claim(self, data, at):
         invite = data.draw(st.sampled_from(self.invites), label="invite")
+        if at is not None:
+            self.clock.advance(max(0, invite.expires_at + at - self.now))
         got = self.store.claim(invite.code)
         if invite.closed or invite.expires_at <= self.now:
             assert got is Claimed

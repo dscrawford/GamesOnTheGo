@@ -98,8 +98,16 @@ class StreamMachine(RuleBasedStateMachine):
 
     # --- hosts --------------------------------------------------------------
 
-    @rule(owner=st.sampled_from(OWNERS), name=st.sampled_from(HOSTS), busy=st.sampled_from(["", "zelda"]))
-    def beat(self, owner, name, busy):
+    # Off-by-ones live at the second a host expires: a beat may first wait for it.
+    @rule(
+        owner=st.sampled_from(OWNERS),
+        name=st.sampled_from(HOSTS),
+        busy=st.sampled_from(["", "zelda"]),
+        at=st.sampled_from([None, -1, 0, 1]),
+    )
+    def beat(self, owner, name, busy, at):
+        if at is not None and (owner, name) in self.hosts:
+            self.clock.advance(max(0, self.hosts[owner, name].last_seen + TTL + at - self.now))
         asked = {"name": name, "backend": "sunshine", "address": "192.168.0.10", "port": 47989, "gpu": "x"}
         record = self.store.beat(owner, parse_host({**asked, "capacity": 1, "busy": busy}), v2=True)
         key = (owner, name)
@@ -173,10 +181,13 @@ class StreamMachine(RuleBasedStateMachine):
         self.pins = [p for p in self.pins if not mine(p)]
 
     @precondition(lambda self: self.requests or self.gone)
-    @rule(data=st.data(), state=st.sampled_from(STATES))
-    def advance(self, data, state):
-        self._prune()
+    @rule(data=st.data(), state=st.sampled_from(STATES), at=st.sampled_from([None, -1, 0, 1]))
+    def advance(self, data, state, at):
         rid = data.draw(st.sampled_from(sorted([*self.requests, *self.gone])), label="request")
+        if at is not None and rid in self.requests:
+            # The second a finished request is forgotten.
+            self.clock.advance(max(0, self.requests[rid].updated_at + KEPT + at - self.now))
+        self._prune()
         request = self.requests.get(rid)
         try:
             got = self.store.requests.advance(rid, state, f"to {state}")
