@@ -1,7 +1,7 @@
 # env-nes {"console":"Famicom","emulator":"ares","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> Famicom port 1 (8 inputs)
+player 1: Xbox 360 Controller -> Famicom port 1 (8 inputs)
 ## state/env/env-nes/data/ares/settings.bml
 Famicom
   Input
@@ -17,10 +17,10 @@ Famicom
         Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> Famicom port 1 (8 inputs)
-player 2: danstick Player 2 -> Famicom port 2 (8 inputs)
-player 3: danstick Player 3 -> Famicom port 3 (8 inputs)
-player 4: danstick Player 4 -> Famicom port 4 (8 inputs)
+player 1: Xbox 360 Controller -> Famicom port 1 (8 inputs)
+player 2: Xbox 360 Controller -> Famicom port 2 (8 inputs)
+player 3: Xbox 360 Controller -> Famicom port 3 (8 inputs)
+player 4: Xbox 360 Controller -> Famicom port 4 (8 inputs)
 ## state/env/env-nes/data/ares/settings.bml
 Famicom
   Input

@@ -1,11 +1,11 @@
 # env-nds {"emulator":"melonds","isolate":true}
 ### 1 player(s)
 ## log
-player 1: danstick Player 1 -> melonDS (joystick 0)
+player 1: Xbox 360 Controller -> melonDS (joystick 0)
 ## state/env/env-nds/melonds-pad.json
 {"Instance0.JoystickID":0,"Instance0.Joystick.A":1,"Instance0.Joystick.B":0,"Instance0.Joystick.X":3,"Instance0.Joystick.Y":2,"Instance0.Joystick.L":4,"Instance0.Joystick.R":5,"Instance0.Joystick.Select":6,"Instance0.Joystick.Start":7,"Instance0.Joystick.Up":17891585,"Instance0.Joystick.Down":16843012,"Instance0.Joystick.Left":1114376,"Instance0.Joystick.Right":65794}
 ### 4 player(s)
 ## log
-player 1: danstick Player 1 -> melonDS (joystick 0)
+player 1: Xbox 360 Controller -> melonDS (joystick 0)
 ## state/env/env-nds/melonds-pad.json
 {"Instance0.JoystickID":0,"Instance0.Joystick.A":1,"Instance0.Joystick.B":0,"Instance0.Joystick.X":3,"Instance0.Joystick.Y":2,"Instance0.Joystick.L":4,"Instance0.Joystick.R":5,"Instance0.Joystick.Select":6,"Instance0.Joystick.Start":7,"Instance0.Joystick.Up":17891585,"Instance0.Joystick.Down":16843012,"Instance0.Joystick.Left":1114376,"Instance0.Joystick.Right":65794}

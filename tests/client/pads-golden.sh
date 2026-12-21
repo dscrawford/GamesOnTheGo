@@ -34,8 +34,12 @@ write_one() {
     fi
 
     local room
+    # gotg-pads reports SDL's joystick name, which SDL renames for a clone
+    # mirroring a pad it knows, as on a Deck; danstick's mapping keeps
+    # "danstick Player N", the gamepad name.
     room="$(jq -c --argjson n "$players" '.[:$n]' "$clones")"
-    printf '#!%s\ncat <<'"'"'PADS'"'"'\n%s\nPADS\n' "$(command -v bash)" "$room" >"$GOTG_PADS"
+    jq -c 'map(.name = "Xbox 360 Controller")' <<<"$room" >"$scratch/room.json"
+    printf '#!%s\ncat <<'"'"'PADS'"'"'\n%s\nPADS\n' "$(command -v bash)" "$(cat "$scratch/room.json")" >"$GOTG_PADS"
     chmod +x "$GOTG_PADS"
     {
       printf "SDL_GAMECONTROLLERCONFIG='"
@@ -60,7 +64,7 @@ write_one() {
       echo "## ${file#"$scratch/"}"
       sed "s|$scratch|<tmp>|g" "$file"
     done < <(find "$scratch" -type f ! -path "$scratch/state/roots/*" ! -path "$scratch/run/*" \
-      ! -name gotg-pads ! -path "$scratch/log" | LC_ALL=C sort)
+      ! -name gotg-pads ! -name room.json ! -path "$scratch/log" | LC_ALL=C sort)
   )
 }
 
