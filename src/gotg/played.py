@@ -47,11 +47,17 @@ def game_of_attr(attr: str) -> tuple[str, str] | None:
     """`env-<platform>-<region>_<slug>` back to its game; None for a platform-wide one.
 
     Regions are letters only (the entry-id contract), so the first `_` after
-    the platform is the id's dot.
+    the platform is the id's dot. A browser save is `env-web-` plus the same,
+    with any patch variant after a `-` the id cannot hold (play_page.save_attr).
     """
-    platform, sep, tail = attr.removeprefix("env-").partition("-")
+    if not attr.startswith("env-"):
+        return None
+    browser = attr.startswith("env-web-")
+    platform, sep, tail = attr.removeprefix("env-web-" if browser else "env-").partition("-")
     region, dot, slug = tail.partition("_")
-    if not (attr.startswith("env-") and sep and dot):
+    if browser:
+        slug = slug.partition("-")[0]
+    if not (sep and dot):
         return None
     game_id = f"{region}.{slug}"
     return (platform, game_id) if valid_game(platform, game_id) else None

@@ -347,6 +347,12 @@ def test_a_ticket_fits_only_the_body_it_was_made_for(world):
     assert at_gate(gate, "POST", "/webrtc", OFFER.encode(), ticket)[0] == 403  # long expired
 
 
+def test_a_non_ascii_ticket_is_refused_not_a_crash():
+    # compare_digest raised TypeError on it and the request's thread died.
+    key = play.ticket_key("client-token")
+    assert play.verify(key, "abc.é" * 3, "POST", "webrtc", play.body_hash(b""), 0) is None
+
+
 def test_a_ticket_for_one_host_does_not_open_another(world, people):
     svc, minted, gate = world
     # Bob's own gate, his own token, a ticket made out to alice's desk.
