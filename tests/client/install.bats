@@ -858,7 +858,7 @@ STUB
   INHIBIT_BIN="$TMP/nowhere"
   run stay_awake
   [ "$status" -eq 0 ]
-  sleep 0.2
+  sleep 0.2 # lint: sleep-ok nothing may start; this is how long it is given
   [ ! -s "$INHIBIT_CALLS" ]
 }
 

@@ -17,7 +17,7 @@ play() { curl -fsS -X POST -H "Authorization: Bearer test-token" "$GOTG_SERVICE_
 
 @test "played --json is the service's answer, newest first" {
   play n64/usa.zelda
-  sleep 1.1
+  sleep 1.1 # lint: sleep-ok the service stamps plays to the second
   play snes/usa.super_metroid
   gotg played --json
   [ "$status" -eq 0 ]

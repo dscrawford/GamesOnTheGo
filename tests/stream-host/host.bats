@@ -84,6 +84,17 @@ wait_for() {
   return 1
 }
 
+# Polls <command...> for up to 10 s: the condition a test asserts, not a guess at how long it takes.
+until_true() {
+  local i
+  for i in $(seq 100); do
+    "$@" && return 0
+    sleep 0.1
+  done
+  "$@"
+}
+posts_over() { (($(requests POST /stream/hosts | wc -l) > $1)); }
+
 @test "slot 0 is Wolf's own ports, so Moonlight needs no port" {
   host ports 0
   [ "$status" -eq 0 ]
@@ -284,8 +295,7 @@ wait_for() {
   grep -qx "NETRC_AT_START=machine 127.0.0.1 login gotg password gotg_session-token 600" "$SESSION_OUT"
   # Exited: the watcher revokes the token and takes the netrc with it.
   wait_for DELETE /stream/sessions/alice-stream-000000
-  for _ in $(seq 50); do [ ! -e "$netrc" ] && break; sleep 0.1; done
-  [ ! -e "$netrc" ]
+  until_true test ! -e "$netrc"
 }
 
 @test "a session whose home has a catalog starts without fetching one" {
@@ -351,7 +361,7 @@ EOF
   service
   SESSION_SLEEP=300 setsid "$GOTG_STREAM_HOST_BIN" session &
   local pid=$!
-  sleep 1
+  sleep 1 # lint: sleep-ok a live session's token must not be revoked; this is how long it is given
   [ -z "$(requests DELETE /stream/sessions/)" ]
   kill -KILL -- "-$pid"
   wait_for DELETE /stream/sessions/alice-stream-000000
@@ -398,7 +408,7 @@ EOF
   export GOTG_STREAM_SLOT=3 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_GPU="GTX 1080 Ti" GOTG_STREAM_HEARTBEAT=0.2
   "$GOTG_STREAM_HOST_BIN" beat 2>/dev/null &
   PIDS+=($!)
-  sleep 1
+  sleep 1 # lint: sleep-ok no beat may go out before Wolf answers; this is how long it is given
   [ -z "$(requests POST /stream/hosts)" ]
   stub serverinfo 50989
   wait_for POST /stream/hosts
@@ -412,11 +422,10 @@ EOF
   export GOTG_STREAM_SLOT=2 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=0.2
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok Wolf comes up after the beat has started
   stub serverinfo 49989
   wait_for POST /stream/hosts
-  sleep 1
-  [ "$(requests POST /stream/hosts | wc -l)" -gt 2 ]
+  until_true posts_over 2
   grep -q "Wolf is not answering on 49989" "$T/beat.log"
   [ "$(grep -c "registered cluster (192.168.0.6:49989) for alice" "$T/beat.log")" -eq 1 ]
 }
@@ -428,8 +437,7 @@ EOF
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
   wait_for POST /stream/hosts
-  sleep 0.5
-  grep -q "POST /stream/hosts: 403 refused" "$T/beat.log"
+  until_true grep -q "POST /stream/hosts: 403 refused" "$T/beat.log"
   ! grep -q "registered" "$T/beat.log"
 }
 
@@ -440,8 +448,7 @@ EOF
   "$GOTG_STREAM_HOST_BIN" beat 2>"$T/beat.log" &
   PIDS+=($!)
   wait_for POST /stream/hosts
-  sleep 1.5
-  [ "$(requests POST /stream/hosts | wc -l)" -ge 3 ]
+  until_true posts_over 2
 }
 
 @test "inputs makes no node, even for what Wolf names: it only says what Wolf said" {
@@ -461,11 +468,10 @@ EOF
   STUB_EVENTS="$events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
   GOTG_STREAM_INPUT_DIR="$dir" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
   PIDS+=($!)
-  sleep 2
-  [ "$(ls "$dir")" = "event18" ]
-  grep -q "session 1: Wolf says add /dev/input/event21 (13:85)" "$T/inputs.log"
-  grep -q "session 1: Wolf says add /dev/input/mice (13:63)" "$T/inputs.log"
-  grep -q "session 1: Wolf says remove /dev/input/event18" "$T/inputs.log"
+  until_true grep -q "session 1: Wolf says add /dev/input/event21 (13:85)" "$T/inputs.log"
+  until_true test "$(ls "$dir")" = "event18"
+  until_true grep -q "session 1: Wolf says add /dev/input/mice (13:63)" "$T/inputs.log"
+  until_true grep -q "session 1: Wolf says remove /dev/input/event18" "$T/inputs.log"
   ! grep -q "etc/x\|hidraw" "$T/inputs.log"
 }
 
@@ -515,19 +521,17 @@ EOF
   GOTG_STREAM_PROC="$proc" GOTG_STREAM_SYS="$sys" GOTG_STREAM_INPUT_DIR="$dir" GOTG_STREAM_MKNOD="$T/mknod" \
     GOTG_STREAM_SYSNAMES_FILE="$T/sysnames" GOTG_STREAM_NODES_EVERY=0.1 "$GOTG_STREAM_HOST_BIN" nodes 2>"$T/nodes.log" &
   PIDS+=($!)
-  sleep 1
-  [ "$(ls "$dir" | sort | paste -sd' ')" = "event18 event19 event20 js0 js1 js2" ]
+  nodes_are() { [ "$(ls "$dir" | sort | paste -sd' ')" = "$1" ]; }
+  until_true nodes_are "event18 event19 event20 js0 js1 js2"
   [ "$(cat "$dir/event19")" = "13 83" ] && [ "$(cat "$dir/js0")" = "13 0" ]
   grep -q "add $dir/event19 (13:83) for input40, pid 10" "$T/nodes.log"
   grep -q "remove $dir/mice: not this pod's" "$T/nodes.log"
   # Something puts one back: it goes again.
   touch "$dir/event5"
-  sleep 0.5
-  [ ! -e "$dir/event5" ]
+  until_true test ! -e "$dir/event5"
   # danstick closes a clone: its nodes go; the others stay.
   rm "$proc/10/fd/6"
-  sleep 1
-  [ "$(ls "$dir" | sort | paste -sd' ')" = "event18 event19 js0 js1" ]
+  until_true nodes_are "event18 event19 js0 js1"
   grep -q "remove $dir/event20" "$T/nodes.log"
 }
 
@@ -541,9 +545,8 @@ EOF
   STUB_EVENTS="$events" stub wolf "$XDG_RUNTIME_DIR/wolf.sock"
   GOTG_STREAM_INPUT_DIR="$T/input" "$GOTG_STREAM_HOST_BIN" inputs 2>"$T/inputs.log" &
   PIDS+=($!)
-  sleep 2
+  until_true grep -q "Wolf's events ended" "$T/inputs.log"
   grep -q "session 7: add named no /dev/input node" "$T/inputs.log"
-  grep -q "Wolf's events ended" "$T/inputs.log"
 }
 
 @test "nodes removes nothing where /dev/input is not the pod's own tmpfs (node3's devtmpfs)" {
@@ -769,9 +772,8 @@ HORSES=3ds/eur.2in1_horses_3d_vol_3_my_riding_stables_3d_jumping_for_the_team_an
   printf 'closing n64/usa.zelda: saving\nn64/usa.zelda\n' >"$T/shared/gotg-stream-host/busy.d/alice-stream-0000ff"
   SESSION_RUNS_PICKER=1 PLAY_SLEEP=300 GOTG_STREAM_SAVES_POLL=0.1 setsid "$GOTG_STREAM_HOST_BIN" game 2>"$T/game.err" &
   local pid=$!
-  sleep 1
+  until_true grep -q "waiting for the last n64/usa.zelda session to end and push its saves" "$T/game.err"
   ! grep -q "^play" "$GOTG_CALLS" 2>/dev/null
-  grep -q "waiting for the last n64/usa.zelda session to end and push its saves" "$T/game.err"
   rm "$T/shared/gotg-stream-host/busy.d/alice-stream-0000ff"
   for _ in $(seq 100); do grep -q "^play" "$GOTG_CALLS" 2>/dev/null && break; sleep 0.1; done
   grep -q "^play n64/usa.zelda" "$GOTG_CALLS"
@@ -816,8 +818,8 @@ EOF
   head -3 "$T/build" >"$T/build3"
   PLAY_BUILD="$T/build3" PLAY_BUILD_STEP=0.4 GOTG_STREAM_PROGRESS_EVERY=0.1 SESSION_RUNS_PICKER=1 host game
   wait_for DELETE /stream/sessions/
-  states | grep -q '"building n64/usa.donkey_kong_64, a first play on this host: sdl3-3.4.16 (2 built or building)"'
-  states | grep -q '"building n64/usa.donkey_kong_64, a first play on this host: sdl2-compat-2.32.72 (3 built or building)"'
+  states | grep '"building n64/usa.donkey_kong_64, a first play on this host: sdl3-3.4.16 (2 built or building)"' >/dev/null
+  states | grep '"building n64/usa.donkey_kong_64, a first play on this host: sdl2-compat-2.32.72 (3 built or building)"' >/dev/null
   [ "$(states | tail -1)" = '["ended",""]' ]
 }
 
@@ -965,7 +967,7 @@ nvidia_tree() {
   [ "$(ls "$d" | paste -sd' ')" = "libGLX_nvidia.so.0 libGLX_nvidia.so.580" ]
   [ -L "$d/libGLX_nvidia.so.580" ] || [ -L "$d/libGLX_nvidia.so.0" ]
   grep -qx "LD_LIBRARY_PATH=$d" "$T/gpu/env"
-  ldd "$d/libGLX_nvidia.so.0" | grep -q "libXext.so.6 => /nix/store/.*-nvidia-x11-deps/lib/libXext.so.6"
+  ldd "$d/libGLX_nvidia.so.0" | grep "libXext.so.6 => /nix/store/.*-nvidia-x11-deps/lib/libXext.so.6" >/dev/null
   [ "$(jq -r .ICD.library_path "$(sed -n 's/^VK_DRIVER_FILES=//p' "$T/gpu/env")")" = "$d/libGLX_nvidia.so.0" ]
   [[ "$stderr" == *"driver libraries copied to take the image's: libGLX_nvidia.so.0; unresolved: libnvidia-nowhere.so.1 (libGLX_nvidia.so.0)"* ]]
 }
@@ -1049,7 +1051,7 @@ nvidia_tree() {
   PIDS+=($!)
   for _ in $(seq 50); do grep -q "session 8: its client came back" "$T/inputs.log" && break; sleep 0.1; done
   grep -q "session 8: its client came back" "$T/inputs.log"
-  sleep 3.5
+  sleep 3.5 # lint: sleep-ok past the 3 s grace, no stop may have gone out
   [ -z "$(requests POST /api/v1/sessions/stop)" ]
 }
 
@@ -1100,7 +1102,7 @@ clientless() {
   export GOTG_STREAM_SLOT=7 GOTG_STREAM_ADDRESS=192.168.0.6 GOTG_STREAM_HEARTBEAT=60 GOTG_STREAM_READY_POLL=0.2
   "$GOTG_STREAM_HOST_BIN" beat 2>/dev/null &
   PIDS+=($!)
-  sleep 0.5
+  sleep 0.5 # lint: sleep-ok Wolf comes up after the beat has started
   stub serverinfo 54989
   wait_for POST /stream/hosts
 }
@@ -1137,7 +1139,7 @@ n64/usa.zelda.hd" ]
   PIDS+=($!)
   wait_for PUT /stream/hosts/cluster/games
   [ "$(requests PUT /stream/hosts/cluster/games | head -1 | jq -c '.body | fromjson')" = '{"games":["n64/usa.dk64","n64/usa.zelda.hd"]}' ]
-  sleep 1
+  sleep 1 # lint: sleep-ok an unchanged list must not be sent again; this is how long it is given
   [ "$(requests PUT /stream/hosts/cluster/games | wc -l)" -eq 1 ]
   [ "$(requests POST /stream/hosts | head -1 | jq -r '.body | fromjson | .games_hash')" = \
     "$(printf 'n64/usa.dk64\nn64/usa.zelda.hd\n' | sha256sum | cut -d' ' -f1)" ]

@@ -55,7 +55,39 @@ setup_env() {
   # there would go fetching mesa. foreign-gl.bats moves it where it means to.
   export GOTG_HOST_GL="$TEST_TMP"
 
+  # Never the session's: sockets a test makes (danstick's, a stream's) stay its own.
+  export XDG_RUNTIME_DIR="$TEST_TMP/xdg-runtime"
+  mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$TEST_TMP/ready"
+  # Unique across parallel tests and copies of the suite: name anything another
+  # run can see (a session id in /proc, a lock) after it, never a constant like s1.
+  export GOTG_TEST_ID="t$BASHPID-${BATS_SUITE_TEST_NUMBER:-0}-$RANDOM"
+
   mkdir -p "$GOTG_GAMES_DIR"
+}
+
+# A stand-in says it is up by touching its ready file; the test waits on that,
+# not on time:
+#   make_stub "$bin" "touch '$(ready_file sunshine)'" 'exec sleep 300'
+#   wait_ready 5 sunshine
+ready_file() { printf '%s/ready/%s\n' "$TEST_TMP" "$1"; }
+wait_ready() { wait_for "$1" test -e "$(ready_file "$2")"; }
+
+# Whether <pid>'s argv[0] is <name>: an `exec -a` has happened.
+argv0_is() {
+  local first
+  IFS= read -r -d '' first <"/proc/$1/cmdline" 2>/dev/null || [[ -n "${first:-}" ]] || return 1
+  [[ "$first" == "$2" ]]
+}
+
+has_exited() { ! kill -0 "$1" 2>/dev/null; }
+
+# Whether <pid> has a handler in for <signal> (TERM, USR1): sent before, the
+# signal's default action ends the process and the test proves nothing.
+handles_signal() {
+  local num caught
+  num="$(kill -l "$2")" || return 1
+  caught="$(awk '/^SigCgt:/ { print $2 }' "/proc/$1/status" 2>/dev/null)"
+  [[ -n "$caught" ]] && (((16#$caught >> (num - 1)) & 1))
 }
 
 # Poll for a condition instead of sleeping for as long as it might take:

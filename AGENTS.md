@@ -246,7 +246,12 @@ name-CRC, because SDL renames clones) and `keys.py`.
 
 - Conventional prefix, sentence subject: `feat(controllers): …`,
   `fix(dev): …`, `test(ui): …`, `chore(danstick): follow main at <rev>`.
-- Commit straight to `master`; it is a solo repo. Commit only when asked.
+- Work lands on `development`, the default branch: open PRs against it, or
+  commit there. Its CI is the fast tier. `master` moves only by the
+  development -> master promotion, whose full tier builds every environment
+  (`docs/ci-flow.md`). Never open a PR into master. Commit only when asked.
+- The Deck and the desktop follow development (`gotg library --branch
+  development`); server images and the public install build from master.
 - Every commit should leave the unit suites and ruff green; run the client
   check and the e2e when the change touches what they cover.
 

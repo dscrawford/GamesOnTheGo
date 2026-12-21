@@ -24,7 +24,10 @@ let
 in
 helpers.retroarchPlatform {
   platform = "n64";
-  core = pkgs.libretro.mupen64plus;
+  # Up to the cart space's 252 MiB, not 64: the 3-game Mario Party combo is 96.
+  core = pkgs.libretro.mupen64plus.overrideAttrs (o: {
+    patches = (o.patches or [ ]) ++ [ ./emulators/mupen64plus-big-roms.patch ];
+  });
   coreLib = "mupen64plus_next_libretro.so";
   recipe = helpers.bundleRecipe [ "*.o2r" ];
   coreOptions = {

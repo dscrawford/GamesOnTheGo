@@ -113,7 +113,7 @@ qa_seed_bootstrap() {
 qa_require_bootstrap() {
   local attr="$1" scratch="$2"
   grep -q 'gotg-extract.z64' "$(env_bin "$attr")" 2>/dev/null || return 0
-  find "$scratch" -name '*.o2r' -print -quit 2>/dev/null | grep -q . && return 0
+  find "$scratch" -name '*.o2r' -print -quit 2>/dev/null | grep . >/dev/null && return 0
   die "this game extracts its assets on first run, behind a dialog no headless
      run can answer. Bootstrap it once with a real window:
        gotg play ${attr#env-}

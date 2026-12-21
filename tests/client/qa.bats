@@ -188,10 +188,10 @@ LOG
   local v="$TEST_TMP/run/verdict.json"
   [ "$(jq .checks.retroarch.pass "$v")" = "false" ]
   [ "$(jq .checks.controller.pass "$v")" = "false" ]
-  jq -r .checks.retroarch.why "$v" | grep -q 'gotg.cfg was not appended'
-  jq -r .checks.retroarch.why "$v" | grep -q 'joypad driver udev, gotg.cfg says sdl2'
-  jq -r .checks.retroarch.why "$v" | grep -q 'video driver glcore, gotg.cfg says vulkan'
-  jq -r .checks.retroarch.why "$v" | grep -q 'not configured: danstick Player 2 in port 2'
+  jq -r .checks.retroarch.why "$v" | grep 'gotg.cfg was not appended' >/dev/null
+  jq -r .checks.retroarch.why "$v" | grep 'joypad driver udev, gotg.cfg says sdl2' >/dev/null
+  jq -r .checks.retroarch.why "$v" | grep 'video driver glcore, gotg.cfg says vulkan' >/dev/null
+  jq -r .checks.retroarch.why "$v" | grep 'not configured: danstick Player 2 in port 2' >/dev/null
 }
 
 @test "retroarch: a seated pad RetroArch put in another port fails the controller" {
@@ -231,8 +231,7 @@ LOG
   chmod +x "$TEST_TMP/a b"
   "$TEST_TMP/a b" -c 'sleep 20; :' &
   local child=$! parent=$BASHPID
-  # Give it long enough to be in /proc under its new name.
-  sleep 0.5
+  wait_for 5 grep -qx 'a b' "/proc/$child/comm"
   run qa_pid_under "$child" "$parent"
   kill "$child" 2>/dev/null || true
   [ "$status" -eq 0 ]

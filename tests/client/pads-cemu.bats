@@ -81,7 +81,7 @@ motion_value() {
   pads_configure env-wiiu
   [ "$(motion_value)" = "true" ]
   # Where Cemu itself writes it, so its own next save produces no diff.
-  grep -A1 '<display_name>' "$PROFILES/controller0.xml" | grep -q '<motion>true</motion>'
+  grep -A1 '<display_name>' "$PROFILES/controller0.xml" | grep '<motion>true</motion>' >/dev/null
   # And with Cemu's indentation, not ours.
   grep -q $'\t\t<motion>true</motion>' "$PROFILES/controller0.xml"
 }

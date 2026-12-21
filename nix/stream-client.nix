@@ -6,11 +6,16 @@
   writeShellScript,
   moonlight-qt,
   mesa,
+  bubblewrap,
 }:
 let
   # A line of live stats in the log every 2 s, for the overlay's Stream section.
   moonlight = moonlight-qt.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./patches/moonlight-stats-log.patch ];
+    patches = (old.patches or [ ]) ++ [
+      ./patches/moonlight-stats-log.patch
+      # Each seat's clone takes its seat's gamepad slot (docs/stream-controllers.md).
+      ./patches/moonlight-seat-slots.patch
+    ];
   });
   foreignGl = import ../src/client/env/foreign-gl.nix { inherit mesa; };
   launcher = writeShellScript "gotg-moonlight" ''
@@ -33,5 +38,7 @@ in
 runCommand "gotg-stream-client-${moonlight.version}" { passthru.moonlight-qt = moonlight; } ''
   mkdir -p $out/bin $out/share/gotg
   ln -s ${launcher} $out/bin/gotg-moonlight
+  # Moonlight runs in a /dev/input of its own: the seated clones and nothing else.
+  ln -s ${lib.getExe bubblewrap} $out/bin/gotg-bwrap
   echo ${foreignGl.path} >$out/share/gotg/foreign-gl
 ''
