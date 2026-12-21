@@ -36,7 +36,7 @@ use gotg_killswitch::killswitch::Input;
 use gotg_killswitch::leaving::{self, Leave};
 use gotg_killswitch::listeners::Listeners;
 use gotg_killswitch::loading;
-use gotg_killswitch::menu::Focused;
+use gotg_killswitch::menu::{Focused, GUEST};
 use gotg_killswitch::overlay;
 use gotg_killswitch::padlink::Link;
 use gotg_killswitch::painter::{self, Painter};
@@ -509,6 +509,37 @@ const STANDARD_BUTTONS: [(SDL_GamepadButton, &str); 16] = [
     (SDL_GAMEPAD_BUTTON_MISC1, "misc1"),
 ];
 
+/// A pad danstick has not seated, as a guest menu draws and seats it: its
+/// node (`event9`) and its drawing, by its ids, then its name, then its family.
+///
+/// # Safety
+/// `pad` is an open gamepad.
+unsafe fn guest_pad(pad: *mut SDL_Gamepad) -> (String, u8) {
+    // SAFETY: per this function's contract; SDL's strings are null or its own.
+    let (path, name, vendor, product) = unsafe {
+        let text = |raw: *const core::ffi::c_char| {
+            if raw.is_null() {
+                String::new()
+            } else {
+                printable(CStr::from_ptr(raw).to_bytes())
+            }
+        };
+        (
+            text(SDL_GetGamepadPath(pad)),
+            text(SDL_GetGamepadName(pad)),
+            SDL_GetGamepadVendor(pad),
+            SDL_GetGamepadProduct(pad),
+        )
+    };
+    let node = path.rsplit('/').next().unwrap_or_default().to_owned();
+    let ids = (vendor != 0).then(|| format!("{vendor:04x}:{product:04x}"));
+    let icon = match ids {
+        Some(ids) => icons::icon_for(&name, Some(&ids)),
+        None => icons::resolve(&node, &name),
+    };
+    (node, icon)
+}
+
 /// What a clone has down, in danstick's names, and where its sticks are.
 ///
 /// # Safety
@@ -701,6 +732,8 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     // The overlay's own controls, per seated player, and each player's two
     // holds timed on them -- the exit's and the menu's.
     let mut native_holds = NativeHolds::default();
+    // The pad a guest menu is open on, while one is.
+    let mut guest_id: Option<SDL_JoystickID> = None;
     // Loading a save from the menu: this play's session, the client listing
     // the saves into it, and -- once one is picked -- the game being started
     // again on it, the bar saying so until the wrapper has. See loading.rs.
@@ -882,6 +915,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         } else {
             Round::default()
         };
+        let mut asked_on = None;
         for watched in &mut pads.0 {
             // SAFETY: every watched pad is open.
             let input = unsafe { read_pad(watched.pad) };
@@ -896,9 +930,12 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             }
             let sample = watched.holds.sample(input, now);
             announce(&sample, options);
-            let (pad, player) = (watched.pad, watched.player);
-            // SAFETY: every watched pad is open.
-            round.add(sample, || (player, unsafe { read_held(pad) }.controls));
+            let (pad, player, id) = (watched.pad, watched.player, watched.id);
+            round.add(sample, || {
+                asked_on = Some(id);
+                // SAFETY: every watched pad is open.
+                (player, unsafe { read_held(pad) }.controls)
+            });
         }
         if listeners.native.active() && !options.overlay_only && !options.relay {
             let seated: Vec<i32> = listeners.rebind.seated().iter().map(|seat| seat.player).collect();
@@ -919,7 +956,26 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             && listeners.rebind.view(clock).is_none()
         {
             let rows = || views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons);
-            match menu.open(who, &down, rows, &options.client, &options.saves) {
+            // A pad danstick has not seated: the menu is its, drawn as itself.
+            let guest = asked_on
+                .filter(|_| who.is_none())
+                .and_then(|id| pads.0.iter().find(|w| w.id == id && w.player.is_none()));
+            let opening = match guest {
+                Some(watched) => {
+                    guest_id = Some(watched.id);
+                    // SAFETY: every watched pad is open.
+                    let (node, icon) = unsafe { guest_pad(watched.pad) };
+                    menu.open_guest(icon, &node, &down, rows, &options.client, &options.saves)
+                }
+                None => menu.open(who, &down, rows, &options.client, &options.saves),
+            };
+            match opening {
+                Opening::Opened(GUEST) => {
+                    listeners.focused.clear();
+                    if !options.quiet || painter::streamed() {
+                        say!("menu down for a pad with no seat: both shoulders and Select held");
+                    }
+                }
                 Opening::Opened(owner) => {
                     listeners.focused.clear();
                     send_focus(&mut link, &listeners.focused, owner, true);
@@ -935,8 +991,22 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         }
         let step = menu.drive(
             || views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons),
-            |owner| listeners.departures.gone(owner),
+            |owner| match owner {
+                // Gone, or seated since: either way not the pad in hand any more.
+                GUEST => !pads
+                    .0
+                    .iter()
+                    .any(|w| Some(w.id) == guest_id && w.player.is_none()),
+                _ => listeners.departures.gone(owner),
+            },
             |owner| {
+                if owner == GUEST {
+                    let guest = pads.0.iter().find(|w| Some(w.id) == guest_id);
+                    // SAFETY: every watched pad is open.
+                    return guest
+                        .map(|w| unsafe { read_held(w.pad) }.controls)
+                        .unwrap_or_default();
+                }
                 let mut down = listeners.focused.of(owner);
                 if let Some(watched) = pads.0.iter().find(|w| w.player == Some(owner)) {
                     // SAFETY: every watched pad is open.
@@ -955,6 +1025,14 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         }
         match step {
             Some(Step::Close { owner }) => close_menu(owner, &mut link, &listeners.focused, &mut bar, clock),
+            Some(Step::Seat { owner, node }) => {
+                if !link.send(&serde_json::json!({"cmd": "seat_pad", "node": node}).to_string()) {
+                    say!("danstick is not listening; cannot seat the pad at {node}");
+                } else if !options.quiet || painter::streamed() {
+                    say!("seating the pad at {node} from its menu");
+                }
+                close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
+            }
             Some(Step::Stream { owner, choice }) => {
                 if let Some(Err(error)) = stream_dir.as_ref().map(|dir| dir.apply(choice, true)) {
                     say!("could not hand the stream its settings: {error}");
@@ -1262,7 +1340,8 @@ fn forget_holds(native_holds: &mut NativeHolds, pads: &mut Pads, hold_ms: u64) {
 
 /// `focus`, unless danstick has said it does not know it.
 fn send_focus(link: &mut Link, focused: &Focused, player: i32, open: bool) {
-    if !focused.refused {
+    // A guest's pad is not danstick's to hold.
+    if !focused.refused && player != GUEST {
         link.send(&focus_line(player, open));
     }
 }
