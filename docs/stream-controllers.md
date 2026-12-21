@@ -42,7 +42,10 @@ keep a killswitch on the host with no picture.
    as they appear, in node order, with no hold and no capture: they carry the
    client's mapping already. One that has pressed nothing since it was seated
    gives its seat to an arriving pad somebody presses, and an arrival with every
-   seat taken is logged as an error (danstick#22).
+   seat taken is logged as an error (danstick#22). Sunshine names each pad by the
+   client's seat (`Sunshine P2 ...`, `sunshine-client-seat.patch`) and the relay
+   moves a pad that arrived out of turn into that seat (`ordering.rs`), so a
+   reorder on the client is the same order on the host.
 5. **Any pad opens the menu.** L+R+Select on a pad that holds no seat opens the
    client's menu as that pad's: it is drawn as its own controller (by ids, then
    name, then family) in the first free seat, and A there seats it

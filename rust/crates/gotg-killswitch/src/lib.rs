@@ -26,6 +26,7 @@ pub mod listeners;
 pub mod loading;
 pub mod menu;
 pub mod native;
+pub mod ordering;
 pub mod output;
 pub mod overlay;
 pub mod paddles;
