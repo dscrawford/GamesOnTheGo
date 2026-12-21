@@ -1,0 +1,622 @@
+[
+ {
+  "name": "a first push is generation 1 with no parent",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "generation": 1,
+      "hash": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "parent": "",
+      "size": 10,
+      "device": "aaaa1111",
+      "written_at": "$iso8601",
+      "bundle": "gen/000001-7b4c45f8c3ae.tar.zst"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a push from the head advances it",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200,
+     "capture": {
+      "h1": "hash"
+     }
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "$h1",
+      "X-Gotg-Device": "bbbb2222"
+     },
+     "body": "bundle two"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "generation": 2,
+      "hash": "4873f4dc57bb31c3f4453af772e5d00eb1e259275af79341dc1099dc8797a183",
+      "parent": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "size": 10,
+      "device": "bbbb2222",
+      "written_at": "$iso8601",
+      "bundle": "gen/000002-4873f4dc57bb.tar.zst"
+     }
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-n64/meta"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "generation": 2,
+      "hash": "4873f4dc57bb31c3f4453af772e5d00eb1e259275af79341dc1099dc8797a183",
+      "parent": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "size": 10,
+      "device": "bbbb2222",
+      "written_at": "$iso8601",
+      "bundle": "gen/000002-4873f4dc57bb.tar.zst"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a stale parent is a 409 carrying the head",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "0000000000000000000000000000000000000000000000000000000000000000",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle two"
+    },
+    "expect": {
+     "status": 409,
+     "json": {
+      "generation": 1,
+      "hash": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "parent": "",
+      "size": 10,
+      "device": "aaaa1111",
+      "written_at": "$iso8601",
+      "bundle": "gen/000001-7b4c45f8c3ae.tar.zst"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "the same bytes again change nothing",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "0000000000000000000000000000000000000000000000000000000000000000",
+      "X-Gotg-Device": "cccc3333"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "generation": 1,
+      "hash": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "parent": "",
+      "size": 10,
+      "device": "aaaa1111",
+      "written_at": "$iso8601",
+      "bundle": "gen/000001-7b4c45f8c3ae.tar.zst"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a forced push over a fork says which generation it replaced",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64?force=1",
+     "headers": {
+      "X-Gotg-Parent": "0000000000000000000000000000000000000000000000000000000000000000",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle two"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "generation": 2,
+      "hash": "4873f4dc57bb31c3f4453af772e5d00eb1e259275af79341dc1099dc8797a183",
+      "parent": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "size": 10,
+      "device": "aaaa1111",
+      "written_at": "$iso8601",
+      "bundle": "gen/000002-4873f4dc57bb.tar.zst",
+      "forced_over": 1
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "the head's bytes come back with its generation and hash",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-n64"
+    },
+    "expect": {
+     "status": 200,
+     "headers": {
+      "X-Gotg-Generation": "1",
+      "X-Gotg-Hash": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca"
+     },
+     "body_b64": "YnVuZGxlIG9uZQ=="
+    }
+   }
+  ]
+ },
+ {
+  "name": "history lists the kept generations newest first",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle two"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-n64/history"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "generations": [
+       {
+        "generation": 2,
+        "hash": "4873f4dc57bb31c3f4453af772e5d00eb1e259275af79341dc1099dc8797a183",
+        "size": 10,
+        "device": "aaaa1111",
+        "written_at": "$iso8601",
+        "current": true
+       },
+       {
+        "generation": 1,
+        "hash": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+        "size": 10,
+        "device": "aaaa1111",
+        "written_at": "$iso8601",
+        "current": false
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "an older generation downloads by number",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle two"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-n64/gen/1"
+    },
+    "expect": {
+     "status": 200,
+     "headers": {
+      "X-Gotg-Generation": "1"
+     },
+     "body_b64": "YnVuZGxlIG9uZQ=="
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-n64/gen/9"
+    },
+    "expect": {
+     "status": 404
+    }
+   }
+  ]
+ },
+ {
+  "name": "the listing says where a copy stands",
+  "mutates": true,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle two"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves",
+     "query": {
+      "known": "env-n64:7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "saves": [
+       {
+        "attr": "env-n64",
+        "head": {
+         "generation": 2,
+         "hash": "4873f4dc57bb31c3f4453af772e5d00eb1e259275af79341dc1099dc8797a183",
+         "size": 10,
+         "device": "aaaa1111",
+         "written_at": "$iso8601"
+        },
+        "generations": 2,
+        "devices": [
+         "aaaa1111"
+        ],
+        "overwritten_generations": [],
+        "has_conflict": false,
+        "sync": "behind"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves",
+     "query": {
+      "known": "env-n64:0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "saves": [
+       {
+        "sync": "diverged",
+        "has_conflict": true
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "one user's devices share saves and another user sees none",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": "",
+      "X-Gotg-Device": "aaaa1111"
+     },
+     "body": "bundle one"
+    },
+    "expect": {
+     "status": 200
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-n64/meta"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "hash": "7b4c45f8c3aedfaeb57abc19a2cea40a858465bd97c5a5bec5f72e2efb3598ca"
+     }
+    }
+   },
+   {
+    "as": "bob",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-n64/meta"
+    },
+    "expect": {
+     "status": 404
+    }
+   },
+   {
+    "as": "bob",
+    "request": {
+     "method": "GET",
+     "path": "/saves"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "saves": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "nothing pushed is a 404 for the meta",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves/env-never-pushed/meta"
+    },
+    "expect": {
+     "status": 404
+    }
+   }
+  ]
+ },
+ {
+  "name": "an environment name that is not one is refused",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/saves/not-an-env/meta"
+    },
+    "expect": {
+     "status": 400
+    }
+   }
+  ]
+ },
+ {
+  "name": "a push needs a body",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "PUT",
+     "path": "/saves/env-n64",
+     "headers": {
+      "X-Gotg-Parent": ""
+     }
+    },
+    "expect": {
+     "status": 400
+    }
+   }
+  ]
+ },
+ {
+  "name": "saves need a token",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": null,
+    "request": {
+     "method": "GET",
+     "path": "/saves"
+    },
+    "expect": {
+     "status": 401
+    }
+   }
+  ]
+ }
+]

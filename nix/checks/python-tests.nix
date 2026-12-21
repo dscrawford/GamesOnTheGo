@@ -42,7 +42,7 @@ pkgs.runCommand "check-python-tests" {
   echo "pytest-randomly seed: $seed"
   # And how the controller suite is split across the cluster's nodes: pure,
   # beside a suite that otherwise needs real devices.
-  python -m pytest tests/service tests/indexer tests/ui tests/web tests/e2e/test_shards.py -q \
+  python -m pytest tests/service tests/indexer tests/ui tests/web tests/contract tests/e2e/test_shards.py -q \
     -p no:cacheprovider -p randomly --randomly-seed="$seed"
   touch $out
 ''

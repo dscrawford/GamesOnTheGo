@@ -35,7 +35,7 @@ input_r_y_plus_axis = "+3"
 input_r_y_minus_axis = "-3"'
 
 pads_retroarch_configure() {
-  local attr="$1" dir pads published="" seating count player name file
+  local attr="$1" dir pads published="" seating count player name file guid ids
   dir="$(pads_retroarch_dir "$attr")"
   pads="$(pads_enumerate)" || return 0
   if declare -F danstick_published >/dev/null; then
@@ -47,6 +47,8 @@ pads_retroarch_configure() {
   [[ "$count" -gt 0 ]] || return 0
 
   mkdir -p "$dir/autoconfig/sdl2"
+  # Last launch's seats, which may name a pad nobody holds now.
+  rm -f "$dir/autoconfig/sdl2"/gotg-*.cfg
   : >"$dir/pads.cfg.part"
   for ((player = 1; player <= 4; player++)); do
     name=""
@@ -60,7 +62,15 @@ pads_retroarch_configure() {
     [[ -n "$name" ]] || continue
     # The name is SDL's, and a file name: a slash would leave the directory.
     file="$dir/autoconfig/sdl2/gotg-${name//\//_}.cfg"
-    printf 'input_driver = "sdl2"\ninput_device = "%s"\n%s\n' "$name" "$GOTG_RETROARCH_PAD" >"$file"
+    # vendor:product outscores the name: without them RetroArch's stock X360
+    # profile won every port on the Deck.
+    guid="$(jq -r --argjson i "$((player - 1))" '.[$i].identity // ""' <<<"$seating")"
+    ids=""
+    [[ "$guid" =~ ^[0-9a-f]{32}$ ]] &&
+      ids="$(printf 'input_vendor_id = "%d"\ninput_product_id = "%d"\n' \
+        "0x${guid:10:2}${guid:8:2}" "0x${guid:18:2}${guid:16:2}")"
+    printf 'input_driver = "sdl2"\ninput_device = "%s"\ninput_device_display_name = "%s"\n%s%s\n' \
+      "$name" "$name" "${ids:+$ids$'\n'}" "$GOTG_RETROARCH_PAD" >"$file"
     log "player $player: $name -> RetroArch port $player"
   done
   mv "$dir/pads.cfg.part" "$dir/pads.cfg"

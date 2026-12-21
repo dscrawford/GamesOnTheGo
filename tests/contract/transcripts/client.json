@@ -1,0 +1,72 @@
+[
+  {
+    "method": "GET",
+    "path": "/machines",
+    "query": [],
+    "headers": [
+      "authorization"
+    ],
+    "status": 200,
+    "keys": [
+      "machines",
+      "now",
+      "version"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/played",
+    "query": [],
+    "headers": [
+      "authorization"
+    ],
+    "status": 200,
+    "keys": [
+      "now",
+      "played",
+      "version"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/saves/{attr}",
+    "query": [],
+    "headers": [
+      "authorization",
+      "content-type",
+      "x-gotg-device"
+    ],
+    "status": 200,
+    "keys": [
+      "attr",
+      "bundle",
+      "device",
+      "generation",
+      "hash",
+      "parent",
+      "size",
+      "version",
+      "written_at"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/saves/{attr}/meta",
+    "query": [],
+    "headers": [
+      "authorization"
+    ],
+    "status": 200,
+    "keys": [
+      "attr",
+      "bundle",
+      "device",
+      "generation",
+      "hash",
+      "parent",
+      "size",
+      "version",
+      "written_at"
+    ]
+  }
+]

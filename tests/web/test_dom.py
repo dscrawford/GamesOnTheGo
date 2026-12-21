@@ -1,0 +1,143 @@
+"""The SPA's behaviour in a real browser against the mock service (skipped without playwright)."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+playwright = pytest.importorskip("playwright.sync_api")
+from mock_server import serve  # noqa: E402
+
+GAME = "n64/usa.game_00"
+MOD_ONLY = "xboxseries/world.grand_theft_auto_vi"
+
+
+def _browsers_installed() -> bool:
+    where = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    return bool(where) and any(Path(where).glob("chromium*"))
+
+
+pytestmark = pytest.mark.skipif(not _browsers_installed(), reason="no PLAYWRIGHT_BROWSERS_PATH with chromium")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright.sync_playwright() as p:
+        b = p.chromium.launch()
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def base():
+    server = serve()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+@pytest.fixture
+def page(browser, base):
+    context = browser.new_context()
+    context.add_cookies([{"name": "gotg_session", "value": "admin", "url": base}])
+    page = context.new_page()
+    page.set_default_timeout(10_000)
+    yield page
+    context.close()
+
+
+class Gate:
+    """Holds matching requests until released, so a test sees the page while it waits."""
+
+    def __init__(self, page, pattern, answer=None):
+        self.held = []
+        self.answer = answer
+        page.route(pattern, lambda route: self.held.append(route))
+
+    def release(self):
+        for route in self.held:
+            route.fulfill(**self.answer()) if self.answer else route.continue_()
+
+
+def plan(mode, **more):
+    return {"status": 200, "content_type": "application/json", "body": json.dumps({"mode": mode, **more})}
+
+
+def test_play_waits_for_the_service_then_offers_the_browser(page, base):
+    gate = Gate(page, "**/play/plan/**", lambda: plan("browser"))
+    page.goto(f"{base}/ui/#/game/{GAME}")
+    playwright.expect(page.locator("#play-wait")).to_have_text("Checking how this plays…")
+    playwright.expect(page.locator("#play")).to_have_count(0)
+    gate.release()
+    playwright.expect(page.locator("#play")).to_have_text("▶ Play in browser")
+    playwright.expect(page.locator("#play-wait")).to_have_count(0)
+
+
+def test_play_is_not_offered_when_the_service_says_nix(page, base):
+    page.route("**/play/plan/**", lambda r: r.fulfill(**plan("nix", nix="nix run .#x", reason="no core")))
+    page.goto(f"{base}/ui/#/game/{GAME}")
+    playwright.expect(page.locator("#no-play")).to_have_text("no core")
+    playwright.expect(page.locator("#play")).to_have_count(0)
+
+
+def test_play_offers_a_retry_that_asks_again(page, base):
+    answers = iter([{"status": 500, "content_type": "application/json", "body": '{"error":"boom"}'}, plan("browser")])
+    asked = []
+    page.route("**/play/plan/**", lambda r: (asked.append(r.request.url), r.fulfill(**next(answers))))
+    page.goto(f"{base}/ui/#/game/{GAME}")
+    playwright.expect(page.locator("#play-retry")).to_be_visible()
+    playwright.expect(page.locator("#play")).to_have_count(0)
+    page.locator("#play-retry").click()
+    playwright.expect(page.locator("#play")).to_be_visible()
+    assert len(asked) == 2
+
+
+def test_the_stream_chooser_spins_while_it_asks_the_machines(page, base):
+    page.goto(f"{base}/ui/#/game/{GAME}")
+    page.locator("#stream").wait_for()
+    gate = Gate(page, "**/stream/hosts?*")
+    page.locator("#stream").click()
+    asking = page.locator("#asking-machines")
+    playwright.expect(asking).to_have_text("Asking your machines…")
+    playwright.expect(asking.locator(".spinner")).to_be_visible()
+    gate.release()
+    playwright.expect(page.locator("#chooser li[data-host]")).to_have_count(6)
+    playwright.expect(asking).to_have_count(0)
+
+
+def test_install_posts_the_chosen_build(page, base):
+    posted = []
+    page.on("request", lambda r: r.method == "POST" and "/stream/requests" in r.url and posted.append(r.post_data_json))
+    page.goto(f"{base}/ui/#/game/{MOD_ONLY}")
+    button = page.locator(".installs [data-host=desk] button")
+    playwright.expect(button).to_have_text("+ Install vodka on desk")
+    button.click()
+    playwright.expect(page.locator(".installs [data-host=desk] .install-progress")).to_be_visible()
+    assert posted == [
+        {"host": "desk", "game": MOD_ONLY, "client": "browser", "install": True, "variant": "vodka"},
+    ]
+
+
+def test_under_a_path_prefix_every_request_stays_under_it(page, base):
+    # A reverse proxy serves the UI at /c/abc/gotg/; the page must not ask the bare origin for anything.
+    prefix = "/c/abc/gotg"
+    strays = []
+
+    def proxy(route):
+        url = route.request.url
+        if url.startswith(base + prefix + "/"):
+            route.continue_(url=base + url[len(base + prefix) :])
+        else:
+            strays.append(url)
+            route.abort()
+
+    page.route(f"{base}/**", proxy)
+    page.goto(f"{base}{prefix}/ui/#/game/{GAME}")
+    playwright.expect(page.locator(".detail img")).to_be_visible()
+    page.locator("#stream").click()
+    playwright.expect(page.locator("#chooser li[data-host]")).to_have_count(6)
+    page.goto(f"{base}{prefix}/ui/")
+    playwright.expect(page.locator(".tile img").first).to_be_visible()
+    assert strays == []

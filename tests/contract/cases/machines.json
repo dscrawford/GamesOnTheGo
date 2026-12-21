@@ -1,0 +1,101 @@
+[
+ {
+  "name": "a machine reports itself and its user's devices see it",
+  "mutates": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "POST",
+     "path": "/machines/me",
+     "json": {
+      "rev": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "current": true,
+      "busy": ""
+     }
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "name": "alice-deck",
+      "owner": "alice",
+      "rev": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "current": true,
+      "busy": ""
+     }
+    }
+   },
+   {
+    "as": "alice-pc",
+    "request": {
+     "method": "GET",
+     "path": "/machines"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "now": "$int",
+      "machines": [
+       {
+        "name": "alice-deck",
+        "self": false
+       }
+      ]
+     }
+    }
+   },
+   {
+    "as": "bob",
+    "request": {
+     "method": "GET",
+     "path": "/machines"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "machines": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "the machines list is the shape the page reads",
+  "mutates": false,
+  "web": true,
+  "steps": [
+   {
+    "as": "alice",
+    "request": {
+     "method": "GET",
+     "path": "/machines"
+    },
+    "expect": {
+     "status": 200,
+     "json": {
+      "version": 1,
+      "now": "$int",
+      "machines": "$list"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "the legacy token has no machines",
+  "mutates": false,
+  "steps": [
+   {
+    "as": "legacy",
+    "request": {
+     "method": "GET",
+     "path": "/machines"
+    },
+    "expect": {
+     "status": 403
+    }
+   }
+  ]
+ }
+]
