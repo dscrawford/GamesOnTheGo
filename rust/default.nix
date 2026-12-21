@@ -10,11 +10,12 @@
 let
   inherit (pkgs) lib;
   craneLib = crane.mkLib pkgs;
+  sources = import ./source.nix { inherit (pkgs) lib runCommand; };
 
   common = {
     pname = "gotg-rust";
     version = "0.3.0";
-    src = import ./source.nix { inherit lib; };
+    src = sources.workspace;
     strictDeps = true;
     nativeBuildInputs = [ pkgs.pkg-config ];
     buildInputs = [
@@ -44,6 +45,10 @@ let
       common
       // {
         inherit pname;
+        src = sources.crate pname;
+        # Read here, not from the generated source, so evaluating needs no build.
+        cargoToml = ./crates + "/${pname}/Cargo.toml";
+        cargoVendorDir = craneLib.vendorCargoDeps { cargoLock = ./Cargo.lock; };
         cargoArtifacts = deps;
         cargoExtraArgs = "--locked -p ${pname}";
         doCheck = false;
