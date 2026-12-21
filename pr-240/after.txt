@@ -1,0 +1,11 @@
+$ gotg library --branch
+the repository's default branch
+$ gotg library --branch development
+the library follows development
+moving the library to the newest gotg
+[nix flake update gotg catalog --flake ~/lib]
+warning: the library's lock is back as it was; nothing was changed
+$ grep gotg.url ~/lib/flake.nix
+  inputs.gotg.url = "github:dscrawford/GamesOnTheGo/development";
+$ gotg library --branch
+development

@@ -1,0 +1,7 @@
+$ gotg library --branch development
+games are played from --branch
+warning: could not add gotg to the flake registry; nix run --branch#ui still works
+$ gotg library
+--branch
+$ grep gotg.url ~/lib/flake.nix
+  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";
