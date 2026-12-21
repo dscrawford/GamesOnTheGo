@@ -81,6 +81,8 @@ pub type Asked = (Option<i32>, BTreeSet<String>);
 /// What every pad's sample added up to in one pass of the loop.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Round {
+    /// Steam has the input: its menus take the presses, but the way out stays.
+    exit_only: bool,
     fire: bool,
     /// The furthest along any one pad is, since the picture is of a hold
     /// rather than of a controller.
@@ -89,12 +91,20 @@ pub struct Round {
 }
 
 impl Round {
+    /// A round that hears only the exit chord.
+    pub fn exit_only() -> Self {
+        Self {
+            exit_only: true,
+            ..Self::default()
+        }
+    }
+
     /// Fold one pad in. `asked` is only called when the menu chord fired, so
     /// a pad is not read for its buttons otherwise; the last to ask wins.
     pub fn add(&mut self, sample: Sample, asked: impl FnOnce() -> Asked) {
         self.fire |= sample.fired;
         self.progress = self.progress.max(sample.progress);
-        if sample.menu_fired {
+        if sample.menu_fired && !self.exit_only {
             self.asked = Some(asked());
         }
     }
@@ -193,6 +203,15 @@ mod tests {
             menu_fired,
             started: false,
         }
+    }
+
+    #[test]
+    fn while_steam_has_the_input_the_exit_still_fires_and_the_menu_does_not_open() {
+        let mut round = Round::exit_only();
+        round.add(sample(0.0, false, true), || panic!("not read for the menu"));
+        round.add(sample(1.0, true, false), || (Some(1), BTreeSet::new()));
+        assert!(round.fire());
+        assert_eq!(round.take_asked(), None);
     }
 
     #[test]

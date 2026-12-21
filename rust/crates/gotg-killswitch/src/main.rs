@@ -790,16 +790,14 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         if let Some(watcher) = steam.as_mut() {
             let reading = watcher.read();
             let word = steam_gate.step(reading, menu.reloading(), clock);
-            let app = reading
-                .focused_app
-                .map_or_else(|| "none".to_owned(), |app| app.to_string());
             match word {
-                Say::Hold(why) => {
+                Say::Hold(why, steady) => {
                     steam_up = true;
                     listeners.hold.want(true);
                     if !options.quiet {
                         say!(
-                            "steam overlay up ({why}; focused app {app}); {} pad(s) held back",
+                            "steam overlay up ({why} for {:.0} ms; {reading}); {} pad(s) held back",
+                            steady * 1000.0,
                             listeners.rebind.seated().len()
                         );
                     }
@@ -814,26 +812,25 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     forget_holds(&mut native_holds, pads, options.hold_ms);
                     listeners.hold.want(false);
                     if let Say::Capped(held) = word {
-                        say!(
-                            "steam overlay still up after {held:.0}s (focused app {app}); letting the pads through"
-                        );
+                        say!("steam overlay still up after {held:.0}s ({reading}); letting the pads through");
                     } else if !options.quiet {
-                        say!("steam overlay down (focused app {app})");
+                        say!("steam overlay down ({reading})");
                     }
                 }
                 Say::Ignored(why, because) => {
                     if !options.quiet {
-                        say!("steam overlay up ignored ({why}; focused app {app}): {because}");
+                        say!("steam overlay up ignored ({why}; {reading}): {because}");
                     }
                 }
                 Say::Nothing => {}
             }
         }
+        // Not taken (WouldBlock): asked again next pass, or a release is lost and the pads stay held.
         if link.fd().is_some()
             && let Some(line) = listeners.hold.wanted()
-            && !link.send(&line)
+            && link.send(&line)
         {
-            listeners.hold.lost();
+            listeners.hold.delivered();
         }
         if listeners.hold.take_refused() {
             say!("danstick cannot hold every seat; Steam's overlay presses reach the game");
@@ -867,11 +864,16 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 options.quiet,
             );
         }
-        let mut round = Round::default();
+        // Steam's menus take the presses during a hold, but the kill switch must still work.
+        let mut round = if steam_up {
+            Round::exit_only()
+        } else {
+            Round::default()
+        };
         for watched in &mut pads.0 {
             // SAFETY: every watched pad is open.
             let input = unsafe { read_pad(watched.pad) };
-            if options.overlay_only || options.relay || steam_up {
+            if options.overlay_only || options.relay {
                 continue;
             }
             // A seated pad's chords are its own controls, which danstick says
@@ -886,7 +888,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             // SAFETY: every watched pad is open.
             round.add(sample, || (player, unsafe { read_held(pad) }.controls));
         }
-        if listeners.native.active() && !options.overlay_only && !options.relay && !steam_up {
+        if listeners.native.active() && !options.overlay_only && !options.relay {
             let seated: Vec<i32> = listeners.rebind.seated().iter().map(|seat| seat.player).collect();
             native_holds.retain_seated(&seated);
             for player in seated {

@@ -54,7 +54,7 @@ impl Watcher {
         match self {
             Self::File(path) => Reading {
                 window: path.exists().then_some(Shown::Input),
-                focused_app: None,
+                ..Reading::default()
             },
             Self::X(watcher) => watcher.read(),
         }
@@ -114,22 +114,25 @@ impl XWatcher {
 }
 
 /// `STEAM_OVERLAY`, `STEAM_INPUT_FOCUS`, `_NET_WM_WINDOW_OPACITY`, then the
-/// root's `GAMESCOPE_FOCUSED_APP` and `GAMESCOPE_FOCUSED_WINDOW`.
-const NAMES: [&[u8]; 5] = [
+/// root's focus properties.
+const NAMES: [&[u8]; 6] = [
     b"STEAM_OVERLAY",
     b"STEAM_INPUT_FOCUS",
     b"_NET_WM_WINDOW_OPACITY",
     b"GAMESCOPE_FOCUSED_APP",
     b"GAMESCOPE_FOCUSED_WINDOW",
+    b"GAMESCOPE_FOCUSED_APP_GFX",
 ];
 const FOCUSED_APP: usize = 3;
 const FOCUSED_WINDOW: usize = 4;
+const FOCUSED_GFX: usize = 5;
+const FOCUS: [usize; 3] = [FOCUSED_APP, FOCUSED_WINDOW, FOCUSED_GFX];
 
 struct Server {
     name: String,
     connection: RustConnection,
     root: Window,
-    atoms: [Atom; 5],
+    atoms: [Atom; 6],
     screen: Screen,
     /// The server went away: not read again.
     dead: bool,
@@ -148,7 +151,8 @@ impl Server {
     fn open(name: &str) -> Result<Self, Failure> {
         let (connection, screen) = RustConnection::connect(Some(name))?;
         let root = connection.setup().roots[screen].root;
-        let mut atoms = [0; 5];
+        let root_width = connection.setup().roots[screen].width_in_pixels;
+        let mut atoms = [0; 6];
         for (slot, atom_name) in atoms.iter_mut().zip(NAMES) {
             *slot = connection.intern_atom(false, atom_name)?.reply()?.atom;
         }
@@ -162,7 +166,10 @@ impl Server {
             connection,
             root,
             atoms,
-            screen: Screen::default(),
+            screen: Screen {
+                root_width: Some(root_width.into()),
+                ..Screen::default()
+            },
             dead: false,
         };
         let children = server.connection.query_tree(root)?.reply()?.children;
@@ -185,19 +192,17 @@ impl Server {
     }
 
     fn read_focus(&mut self) {
-        self.screen.focused_app = self
-            .connection
-            .get_property(
-                false,
-                self.root,
-                self.atoms[FOCUSED_APP],
-                AtomEnum::CARDINAL,
-                0,
-                1,
-            )
+        self.screen.focused_app = self.root_cardinal(FOCUSED_APP);
+        self.screen.focused_window = self.root_cardinal(FOCUSED_WINDOW);
+        self.screen.focused_gfx = self.root_cardinal(FOCUSED_GFX);
+    }
+
+    fn root_cardinal(&self, atom: usize) -> Option<u32> {
+        self.connection
+            .get_property(false, self.root, self.atoms[atom], AtomEnum::ANY, 0, 1)
             .ok()
             .and_then(|cookie| cookie.reply().ok())
-            .and_then(|reply| reply.value32().and_then(|mut v| v.next()));
+            .and_then(|reply| reply.value32().and_then(|mut v| v.next()))
     }
 
     /// Property changes on `id` from now on, and what it carries now.
@@ -219,6 +224,7 @@ impl Server {
 
     fn props(&self, id: Window) -> Result<Props, Failure> {
         let attributes = self.connection.get_window_attributes(id)?;
+        let geometry = self.connection.get_geometry(id)?;
         let cardinals = [0, 1, 2].map(|i| {
             self.connection
                 .get_property(false, id, self.atoms[i], AtomEnum::CARDINAL, 0, 1)
@@ -233,8 +239,9 @@ impl Server {
         }
         Ok(Props {
             overlay: value[0] != 0,
-            input_focus: value[1] != 0,
+            input_focus: value[1],
             opacity: value[2],
+            width: geometry.reply()?.width.into(),
             mapped: attributes.reply()?.map_state == MapState::VIEWABLE,
         })
     }
@@ -260,7 +267,10 @@ impl Server {
             Event::DestroyNotify(e) => self.screen.windows.gone(e.window),
             Event::MapNotify(e) => self.read(e.window),
             Event::UnmapNotify(e) => self.read(e.window),
-            Event::PropertyNotify(e) if e.window == self.root && e.atom == self.atoms[FOCUSED_APP] => {
+            Event::ConfigureNotify(e) => self.screen.windows.resized(e.window, e.width.into()),
+            Event::PropertyNotify(e)
+                if e.window == self.root && FOCUS.iter().any(|&i| e.atom == self.atoms[i]) =>
+            {
                 self.read_focus()
             }
             Event::PropertyNotify(e) if self.atoms[..3].contains(&e.atom) => self.read(e.window),
