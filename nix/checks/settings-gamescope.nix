@@ -53,14 +53,16 @@ pkgs.testers.runNixOSTest {
 
     def shot(name):
         """A frame from gamescope itself: its size, the board's box, its colours."""
-        machine.succeed("rm -f /tmp/gamescope.png")
+        saved = "grep -c 'Screenshot saved to /tmp/gamescope.png' /tmp/gamescope.log"
+        before = int(machine.execute(saved)[1].strip() or 0)
         # Type 3 (full composition) via the root window: gamescopectl drops the type.
         machine.succeed(x + "xprop -root -f GAMESCOPECTRL_REQUEST_SCREENSHOT 32c -set GAMESCOPECTRL_REQUEST_SCREENSHOT 3'")
-        # gamescope drops the request once the file is written.
-        machine.wait_until_succeeds(
-            x + "xprop -root GAMESCOPECTRL_REQUEST_SCREENSHOT' | grep -q 'not found'", timeout=60
-        )
-        machine.succeed(f"test -s /tmp/gamescope.png && mv /tmp/gamescope.png /tmp/{name}.png")
+        try:
+            machine.wait_until_succeeds(f"test $({saved}) -gt {before}", timeout=60)
+        except Exception:
+            print(machine.execute("tail -40 /tmp/gamescope.log")[1])
+            raise
+        machine.succeed(f"cp /tmp/gamescope.png /tmp/{name}.png")
         size, box, colours = machine.succeed(f"magick /tmp/{name}.png -format '%wx%h %@ %k' info:").split()
         machine.copy_from_machine(f"/tmp/{name}.png")
         print(f"{name}: frame {size}, board {box}, {colours} colours")
