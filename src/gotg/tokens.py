@@ -124,6 +124,11 @@ def is_stream_session(name: str) -> bool:
     return bool(STREAM_SESSION_RE.search(name))
 
 
+def is_web_session(name: str, user: str) -> bool:
+    """Whether `name` is the browser sign-in token `<user>-web-<6 hex>` that /auth/callback mints."""
+    return bool(re.fullmatch(re.escape(user) + r"-web-[0-9a-f]{6}", name))
+
+
 def _hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 

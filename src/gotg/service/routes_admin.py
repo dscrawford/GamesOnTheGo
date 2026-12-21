@@ -16,7 +16,7 @@ import sqlite3
 import sys
 import urllib.parse
 
-from ..tokens import Absent, Claimed
+from ..tokens import Absent, Claimed, is_web_session
 from . import admin_page
 
 # The one body read before anybody is authenticated: {"code": …} around a
@@ -105,11 +105,12 @@ class AdminRoutes:
 
     def _session_admin(self, principal: str) -> bool:
         """A signed-in browser session whose user is on the admin allowlist.
-        Cookie only: a bearer that is not the admin token is never admin."""
+        Cookie only, and only the sign-in token: a bearer that is not the admin
+        token is never admin, nor is a play, CLI or stream token sent as a cookie."""
         if self._bearer() or not self.config.admin_users or self.token_store is None:
             return False
         user = self.token_store.user_for(principal)
-        return bool(user) and user.lower() in self.config.admin_users
+        return bool(user) and is_web_session(principal, user) and user.lower() in self.config.admin_users
 
     def _admin_bearer(self) -> bool:
         # The bearer, not the name — what _is_index does, and for the same

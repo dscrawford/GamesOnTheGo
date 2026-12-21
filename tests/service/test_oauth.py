@@ -536,6 +536,38 @@ def test_the_admin_users_bearer_token_is_not_admin(tmp_path, github):
         assert raw(f"{server.url}/admin/info", headers={"Authorization": f"Bearer {token}"})[0] == 403
 
 
+def test_an_admin_users_other_tokens_sent_as_the_cookie_are_not_a_session(tmp_path, github):
+    # The 6 h play token travels as ?token= to the byte host; replayed as the
+    # cookie with a forged Origin it must not administer, nor mint more tokens.
+    with admin_app(tmp_path, github) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        origin = {"Origin": "https://gotg.example"}
+        minted = raw(
+            f"{server.url}/auth/bearer", method="POST", body=b"", headers={"Cookie": session_of(headers), **origin}
+        )
+        assert minted[0] == 200
+        reply = json.loads(minted[2])
+        assert reply["name"].startswith("alice-play-")
+        forged = {"Cookie": f"gotg_session={reply['token']}", **origin}
+        assert raw(f"{server.url}/admin/info", headers=forged)[0] == 403
+        invite = raw(
+            f"{server.url}/admin/invites",
+            method="POST",
+            body=json.dumps({"name": "inv1"}).encode(),
+            headers={**forged, "Content-Type": "application/json"},
+        )
+        assert invite[0] == 403
+        assert json.loads(raw(f"{server.url}/auth/whoami", headers=forged)[2])["admin"] is False
+        assert raw(f"{server.url}/auth/bearer", method="POST", body=b"", headers=forged)[0] == 401
+        approve = raw(
+            f"{server.url}/auth/device/approve",
+            method="POST",
+            body=b"user_code=ABCD-EFGH",
+            headers={**forged, "Content-Type": "application/x-www-form-urlencoded"},
+        )
+        assert approve[0] == 401
+
+
 def test_session_admin_writes_need_this_sites_origin(tmp_path, github):
     with admin_app(tmp_path, github) as server:
         _, (_, headers, _) = sign_in(server.url)
