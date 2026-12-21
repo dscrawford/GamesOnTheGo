@@ -8,6 +8,9 @@
 # nlohmann_json, mbedtls and rcheevos mid-build: a fixed-output derivation's
 # worth of network for a binary the fork already publishes for Linux.
 #
+# Built for x86-64-v3 (AVX2): the Deck and anything since Haswell/Zen 1;
+# older CPUs stop with glibc's "CPU ISA level is lower than required".
+#
 # It ships no game data: the decomp's code reads every asset from the
 # player's own disc, passed with --disc-image at launch.
 {
