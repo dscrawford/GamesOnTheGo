@@ -652,7 +652,7 @@ fn apply_settings(args: &[String]) -> i32 {
         }
     };
     let display = std::env::var("DISPLAY").ok();
-    let port = Backends::retroarch_port();
+    let port = table.retroarch_port;
     let mut worker = Worker::spawn(move || Ok(Backends::open(display.as_deref(), port)));
     let mut failed = false;
     for pair in pairs {
@@ -856,6 +856,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         eprintln!("gotg-killswitch: the menu has no save states: {why}");
     }
     let settings_table = gotg_killswitch::settings::Table::from_env().filter(|_| options.draw);
+    let retroarch_port = settings_table.as_ref().and_then(|t| t.retroarch_port);
     let settings_scope = gotg_killswitch::settings::Scope::from_env();
     let settings_resolved = match (&settings_table, &settings_scope) {
         (Some(table), Some(scope)) => {
@@ -874,18 +875,17 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             settings_table,
             gotg_killswitch::settings::Session {
                 gamescope: std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some(),
-                retroarch: gotg_killswitch::settings_apply::Backends::retroarch_port().is_some(),
+                retroarch: retroarch_port.is_some(),
             },
             settings_resolved,
         );
     // The menu's settings are carried out here, off the loop (settings_apply).
     let mut settings_worker = {
         let display = std::env::var("DISPLAY").ok();
-        let port = gotg_killswitch::settings_apply::Backends::retroarch_port();
         gotg_killswitch::settings_apply::Worker::spawn(move || {
             Ok(gotg_killswitch::settings_apply::Backends::open(
                 display.as_deref(),
-                port,
+                retroarch_port,
             ))
         })
     };

@@ -130,12 +130,6 @@ impl Backends {
             retroarch: port.map_or_else(|| Err("RetroArch: no command port".into()), Retroarch::open),
         }
     }
-
-    /// The command port from `GOTG_RETROARCH_PORT`, which the launcher sets
-    /// when it turns network commands on.
-    pub fn retroarch_port() -> Option<u16> {
-        std::env::var("GOTG_RETROARCH_PORT").ok()?.parse().ok()
-    }
 }
 
 impl Backend for Backends {

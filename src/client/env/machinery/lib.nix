@@ -99,6 +99,11 @@
   #
   #   { files = "saves/*/{game}.bs{slot}"; slots = 1; save = [ "F5" ]; load = [ "F7" ]; hotkeys = "ares"; }
   saveStates ? null,
+  # The emulator's own rows for the overlay's settings, over gamescope's
+  # (settings.nix), and what the backends need:
+  #
+  #   { rows = [ ... ]; retroarch.port = 55355; }
+  overlaySettings ? { },
   # The newest version of the game this environment was built against, for an
   # environment that is a mod rather than an emulator. A Switch exefs mod is
   # machine code written against one executable: on a newer update it patches
@@ -204,8 +209,7 @@ let
     let
       machines = lib.filter (m: !lib.hasSuffix "-external" m) (lib.attrNames machineArgs);
       arm =
-        pattern: list:
-        "  ${pattern}) gotg_machine_args=(${lib.concatMapStringsSep " " render list}) ;;";
+        pattern: list: "  ${pattern}) gotg_machine_args=(${lib.concatMapStringsSep " " render list}) ;;";
     in
     lib.concatLines (
       [
@@ -283,15 +287,17 @@ let
 
   # The client's requires_var must name these the same (tests/client/requires.bats).
   requiresVar =
-    game: "GOTG_GAME_" + lib.toUpper (lib.concatStrings (map (c: if builtins.match "[A-Za-z0-9]" c != null then c else "_") (lib.stringToCharacters game)));
+    game:
+    "GOTG_GAME_"
+    + lib.toUpper (
+      lib.concatStrings (
+        map (c: if builtins.match "[A-Za-z0-9]" c != null then c else "_") (lib.stringToCharacters game)
+      )
+    );
 
   checkRequires = lib.concatMapStrings (r: ''
     if [ -z "''${${requiresVar r.game}:-}" ] || [ ! -e "''$${requiresVar r.game}" ]; then
-      echo ${
-        lib.escapeShellArg "${name} needs ${r.game}${
-          lib.optionalString ((r.expect or "") != "") " (${r.expect})"
-        }; launch it through gotg, which fetches it"
-      } >&2
+      echo ${lib.escapeShellArg "${name} needs ${r.game}${lib.optionalString ((r.expect or "") != "") " (${r.expect})"}; launch it through gotg, which fetches it"} >&2
       exit 1
     fi
   '') requires;
@@ -324,9 +330,7 @@ let
   # that: it is the answer for a launch that met no danstick at all.
   steamHidapi = ''export SDL_JOYSTICK_HIDAPI_STEAM="''${SDL_JOYSTICK_HIDAPI_STEAM:-1}"'';
 
-  exports = lib.concatLines (
-    lib.mapAttrsToList (k: v: "export ${k}=${render (toString v)}") env
-  );
+  exports = lib.concatLines (lib.mapAttrsToList (k: v: "export ${k}=${render (toString v)}") env);
 
   # GL on a machine that is not NixOS: see foreign-gl.nix, which is also
   # what the picker and the QA tools use.
@@ -361,6 +365,12 @@ let
       // lib.optionalAttrs (padController != null) { controller = padController; }
     else
       null;
+  # The overlay's settings table: gamescope's rows, then the emulator's.
+  settingsTable =
+    let
+      common = import ./settings.nix;
+    in
+    common // overlaySettings // { rows = common.rows ++ overlaySettings.rows or [ ]; };
   # Read by the CLI from the built GC root: a file read, never a nix evaluation,
   # the same rule env_attr already obeys so that nothing on the launch or the
   # sync path needs nix to be usable.
@@ -618,7 +628,7 @@ pkgs.runCommand "gotg-env-${name}"
     mkdir -p $out/bin $out/share/gotg
     ln -s ${app}/bin/gotg-play $out/bin/gotg-play
     cp ${pkgs.writeText "saves.json" (builtins.toJSON manifest)} $out/share/gotg/saves.json
-    cp ${pkgs.writeText "settings.json" (builtins.toJSON (import ./settings.nix))} $out/share/gotg/settings.json
+    cp ${pkgs.writeText "settings.json" (builtins.toJSON settingsTable)} $out/share/gotg/settings.json
     # The mesa gotg-play points at on a machine without GL of its own, named
     # rather than depended on: the client fetches it there (foreign-gl.nix).
     echo ${foreignGlParts.path} >$out/share/gotg/foreign-gl
