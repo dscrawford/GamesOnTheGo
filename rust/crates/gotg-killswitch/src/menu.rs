@@ -1348,7 +1348,10 @@ mod tests {
                 game: "x".into(),
             },
         );
-        let session = crate::settings::Session { gamescope: true };
+        let session = crate::settings::Session {
+            gamescope: true,
+            ..Default::default()
+        };
         menu.with_settings(Settings::new(&table, session, &resolved))
     }
 
