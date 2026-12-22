@@ -41,7 +41,7 @@ qa_settings_plan() {
   done < <(
     # A pipe waits up to 20 s for Dolphin's FIFO, then 5 s a screenshot
     # (settings_apply.rs); every other step has 2 s, and a choice settles.
-    jq -c '.rows[] | {id, default, via: .apply.via, observe: (.observe // "none"),
+    jq -c '.rows[] | {id, default, via: .apply.via, read: (.read.via // "stored"), observe: (.observe // "none"),
       choices: [.choices[].value],
       budget: (if .apply.via == "pipe"
                then (if .apply.cycle then 25 + 5 * .apply.length else 35 end)
@@ -83,7 +83,7 @@ qa_settings_walk() {
       [[ ! -f "$rundir/status" ]] || return 0
       t0="$(date +%s%N)"
       status=0
-      said="$("$ks" --apply "$table" "$id=$value" 2>&1)" || status=$?
+      said="$("$ks" --apply "$table" "$id=$value" 2>&1 </dev/null)" || status=$?
       t1="$(date +%s%N)"
       sleep "$settle"
       jq -nc --arg id "$id" --arg value "$value" --arg said "$said" \
@@ -166,7 +166,7 @@ qa_settings_readback() {
 # Grade a walk: settings/results.jsonl, one line per choice (and one per
 # skipped row), each {row, choice, ms, readback, frame, grade}.
 qa_settings_grade() {
-  local rundir="$1" dir="$1/settings" row id observe via default choice entry
+  local rundir="$1" dir="$1/settings" row id observe via read default choice entry
   local prev_value prev_measure measure moved readback frame grade at
   mkdir -p "$dir/frames"
   : >"$dir/results.jsonl"
@@ -179,13 +179,14 @@ qa_settings_grade() {
     fi
     observe="$(jq -r .observe <<<"$row")"
     via="$(jq -r .via <<<"$row")"
+    read="$(jq -r .read <<<"$row")"
     default="$(jq -r .default <<<"$row")"
     prev_value="$default"
     prev_measure=""
     at="$(jq -rs --arg id "$id" 'map(select(.id == $id and .before != null)) | first | .before // empty' \
       "$dir/walk.jsonl" 2>/dev/null)" || at=""
     if [[ -n "$at" ]]; then
-      qa_frame "$rundir/video.mkv" "$at" "$dir/frames/$id-before.png" 2>/dev/null || true
+      qa_frame "$rundir/video.mkv" "$at" "$dir/frames/$id-before.png" </dev/null 2>/dev/null || true
       prev_measure="$(qa_settings_measure "$dir/frames/$id-before.png")"
     fi
     while IFS= read -r choice; do
@@ -198,7 +199,8 @@ qa_settings_grade() {
         continue
       fi
       readback="$(qa_settings_readback "$id" "$choice" "$(jq -r .said <<<"$entry")" "$(jq -r .status <<<"$entry")")"
-      qa_frame "$rundir/video.mkv" "$(jq -r .at <<<"$entry")" "$dir/frames/$id=$choice.png" 2>/dev/null || true
+      # ffmpeg reads stdin, and stdin here is the list of choices.
+      qa_frame "$rundir/video.mkv" "$(jq -r .at <<<"$entry")" "$dir/frames/$id=$choice.png" </dev/null 2>/dev/null || true
       measure="$(qa_settings_measure "$dir/frames/$id=$choice.png")"
       moved=0
       [[ "$choice" == "$prev_value" ]] || moved=1
@@ -208,6 +210,9 @@ qa_settings_grade() {
       [[ "$via" != gamescope ]] || frame="ok not in the recording (gamescope is outside cage)"
       if [[ "$readback" == failed:* ]]; then
         grade=fail
+      elif [[ "$readback" == set && "$read" != stored ]]; then
+        # A row that reads back and said nothing: not the same as one that cannot.
+        readback="none" grade=fail
       elif [[ "$readback" == set ]]; then
         grade=set-only
       elif [[ "$readback" == "$choice" && "$frame" == ok\ * ]]; then
@@ -260,7 +265,9 @@ qa_settings_table() {
 _qa_settings_prepare() {
   local rundir="$1" budget need
   killswitch_bin >/dev/null || die "--settings needs gotg-killswitch, and there is none on PATH or in GOTG_KILLSWITCH_BIN"
-  QA_SETTINGS_TABLE="$(settings_overlay "$PLAY_ATTR" "$QA_PLATFORM" | head -1)"
+  local -a overlay=()
+  mapfile -t overlay < <(settings_overlay "$PLAY_ATTR" "$QA_PLATFORM")
+  QA_SETTINGS_TABLE="${overlay[0]:-}"
   [[ -n "$QA_SETTINGS_TABLE" ]] || die "--settings: $PLAY_ATTR has no settings table"
   mkdir -p "$rundir/settings"
   : >"$rundir/settings/walk.jsonl"

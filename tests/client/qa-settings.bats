@@ -138,6 +138,22 @@ EOF
   [ -f "$RUN/settings/frames/video.shader=bilinear.png" ]
 }
 
+@test "grade: a frame grabber that reads stdin does not eat the choices still to grade" {
+  red_then_card
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  cat >"$RUN/settings/walk.jsonl" <<'EOF'
+{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 1, "at": 1.0}
+{"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 1, "at": 3.0}
+EOF
+  # As ffmpeg does, given the chance: a real run lost "bi" of "bilinear" so.
+  eval "real_$(declare -f qa_frame)"
+  qa_frame() { cat >/dev/null; real_qa_frame "$@"; }
+  qa_settings_grade "$RUN"
+  [ "$(jq -sr 'map(select(.row == "video.shader") | .choice) | join(",")' "$RUN/settings/results.jsonl")" = \
+    "nearest,bilinear" ]
+}
+
 @test "grade: a colour change that never shows fails though the read-back says it took" {
   ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=red:size=320x240:rate=10:d=4,drawbox=x=40:y=40:w=100:h=100:color=blue:t=fill" "$RUN/video.mkv"
   qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
@@ -164,6 +180,19 @@ EOF
   sed -i 's/now=set/now=bilinear raw=[1]/' "$RUN/settings/walk.jsonl"
   qa_settings_grade "$RUN"
   [ "$(jq -sr '.[1].grade + " " + .[1].readback' "$r")" = "fail bilinear" ]
+}
+
+@test "grade: a row that reads back and said nothing fails, rather than passing as set-only" {
+  red_then_card
+  jq '.rows[1].read = {"via": "log", "file": "{state}/ra.log", "after": "Applying shader:",
+        "values": {"nearest": "/n", "bilinear": "/b"}}' "$TABLE" >"$TEST_TMP/t.json"
+  qa_settings_plan "$TEST_TMP/t.json" >"$RUN/settings/plan.jsonl"
+  cat >"$RUN/settings/walk.jsonl" <<'EOF'
+{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=set", "status": 0, "ms": 1750, "at": 1.0}
+EOF
+  qa_settings_grade "$RUN"
+  [ "$(jq -sr '.[1].grade + " " + .[1].readback' "$RUN/settings/results.jsonl")" = "fail none" ]
 }
 
 @test "verdict: the settings axis is there only for a --settings run, and fails on any fail" {
