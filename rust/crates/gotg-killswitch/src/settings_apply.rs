@@ -29,8 +29,16 @@ fn deadline_of_job(job: &Job) -> Duration {
     } else {
         Duration::ZERO
     };
-    deadline_of(&job.steps) + shot
+    let title = match job.steps.as_slice() {
+        [Step::KeysRing { length, .. }] => TITLE_LOOK * *length,
+        _ => Duration::ZERO,
+    };
+    deadline_of(&job.steps) + shot + title
 }
+
+/// How long a title is watched for the speed a press asked for: melonDS
+/// retitles every 30 frames, half a second at full speed.
+const TITLE_LOOK: Duration = Duration::from_secs(3);
 
 /// How many times `run` may look at what `steps` did: a ring once per place
 /// on it, presses twice.
@@ -161,6 +169,8 @@ pub struct Backends {
     pub state: Option<String>,
     /// The stream this machine plays, where `gotg stream play` runs.
     pub stream: Option<crate::stream::Dir>,
+    /// Hotkeys on `display`, through XTEST.
+    pub keys: Result<crate::settings_keys::Keys, String>,
 }
 
 impl Backends {
@@ -171,6 +181,7 @@ impl Backends {
             retroarch: port.map_or_else(|| Err("RetroArch: no command port".into()), Retroarch::open),
             state: std::env::var("GOTG_ENV_STATE").ok().filter(|s| !s.is_empty()),
             stream: crate::stream::Dir::from_env(),
+            keys: crate::settings_keys::Keys::open(display),
         }
     }
 
@@ -297,6 +308,7 @@ impl Backends {
             retroarch: Err("none".into()),
             state: Some(state.to_owned()),
             stream: None,
+            keys: Err("none".into()),
         }
     }
 }
@@ -329,6 +341,48 @@ impl Backend for Backends {
             Step::Press { fifo, buttons } => self.press(fifo, buttons, deadline),
             // Only that Dolphin reads its FIFO: `run` steps the ring.
             Step::Ring { fifo, .. } => self.fifo(fifo, deadline).map(drop),
+            Step::Keys { class, chord, times } => {
+                let keys = self.keys.as_ref().map_err(Clone::clone)?;
+                keys.focused(class, deadline)?;
+                keys.wake()?;
+                (0..*times).try_for_each(|_| keys.press(chord))
+            }
+            Step::KeysKept {
+                class,
+                chord,
+                order,
+                value,
+                at,
+            } => {
+                use crate::settings_keys::{presses, stored_at};
+                let file = std::path::PathBuf::from(self.path(at).ok_or("no state directory")?);
+                let to = order.iter().position(|o| o == value).ok_or("not on the ring")?;
+                let times = presses(stored_at(&file, order), to, order.len());
+                self.apply(
+                    &Step::Keys {
+                        class: class.clone(),
+                        chord: chord.clone(),
+                        times: u32::try_from(times).map_err(|e| e.to_string())?,
+                    },
+                    deadline,
+                )?;
+                if let Some(dir) = file.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                let part = file.with_extension("part");
+                std::fs::write(&part, value)
+                    .and_then(|()| std::fs::rename(&part, &file))
+                    .map_err(|e| format!("{}: {e}", file.display()))
+            }
+            // Only that the window has the focus: `run` steps the ring.
+            Step::KeysRing { class, chord, .. } => self.apply(
+                &Step::Keys {
+                    class: class.clone(),
+                    chord: chord.clone(),
+                    times: 0,
+                },
+                deadline,
+            ),
         }
     }
 
@@ -343,6 +397,7 @@ impl Backend for Backends {
                 Some(vec![u32::try_from(at).ok()?])
             }
             Read::Screenshot { .. } => self.screenshot(read, deadline).map(|n| vec![n]),
+            Read::Speed { class, .. } => self.keys.as_ref().ok()?.speed(class).map(|n| vec![n]),
             Read::Stored => None,
         }
     }
@@ -473,10 +528,16 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
         let once = || backend.read(&job.read, settled.min(Instant::now() + SHOT_DEADLINE));
         Some(once()).filter(|now| *now == want).unwrap_or_else(once)
     };
-    let mut now = if looks(&job.steps) > 1 {
-        look()
-    } else {
-        settle(settled)
+    let mut now = match job.steps.as_slice() {
+        _ if looks(&job.steps) > 1 => look(),
+        // The title says nothing until the game has run 30 frames.
+        [Step::KeysRing { .. }] => {
+            while backend.read(&job.read, settled).is_none() && Instant::now() < settled {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            settle(settled.min(Instant::now() + TITLE_LOOK))
+        }
+        _ => settle(settled),
     };
     if !job.value.is_empty() && now != want {
         match job.steps.as_slice() {
@@ -491,6 +552,22 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
                         return Outcome::Failed { id: job.id, why };
                     }
                     now = look();
+                    if now == want {
+                        break;
+                    }
+                }
+            }
+            [Step::KeysRing { class, chord, length }] => {
+                let press = Step::Keys {
+                    class: class.clone(),
+                    chord: chord.clone(),
+                    times: 1,
+                };
+                for _ in 1..*length {
+                    if let Err(why) = backend.apply(&press, deadline) {
+                        return Outcome::Failed { id: job.id, why };
+                    }
+                    now = settle(settled.min(Instant::now() + TITLE_LOOK));
                     if now == want {
                         break;
                     }
@@ -563,6 +640,7 @@ mod tests {
             retroarch: Retroarch::open(port),
             state: Some(dir.display().to_string()),
             stream: None,
+            keys: Err("none".into()),
         };
         let writer = {
             let log = log.clone();
@@ -610,6 +688,7 @@ mod tests {
             retroarch: Retroarch::open(port),
             state: None,
             stream: None,
+            keys: Err("none".into()),
         };
         let soon = Instant::now() + STEP_DEADLINE;
         backends
@@ -717,6 +796,7 @@ mod tests {
             retroarch: Err("no port".into()),
             state: None,
             stream: Some(crate::stream::Dir::at(&dir)),
+            keys: Err("none".into()),
         };
         (dir, backends)
     }

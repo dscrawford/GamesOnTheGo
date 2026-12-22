@@ -43,6 +43,16 @@ pub enum Apply {
         button: String,
         length: u32,
     },
+    /// Hotkeys typed into `class`'s focused X window (settings_keys.rs):
+    /// `chord` steps a ring of the choices in `order`. Where the program
+    /// cannot say where the ring is, the file `at` keeps it: the launch
+    /// starts the program on it, and every press moves it.
+    Keys {
+        class: String,
+        chord: Vec<String>,
+        order: Vec<String>,
+        at: Option<String>,
+    },
     /// A backend a later slice adds: the row is shown as "set", not applied.
     Later(String),
 }
@@ -96,6 +106,12 @@ pub enum Read {
         field: StreamField,
         values: Vec<String>,
     },
+    /// The speed in `class`'s window title, 0 or 1 (`settings_keys::speed`),
+    /// named by `values`.
+    Speed {
+        class: String,
+        values: Vec<(String, u32)>,
+    },
     /// A screenshot the program takes when `button` is pressed on `fifo`,
     /// saved under `dir`, measured and named by `values`.
     Screenshot {
@@ -115,7 +131,7 @@ impl Read {
     pub fn settles(&self) -> bool {
         matches!(
             self,
-            Self::Log { .. } | Self::Stream { .. } | Self::Screenshot { .. }
+            Self::Log { .. } | Self::Stream { .. } | Self::Screenshot { .. } | Self::Speed { .. }
         )
     }
 
@@ -124,7 +140,7 @@ impl Read {
         let at = match self {
             Self::Log { names, .. } => names.iter().position(|(choice, _)| choice == value)?,
             Self::Stream { values, .. } => values.iter().position(|v| v == value)?,
-            Self::Screenshot { values, .. } => {
+            Self::Screenshot { values, .. } | Self::Speed { values, .. } => {
                 return values.iter().find(|(v, _)| v == value).map(|(_, n)| vec![*n]);
             }
             _ => return None,
@@ -167,6 +183,7 @@ impl Row {
             Apply::Retroarch { .. } => Some(Backend::Retroarch),
             Apply::Stream(_) => Some(Backend::Stream),
             Apply::Pipe { .. } | Apply::Ring { .. } => Some(Backend::Pipe),
+            Apply::Keys { .. } => Some(Backend::Keys),
             Apply::Later(_) => None,
         }
     }
@@ -177,7 +194,7 @@ impl Row {
             let at = usize::try_from(*raw.first()?).ok()?;
             return names.get(at).map(|(choice, _)| choice.as_str());
         }
-        if let Read::Screenshot { values, .. } = &self.read {
+        if let Read::Screenshot { values, .. } | Read::Speed { values, .. } = &self.read {
             let raw = *raw.first()?;
             return values.iter().find(|(_, n)| *n == raw).map(|(v, _)| v.as_str());
         }
@@ -202,6 +219,7 @@ pub enum Backend {
     Retroarch,
     Stream,
     Pipe,
+    Keys,
 }
 
 /// What this session has: a row whose backend is missing is not shown.
@@ -212,6 +230,8 @@ pub struct Session {
     pub stream: bool,
     /// A launch with a state directory, where a Dolphin row's FIFO lives.
     pub pipe: bool,
+    /// An X display to type a hotkey on.
+    pub keys: bool,
 }
 
 impl Session {
@@ -221,6 +241,7 @@ impl Session {
             Some(Backend::Retroarch) => self.retroarch,
             Some(Backend::Stream) => self.stream,
             Some(Backend::Pipe) => self.pipe,
+            Some(Backend::Keys) => self.keys,
             None => true,
         }
     }
@@ -249,6 +270,9 @@ fn apply(row: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
     }
     if via == "pipe" {
         return pipe(apply, choices, at);
+    }
+    if via == "keys" {
+        return keys(apply, choices, at);
     }
     if via != "gamescope" {
         return Ok(Apply::Later(via.to_owned()));
@@ -336,6 +360,51 @@ fn pipe(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
     Ok(Apply::Pipe { fifo, reset, presses })
 }
 
+/// A read's `values`: the number each choice reads back as.
+fn numbers(read: &Value, choices: &[Choice], at: &str) -> Result<Vec<(String, u32)>, String> {
+    let said = read
+        .get("values")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{at}: a read has no values"))?;
+    choices
+        .iter()
+        .map(|c| {
+            said.get(&c.value)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .map(|n| (c.value.clone(), n))
+                .ok_or_else(|| format!("{at}: no read-back value for {}", c.value))
+        })
+        .collect()
+}
+
+fn keys(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
+    let chord = buttons(apply.get("chord"))
+        .filter(|c| !c.is_empty())
+        .ok_or_else(|| format!("{at}: keys apply has no chord"))?;
+    if let Some(name) = chord.iter().find(|k| crate::settings_keys::keysym(k).is_none()) {
+        return Err(format!("{at}: unknown key {name}"));
+    }
+    let order = buttons(apply.get("order")).ok_or_else(|| format!("{at}: keys apply has no order"))?;
+    let mut sorted: Vec<&str> = order.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    let mut wanted: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
+    wanted.sort_unstable();
+    if order.len() < 2 || sorted != wanted {
+        return Err(format!("{at}: a keys order names every choice once"));
+    }
+    let kept = match apply.get("at") {
+        None => None,
+        Some(_) => Some(text(apply, "at", at)?.to_owned()),
+    };
+    Ok(Apply::Keys {
+        class: text(apply, "class", at)?.to_owned(),
+        chord,
+        order,
+        at: kept,
+    })
+}
+
 fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read, String> {
     let Some(read) = row.get("read") else {
         return Ok(Read::Stored);
@@ -369,6 +438,10 @@ fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read
                 names,
             })
         }
+        "speed" => Ok(Read::Speed {
+            class: text(read, "class", at)?.to_owned(),
+            values: numbers(read, choices, at)?,
+        }),
         "screenshot" => {
             let fifo = match apply {
                 Apply::Pipe { fifo, .. } | Apply::Ring { fifo, .. } => fifo.clone(),
@@ -379,20 +452,7 @@ fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read
                 "shape" => Measure::Shape,
                 other => return Err(format!("{at}: unknown measure {other}")),
             };
-            let said = read
-                .get("values")
-                .and_then(Value::as_object)
-                .ok_or_else(|| format!("{at}: a screenshot read has no values"))?;
-            let values = choices
-                .iter()
-                .map(|c| {
-                    said.get(&c.value)
-                        .and_then(Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok())
-                        .map(|n| (c.value.clone(), n))
-                        .ok_or_else(|| format!("{at}: no screenshot value for {}", c.value))
-                })
-                .collect::<Result<_, _>>()?;
+            let values = numbers(read, choices, at)?;
             Ok(Read::Screenshot {
                 fifo,
                 button: text(read, "button", at)?.to_owned(),
@@ -447,6 +507,14 @@ impl Table {
                 return Err(format!(
                     "{at}: a pipe cycle is stepped by its screenshot, and has none"
                 ));
+            }
+            if let Apply::Keys { at: kept, order, .. } = &apply {
+                if kept.is_none() && read == Read::Stored {
+                    return Err(format!("{at}: a keys ring is kept in a file or read back"));
+                }
+                if kept.is_some() && order.first() != Some(&default) {
+                    return Err(format!("{at}: a kept keys ring starts on its default"));
+                }
             }
             out.push(Row {
                 section: text(row, "section", &at)?.to_owned(),
@@ -544,6 +612,27 @@ pub enum Step {
         button: String,
         length: u32,
     },
+    /// A hotkey typed `times` into `class`'s window, once it has the focus.
+    Keys {
+        class: String,
+        chord: Vec<String>,
+        times: u32,
+    },
+    /// A hotkey ring kept in the file `at`, stepped from where it says to
+    /// `value`.
+    KeysKept {
+        class: String,
+        chord: Vec<String>,
+        order: Vec<String>,
+        value: String,
+        at: String,
+    },
+    /// A hotkey ring stepped until it reads as the choice, like `Ring`.
+    KeysRing {
+        class: String,
+        chord: Vec<String>,
+        length: u32,
+    },
 }
 
 impl Step {
@@ -554,7 +643,12 @@ impl Step {
     /// seconds into a launch: a remembered choice is restored then.
     pub fn time(&self) -> std::time::Duration {
         std::time::Duration::from_secs(match self {
-            Self::Stream { .. } | Self::Press { .. } | Self::Ring { .. } => 20,
+            Self::Stream { .. }
+            | Self::Press { .. }
+            | Self::Ring { .. }
+            | Self::Keys { .. }
+            | Self::KeysKept { .. }
+            | Self::KeysRing { .. } => 20,
             _ => 2,
         })
     }
@@ -589,6 +683,28 @@ pub fn plan(row: &Row, value: &str) -> Result<Vec<Step>, String> {
             fifo: fifo.clone(),
             button: button.clone(),
             length: *length,
+        }]),
+        Apply::Keys {
+            class,
+            chord,
+            order,
+            at: Some(at),
+        } => Ok(vec![Step::KeysKept {
+            class: class.clone(),
+            chord: chord.clone(),
+            order: order.clone(),
+            value: value.to_owned(),
+            at: at.clone(),
+        }]),
+        Apply::Keys {
+            class,
+            chord,
+            order,
+            at: None,
+        } => Ok(vec![Step::KeysRing {
+            class: class.clone(),
+            chord: chord.clone(),
+            length: u32::try_from(order.len()).map_err(|e| e.to_string())?,
         }]),
         Apply::Later(via) => Err(format!("{}: {via} is not built yet", row.id)),
     }
