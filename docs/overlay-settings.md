@@ -238,6 +238,7 @@ not "now".
 | `settings-audio` | pulseaudio `-n`, two null sinks, a tone client | `audio.volume`, `audio.mute`, `audio.output` | `pactl -f json list sink-inputs` | RMS of each sink's monitor (a move silences one and fills the other) |
 | `settings-pcsx2` (slice d) | cage, pcsx2-qt `-batch -nogui` on a homebrew ELF | aspect cycle, upscale | `emulog.txt` OSD lines | screenshot size |
 | `settings-dolphin` | cage, pixman, lavapipe through foreign-gl's `GOTG_VK_DRIVER_FILES`, Dolphin's memory as a memfd (`LD_PRELOAD`, since a build's `/dev/shm` can be 64 MiB); env-gamecube's launch on `tests/fixtures/gx-dol`, our GPU-only homebrew | `video.resolution` (Decrease IR x8, then Increase IR x N), `video.aspect` (the aspect ring) | the screenshot's measure | each screenshot's size, and its two halves' colours |
+| `settings-melonds` | cage, pixman, env-nds's launch on `tests/fixtures/nds-halves` (each screen two halves from registers alone, the edge moving a pixel every 16 frames); no GL | `video.swap` (kept ring), `emulator.speed` (stepped until read) | `now=set` and the kept file; the title's speed | which screen is on the left; frames a second from the edge's motion; a relaunch starts swapped |
 
 The test ROMs are ours, a few dozen bytes of 6502 kept as hex in `tests/`,
 so nothing copyrighted is in CI. Every check is listed in
@@ -281,3 +282,33 @@ frames from its check, on `pr-visuals`.
   Deck has to show whether that holds after a QAM open and close.
 - `pactl` is not in SteamOS's base image. The client ships nixpkgs'
   (`qa/tools.nix` already does).
+
+## melonDS
+
+Two live rows, `via: keys`: hotkeys typed through **XTEST** into melonDS's
+window (`settings_keys.rs`), not the uinput keyboard, because XTEST works the
+same on every Xwayland (cage in a check, sway, gamescope on the Deck) and
+needs no `/dev/uinput`. So the environment runs melonDS on xcb. A press waits
+until the focused window's `WM_CLASS` is melonDS.
+
+- **Swap screens** (`HK_SwapScreens`, Page Up). A toggle with no read-back, so
+  where it is lives in `{state}/settings/video.swap`: the preLaunch starts
+  melonDS from it, and each press moves it. It shows "set".
+- **Speed** (`HK_FastForwardToggle`, Home). It starts off on every run
+  (`EmuThread.cpp`). Read back from the title's `[fps/target]`: fast when past
+  5/4 of the target. It is pressed until the title says the choice. A game the
+  machine cannot run past 75 fps reads back as normal.
+
+Two things seen on real melonDS. Qt drops the first key XTEST sends, so a
+Shift tap goes first. A hotkey with a modifier whose modifier comes up first
+never releases (`EmuInstance::onKeyRelease` compares the release with the
+modifiers held then), so the keys are unmodified.
+
+Not offered live:
+- frame limit: it looks the same as fast-forward, and the title cannot tell
+  them apart;
+- screen emphasis: from even sizing the hotkey goes to top and never back
+  (`Window.cpp` `onScreenEmphasisToggled`);
+- the restart rows: they wait on the `settings:` restart, which is not built
+  yet.
+

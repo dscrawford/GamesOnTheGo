@@ -4,6 +4,11 @@
 let
   python = pkgs.python3.withPackages (p: [ p.tomlkit ]);
   setConfig = "${python}/bin/python3 ${./melonds-config.py}";
+  # Qt::Key values, as melonDS stores a keyboard hotkey.
+  qtKey = {
+    Home = 16777232;
+    PageUp = 16777238;
+  };
 in
 {
   melondsPlatform =
@@ -49,6 +54,80 @@ in
       # pads-melonds.sh leaves melonds-pad.json; the preLaunch merges it.
       padEmulator = "melonds";
 
+      # The overlay types melonDS's hotkeys through XTEST and reads its title,
+      # both X11's, so melonDS runs on XWayland everywhere (it does in Game Mode).
+      env.QT_QPA_PLATFORM = "xcb";
+
+      # The overlay's live rows: hotkeys the preLaunch binds to keys no DS
+      # binding uses (every keyboard binding is unbound by default, Config.cpp),
+      # unmodified because a hotkey whose modifier comes up first never
+      # releases (EmuInstance::onKeyRelease).
+      overlaySettings.rows = [
+        {
+          id = "video.swap";
+          section = "Video";
+          label = "Swap screens";
+          choices = [
+            {
+              value = "off";
+              label = "Off";
+            }
+            {
+              value = "on";
+              label = "On";
+            }
+          ];
+          default = "off";
+          # A toggle nothing reads back, so where it is lives in a file the
+          # preLaunch starts melonDS from and each press moves.
+          apply = {
+            via = "keys";
+            class = "melonDS";
+            chord = [ "Prior" ];
+            order = [
+              "off"
+              "on"
+            ];
+            at = "{state}/settings/video.swap";
+          };
+        }
+        {
+          id = "emulator.speed";
+          section = "Emulator";
+          label = "Speed";
+          choices = [
+            {
+              value = "normal";
+              label = "Normal";
+            }
+            {
+              value = "fast";
+              label = "Fast-forward";
+            }
+          ];
+          default = "normal";
+          # HK_FastForwardToggle starts off with every run (EmuThread.cpp), and
+          # the title's [fps/target] says which it is.
+          apply = {
+            via = "keys";
+            class = "melonDS";
+            chord = [ "Home" ];
+            order = [
+              "normal"
+              "fast"
+            ];
+          };
+          read = {
+            via = "speed";
+            class = "melonDS";
+            values = {
+              normal = 0;
+              fast = 1;
+            };
+          };
+        }
+      ];
+
       preLaunch = ''
         gotg_melonds_config="$XDG_CONFIG_HOME/melonDS/melonDS.toml"
         mkdir -p "$state/saves" "$state/states"
@@ -72,9 +151,17 @@ in
           hybrid) gotg_melonds_layout=3 ;;
         esac
 
+        # Swap screens where the overlay left it, and the frame limit on, which
+        # the Speed row's read-back assumes (overlaySettings above).
+        gotg_melonds_swap=false
+        if [ "$(cat "$state/settings/video.swap" 2>/dev/null)" = on ]; then
+          gotg_melonds_swap=true
+        fi
+
         ${setConfig} "$gotg_melonds_config" "$(${pkgs.jq}/bin/jq -nc \
           --arg saves "$state/saves" --arg states "$state/states" --arg bios "$state/bios" \
-          --argjson ext "$gotg_melonds_bios" --argjson layout "$gotg_melonds_layout" '{
+          --argjson ext "$gotg_melonds_bios" --argjson layout "$gotg_melonds_layout" \
+          --argjson swap "$gotg_melonds_swap" '{
             "Instance0.SaveFilePath": $saves,
             "Instance0.SavestatePath": $states,
             "Emu.ExternalBIOSEnable": $ext,
@@ -84,6 +171,10 @@ in
             "Emu.DirectBoot": true,
             "Instance0.Window0.ScreenLayout": $layout,
             "Instance0.Window0.ScreenSizing": 0,
+            "Instance0.Window0.ScreenSwap": $swap,
+            "LimitFPS": true,
+            "Instance0.Keyboard.HK_SwapScreens": ${toString qtKey.PageUp},
+            "Instance0.Keyboard.HK_FastForwardToggle": ${toString qtKey.Home},
             "Mouse.Hide": true,
             "PauseLostFocus": false
           }')" "@$state/melonds-pad.json" || echo "gotg: could not write melonDS settings" >&2

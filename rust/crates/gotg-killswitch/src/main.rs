@@ -886,6 +886,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 // While there is a stream: the menu driver's to say.
                 stream: false,
                 pipe: std::env::var_os("GOTG_ENV_STATE").is_some(),
+                keys: std::env::var_os("DISPLAY").is_some(),
             },
             settings_resolved,
         );
