@@ -121,9 +121,9 @@ qa_settings_frame_check() {
     printf 'bad no frame'
     return 0
   fi
-  local bbox colors detail was_bbox="" was_colors="" was_detail=""
+  local bbox colors detail was_bbox="" was_detail=""
   read -r bbox colors detail <<<"$after"
-  [[ -z "$before" ]] || read -r was_bbox was_colors was_detail <<<"$before"
+  [[ -z "$before" ]] || read -r was_bbox _ was_detail <<<"$before"
   if ((colors <= 1)); then
     printf 'bad blank frame'
     return 0
