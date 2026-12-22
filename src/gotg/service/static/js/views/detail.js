@@ -55,7 +55,7 @@ export async function detail(root, ctx) {
   askPlan();
   if (ctx.offline) {
     root.replaceChildren(
-      h("p", {}, h("a", { href: "#/" }, "← Downloaded games")),
+      h("p", {}, h("a", { href: "#/" }, "← Games on this device")),
       h("div", { class: "detail" }, art, h("div", { class: "info" },
         h("h1", {}, game.title),
         h("p", { class: "dim" }, `${game.platform} · ${regionOf(game)} · ${game.handler}`),
@@ -277,8 +277,7 @@ async function keptRow(where, ctx, game, plan) {
   const { Offline } = api;
   const kept = await Offline.find(ctx.account, game.platform, game.id, plan.variant || "").catch(() => null);
   if (!kept || !(await Offline.romFor(kept))) {
-    return where.replaceChildren(h("p", { class: "dim", id: "not-kept" },
-      ctx.offline ? "Not on this device." : "Stays on this device once you play it, to play again with no network."));
+    return where.replaceChildren(ctx.offline ? h("p", { class: "dim", id: "not-kept" }, "Not on this device.") : "");
   }
   const remove = h("button", { class: "row", id: "remove-kept" }, "Remove from this device");
   remove.onclick = async () => {

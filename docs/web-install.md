@@ -67,9 +67,8 @@ registered with `updateViaCache: "none"`.
 There is no download button. When the player (`static/play/app.js`) starts a game
 with the network up, it first keeps it on the device (`Offline.keep` in
 `static/play/offline.js`, shared by the library and the player), then plays the
-device's copy. The game page says "Stays on this device once you play it" until
-then, and "✓ On this device: plays offline · N MB · Remove from this device"
-after. The library tile gets a "✓ On device" badge. Keeping fetches:
+device's copy. The game page then says "✓ On this device: plays offline · N MB"
+with "Remove from this device". The library tile gets a "✓ On device" badge. Keeping fetches:
 
 1. The emulator: `loader.js`, `emulator.min.{js,css}`, the zip/7z extractors,
    the core's report, and both its WebGL 2 and legacy builds (which one runs is

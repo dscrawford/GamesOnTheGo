@@ -241,7 +241,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     assert manifest["display"] == "standalone" and manifest["icons"], manifest
 
     page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
-    expect(page.locator("#not-kept")).to_contain_text("once you play it")
+    expect(page.locator("#kept")).to_have_count(0)
     expect(page.locator("#download-offline")).to_have_count(0)  # no per-game download
     page.screenshot(path=out / "1-game-before-play.png")
     page.locator("#play").click()
