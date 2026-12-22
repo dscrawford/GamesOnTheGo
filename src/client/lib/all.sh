@@ -39,6 +39,8 @@ source "$GOTG_LIB/cmd-uninstall.sh"
 source "$GOTG_LIB/qa-analyze.sh"
 # shellcheck source=lib/cmd-qa.sh
 source "$GOTG_LIB/cmd-qa.sh"
+# shellcheck source=lib/qa-settings.sh
+source "$GOTG_LIB/qa-settings.sh"
 # shellcheck source=lib/pads.sh
 source "$GOTG_LIB/pads.sh"
 # shellcheck source=lib/pads-dolphin.sh
