@@ -62,12 +62,23 @@ _qa_settings_since() {
   awk -v start="$1" -v now="$(date +%s.%N)" 'BEGIN { printf "%.2f", now - start }'
 }
 
+# Toggles pause on the game behind RetroArch's command port $1. Paused,
+# RetroArch redraws its last frame through the shader in effect (runloop.c,
+# RUNLOOP_STATE_PAUSE -> video_driver_cached_frame). Not GET_STATUS to see
+# it took: that segfaults 1.22.2 here; the recording is asked instead.
+_qa_settings_pause_toggle() {
+  local fd
+  exec {fd}>"/dev/udp/127.0.0.1/$1" || return 1
+  printf 'PAUSE_TOGGLE\n' >&"$fd"
+  exec {fd}>&-
+}
+
 # The walk itself, beside the session: waits for the recording, then the
 # boot wait, then applies every choice of every walked row in the table's
 # order. $1 run directory, $2 the table, $3 the boot wait.
 qa_settings_walk() {
   local rundir="$1" table="$2" boot_wait="$3" dir="$1/settings"
-  local ks start row id via value pre t0 t1 said status
+  local ks start row id via value pre t0 t1 said status still port paused
   local settle="${GOTG_QA_SETTINGS_SETTLE:-1}"
   ks="$(killswitch_bin)" || return 0
   while [[ ! -s "$rundir/recording.start" ]]; do
@@ -82,9 +93,24 @@ qa_settings_walk() {
     [[ -z "$(jq -r .why <<<"$row")" ]] || continue
     id="$(jq -r .id <<<"$row")"
     via="$(jq -r .via <<<"$row")"
+    # A row whose frame is its detail is measured on a paused picture, and
+    # `still` is a second frame of it, a settle later, to show it was still.
+    paused="" still=null
+    if [[ "$via" == retroarch && "$(jq -r .observe <<<"$row")" == colors ]]; then
+      port="$(jq -r '.retroarch.port' "$table")"
+      if _qa_settings_pause_toggle "$port"; then
+        paused=1
+        sleep "$settle"
+      fi
+    fi
     # The frame the row starts from, which its first choice is compared to.
-    jq -nc --arg id "$id" --argjson at "$(_qa_settings_since "$start")" \
-      '{id: $id, before: $at}' >>"$dir/walk.jsonl"
+    pre="$(_qa_settings_since "$start")"
+    if [[ -n "$paused" ]]; then
+      sleep "$settle"
+      still="$(_qa_settings_since "$start")"
+    fi
+    jq -nc --arg id "$id" --argjson at "$pre" --argjson still "$still" \
+      '{id: $id, before: $at, still: $still}' >>"$dir/walk.jsonl"
     while IFS= read -r value; do
       [[ ! -f "$rundir/status" ]] || return 0
       pre="$(_qa_settings_since "$start")"
@@ -102,6 +128,7 @@ qa_settings_walk() {
         --argjson pre "$pre" --argjson at "$(_qa_settings_since "$start")" \
         '{id: $id, value: $value, said: $said, status: $status, ms: $ms, pre: $pre, at: $at}' >>"$dir/walk.jsonl"
     done < <(jq -r '.choices[]' <<<"$row")
+    [[ -z "$paused" ]] || _qa_settings_pause_toggle "$port" || true
   done <"$dir/plan.jsonl"
   touch "$dir/done"
 }
@@ -181,11 +208,38 @@ qa_settings_readback() {
   fi
 }
 
+# Pixels of frame $1 more than 2% off frame $2, and $1's pixel count.
+_qa_settings_px() {
+  local px
+  px="$(magick compare -metric AE -fuzz 2% "$1" "$2" null: 2>&1)" || [[ $? -eq 1 ]] || return 0
+  [[ "${px%% *}" =~ ^[0-9.e+]+$ ]] || return 0
+  printf '%.0f %s' "${px%% *}" "$(magick "$1" -format '%[fx:w*h]' info: 2>/dev/null)"
+}
+
+# Empty when row $2's picture held still from its `before` frame ($3) to its
+# `still` one: under 1 pixel in 10000 differ. Otherwise why not.
+_qa_settings_still() {
+  local rundir="$1" id="$2" at="$3" dir="$1/settings" later px total
+  later="$(jq -rs --arg id "$id" 'map(select(.id == $id and .before != null)) | first | .still // empty' \
+    "$dir/walk.jsonl" 2>/dev/null)" || later=""
+  if [[ -z "$at" || -z "$later" ]]; then
+    printf 'the game was not paused'
+    return 0
+  fi
+  qa_frame "$rundir/video.mkv" "$later" "$dir/frames/$id-still.png" </dev/null 2>/dev/null || true
+  read -r px total < <(_qa_settings_px "$dir/frames/$id-before.png" "$dir/frames/$id-still.png") || true
+  if [[ -z "${total:-}" ]]; then
+    printf 'no frames to tell whether it was paused'
+  elif ((px * 10000 >= total)); then
+    printf 'the picture moved while paused (%s px)' "$px"
+  fi
+}
+
 # Grade a walk: settings/results.jsonl, one line per choice (and one per
 # skipped row), each {row, choice, ms, readback, frame, grade}.
 qa_settings_grade() {
   local rundir="$1" dir="$1/settings" row id observe via read default choice entry pre
-  local prev_value prev_measure measure moved readback frame grade at
+  local prev_value prev_measure measure moved readback frame grade at still px total
   mkdir -p "$dir/frames"
   : >"$dir/results.jsonl"
   while IFS= read -r row; do
@@ -206,6 +260,13 @@ qa_settings_grade() {
     if [[ -n "$at" ]]; then
       qa_frame "$rundir/video.mkv" "$at" "$dir/frames/$id-before.png" </dev/null 2>/dev/null || true
       prev_measure="$(qa_settings_measure "$dir/frames/$id-before.png")"
+    fi
+    # Detail moves by itself on a moving picture as much as a shader moves it
+    # (SM64's title: bilinear passed on some runs and failed on others), so a
+    # `colors` row is judged only on a picture shown to be still.
+    still=""
+    if [[ "$observe" == colors ]]; then
+      still="$(_qa_settings_still "$rundir" "$id" "$at")"
     fi
     while IFS= read -r choice; do
       entry="$(jq -cs --arg id "$id" --arg v "$choice" \
@@ -231,11 +292,26 @@ qa_settings_grade() {
       moved=0
       [[ "$choice" == "$prev_value" ]] || moved=1
       frame="$(qa_settings_frame_check "$observe" "$moved" "$prev_measure" "$measure")"
+      # On a still picture a shader is seen pixel for pixel: bilinear on SM64
+      # moves 1 in 700, where nothing moves while paused.
+      if [[ "$observe" == colors && -z "$still" && "$moved" == 1 && -n "$pre" ]]; then
+        read -r px total < <(_qa_settings_px "$dir/frames/$id=$choice-pre.png" "$dir/frames/$id=$choice.png") || true
+        if [[ -z "${total:-}" ]]; then
+          frame="bad no frame"
+        elif ((px * 2000 >= total)); then
+          frame="ok $px px changed"
+        else
+          frame="bad picture unchanged ($px px)"
+        fi
+      fi
       # gamescope scales what it composites, and the recording is cage's
       # output inside it: there is nothing of a gamescope row to see in it.
       [[ "$via" != gamescope ]] || frame="ok not in the recording (gamescope is outside cage)"
+      [[ -z "$still" ]] || frame="- not verifiable by frames: $still"
       if [[ "$readback" == failed:* ]]; then
         grade=fail
+      elif [[ -n "$still" && "$readback" == "$choice" ]]; then
+        grade=skip
       elif [[ "$readback" == set && "$read" != stored ]]; then
         # A row that reads back and said nothing: not the same as one that cannot.
         readback="none" grade=fail
@@ -248,7 +324,8 @@ qa_settings_grade() {
       fi
       jq -nc --arg id "$id" --arg v "$choice" --argjson ms "$(jq .ms <<<"$entry")" \
         --arg readback "$readback" --arg frame "${frame#* }" --arg grade "$grade" \
-        '{row: $id, choice: $v, ms: $ms, readback: $readback, frame: $frame, grade: $grade}' \
+        '{row: $id, choice: $v, ms: $ms, readback: $readback, frame: $frame, grade: $grade}
+         + (if $grade == "skip" then {why: $frame} else {} end)' \
         >>"$dir/results.jsonl"
       # Where the read-back says the choice did not take, the frame before
       # the next one is still of the old value; compare with what is seen.
