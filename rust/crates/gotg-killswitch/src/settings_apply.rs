@@ -531,12 +531,14 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
     let mut now = match job.steps.as_slice() {
         _ if looks(&job.steps) > 1 => look(),
         // The title says nothing until the game has run 30 frames.
-        [Step::KeysRing { .. }] => {
+        [Step::KeysRing { .. }] if matches!(job.read, Read::Speed { .. }) => {
             while backend.read(&job.read, settled).is_none() && Instant::now() < settled {
                 std::thread::sleep(Duration::from_millis(200));
             }
             settle(settled.min(Instant::now() + TITLE_LOOK))
         }
+        // A log has nothing to say of a ring not yet pressed.
+        [Step::KeysRing { .. }] => settle(settled.min(Instant::now() + TITLE_LOOK)),
         _ => settle(settled),
     };
     if !job.value.is_empty() && now != want {

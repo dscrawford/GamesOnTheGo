@@ -23,6 +23,10 @@ pub fn keysym(name: &str) -> Option<u32> {
         "End" => 0xff57,
         "Insert" => 0xff63,
         "Shift_L" => 0xffe1,
+        "F9" => 0xffc6,
+        "F10" => 0xffc7,
+        "F11" => 0xffc8,
+        "F12" => 0xffc9,
         _ => return None,
     })
 }
@@ -251,5 +255,6 @@ mod tests {
         assert_eq!(keysym("Prior"), Some(0xff55));
         assert_eq!(keysym("Home"), Some(0xff50));
         assert_eq!(keysym("F1"), None, "melonDS's own state keys");
+        assert_eq!(keysym("F11"), Some(0xffc8));
     }
 }
