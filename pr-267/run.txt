@@ -1,0 +1,4 @@
+stream.preset=low now=low raw=[0]
+stream.fps=30 now=30 raw=[1]
+stream.bitrate=5000 now=5000 raw=[1]
+stream.preset=balanced now=balanced raw=[1]

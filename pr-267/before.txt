@@ -1,0 +1,22 @@
+    sunshine sun/sunshine.conf --creds gotg check >/dev/null 2>&1
+    sunshine sun/sunshine.conf >sun/out.log 2>&1 &
+    api() { curl -sk -u gotg:check -H 'Content-Type: application/json' "$@" https://localhost:47990/api/pin; }
+    for _ in $(seq 60); do api >/dev/null && break; sleep 0.5; done
+    unset DISPLAY
+
+    # Paired as `gotg stream pair` leaves it: Moonlight's config under the client's.
+    # Its CLI never exits after the last step; the app list it then fetches is
+    # only given to a paired client, so that is the mark.
+    home="$GOTG_CONFIG_DIR/stream/moonlight"
+    paired() { grep -qs 'apps.size=' "$home/Moonlight Game Streaming Project/Moonlight.conf"; }
+    XDG_CONFIG_HOME="$home" QT_QPA_PLATFORM=offscreen ${moonlight} pair 127.0.0.1 --pin 4321 >pair.log 2>&1 &
+    pair=$!
+    for _ in $(seq 60); do
+      id="$(api | jq -r '.pairings[0].id // empty')"
+      [ -z "$id" ] || api -X POST -d "{\"pairing_id\": \"$id\", \"pin\": \"4321\", \"name\": \"check\"}" >/dev/null
+      paired && break
+      sleep 0.5
+    done
+    kill "$pair" 2>/dev/null || true
+    paired || fail "Moonlight never paired"
+

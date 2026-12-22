@@ -1,0 +1,6 @@
+env-gamecube-usa_animal_crossing|video.scaler video.filter video.sharpness video.fps_limit video.resolution video.aspect|video.scaler video.filter video.sharpness video.fps_limit
+env-gamecube-usa_pikmin_rev1|video.scaler video.filter video.sharpness video.fps_limit video.resolution video.aspect|video.scaler video.filter video.sharpness video.fps_limit
+env-n64-usa_donkey_kong_64|video.scaler video.filter video.sharpness video.fps_limit video.shader|video.scaler video.filter video.sharpness video.fps_limit
+env-n64-usa_super_mario_64-pc|video.scaler video.filter video.sharpness video.fps_limit video.shader|video.scaler video.filter video.sharpness video.fps_limit
+env-gamecube|video.scaler video.filter video.sharpness video.fps_limit video.resolution video.aspect|video.scaler video.filter video.sharpness video.fps_limit video.resolution video.aspect
+env-n64|video.scaler video.filter video.sharpness video.fps_limit video.shader|video.scaler video.filter video.sharpness video.fps_limit video.shader
