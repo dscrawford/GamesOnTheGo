@@ -259,3 +259,12 @@ EOF
   run -0 _qa_parse_args --help
   [[ "$output" == *"--settings"*"gotg-killswitch --apply"* ]]
 }
+
+@test "cleanup: a walk that already finished does not fail the run on its way out" {
+  sleep 0 &
+  QA_WALK_PID=$!
+  wait "$QA_WALK_PID"
+  QA_PAD_PID="" QA_ROUTER_PID="" QA_SINK_MODULE="" QA_PULSE_PID=""
+  run -0 bash -c "set -e; $(declare -f qa_cleanup); QA_WALK_PID=$QA_WALK_PID; qa_cleanup; echo reached"
+  [ "$output" = reached ]
+}

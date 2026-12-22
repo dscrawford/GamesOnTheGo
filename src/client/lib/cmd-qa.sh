@@ -126,7 +126,8 @@ qa_cleanup() {
   [[ -n "${QA_PAD_PID:-}" ]] && kill "$QA_PAD_PID" 2>/dev/null
   [[ -n "${QA_PAD_PID:-}" ]] && wait "$QA_PAD_PID" 2>/dev/null
   [[ -n "${QA_ROUTER_PID:-}" ]] && kill "$QA_ROUTER_PID" 2>/dev/null
-  [[ -n "${QA_WALK_PID:-}" ]] && kill "$QA_WALK_PID" 2>/dev/null
+  # The walk has usually finished by now, and a failed kill must not end the run with 1.
+  [[ -z "${QA_WALK_PID:-}" ]] || kill "$QA_WALK_PID" 2>/dev/null || true
   [[ -n "${QA_SINK_MODULE:-}" ]] && pactl unload-module "$QA_SINK_MODULE" 2>/dev/null
   return 0
 }
