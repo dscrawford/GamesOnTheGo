@@ -1,0 +1,11 @@
+$ jq -r '.rows[].id' env-n64/share/gotg/settings.json
+video.scaler
+video.filter
+video.sharpness
+video.fps_limit
+$ gotg-killswitch --apply env-n64/share/gotg/settings.json video.shader=nearest
+gotg-killswitch: video.shader=nearest: not <row id>=<value>
+exit 2
+$ gotg-killswitch --apply env-n64/share/gotg/settings.json video.shader=crt
+gotg-killswitch: video.shader=crt: not <row id>=<value>
+exit 2

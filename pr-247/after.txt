@@ -1,0 +1,14 @@
+$ jq -r '.rows[].id' env-n64/share/gotg/settings.json
+video.scaler
+video.filter
+video.sharpness
+video.fps_limit
+video.shader
+$ gotg-killswitch --apply env-n64/share/gotg/settings.json video.shader=nearest
+video.shader=nearest now=set
+exit 0
+udp 55355 <- SET_SHADER /nix/store/8064yfqimfcgcbig5p0lrpj4f3zx5g75-libretro-shaders-slang-0-unstable-2026-08-25/share/libretro/shaders/shaders_slang/nearest.slangp
+$ gotg-killswitch --apply env-n64/share/gotg/settings.json video.shader=crt
+video.shader=crt now=set
+exit 0
+udp 55355 <- SET_SHADER /nix/store/8064yfqimfcgcbig5p0lrpj4f3zx5g75-libretro-shaders-slang-0-unstable-2026-08-25/share/libretro/shaders/shaders_slang/crt/crt-easymode.slangp
