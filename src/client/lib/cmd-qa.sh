@@ -415,7 +415,8 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
                    table this machine offers: each choice applied through
                    gotg-killswitch --apply, read back, and checked in a frame
                    of the recording (pass, set-only where nothing reads it
-                   back, fail; skip for a row whose backend is not here).
+                   back, fail; skip for a row whose backend is not here,
+                   or a shader row whose picture could not be paused).
                    The run is lengthened to fit the walk. No uinput needed.
     --machine M    pretend to be that machine: desktop (default), deck,
                    deck-desktop. A profile is the conditions that told a

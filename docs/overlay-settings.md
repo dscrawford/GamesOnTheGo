@@ -235,7 +235,6 @@ not "now".
 |---|---|---|---|---|
 | `settings-retroarch` (`nix/checks`) | cage headless, pixman, lavapipe, retroarch-bare plus fceumm with our test ROM, and mrboom | `video.filter` (SET_SHADER), `video.aspect` and `video.integer` (restart) | log lines; counter at `$10` not reset after the restart | bbox 940 to 1280 px; color count for sharp/smooth |
 | `settings-gamescope` (NixOS VM test, `udmabuf` loaded) | gamescope `--backend headless` -W1280 -H800 -w640 -h480 with a solid window | `video.scaler`, `video.filter`, `video.fps_limit` | `xprop -root` | `gamescopectl screenshot`: bbox 4:3 versus full; edge colors |
-| `settings-audio` | pulseaudio `-n`, two null sinks, a tone client | `audio.volume`, `audio.mute`, `audio.output` | `pactl -f json list sink-inputs` | RMS of each sink's monitor (a move silences one and fills the other) |
 | `settings-pcsx2` | cage, pixman, lavapipe; env-ps2's launch on a GS dump of ours (`tests/fixtures/gs-dump`), which needs no BIOS | `video.resolution` (Decrease upscale x11, Increase x N-1), `video.aspect` (the 5-step ring) | `emulog.txt` OSD lines | cage's frame (4:3 or 16:9 wide) and PCSX2's internal-resolution screenshot (640N x 480N) |
 | `settings-dolphin` | cage, pixman, lavapipe through foreign-gl's `GOTG_VK_DRIVER_FILES`, Dolphin's memory as a memfd (`LD_PRELOAD`, since a build's `/dev/shm` can be 64 MiB); env-gamecube's launch on `tests/fixtures/gx-dol`, our GPU-only homebrew | `video.resolution` (Decrease IR x8, then Increase IR x N), `video.aspect` (the aspect ring) | the screenshot's measure | each screenshot's size, and its two halves' colours |
 | `settings-melonds` | cage, pixman, env-nds's launch on `tests/fixtures/nds-halves` (each screen two halves from registers alone, the edge moving a pixel every 16 frames); no GL | `video.swap` (kept ring), `emulator.speed` (stepped until read) | `now=set` and the kept file; the title's speed | which screen is on the left; frames a second from the edge's motion; a relaunch starts swapped |
@@ -264,9 +263,18 @@ As built (`src/client/lib/qa-settings.sh`): the walk starts after
 (`bbox`, `colors`, or none) says what its frame should show. Each
 choice's frame, a second after its apply, is compared with one taken just
 before it: the trimmed picture's size for `bbox`, the spread of its edges
-moving by a fifth for `colors` (a colour count could not tell sharp from
-smooth on a title that animates), and for none only that something is
-drawn. A row whose backend is missing, or whose `via` is not live
+moving by a fifth for `colors`, and for none only that something is drawn.
+A `colors` row is a RetroArch shader, walked with the game paused
+(`PAUSE_TOGGLE`): on SM64's animated title the scene moved the detail as much
+as bilinear did, so it passed on some runs and failed on others. Paused,
+RetroArch redraws one frame through each shader (`runloop.c`,
+`video_driver_cached_frame`). Two frames a second apart prove the pause
+(under 1 pixel in 10000 differ by over 2%); each choice must then change at
+least 1 pixel in 2000. On SM64, three runs: 0 pixels moved while paused,
+bilinear changed 1293-1853 of 921600, crt about 25000, lcd 8000-9800. A row
+not shown still is `skip`, "not verifiable by frames", never pass or fail.
+`GET_STATUS` is not used to confirm the pause: it segfaults RetroArch 1.22.2
+with mupen64plus-next here. A row whose backend is missing, or whose `via` is not live
 (`restart`), is listed as `skip` with the reason. gamescope rows are graded
 on read-back alone, because the recording is cage's output and gamescope
 composites outside it. The results land in `verdict.json` as the
@@ -376,3 +384,35 @@ of a 640x448 NTSC frame). Its rows are hotkeys env-ps2 binds in `[Hotkeys]`
 XWayland. An internal-resolution screenshot takes its aspect from the config,
 not the hotkey (`GSRenderer.cpp` `GetCurrentAspectRatioFloat`), so the check
 sees the aspect in cage's frame and the resolution in that screenshot.
+
+## 7. Every setting, its backend, and how it is verified
+
+What is offered live as of slice (d), and the check that proves each row. A
+row is verified when its check applies it through `gotg-killswitch --apply`
+on the real program and asserts it by read-back and by observation.
+
+| setting | where | backend (`via`) | read-back | observed by | check |
+|---|---|---|---|---|---|
+| `video.scaler` | every platform | gamescope atoms | `xprop -root` | screenshot bbox, 4:3 vs full | `settings-gamescope` |
+| `video.filter` | every platform | gamescope atoms | `xprop -root` | screenshot edge colours | `settings-gamescope` |
+| `video.fps_limit` | every platform | gamescope atoms | `xprop -root` | none: read-back only | `settings-gamescope` |
+| `video.sharpness` | every platform | gamescope atoms | `xprop -root` | none: not applied in any check yet | none |
+| `video.shader` | RetroArch platforms (not ports) | RetroArch `SET_SHADER` | RetroArch log, preset applied | shaded frame; in `gotg qa`, pixels of a paused frame | `settings-retroarch` |
+| `stream.preset`, `stream.fps`, `stream.bitrate` | Stream section while streaming | Sunshine / Moonlight | Moonlight stats | Sunshine log: mode and bitrate asked | `settings-stream` |
+| `video.resolution` | GameCube, Wii (Dolphin) | Pipes FIFO, IR ring | screenshot measure | screenshot size | `settings-dolphin` |
+| `video.aspect` | GameCube, Wii (Dolphin) | Pipes FIFO, aspect ring | screenshot measure | screenshot halves' colours | `settings-dolphin` |
+| `video.swap` | DS (melonDS) | `keys` hotkey, kept ring | stored (`set`) and the kept file | which screen is left; relaunch starts swapped | `settings-melonds` |
+| `emulator.speed` | DS (melonDS) | `keys` hotkey, stepped | the title's speed | frames a second from the test ROM's edge | `settings-melonds` |
+| `video.resolution` | PS2 (PCSX2) | `keys` F9/F10 | `emulog.txt` OSD line | internal-resolution screenshot, 640N x 480N | `settings-pcsx2` |
+| `video.aspect` | PS2 (PCSX2) | `keys` F11 ring | `emulog.txt` OSD line | cage's frame, 4:3 or 16:9 | `settings-pcsx2` |
+| `video.res_scale` | Switch (Ryujinx) | `keys` F6 | screenshot height over 1080/720 | screenshot size and halves | `settings-ryujinx` |
+| `video.docked` | Switch (Ryujinx) | `launch` (next launch) | stored (`set`) | the homebrew's log of the mode at boot | `settings-ryujinx` |
+| `video.aspect` | Switch (Ryujinx) | `launch` (next launch) | stored (`set`) | grim shot's width over height | `settings-ryujinx` |
+
+Games on a port (Animal Crossing, Pikmin, Donkey Kong 64, SM64 PC, ...) get
+only the gamescope rows (#268). No Audio row is offered yet.
+
+`gotg qa <id> --settings` grades the same rows on a real game (section 4).
+A shader row is judged on a paused picture, pixel for pixel, or skipped as
+"not verifiable by frames". gamescope rows are graded on read-back alone
+there, as the recording is inside gamescope.
