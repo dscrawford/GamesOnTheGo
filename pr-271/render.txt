@@ -1,0 +1,2 @@
+# Frames: centre 50% crops of gotg qa --settings frames (settings/frames/video.shader=bilinear{-pre,}.png),
+# before from run 20261222-015228-C1XO (development), after from run 6 on #271; magick crop/+append/-append.

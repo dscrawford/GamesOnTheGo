@@ -1,0 +1,4 @@
+  video.shader       nearest       0.1s  nearest      pass      same choice, detail 127
+  video.shader       bilinear      0.2s  bilinear     fail      detail unchanged 99 -> 83
+  video.shader       crt           0.2s  crt          pass      detail 90 -> 193
+  video.shader       lcd           0.2s  lcd          pass      detail 191 -> 366

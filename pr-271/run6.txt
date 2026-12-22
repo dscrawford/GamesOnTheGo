@@ -1,0 +1,29 @@
+warning: Lock file entry 'git+file:///workspace/wt-qa' is unlocked (e.g. lacks a Git revision) but is checked by NAR hash. This is not reproducible and will break after garbage collection or when shared.
+warning: Git tree '/workspace/wt-qa' is dirty
+no library configured; building from this checkout: /workspace/.qa-settings/state/qa/library
+warning: no /dev/uinput here (a container?): running with no virtual pad; controller and overlay are skipped; check them on a desktop
+no sound server answers; starting one for this run
+the compositor and recorder use nixpkgs' mesa (no host GL)
+running Super Mario 64 headless for 90s here, standing in for a desktop
+
+run:     /workspace/.qa-settings/state/qa/runs/20261222-043638-MXuH
+machine: desktop
+  boots      pass
+  audio      pass
+  video      pass
+  controller skip
+  retroarch  pass
+  graphics   skip
+  overlay    skip
+  settings   pass
+
+  row                choice       apply  read-back    grade     frame
+  video.scaler       -                -  -            skip      no gamescope here
+  video.filter       -                -  -            skip      no gamescope here
+  video.sharpness    -                -  -            skip      no gamescope here
+  video.fps_limit    -                -  -            skip      no gamescope here
+  video.shader       nearest       0.2s  nearest      pass      same choice, detail 132
+  video.shader       bilinear      0.1s  bilinear     pass      1851 px changed
+  video.shader       crt           0.1s  crt          pass      25275 px changed
+  video.shader       lcd           0.2s  lcd          pass      9568 px changed
+pass: usa.super_mario_64
