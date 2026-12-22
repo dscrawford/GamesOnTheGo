@@ -24,10 +24,11 @@ pub fn deadline_of(steps: &[Step]) -> Duration {
 /// The longest `job` may take: its steps, and a screenshot for each time
 /// it looks (`run`).
 fn deadline_of_job(job: &Job) -> Duration {
-    let shot = if matches!(job.read, Read::Screenshot { .. }) {
-        SHOT_DEADLINE * looks(&job.steps)
-    } else {
-        Duration::ZERO
+    let shot = match (&job.read, job.steps.as_slice()) {
+        // Two looks at each place on the ring.
+        (Read::KeyShot { .. }, [Step::KeysRing { length, .. }]) => SHOT_DEADLINE * 2 * *length,
+        (Read::Screenshot { .. } | Read::KeyShot { .. }, _) => SHOT_DEADLINE * looks(&job.steps),
+        _ => Duration::ZERO,
     };
     let title = match job.steps.as_slice() {
         [Step::KeysRing { length, .. }] => TITLE_LOOK * *length,
@@ -54,7 +55,7 @@ fn looks(steps: &[Step]) -> u32 {
 const SHOT_DEADLINE: Duration = Duration::from_secs(5);
 
 /// How long a screenshot is waited for before its button is pressed again.
-const SHOT_AGAIN: Duration = Duration::from_millis(2500);
+pub(crate) const SHOT_AGAIN: Duration = Duration::from_millis(2500);
 
 /// How long a pipe button is held, and then left up. Dolphin's hotkey thread
 /// reads its devices every 5 ms (`HotkeyScheduler::Run`), but other threads
@@ -271,23 +272,23 @@ impl Backends {
     }
 }
 
-/// The PNGs in `dir`'s directories, a level down (`ScreenShots/<game id>/`).
-fn pictures(dir: &str) -> Vec<std::path::PathBuf> {
+/// The PNGs in `dir` and a level down (Dolphin's `ScreenShots/<game id>/`).
+pub(crate) fn pictures(dir: &str) -> Vec<std::path::PathBuf> {
     let Ok(games) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     games
         .flatten()
-        .filter_map(|g| std::fs::read_dir(g.path()).ok())
-        .flatten()
-        .flatten()
-        .map(|f| f.path())
+        .flat_map(|g| match std::fs::read_dir(g.path()) {
+            Ok(inside) => inside.flatten().map(|f| f.path()).collect(),
+            Err(_) => vec![g.path()],
+        })
         .filter(|p| p.extension().is_some_and(|e| e == "png"))
         .collect()
 }
 
 /// Width and height from a PNG's header, once that much of it is written.
-fn png_size(path: &std::path::Path) -> Option<(u32, u32)> {
+pub(crate) fn png_size(path: &std::path::Path) -> Option<(u32, u32)> {
     use std::io::Read as _;
     let mut head = [0u8; 24];
     std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
@@ -366,6 +367,16 @@ impl Backend for Backends {
                     },
                     deadline,
                 )?;
+                self.apply(
+                    &Step::Keep {
+                        value: value.clone(),
+                        at: at.clone(),
+                    },
+                    deadline,
+                )
+            }
+            Step::Keep { value, at } => {
+                let file = std::path::PathBuf::from(self.path(at).ok_or("no state directory")?);
                 if let Some(dir) = file.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
@@ -397,6 +408,23 @@ impl Backend for Backends {
                 Some(vec![u32::try_from(at).ok()?])
             }
             Read::Screenshot { .. } => self.screenshot(read, deadline).map(|n| vec![n]),
+            Read::KeyShot {
+                class,
+                key,
+                dir,
+                config,
+                ..
+            } => {
+                let keys = self.keys.as_ref().ok()?;
+                keys.focused(class, deadline).ok()?;
+                keys.wake().ok()?;
+                let shot = crate::settings_switch::Shot {
+                    dir: &self.path(dir)?,
+                    config: &self.path(config)?,
+                };
+                shot.take(|| keys.press(std::slice::from_ref(key)), deadline)
+                    .map(|n| vec![n])
+            }
             Read::Speed { class, .. } => self.keys.as_ref().ok()?.speed(class).map(|n| vec![n]),
             Read::Stored => None,
         }
@@ -529,7 +557,7 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
         Some(once()).filter(|now| *now == want).unwrap_or_else(once)
     };
     let mut now = match job.steps.as_slice() {
-        _ if looks(&job.steps) > 1 => look(),
+        _ if looks(&job.steps) > 1 || matches!(job.read, Read::KeyShot { .. }) => look(),
         // The title says nothing until the game has run 30 frames.
         [Step::KeysRing { .. }] if matches!(job.read, Read::Speed { .. }) => {
             while backend.read(&job.read, settled).is_none() && Instant::now() < settled {
@@ -569,7 +597,11 @@ fn run<B: Backend>(backend: &B, job: Job) -> Outcome {
                     if let Err(why) = backend.apply(&press, deadline) {
                         return Outcome::Failed { id: job.id, why };
                     }
-                    now = settle(settled.min(Instant::now() + TITLE_LOOK));
+                    now = if matches!(job.read, Read::KeyShot { .. }) {
+                        look()
+                    } else {
+                        settle(settled.min(Instant::now() + TITLE_LOOK))
+                    };
                     if now == want {
                         break;
                     }
@@ -933,6 +965,23 @@ mod tests {
             said
         });
         (state.to_string_lossy().into_owned(), reader)
+    }
+
+    #[test]
+    fn a_launch_choice_is_kept_for_the_launch() {
+        let state = std::env::temp_dir().join(format!("gotg-keep-{}", std::process::id()));
+        let backends = Backends::bare(&state.to_string_lossy());
+        let soon = Instant::now() + Duration::from_secs(5);
+        for value in ["off", "on"] {
+            let keep = Step::Keep {
+                value: value.into(),
+                at: "{state}/settings/video.docked".into(),
+            };
+            backends.apply(&keep, soon).expect("kept");
+            let file = state.join("settings/video.docked");
+            assert_eq!(std::fs::read_to_string(file).expect("read"), value);
+        }
+        std::fs::remove_dir_all(state).ok();
     }
 
     #[test]
