@@ -96,14 +96,20 @@ qa_settings_walk() {
   touch "$dir/done"
 }
 
-# What a frame shows: "<bbox> <colors>", the bbox of what is not background
-# as `magick -trim` finds it and the whole frame's colour count; nothing for
-# a frame that could not be read.
+# What a frame shows: "<bbox> <colors> <detail>". The bbox of what is not
+# background, as `magick -trim` finds it; the colour count, 1 for a blank
+# frame; and its fine detail, the spread of its edges (x1000), which a
+# filter or shader moves where a colour count does not: on SM64's title the
+# count wandered 20% by itself and could not tell nearest from bilinear,
+# while detail went 112-160 sharp, 51-65 smooth, 227-230 CRT.
+# Nothing for a frame that could not be read.
 qa_settings_measure() {
-  local bbox colors
+  local bbox colors detail
   colors="$(magick "$1" -format '%k' info: 2>/dev/null)" || return 0
   bbox="$(magick "$1" -fuzz 10% -trim -format '%wx%h' info: 2>/dev/null)" || return 0
-  printf '%s %s' "$bbox" "$colors"
+  detail="$(magick "$1" -colorspace gray -edge 1 -format '%[fx:int(standard_deviation*1000)]' info: 2>/dev/null)" ||
+    return 0
+  printf '%s %s %s' "$bbox" "$colors" "$detail"
 }
 
 # The frame check of one choice: whether $4 (measured after) differs from $3
@@ -115,8 +121,9 @@ qa_settings_frame_check() {
     printf 'bad no frame'
     return 0
   fi
-  local bbox="${after%% *}" colors="${after##* }"
-  local was_bbox="${before%% *}" was_colors="${before##* }"
+  local bbox colors detail was_bbox="" was_colors="" was_detail=""
+  read -r bbox colors detail <<<"$after"
+  [[ -z "$before" ]] || read -r was_bbox was_colors was_detail <<<"$before"
   if ((colors <= 1)); then
     printf 'bad blank frame'
     return 0
@@ -124,7 +131,7 @@ qa_settings_frame_check() {
   if [[ "$moved" != 1 || "$observe" == none || -z "$before" ]]; then
     case "$observe:$moved" in
       none:*) printf 'ok drawn, no change expected' ;;
-      *:0) printf 'ok same choice, %s' "$([[ "$observe" == bbox ]] && echo "$bbox" || echo "$colors colors")" ;;
+      *:0) printf 'ok same choice, %s' "$([[ "$observe" == bbox ]] && echo "$bbox" || echo "detail $detail")" ;;
       *) printf 'bad no frame before to compare' ;;
     esac
     return 0
@@ -138,11 +145,11 @@ qa_settings_frame_check() {
       fi
       ;;
     colors)
-      # A tenth either way: an attract loop moves the count a little by itself.
-      if ((colors * 10 >= was_colors * 11 || colors * 11 <= was_colors * 10)); then
-        printf 'ok colors %s -> %s' "$was_colors" "$colors"
+      # A fifth either way: a title that animates moves it a little by itself.
+      if ((detail * 5 >= was_detail * 6 || detail * 6 <= was_detail * 5)); then
+        printf 'ok detail %s -> %s' "$was_detail" "$detail"
       else
-        printf 'bad colors unchanged %s -> %s' "$was_colors" "$colors"
+        printf 'bad detail unchanged %s -> %s' "$was_detail" "$detail"
       fi
       ;;
     *) printf 'bad unknown observe %s' "$observe" ;;
@@ -200,9 +207,10 @@ qa_settings_grade() {
         continue
       fi
       readback="$(qa_settings_readback "$id" "$choice" "$(jq -r .said <<<"$entry")" "$(jq -r .status <<<"$entry")")"
-      # Measured against the frame just before its own apply where there is one:
+      # Measured against a frame just before its own apply where there is one:
       # a title that animates moves less in a second than across a whole step.
-      pre="$(jq -r '.pre // empty' <<<"$entry")"
+      # Half a second before, as the recording runs a little ahead of the walk.
+      pre="$(jq -r '.pre // empty | . - 0.5 | if . < 0 then 0 else . end' <<<"$entry")"
       if [[ -n "$pre" ]]; then
         qa_frame "$rundir/video.mkv" "$pre" "$dir/frames/$id=$choice-pre.png" </dev/null 2>/dev/null || true
         prev_measure="$(qa_settings_measure "$dir/frames/$id=$choice-pre.png")"

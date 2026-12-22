@@ -111,15 +111,16 @@ red_then_card() {
     "failed: video.shader: crt is not built yet (exit 2)" ]
 }
 
-@test "frame: bbox and colours must move when the choice did, and nothing is asked of none" {
-  [[ "$(qa_settings_frame_check bbox 1 '940x720 300' '1280x720 300')" == "ok bbox 940x720 -> 1280x720" ]]
-  [[ "$(qa_settings_frame_check bbox 1 '940x720 300' '940x720 900')" == "bad bbox unchanged 940x720" ]]
-  [[ "$(qa_settings_frame_check bbox 0 '940x720 300' '940x720 300')" == "ok same choice, 940x720" ]]
-  [[ "$(qa_settings_frame_check colors 1 '640x480 211' '640x480 131111')" == "ok colors 211 -> 131111" ]]
-  [[ "$(qa_settings_frame_check colors 1 '640x480 211' '640x480 215')" == bad* ]]
-  [[ "$(qa_settings_frame_check none 1 '640x480 211' '640x480 215')" == "ok drawn, no change expected" ]]
-  [[ "$(qa_settings_frame_check none 1 '' '640x480 1')" == "bad blank frame" ]]
-  [[ "$(qa_settings_frame_check colors 1 '640x480 211' '')" == "bad no frame" ]]
+@test "frame: bbox and detail must move when the choice did, and nothing is asked of none" {
+  [[ "$(qa_settings_frame_check bbox 1 '940x720 300 90' '1280x720 300 90')" == "ok bbox 940x720 -> 1280x720" ]]
+  [[ "$(qa_settings_frame_check bbox 1 '940x720 300 90' '940x720 900 140')" == "bad bbox unchanged 940x720" ]]
+  [[ "$(qa_settings_frame_check bbox 0 '940x720 300 90' '940x720 300 90')" == "ok same choice, 940x720" ]]
+  [[ "$(qa_settings_frame_check colors 1 '640x480 70000 150' '640x480 66000 58')" == "ok detail 150 -> 58" ]]
+  [[ "$(qa_settings_frame_check colors 1 '640x480 70000 150' '640x480 110000 228')" == "ok detail 150 -> 228" ]]
+  [[ "$(qa_settings_frame_check colors 1 '640x480 70000 150' '640x480 99000 160')" == "bad detail unchanged 150 -> 160" ]]
+  [[ "$(qa_settings_frame_check none 1 '640x480 211 5' '640x480 215 5')" == "ok drawn, no change expected" ]]
+  [[ "$(qa_settings_frame_check none 1 '' '640x480 1 0')" == "bad blank frame" ]]
+  [[ "$(qa_settings_frame_check colors 1 '640x480 211 5' '')" == "bad no frame" ]]
 }
 
 @test "grade: a read-back that matches and a frame that moved pass; the rest are graded for what they are" {
@@ -134,7 +135,7 @@ EOF
   r="$RUN/settings/results.jsonl"
   [ "$(jq -sr 'map("\(.row) \(.choice) \(.grade)") | join(",")' "$r")" = \
     "video.scaler - skip,video.shader nearest pass,video.shader bilinear pass,video.aspect - skip" ]
-  [[ "$(jq -sr '.[2].frame' "$r")" == "colors "*" -> "* ]]
+  [[ "$(jq -sr '.[2].frame' "$r")" == "detail "*" -> "* ]]
   [ -f "$RUN/settings/frames/video.shader=bilinear.png" ]
 }
 
@@ -209,12 +210,12 @@ EOF
 
 @test "table: row, choice, apply time, read-back, grade and frame check, one line each" {
   printf '%s\n' \
-    '{"row":"video.shader","choice":"bilinear","ms":340,"readback":"bilinear","frame":"colors 1 -> 9","grade":"pass"}' \
+    '{"row":"video.shader","choice":"bilinear","ms":340,"readback":"bilinear","frame":"detail 1 -> 9","grade":"pass"}' \
     '{"row":"video.scaler","choice":"-","ms":null,"readback":"-","frame":"-","grade":"skip","why":"no gamescope here"}' \
     >"$TEST_TMP/results"
   run -0 qa_settings_table "$TEST_TMP/results"
   [[ "${lines[0]}" == *"row"*"choice"*"apply"*"read-back"*"grade"*"frame"* ]]
-  [[ "${lines[1]}" =~ video\.shader\ +bilinear\ +0\.3s\ +bilinear\ +pass\ +colors\ 1\ -\>\ 9 ]]
+  [[ "${lines[1]}" =~ video\.shader\ +bilinear\ +0\.3s\ +bilinear\ +pass\ +detail\ 1\ -\>\ 9 ]]
   [[ "${lines[2]}" =~ video\.scaler\ +-\ +-\ +-\ +skip\ +no\ gamescope\ here ]]
 }
 
