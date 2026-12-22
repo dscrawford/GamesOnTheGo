@@ -1,0 +1,8 @@
+$ jq -r ".rows[].id" env-nds/share/gotg/settings.json
+video.scaler
+video.filter
+video.sharpness
+video.fps_limit
+$ gotg-killswitch --apply env-nds/share/gotg/settings.json video.swap=on
+gotg-killswitch: video.swap=on: not <row id>=<value>
+exit 2

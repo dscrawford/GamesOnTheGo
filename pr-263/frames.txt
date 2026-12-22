@@ -1,0 +1,9 @@
+start: left red 5
+normal: 59 fps, title [60/60] melonDS 1.1
+swapped: left blue 29
+unswapped: left red 32
+swapped-again: left blue 36
+fast: 100 fps, title [90/60] melonDS 1.1
+normal again: 60 fps, title [60/60] melonDS 1.1
+relaunched: left blue 5
+relaunched-unswapped: left red 9

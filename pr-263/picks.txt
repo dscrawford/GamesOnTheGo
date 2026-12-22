@@ -1,0 +1,7 @@
+video.swap=on now=set
+video.swap=off now=set
+video.swap=on now=set
+emulator.speed=fast now=fast raw=[1]
+emulator.speed=fast now=fast raw=[1]
+emulator.speed=normal now=normal raw=[0]
+video.swap=off now=set
