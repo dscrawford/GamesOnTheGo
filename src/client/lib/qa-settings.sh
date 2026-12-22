@@ -17,6 +17,8 @@ qa_settings_have() {
     gamescope) [[ -n "${GAMESCOPE_WAYLAND_DISPLAY:-}" ]] ;;
     retroarch) jq -e '.retroarch.port // empty' "$table" >/dev/null 2>&1 ;;
     pipe) [[ -n "${GOTG_ENV_STATE:-}" ]] ;;
+    # Pressed on cage's Xwayland, which every qa session has (session.sh).
+    keys) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -45,6 +47,7 @@ qa_settings_plan() {
       choices: [.choices[].value],
       budget: (if .apply.via == "pipe"
                then (if .apply.cycle then 25 + 5 * .apply.length else 35 end)
+               elif .apply.via == "keys" then 15
                else 5 end)}' "$table"
   )
 }
@@ -64,7 +67,7 @@ _qa_settings_since() {
 # order. $1 run directory, $2 the table, $3 the boot wait.
 qa_settings_walk() {
   local rundir="$1" table="$2" boot_wait="$3" dir="$1/settings"
-  local ks start row id value pre t0 t1 said status
+  local ks start row id via value pre t0 t1 said status
   local settle="${GOTG_QA_SETTINGS_SETTLE:-1}"
   ks="$(killswitch_bin)" || return 0
   while [[ ! -s "$rundir/recording.start" ]]; do
@@ -73,9 +76,12 @@ qa_settings_walk() {
   done
   start="$(cat "$rundir/recording.start")"
   sleep "$boot_wait"
+  local display
+  display="$(cat "$rundir/display" 2>/dev/null)" || display=""
   while IFS= read -r row; do
     [[ -z "$(jq -r .why <<<"$row")" ]] || continue
     id="$(jq -r .id <<<"$row")"
+    via="$(jq -r .via <<<"$row")"
     # The frame the row starts from, which its first choice is compared to.
     jq -nc --arg id "$id" --argjson at "$(_qa_settings_since "$start")" \
       '{id: $id, before: $at}' >>"$dir/walk.jsonl"
@@ -84,7 +90,11 @@ qa_settings_walk() {
       pre="$(_qa_settings_since "$start")"
       t0="$(date +%s%N)"
       status=0
-      said="$("$ks" --apply "$table" "$id=$value" 2>&1 </dev/null)" || status=$?
+      if [[ "$via" == keys ]]; then
+        said="$(DISPLAY="$display" "$ks" --apply "$table" "$id=$value" 2>&1 </dev/null)" || status=$?
+      else
+        said="$("$ks" --apply "$table" "$id=$value" 2>&1 </dev/null)" || status=$?
+      fi
       t1="$(date +%s%N)"
       sleep "$settle"
       jq -nc --arg id "$id" --arg value "$value" --arg said "$said" \

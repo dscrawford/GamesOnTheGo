@@ -269,3 +269,22 @@ EOF
   run -0 bash -c "set -e; $(declare -f qa_cleanup); QA_WALK_PID=$QA_WALK_PID; qa_cleanup; echo reached"
   [ "$output" = reached ]
 }
+
+@test "walk: hotkeys are pressed on cage's Xwayland, and nothing else is sent there" {
+  fake_killswitch
+  printf '#!%s\necho "DISPLAY=${DISPLAY:-none} $3" >>"$FAKE_LOG"\necho "$3 now=set"\n' "$(command -v bash)" \
+    >"$TEST_TMP/gotg-killswitch"
+  jq '.rows += [{"id": "video.swap", "section": "Video", "label": "Swap", "default": "off",
+        "choices": [{"value": "off"}, {"value": "on"}],
+        "apply": {"via": "keys", "class": "melonDS", "chord": ["Prior"], "order": ["off", "on"]}}]' \
+    "$TABLE" >"$TEST_TMP/t.json"
+  qa_settings_plan "$TEST_TMP/t.json" >"$RUN/settings/plan.jsonl"
+  [ "$(jq -sr '.[3].why' "$RUN/settings/plan.jsonl")" = "" ]
+  date +%s.%N >"$RUN/recording.start"
+  echo :7 >"$RUN/display"
+  DISPLAY=:0 GOTG_QA_SETTINGS_SETTLE=0 run -0 qa_settings_walk "$RUN" "$TEST_TMP/t.json" 0
+  [ "$(cat "$FAKE_LOG")" = "DISPLAY=:0 video.shader=nearest
+DISPLAY=:0 video.shader=bilinear
+DISPLAY=:7 video.swap=off
+DISPLAY=:7 video.swap=on" ]
+}
