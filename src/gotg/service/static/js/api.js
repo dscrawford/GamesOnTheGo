@@ -94,7 +94,7 @@ async function raw(path, { method = "GET", body, headers = {}, query } = {}) {
   return fetch(url, init);
 }
 
-// Offline (docs/web-install.md): the library is the downloads; everything else fails at once.
+// Offline (docs/web-install.md): the library is what this device keeps; the rest fails.
 export const Offline = window.GotgOffline;
 let offline = null;
 export const isOffline = () => offline !== null;

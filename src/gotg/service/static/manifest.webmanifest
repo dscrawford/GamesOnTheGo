@@ -1,7 +1,7 @@
 {
   "name": "GamesOnTheGo",
   "short_name": "GOTG",
-  "description": "Your game library, and the games you downloaded to play offline.",
+  "description": "Your game library, and the games you played, kept to play offline.",
   "id": "../",
   "start_url": "./",
   "scope": "../",

@@ -8,7 +8,7 @@ export function tile(g, kept = new Set()) {
   const link = h("a", { class: `tile${offline ? " kept" : ""}`, href: `#/game/${encodeURIComponent(g.platform)}/${encodeURIComponent(g.id)}`,
     "aria-label": g.title, "data-title": g.title },
     h("div", { class: "t" }, g.title, h("small", {}, `${g.platform} · ${model.regionOf(g)}`)),
-    offline ? h("span", { class: "kept-badge", title: "Downloaded: plays offline" }, "✓ Offline") : null);
+    offline ? h("span", { class: "kept-badge", title: "On this device: plays offline" }, "✓ On device") : null);
   whenSeen(link, () => api.art(g.platform, g.id).then((url) => {
     if (!url) return;
     link.prepend(h("img", { src: url, alt: "", loading: "lazy" }));
@@ -55,7 +55,7 @@ export async function browse(root, ctx) {
   const results = h("div");
   root.replaceChildren(
     ctx.offline ? await offlineBanner(games.length) : "",
-    h("div", { class: "bar" }, h("h1", {}, ctx.offline ? "Downloaded games" : "Games"), select("platform", "platform", model.platforms(games)),
+    h("div", { class: "bar" }, h("h1", {}, ctx.offline ? "Games on this device" : "Games"), select("platform", "platform", model.platforms(games)),
       select("region", "region", model.regions(games)), order, search),
     results);
 
@@ -77,16 +77,10 @@ export async function browse(root, ctx) {
   draw();
 }
 
-/** Offline: what this is, and until when it plays without the service. */
+/** Offline: what this is, and what plays. */
 export async function offlineBanner(count) {
   const kept = api.offlineAccount();
-  const until = new Date(kept.until).toLocaleDateString();
-  if (kept.expired) {
-    return h("div", { class: "banner bad", id: "offline-expired" },
-      `Offline, and ${kept.account} last reached the service ${Math.floor((Date.now() - kept.checkedAt) / 86400000)} days ago. ` +
-      "Connect once to keep playing your downloads offline; they are still on this device.");
-  }
   return h("div", { class: "banner offline-banner", id: "offline-banner" },
-    count ? `Offline: the ${count} game${count === 1 ? "" : "s"} downloaded to this device for ${kept.account}. Plays offline until ${until}; saves sync when the network is back.`
-      : "Offline, and nothing is downloaded to this device yet. With a network, open a game and choose “Download for offline”.");
+    count ? `Offline: the ${count} game${count === 1 ? "" : "s"} ${kept.account} played on this device. Saves sync when the network is back.`
+      : "Offline, and no game is on this device yet. With a network, play a game and it stays here.");
 }
