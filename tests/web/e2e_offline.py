@@ -209,13 +209,16 @@ def signed_in(token):
 
 def scribble(page, head):
     """Puts new battery RAM in the running core (as a game would), starting with `head`."""
-    page.evaluate("""(head) => {
+    page.evaluate(
+        """(head) => {
       const gm = window.EJS_emulator.gameManager;
       const ram = new Uint8Array(8192);
       ram.set(head);
       gm.FS.writeFile(gm.getSaveFilePath(), ram);
       gm.loadSaveFiles();
-    }""", head)
+    }""",
+        head,
+    )
 
 
 def save_now(page, count):
@@ -286,6 +289,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     # Back online: the library pushes it, on the generation it came from (none yet).
     go_online(context)
     expect(page.locator("#offline-chip")).to_be_hidden(timeout=60000)  # it opens again by itself (probes every 5 s)
+
     # The one made offline, not the one the online play left behind.
     def offline_save_landed():
         found = server_save(w, alice)
