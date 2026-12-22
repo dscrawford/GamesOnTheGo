@@ -1,10 +1,11 @@
-# Offline play on phones: the installed app
+# Games and saves kept in the browser
 
-The goal is a phone in airplane mode playing a game it downloaded. Installing the
-website as an app is only the way there. On the phone, the installed GOTG app opens
-the library of downloaded games with their covers, starts one from device storage
-with touch controls or a Bluetooth pad, and keeps its saves on the device until the
-network returns.
+Every game played in the browser stays on the device: in a plain tab or in the
+installed app, with nothing to download or install per game. It stays until it
+is cleared on the "This device" tab, or the site's data is cleared in the
+browser. With no network the library opens on those games, starts them from
+device storage with touch controls or a Bluetooth pad, and keeps saves on the
+device until the network returns.
 
 ## What plays offline
 
@@ -24,8 +25,8 @@ feature:
 | Nintendo 64 (`n64`) | mupen64plus_next | experimental: wants a desktop-class CPU/GPU; most phones are too slow |
 
 GameCube, Wii U, 3DS, Switch, PS2, PS4 and Xbox Series never run in a browser
-(`unsupported` in the same file), so they cannot be downloaded for offline play.
-Variants that are UPS patches play offline, and the patch is downloaded too. Other
+(`unsupported` in the same file), so they are never kept for offline play.
+Variants that are UPS patches play offline, and the patch is kept too. Other
 variants (source builds, mods) stay with the Nix launcher.
 
 ## Install
@@ -56,17 +57,18 @@ registered with `updateViaCache: "none"`.
 - **EmulatorJS** (`gotg-ejs`, `/play/ejs/…`): device first. These are the same
   bytes for everyone, and only a deploy changes them, so a new worker re-fetches
   every kept file in its install step, before it takes over. A file it cannot
-  fetch keeps its old copy, so an update never breaks a downloaded game.
+  fetch keeps its old copy, so an update never breaks a kept game.
 - **Never touched**: `/catalog`, `/games`, `/saves`, `/auth`, `/play/plan`, `/art`,
   `/stream`, `/admin`. The worker caches nothing authenticated and never adds or
   reads a credential (`tests/service/test_web_install.py` holds it to that).
 
-## Download for offline
+## Kept when played
 
-The game page has "↓ Download for offline (size + emulator)". Once it has run, the
-row shows "✓ Downloaded: plays offline · N MB on this device · Remove from this
-device". The library tile gets a "✓ Offline" badge. The download
-(`static/play/offline.js`, shared by the library and the player) fetches:
+There is no download button. When the player (`static/play/app.js`) starts a game
+with the network up, it first keeps it on the device (`Offline.keep` in
+`static/play/offline.js`, shared by the library and the player), then plays the
+device's copy. The game page then says "✓ On this device: plays offline · N MB"
+with "Remove from this device". The library tile gets a "✓ On device" badge. Keeping fetches:
 
 1. The emulator: `loader.js`, `emulator.min.{js,css}`, the zip/7z extractors,
    the core's report, and both its WebGL 2 and legacy builds (which one runs is
@@ -74,31 +76,38 @@ device". The library tile gets a "✓ Offline" badge. The download
    language file if there is one. All of it goes into `gotg-ejs`, about 2–3 MB
    per core.
 2. The ROM, into OPFS (`gotg-files/<sha256>`), written as it streams. It is named
-   by the catalog's sha256, so a changed file is a new download and an unchanged
-   one is never fetched twice. The bytes are hashed as they arrive (an
-   incremental SHA-256: SubtleCrypto cannot hash a stream), and the file counts as
-   kept only when its size and hash match the catalog. A cut-off download resumes:
-   `Range` + `If-Range: "<sha256>"`, the `/games` ETag. A row with no sha256
-   cannot be checked, so it is not offered. Byte hosts are used as the player
-   uses them (https only from an https page, a bearer for a cross-origin host).
-   Where OPFS cannot be written as a stream (older Safari), the file goes into
-   IndexedDB as one Blob and does not resume.
+   by the catalog's sha256, so a changed file is fetched again and an unchanged
+   one never is. The bytes are hashed as they arrive (an incremental SHA-256:
+   SubtleCrypto cannot hash a stream), and the file counts as kept only when its
+   size and hash match the catalog. A cut-off fetch resumes the next time:
+   `Range` + `If-Range: "<sha256>"`, the `/games` ETag. Byte hosts are used as
+   the player uses them (https only from an https page, a bearer for a
+   cross-origin host). Where OPFS cannot be written as a stream (older Safari),
+   the file goes into IndexedDB as one Blob and does not resume.
 3. A UPS patch for a patch variant, also checked by its hash.
 4. The cover and the catalog row and plan, into IndexedDB (`gotg-offline`), so
    the library draws offline.
 
-It then asks for `navigator.storage.persist()`. The Offline tab (`#/downloads`)
-lists each game with its size, its save state and Remove, plus Remove all, the
-emulator's size, usage against the browser's quota, and whether storage is
-persisted (with a button to ask). Removing frees every file and core that no
-other download still uses. A game with a save not on the server yet asks before
-it goes, and the save stays.
+When a game cannot be kept (no sha256 in the catalog, no room left), it still
+plays, streamed into memory as before, and is not kept.
+
+It then asks for `navigator.storage.persist()`.
+
+## This device (`#/device`)
+
+The tab lists the account's kept games (size, Remove) and its saves on the device
+(synced, not synced yet, or in conflict; Remove), the emulator's size, usage
+against the browser's quota, and whether storage is persisted (with a button to
+ask). **Clear games** removes every kept game, and with them every file and core
+nothing else uses; they download again the next time they are played. **Clear
+saves** removes the device's copies; one not on the server yet is removed only
+after a confirm that says it will be lost. The server's saves are never touched.
 
 ## Offline
 
 - **Library**: with no network (`/auth/whoami` fails, or answers 502–504), the
-  app opens as the last account that reached the service. It shows that account's
-  downloads only, with the "Offline" chip and a banner saying until when it plays.
+  app opens as the last account that reached the service. It shows the games
+  that account played on this device, with the "Offline" chip and a banner.
   Back online (an `online` event and `/healthz` answering), it reloads into the
   normal library and pushes the saves.
 - **Player**: `/play/plan` fails, so the plan, the ROM, the patch and the save come
@@ -122,30 +131,25 @@ push follows the store's rules:
 - **Conflict**: the server has a newer save from another device. The 409 marks
   the device's copy `conflict`. Nothing is overwritten. The player then asks
   before the game starts: "Use the server's save" or "Keep this device's save
-  (overwrites the server's)" (a `force` push). The Offline tab and a header chip
+  (overwrites the server's)" (a `force` push). The This device tab and a header chip
   show the conflict until then.
 - **The page closed mid-push**: if a 409's head is byte-for-byte the device's
   save, that is "synced", not a conflict.
 - **Status**: "saved on this device, not synced yet" in the player and the
-  Offline tab, then "saved and synced HH:MM".
+  This device tab, then "saved and synced HH:MM".
 
 The bundle is the player's own (`{"version":1,"files":{…}}` under `env-web-…`), so
 online and offline saves are one history.
 
 ## Accounts
 
-- Each download belongs to the account that made it. The library shows only the
-  current account's downloads. A ROM two accounts both downloaded is stored once,
-  by hash, and removed when neither uses it.
-- **Offline expiry: 30 days.** Each time an account reaches the service its
-  `checkedAt` is refreshed. Offline, the app plays for 30 days after that. After
-  that the downloads stay on the device, but Play is disabled with "Connect once
-  to keep playing offline". The cookie session's own lifetime does not matter
-  offline. This is the tradeoff: a lost phone keeps playing what it downloaded
-  for up to 30 days, and nothing beyond that.
-- Signing in as someone else switches the offline account. A 401 (signed out)
-  forgets it, so a signed-out device opens offline on nothing. The next account
-  never sees the previous one's downloads or saves.
+- Each kept game belongs to the account that played it. The library shows only
+  the current account's. A ROM two accounts both played is stored once, by hash,
+  and removed when neither keeps it.
+- No expiry: kept games play offline until they are cleared. A signed-out device
+  (a 401) forgets the offline account, so it opens offline on nothing.
+- Signing in as someone else switches the offline account. The next account
+  never sees the previous one's games or saves.
 
 ## Phones: what works where
 
@@ -155,7 +159,7 @@ online and offline saves are one history.
 | Offline shell (service worker) | yes | yes (iOS 11.3+), in the home-screen app |
 | Storage | OPFS, streamed; the quota is a share of free disk (often tens of GB) | OPFS, streamed where Safari has `createWritable` (recent iOS). Where it does not, IndexedDB Blobs: the whole file is in memory while it downloads, and nothing resumes. Since Safari 17 an origin may use up to about 60 % of the disk |
 | Eviction | best-effort until `persist()` is granted. Chrome grants it to an installed app or an engaged site, silently | In a Safari tab, storage written by script is deleted after 7 days without a visit. A home-screen app is exempt, so **on iOS, install it and play from the home-screen icon**. `persist()` exists since Safari 17 and is granted on WebKit's own heuristics (being a home-screen app counts) |
-| Separate storage | one origin, tab and app share | the home-screen app has its **own** storage: downloads made in a Safari tab are not in the app, so download from inside the app |
+| Separate storage | one origin, tab and app share | the home-screen app has its **own** storage: games played in a Safari tab are not in the app, so play from inside the app |
 | Touch controls | EmulatorJS on-screen pad | same |
 | Bluetooth pad | Gamepad API; the on-screen pad hides when a pad is in hand | Gamepad API (iOS 16+), Xbox / PlayStation / MFi pads |
 | Fullscreen | element fullscreen on rotation | no element fullscreen on iPhone; landscape fills the screen with CSS |
@@ -170,7 +174,7 @@ online and offline saves are one history.
 - `tests/web/e2e_offline.py`, in the `web-e2e` check: the real service, the real
   `emulatorjs` build and the built `gotg-web`, in Chromium. The ROM is a 32 KiB
   Game Boy cartridge the test assembles. It draws a pattern and writes a byte to
-  its battery RAM. Steps: download → `set_offline(True)` (and the service drops
+  its battery RAM. Steps: play it once online → `set_offline(True)` (and the service drops
   every browser request) → the library renders with the cover → Stream is greyed
   out → the game boots to a drawn frame (more than two colours on the canvas) →
   a save is written, "saved on this device, not synced yet" → the service saw
@@ -179,5 +183,6 @@ online and offline saves are one history.
   while another device pushes → online: the conflict is asked, nothing was
   overwritten, "keep mine" wins. Then a Pixel 7 profile, offline: touch, the
   on-screen pad, a tap on A, a Bluetooth pad hiding it. Then a second account in
-  the same browser, which sees none of the first one's downloads, and the 30-day
-  expiry.
+  the same browser, which sees none of the first one's games, then Clear games
+  and Clear saves, after which no game file is left in OPFS and the game no
+  longer plays offline.

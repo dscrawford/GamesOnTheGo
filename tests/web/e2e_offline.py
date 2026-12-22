@@ -6,13 +6,14 @@ Not collected by pytest (needs playwright and the emulatorjs build):
     PLAYWRIGHT_BROWSERS_PATH=<browsers> PYTHONPATH=src:tests/service:tests/web \\
     python tests/web/e2e_offline.py [outdir]
 
-One account downloads a game for offline play; with the browser offline the
-installed app opens on it, the game boots to a picture from the device alone
-(the service sees no request at all), a save lands on the device and survives
-the app closing, and back online it syncs through the store's parent rule --
-including a conflict with a save another device made meanwhile. Then a phone:
-touch controls and a Bluetooth pad. Then a second account on the same browser,
-which sees none of the first one's downloads, and the offline expiry.
+One account plays a game once, in a plain tab, and the device keeps it; with
+the browser offline the library opens on it, the game boots to a picture from
+the device alone (the service sees no request at all), a save lands on the
+device and survives the tab closing, and back online it syncs through the
+store's parent rule -- including a conflict with a save another device made
+meanwhile. Then a phone: touch controls and a Bluetooth pad. Then a second
+account on the same browser, which sees none of the first one's games, and
+clearing games and saves from "This device".
 """
 
 from __future__ import annotations
@@ -206,6 +207,17 @@ def signed_in(token):
     return f"sessionStorage.getItem('gotg.bearer') || sessionStorage.setItem('gotg.bearer', {token!r})"
 
 
+def scribble(page, head):
+    """Puts new battery RAM in the running core (as a game would), starting with `head`."""
+    page.evaluate("""(head) => {
+      const gm = window.EJS_emulator.gameManager;
+      const ram = new Uint8Array(8192);
+      ram.set(head);
+      gm.FS.writeFile(gm.getSaveFilePath(), ram);
+      gm.loadSaveFiles();
+    }""", head)
+
+
 def save_now(page, count):
     page.evaluate("window.EJS_emulator.gameManager.saveSaveFiles()")
     until(page, f"(window.GotgSaved || 0) >= {count}", 30)
@@ -217,7 +229,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     alice, bob = w.token_for("alice"), w.token_for("bob")
     browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
 
-    # --- 1. a desktop-sized window: download, then everything offline ---------------
+    # --- 1. a desktop-sized window: play once, then everything offline -------------
     context = browser.new_context(viewport={"width": 1100, "height": 800})
     context.add_init_script(signed_in(alice))
     page = context.new_page()
@@ -229,21 +241,23 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     assert manifest["display"] == "standalone" and manifest["icons"], manifest
 
     page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
-    expect(page.locator("#download-offline")).to_contain_text("Download for offline")
-    page.screenshot(path=out / "1-game-before-download.png")
-    page.locator("#download-offline").click()
-    expect(page.locator("#kept")).to_contain_text("plays offline", timeout=60000)
-    page.screenshot(path=out / "2-game-downloaded.png")
+    expect(page.locator("#kept")).to_have_count(0)
+    expect(page.locator("#download-offline")).to_have_count(0)  # no per-game download
+    page.screenshot(path=out / "1-game-before-play.png")
+    page.locator("#play").click()
+    boot(page, "2-playing-online.png")  # playing it is what keeps it
+    page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
+    expect(page.locator("#kept")).to_contain_text("plays offline")
     page.goto(f"{base}/ui/#/")
-    expect(page.locator(".tile.kept .kept-badge")).to_have_text("✓ Offline")
-    page.goto(f"{base}/ui/#/downloads")
-    expect(page.locator("#downloads tr[data-game]")).to_have_count(1)
-    page.screenshot(path=out / "3-offline-view-online.png")
+    expect(page.locator(".tile.kept .kept-badge")).to_have_text("✓ On device")
+    page.goto(f"{base}/ui/#/device")
+    expect(page.locator("#kept-games tr[data-game]")).to_have_count(1)
+    page.screenshot(path=out / "3-device-view-online.png")
 
     # Airplane mode. From here the service must see nothing.
     go_offline(context)
     page.goto(f"{base}/ui/")
-    expect(page.locator("#offline-banner")).to_contain_text("downloaded to this device for alice")
+    expect(page.locator("#offline-banner")).to_contain_text("alice played on this device")
     expect(page.locator("#offline-chip")).to_be_visible()
     expect(page.locator(".tile.kept img")).to_be_visible()  # the cover, from the device
     page.screenshot(path=out / "4-library-offline.png")
@@ -253,6 +267,8 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.screenshot(path=out / "5-game-offline.png")
     page.locator("#play").click()
     colours = boot(page, "6-playing-offline.png")
+    # Online, the cartridge's first battery file was saved already; this is a new one.
+    scribble(page, [SRAM_MARK, 0x55])
     save_now(page, 1)
     expect(page.locator("#status")).to_have_text("saved on this device, not synced yet")
     asked_nothing("the app")
@@ -262,7 +278,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.close()
     page = context.new_page()
     watch(page)
-    page.goto(f"{base}/ui/#/downloads")
+    page.goto(f"{base}/ui/#/device")
     expect(page.locator('[data-save="unsynced"]')).to_have_text("saved on this device, not synced yet")
     page.screenshot(path=out / "7-unsynced-save.png")
     asked_nothing("the app")
@@ -270,9 +286,13 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     # Back online: the library pushes it, on the generation it came from (none yet).
     go_online(context)
     expect(page.locator("#offline-chip")).to_be_hidden(timeout=60000)  # it opens again by itself (probes every 5 s)
-    first = wait_for(lambda: server_save(w, alice), 60, "the save on the server")
-    sram = __import__("base64").b64decode(first[1]["save.srm"])
-    assert sram[0] == SRAM_MARK, sram[:4]
+    # The one made offline, not the one the online play left behind.
+    def offline_save_landed():
+        found = server_save(w, alice)
+        head = __import__("base64").b64decode(found[1]["save.srm"])[:2] if found else b""
+        return found if head == bytes([SRAM_MARK, 0x55]) else None
+
+    first = wait_for(offline_save_landed, 60, "the offline save on the server")
     # The tab redraws when its push is done. No reloads here: each one cut the push short.
     expect(page.locator('[data-save="synced"]')).to_have_text("synced", timeout=60000)
 
@@ -281,11 +301,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
     boot(page, "8-playing-offline-again.png")
     # The battery RAM changes (as a game's would): sevens, which the conflict below keeps.
-    page.evaluate("""() => {
-      const gm = window.EJS_emulator.gameManager;
-      gm.FS.writeFile(gm.getSaveFilePath(), new Uint8Array(8192).fill(7));
-      gm.loadSaveFiles();
-    }""")
+    scribble(page, [7] * 8192)
     save_now(page, 1)
     other = json.dumps({"version": 1, "files": {"save.srm": "AQID"}}).encode()
     status, _, _ = w.served.call("PUT", f"/saves/{ATTR}", token=alice, body=other,
@@ -311,9 +327,8 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     watch(page)
     page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
     until(page, "navigator.serviceWorker.controller !== null", 15)
-    page.locator("#download-offline").tap()
-    expect(page.locator("#kept")).to_be_visible(timeout=60000)
-    page.screenshot(path=out / "11-phone-downloaded.png")
+    page.locator("#play").tap()
+    boot(page, "11-phone-playing-online.png")
     go_offline(phone)
     page.goto(f"{base}/ui/")
     expect(page.locator("#offline-banner")).to_be_visible()
@@ -340,14 +355,13 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     go_online(phone)
     phone.close()
 
-    # --- 3. another account on the same browser, and the offline expiry ---------------------
+    # --- 3. another account on the same browser, then clearing this device ------------------
     shared = browser.new_context(viewport={"width": 1100, "height": 800})
     page = shared.new_page()
     watch(page)
     page.add_init_script(f"sessionStorage.setItem('gotg.bearer', {alice!r})")
-    page.goto(f"{base}/ui/#/game/{PLATFORM}/{GAME}")
-    page.locator("#download-offline").click()
-    expect(page.locator("#kept")).to_be_visible(timeout=60000)
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
+    boot(page, "15-alice-plays.png")
     page.close()
     page = shared.new_page()
     watch(page)
@@ -355,26 +369,41 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.goto(f"{base}/ui/#/")
     expect(page.locator(".tile").first).to_be_visible()
     expect(page.locator(".tile.kept")).to_have_count(0)
-    page.goto(f"{base}/ui/#/downloads")
+    page.goto(f"{base}/ui/#/device")
     expect(page.locator("#nothing-kept")).to_be_visible()
     go_offline(shared)
     page.goto(f"{base}/ui/")
-    expect(page.locator("#offline-banner")).to_contain_text("nothing is downloaded")
+    expect(page.locator("#offline-banner")).to_contain_text("no game is on this device")
     page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
-    expect(page.locator("#error")).to_contain_text("not downloaded to this device")
-    page.screenshot(path=out / "15-other-account-offline.png")
-    # Past the offline days, the downloads stay but do not play until the account checks in.
-    page.evaluate("""() => new Promise((resolve) => {
-      const open = indexedDB.open("gotg-offline", 1);
-      open.onsuccess = () => {
-        const tx = open.result.transaction("accounts", "readwrite");
-        tx.objectStore("accounts").put({ account: "bob", checkedAt: Date.now() - 31 * 86400000 });
-        tx.oncomplete = resolve;
-      };
-    })""")
-    page.goto(f"{base}/ui/")
-    expect(page.locator("#offline-expired")).to_contain_text("Connect once")
-    page.screenshot(path=out / "16-offline-expired.png")
+    expect(page.locator("#error")).to_contain_text("not on this device")
+    page.screenshot(path=out / "16-other-account-offline.png")
+    go_online(shared)
+    page.close()
+
+    # Alice clears what this device keeps: the games (and their files), then the saves.
+    page = shared.new_page()
+    watch(page)
+    page.add_init_script(f"sessionStorage.setItem('gotg.bearer', {alice!r})")
+    page.on("dialog", lambda d: d.accept())
+    page.goto(f"{base}/ui/#/device")
+    expect(page.locator("#kept-games tr[data-game]")).to_have_count(1)
+    expect(page.locator("#kept-saves tr[data-save-attr]")).to_have_count(1)
+    page.screenshot(path=out / "17-device-before-clearing.png")
+    page.locator("#clear-games").click()
+    expect(page.locator("#nothing-kept")).to_be_visible()
+    page.locator("#clear-saves").click()
+    expect(page.locator("#no-saves")).to_be_visible()
+    page.screenshot(path=out / "18-device-cleared.png")
+    left = page.evaluate("""async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("gotg-files", { create: true });
+      const names = [];
+      for await (const name of dir.keys()) names.push(name);
+      return names;
+    }""")
+    assert left == [], f"clearing left game files on the device: {left}"
+    go_offline(shared)
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
+    expect(page.locator("#error")).to_contain_text("not on this device")
     shared.close()
     browser.close()
 

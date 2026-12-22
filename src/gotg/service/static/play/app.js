@@ -153,7 +153,22 @@
     byteHosts = catalog.files_urls || (catalog.files_url ? [catalog.files_url] : []);
     const game = catalog.games.find((g) => g.platform === platform && g.id === gameId);
     if (!game) throw new Error("no such game: " + platform + "/" + gameId);
-    return Off.pickRom(game.files, plan.exts, plan.system);
+    return { game, rom: Off.pickRom(game.files, plan.exts, plan.system) };
+  }
+
+  // Played here, kept here until cleared; null (and streamed) when it cannot be kept.
+  async function keepAndLoad(game) {
+    try {
+      const { record } = await Off.keep({ at, token, byteHosts }, account, game, plan, (what, got, total) => {
+        status(what === "game" ? "downloading " + (total ? Math.round((100 * got) / total) + "%" : got + " bytes") : "getting the " + what);
+      });
+      const rom = await Off.romFor(record);
+      const patch = record.patch ? await Off.patchFor(record) : null;
+      return rom && (!record.patch || patch) ? { rom, patch } : null;
+    } catch (e) {
+      console.warn("not kept on this device:", e);
+      return null;
+    }
   }
 
   // From the device when this game (or the same file) was downloaded, else the network.
@@ -418,12 +433,11 @@
       await Off.rememberAccount(account);
       status("pulling save");
       files = await startingSave();
-      const rom = await findRom();
+      const { game, rom } = await findRom();
       plan.rom_ext = rom.name.includes(".") ? rom.name.slice(rom.name.lastIndexOf(".")) : "";
-      const kept = await Off.find(account, platform, gameId, variant);
-      const bytes = await romBlob(rom);
-      const patch = plan.patch && kept ? await Off.patchFor(kept) : null;
-      start(plan.patch ? await patchedRom(bytes, patch) : bytes, files);
+      const kept = await keepAndLoad(game);
+      const bytes = kept ? kept.rom : await romBlob(rom);
+      start(plan.patch ? await patchedRom(bytes, kept && kept.patch) : bytes, files);
     } catch (e) { fail(e.message); }
   }
 
@@ -433,14 +447,10 @@
     document.body.classList.add("offline");
     const kept = await Off.offlineAccount();
     if (!kept) return fail("You are offline, and no account has signed in on this device. Sign in once with a network.");
-    if (kept.expired) {
-      return fail("You are offline, and " + kept.account + " last reached the service on " +
-        new Date(kept.checkedAt).toLocaleDateString() + ". Connect once to keep playing offline; your downloads are still here.");
-    }
     account = kept.account;
     const record = await Off.find(account, platform, gameId, variant);
     if (!record) {
-      return fail("You are offline, and this game is not downloaded to this device. With a network, open it in the library and choose “Download for offline”.");
+      return fail("You are offline, and this game is not on this device. Play it once with a network and it stays here.");
     }
     plan = record.plan;
     plan.rom_ext = record.rom.name.includes(".") ? record.rom.name.slice(record.rom.name.lastIndexOf(".")) : "";
@@ -448,9 +458,9 @@
     files = local && local.bundle ? Off.unpack(local.bundle) : {};
     if (local && local.conflict) status("offline: this save differs from the server's; you will choose when back online");
     const rom = await Off.romFor(record);
-    if (!rom) return fail("The downloaded copy of this game is gone or damaged (the browser may have cleared it). Download it again with a network.");
+    if (!rom) return fail("This device's copy of the game is gone or damaged (the browser may have cleared it). Play it once with a network to keep it again.");
     const patch = record.patch ? await Off.patchFor(record) : null;
-    if (record.patch && !patch) return fail("The downloaded patch for this game is gone. Download it again with a network.");
+    if (record.patch && !patch) return fail("This device's copy of the game's patch is gone. Play it once with a network to keep it again.");
     status("offline");
     try {
       start(plan.patch ? await patchedRom(rom, patch) : rom, files);

@@ -5,10 +5,7 @@
   const DB_NAME = "gotg-offline";
   // The worker keeps /play/ejs/ files here too, the first time any page loads them.
   const EJS_CACHE = "gotg-ejs";
-  // How long the app plays offline after the account last reached the service.
-  const OFFLINE_DAYS = 30;
   const ACCOUNT_KEY = "gotg.account";
-  const DAY_MS = 86400000;
 
   // --- SHA-256, fed chunk by chunk: SubtleCrypto only hashes a whole buffer ----
   const K = new Uint32Array([
@@ -303,8 +300,7 @@
   }
 
   // --- accounts --------------------------------------------------------------------
-  // Offline, the app opens as the last account that reached the service, for
-  // OFFLINE_DAYS after it last did.
+  // Offline, the app opens as the last account that reached the service.
   async function rememberAccount(account) {
     localStorage.setItem(ACCOUNT_KEY, account);
     await idbPut("accounts", { account, checkedAt: Date.now() });
@@ -312,16 +308,15 @@
   function forgetAccount() {
     localStorage.removeItem(ACCOUNT_KEY);
   }
-  async function offlineAccount(now = Date.now()) {
+  async function offlineAccount() {
     const account = localStorage.getItem(ACCOUNT_KEY);
     if (!account) return null;
     const row = await idbGet("accounts", account);
     if (!row) return null;
-    const until = row.checkedAt + OFFLINE_DAYS * DAY_MS;
-    return { account, checkedAt: row.checkedAt, until, expired: now > until };
+    return { account, checkedAt: row.checkedAt };
   }
 
-  // --- downloaded games ------------------------------------------------------------
+  // --- games kept on this device: every game played here, until cleared -------------
   const gameKey = (account, platform, id, variant = "") => `${account}\n${platform}/${id}${variant ? "#" + variant : ""}`;
 
   async function list(account) {
@@ -330,7 +325,7 @@
   const find = (account, platform, id, variant = "") => idbGet("games", gameKey(account, platform, id, variant));
 
   // ROM, patch, emulator, catalog row, plan and cover. `conn` is {at, token, byteHosts}.
-  async function download(conn, account, game, plan, progress = () => {}) {
+  async function keep(conn, account, game, plan, progress = () => {}) {
     if (plan.mode !== "browser") throw new Error("this game does not play in a browser");
     const rom = pickRom(game.files, plan.exts, plan.system);
     if (!/^[0-9a-f]{64}$/.test(rom.sha256 || "")) {
@@ -367,6 +362,7 @@
     };
     await idbPut("games", record);
     // Without it the browser may drop the lot when the phone runs short of space.
+    // Chrome answers at once (granted to installed or engaged sites); Safari may prompt.
     let persisted = false;
     try { persisted = await navigator.storage.persist(); } catch (e) { /* not offered */ }
     return { record, persisted };
@@ -414,6 +410,20 @@
       const m = /\/data\/cores\/(?:reports\/)?([a-z0-9_]+?)(?:-legacy)?(?:-wasm\.data|\.json)$/.exec(request.url);
       if (m && !cores.has(m[1])) await cache.delete(request);
     }
+  }
+
+  // Saves on the server are dropped; one not there yet only with `unsynced`.
+  async function clearSaves(account, { unsynced = false } = {}) {
+    let n = 0;
+    for (const s of await saves(account)) {
+      if (!unsynced && (s.dirty || s.conflict)) continue;
+      await idbDel("saves", s.key);
+      n += 1;
+    }
+    return n;
+  }
+  async function removeSave(account, attr) {
+    await idbDel("saves", saveKey(account, attr));
   }
 
   async function storage() {
@@ -514,8 +524,9 @@
   }
 
   window.GotgOffline = {
-    OFFLINE_DAYS, Sha256, pickRom, gamePath, fetchGame, keepFile, keepCore, hasCore, coreSize,
-    rememberAccount, forgetAccount, offlineAccount, gameKey, list, find, download, romFor, patchFor, romBySha,
-    remove, removeAll, tidy: collect, storage, pack, unpack, getSave, putSave, saves, syncSave, syncAll,
+    Sha256, pickRom, gamePath, fetchGame, keepFile, keepCore, hasCore, coreSize,
+    rememberAccount, forgetAccount, offlineAccount, gameKey, list, find, keep, romFor, patchFor, romBySha,
+    remove, removeAll, tidy: collect, storage, pack, unpack, getSave, putSave, saves, removeSave, clearSaves,
+    syncSave, syncAll,
   };
 })();

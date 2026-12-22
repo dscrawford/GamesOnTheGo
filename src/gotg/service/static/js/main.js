@@ -5,7 +5,7 @@ import { detail } from "./views/detail.js";
 import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
 import { hosts } from "./views/hosts.js";
-import { downloads } from "./views/downloads.js";
+import { device } from "./views/device.js";
 import { padNav } from "./gamepad.js";
 
 const view = document.getElementById("view");
@@ -18,7 +18,7 @@ export function parse(hash) {
 }
 
 const routes = {
-  "": browse, game: detail, saves, stream: hosts, admin: adminView, downloads,
+  "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device,
 };
 
 function notSignedIn() {
@@ -82,7 +82,7 @@ async function render() {
     if (e.login) return notSignedIn();
     if (e.offline) {
       view.replaceChildren(h("div", { class: "banner offline-only", id: "needs-network" },
-        "This needs the network. Your downloaded games are under Games and Offline."));
+        "This needs the network. The games on this device are under Games and This device."));
       return;
     }
     view.replaceChildren(h("div", { class: "banner" }, `Something went wrong: ${e.message}`));
@@ -91,13 +91,12 @@ async function render() {
 
 const accountOf = (who) => who.user || who.name;
 
-// Offline: the last account that reached the service, for as long as its
-// offline days last; the library is what it downloaded.
+// Offline: the last account that reached the service; the library is what this device keeps.
 async function startOffline(reason) {
   const kept = await api.Offline.offlineAccount().catch(() => null);
   if (!kept) {
     view.replaceChildren(h("div", { class: "banner", id: "offline-none" },
-      `You are offline (${reason}). Sign in once with a network, download games for offline play, and they open here with none.`));
+      `You are offline (${reason}). Sign in once with a network; every game you play then stays on this device and opens here with none.`));
     return;
   }
   api.useOffline(kept);
@@ -124,8 +123,8 @@ async function startOffline(reason) {
 async function syncSaves() {
   const conn = { at: (p) => api.BASE + p, token: sessionStorage.getItem("gotg.bearer") || "" };
   const done = await api.Offline.syncAll(conn, ctx.account).catch(() => []);
-  // The Offline tab drew its save states before the push finished: draw them again.
-  if (done.length && parse(location.hash).segs[0] === "downloads") render();
+  // The device tab drew its save states before the push finished: draw them again.
+  if (done.length && ["device", "downloads"].includes(parse(location.hash).segs[0])) render();
   const conflicts = done.filter((d) => d.outcome === "conflict").length;
   if (conflicts) {
     document.getElementById("offline-chip").hidden = false;
