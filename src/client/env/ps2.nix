@@ -1,5 +1,10 @@
 # PlayStation 2 — PCSX2, which reads the CHD the recipe makes from a Redump .7z.
-{ pkgs, helpers, ... }:
+{
+  pkgs,
+  lib,
+  helpers,
+  ...
+}:
 let
   # The console BIOS, placed by hand in the server's ps2 directory beside the
   # games and fetched once, like the Switch's keys.
@@ -44,6 +49,81 @@ in
     load = [ "F{slot}" ];
   };
 
+  # The overlay types PCSX2's hotkeys through XTEST (PINE has no settings),
+  # so PCSX2 runs on XWayland, as it does in Game Mode.
+  env.QT_QPA_PLATFORM = "xcb";
+
+  # The overlay's Video rows: hotkeys bound in [Hotkeys] below, unmodified,
+  # read back from the OSD lines PCSX2 logs for each (ImGuiManager.cpp).
+  overlaySettings.rows =
+    let
+      log = after: values: {
+        via = "log";
+        file = "{state}/config/PCSX2/logs/emulog.txt";
+        inherit after values;
+      };
+      class = "pcsx2-qt";
+      choice = value: label: { inherit value label; };
+    in
+    [
+      {
+        id = "video.resolution";
+        section = "Video";
+        label = "Resolution";
+        choices = [
+          (choice "1" "Native")
+          (choice "2" "2x (720p)")
+          (choice "3" "3x (1080p)")
+          (choice "4" "4x (1440p)")
+        ];
+        default = "1";
+        # Down stops at native and the multiplier tops out at 12x
+        # (GS.cpp HotkeyAdjustUpscaleMultiplier), so 11 down and N-1 up
+        # land on N from anywhere.
+        apply = {
+          via = "keys";
+          inherit class;
+          reset = lib.replicate 11 "F9";
+          presses = lib.genAttrs [ "1" "2" "3" "4" ] (n: lib.replicate (lib.toInt n - 1) "F10");
+        };
+        read = log "OSD [UpscaleMultiplierChanged]:" {
+          "1" = "native resolution";
+          "2" = " 2x.";
+          "3" = " 3x.";
+          "4" = " 4x.";
+        };
+      }
+      {
+        id = "video.aspect";
+        section = "Video";
+        label = "Aspect";
+        choices = [
+          (choice "auto" "Auto")
+          (choice "4:3" "4:3")
+          (choice "16:9" "16:9")
+        ];
+        default = "auto";
+        # Pressed round PCSX2's ring until the log names the choice (GS.cpp).
+        apply = {
+          via = "keys";
+          inherit class;
+          chord = [ "F11" ];
+          order = [
+            "stretch"
+            "auto"
+            "4:3"
+            "16:9"
+            "10:7"
+          ];
+        };
+        read = log "OSD [CycleAspectRatio]:" {
+          auto = "'Auto 4:3/3:2'";
+          "4:3" = "'4:3'";
+          "16:9" = "'16:9'";
+        };
+      }
+    ];
+
   preLaunch = ''
     gotg_pcsx2_ini="$XDG_CONFIG_HOME/PCSX2/inis/PCSX2.ini"
     mkdir -p "$(dirname "$gotg_pcsx2_ini")"
@@ -87,6 +167,11 @@ in
       echo "[Hotkeys]"
       echo "OpenPauseMenu = Keyboard/Escape"
       echo "ToggleFullscreen = Keyboard/Alt & Keyboard/Return"
+      # The overlay's Video rows (overlaySettings above).
+      echo "DecreaseUpscaleMultiplier = Keyboard/F9"
+      echo "IncreaseUpscaleMultiplier = Keyboard/F10"
+      echo "CycleAspectRatio = Keyboard/F11"
+      echo "Screenshot = Keyboard/F12"
       for gotg_slot in 1 2 3 4 5 6 7 8; do
         echo "SaveStateToSlot$gotg_slot = Keyboard/Shift & Keyboard/F$gotg_slot"
         echo "LoadStateFromSlot$gotg_slot = Keyboard/F$gotg_slot"

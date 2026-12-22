@@ -14,6 +14,10 @@ printf '%s\n' "$$" >"$GOTG_QA_DIR/session.pid"
 
 wf-recorder -f "$GOTG_QA_DIR/video.mkv" &
 recorder=$!
+# Time zero of the recording, which a settings walk names its frames by.
+date +%s.%N >"$GOTG_QA_DIR/recording.start"
+# cage's Xwayland, where a settings walk presses an emulator's hotkeys.
+printf '%s\n' "${DISPLAY:-}" >"$GOTG_QA_DIR/display"
 
 # The machine this run pretends to be, applied here and to the game alone:
 # what the profile exports and what it takes away. The recorder above has

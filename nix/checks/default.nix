@@ -71,5 +71,7 @@ clientTests.shards
   settings-gamescope = import ./settings-gamescope.nix { inherit pkgs packages; };
   settings-retroarch = import ./settings-retroarch.nix { inherit pkgs packages; };
   settings-dolphin = import ./settings-dolphin.nix { inherit pkgs packages; };
+  settings-pcsx2 = import ./settings-pcsx2.nix { inherit pkgs packages; };
+  settings-melonds = import ./settings-melonds.nix { inherit pkgs packages; };
   settings-stream = import ./settings-stream.nix { inherit pkgs packages; };
 }

@@ -126,7 +126,10 @@ qa_cleanup() {
   [[ -n "${QA_PAD_PID:-}" ]] && kill "$QA_PAD_PID" 2>/dev/null
   [[ -n "${QA_PAD_PID:-}" ]] && wait "$QA_PAD_PID" 2>/dev/null
   [[ -n "${QA_ROUTER_PID:-}" ]] && kill "$QA_ROUTER_PID" 2>/dev/null
-  [[ -n "${QA_SINK_MODULE:-}" ]] && pactl unload-module "$QA_SINK_MODULE" 2>/dev/null
+  # The walk has usually finished by now, and a failed kill must not end the run with 1.
+  [[ -z "${QA_WALK_PID:-}" ]] || kill "$QA_WALK_PID" 2>/dev/null || true
+  # Gone already with a pulseaudio of the run's own, killed above.
+  [[ -z "${QA_SINK_MODULE:-}" ]] || pactl unload-module "$QA_SINK_MODULE" 2>/dev/null || true
   return 0
 }
 
@@ -256,19 +259,21 @@ qa_host_lacks_gl() {
 # from memory. A result is worth what the build behind it is, so the
 # client's own path goes in too.
 qa_record_run() {
-  local rundir="$1" id="$2" variant="$3" machine="$4" duration="$5" boot_wait="$6" bless="$7" overlay_at="${8:-}" spec="${9:-}" pad="${10:-uinput}"
+  local rundir="$1" id="$2" variant="$3" machine="$4" duration="$5" boot_wait="$6" bless="$7" overlay_at="${8:-}" spec="${9:-}" pad="${10:-uinput}" settings="${11:-}"
   mkdir -p "$rundir"
   jq -n --arg id "$id" --arg variant "$variant" --arg machine "$machine" --arg spec "$spec" \
     --argjson duration "$duration" --argjson boot_wait "$boot_wait" \
     --argjson bless "$([[ -n "$bless" ]] && echo true || echo false)" \
     --argjson pad "$([[ "$pad" == none ]] && echo false || echo true)" \
+    --argjson settings "$([[ -n "$settings" ]] && echo true || echo false)" \
     --arg overlay_at "$overlay_at" \
     --arg gotg "$GOTG_ROOT" --arg at "$(date -Is 2>/dev/null || true)" \
     '{version: 1, id: $id, variant: (if $variant == "" then null else $variant end),
       machine: $machine, duration: $duration, boot_wait: $boot_wait,
       bless: $bless, pad: $pad, gotg: $gotg, at: $at}
      + (if $overlay_at == "" then {} else {overlay_at: ($overlay_at | tonumber)} end)
-     + (if $spec == "" then {} else {spec: $spec} end)' >"$rundir/run.json"
+     + (if $spec == "" then {} else {spec: $spec} end)
+     + (if $settings then {settings: true} else {} end)' >"$rundir/run.json"
 }
 
 # One run directory, by name or `latest`.
@@ -314,6 +319,7 @@ qa_rerun_args() {
   local overlay_at
   overlay_at="$(jq -r '.overlay_at // empty' "$rec")"
   [[ -z "$overlay_at" ]] || printf ' --overlay-at %s' "$overlay_at"
+  [[ "$(jq -r '.settings // false' "$rec")" != true ]] || printf ' --settings'
 }
 
 # The real machine first, the stand-in second.
@@ -360,7 +366,8 @@ qa_where() {
 # a dozen arguments each (a step that sets one says so):
 #
 #   QA_WANT QA_VARIANT QA_DURATION QA_BOOT_WAIT QA_BLESS QA_MACHINE
-#   QA_OVERLAY_AT QA_SPEC   what was asked for     (_qa_parse_args)
+#   QA_OVERLAY_AT QA_SPEC QA_SETTINGS
+#                           what was asked for     (_qa_parse_args)
 #   QA_HELP                 1 when --help was shown (_qa_parse_args)
 #   QA_GAME                 the catalog entry       (_qa_resolve_game)
 #   QA_PAD                  uinput, or none         (_qa_preflight)
@@ -368,8 +375,9 @@ qa_where() {
 #   QA_ID QA_PLATFORM       of the game as prepared (_qa_prepare_game)
 #   QA_AUDIO_PID            the parecord to stop    (_qa_start_audio)
 #   QA_CAGE_STATUS          how the session ended   (_qa_run_session)
+#   QA_SETTINGS_TABLE       the table walked        (_qa_settings_prepare)
 #
-# QA_PAD_PID, QA_SINK_MODULE, QA_ROUTER_PID and QA_PULSE_PID are the ones qa_cleanup reads
+# QA_PAD_PID, QA_SINK_MODULE, QA_ROUTER_PID, QA_WALK_PID and QA_PULSE_PID are the ones qa_cleanup reads
 # from the EXIT trap; they are globals for that reason and no other.
 
 # The arguments. Sets the QA_* request globals above; a typo is
@@ -377,12 +385,12 @@ qa_where() {
 # --rerun re-enters the loop with a recorded argument list.
 _qa_parse_args() {
   QA_WANT="" QA_VARIANT="" QA_DURATION=60 QA_BOOT_WAIT=15 QA_BLESS="" QA_MACHINE="desktop"
-  QA_OVERLAY_AT="" QA_SPEC="" QA_HELP="" QA_GRADE=""
+  QA_OVERLAY_AT="" QA_SPEC="" QA_HELP="" QA_GRADE="" QA_SETTINGS=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -h | --help)
         cat <<'EOF'
-usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machine M]
+usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machine M] [--settings]
        gotg qa --spec <file> [...]    a game as its Nix output runs it
 
   Runs the game with no window, no speakers and no one holding the pad: a
@@ -403,6 +411,12 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
     --overlay-at N N seconds in, a pad joins through a stand-in danstick and
                    the virtual pad holds L+R+Start short of stopping the
                    game; grade whether gotg-killswitch's bar was drawn over it
+    --settings     after the boot wait, walk every row of the game's settings
+                   table this machine offers: each choice applied through
+                   gotg-killswitch --apply, read back, and checked in a frame
+                   of the recording (pass, set-only where nothing reads it
+                   back, fail; skip for a row whose backend is not here).
+                   The run is lengthened to fit the walk. No uinput needed.
     --machine M    pretend to be that machine: desktop (default), deck,
                    deck-desktop. A profile is the conditions that told a
                    machine apart when a launch worked here and failed there
@@ -422,6 +436,7 @@ EOF
       --duration) QA_DURATION="${2:-}"; shift 2 ;;
       --boot-wait) QA_BOOT_WAIT="${2:-}"; shift 2 ;;
       --bless) QA_BLESS=1; shift ;;
+      --settings) QA_SETTINGS=1; shift ;;
       --machine) QA_MACHINE="${2:-}"; shift 2 ;;
       --overlay-at) QA_OVERLAY_AT="${2:-}"; shift 2 ;;
       --grade) QA_GRADE="${2:-latest}"; shift 2 ;;
@@ -494,6 +509,7 @@ _qa_remote_args() {
   there+=(--duration "$QA_DURATION" --boot-wait "$QA_BOOT_WAIT")
   [[ -z "$QA_BLESS" ]] || there+=(--bless)
   [[ -z "$QA_OVERLAY_AT" ]] || there+=(--overlay-at "$QA_OVERLAY_AT")
+  [[ -z "$QA_SETTINGS" ]] || there+=(--settings)
   printf '%s\n' "${there[@]}"
 }
 
@@ -839,6 +855,10 @@ _qa_report() {
   log "run:     $rundir"
   log "machine: $QA_MACHINE"
   _qa_verdict_lines <"$rundir/verdict.json" >&2
+  if [[ -s "$rundir/settings/results.jsonl" ]]; then
+    log ""
+    qa_settings_table "$rundir/settings/results.jsonl" >&2
+  fi
   if [[ "$verdict_status" -eq 0 ]]; then
     success "pass: $QA_ID"
   else
@@ -888,7 +908,7 @@ cmd_qa() {
 
   # What this run is, before it starts: one that dies half way is still one
   # somebody may want to repeat.
-  qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "$QA_BOOT_WAIT" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC" "$QA_PAD"
+  qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "$QA_BOOT_WAIT" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC" "$QA_PAD" "$QA_SETTINGS"
 
   # Scratch launch state, set before play_prepare so every helper that derives
   # a path from env_state_dir agrees on it.
@@ -900,7 +920,7 @@ cmd_qa() {
   export GOTG_NO_DIALOG=1
 
   # Not locals: the EXIT trap runs after this function's scope is gone.
-  QA_PAD_PID="" QA_SINK_MODULE="" QA_PULSE_PID=""
+  QA_PAD_PID="" QA_SINK_MODULE="" QA_PULSE_PID="" QA_WALK_PID=""
   trap qa_cleanup EXIT
 
   _qa_ensure_runtime_dir "$rundir"
@@ -910,9 +930,15 @@ cmd_qa() {
   fi
   _qa_build_game
   _qa_prepare_game "$rundir"
+  [[ -z "$QA_SETTINGS" ]] || _qa_settings_prepare "$rundir"
   _qa_start_audio "$rundir"
   _qa_apply_machine "$rundir"
+  if [[ -n "$QA_SETTINGS" ]]; then
+    qa_settings_walk "$rundir" "$QA_SETTINGS_TABLE" "$QA_BOOT_WAIT" &
+    QA_WALK_PID=$!
+  fi
   _qa_run_session "$rundir"
+  [[ -z "$QA_WALK_PID" ]] || wait "$QA_WALK_PID" 2>/dev/null || true
   _qa_golden "$rundir"
   _qa_report "$rundir"
 }

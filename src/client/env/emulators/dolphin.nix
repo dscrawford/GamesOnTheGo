@@ -123,6 +123,7 @@
             id = "video.aspect";
             section = "Video";
             label = "Aspect";
+            observe = "bbox";
             # Auto and Stretch are not offered: neither has a shape of its
             # own to read back (Stretch screenshots as Auto).
             choices = [

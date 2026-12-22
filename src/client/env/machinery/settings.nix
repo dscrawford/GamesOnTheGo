@@ -4,6 +4,8 @@
 # sets them on the game's display. Values are gamescope 3.16's enums
 # (src/main.hpp GamescopeUpscaleFilter/Scaler; steamcompmgr.cpp
 # handle_property_notify), and the rows only show where gamescope is.
+# `observe` is what `gotg qa --settings` expects a choice to change in a
+# frame: the picture's bbox, its colors, or nothing it can see (the default).
 let
   gamescope = atom: values: {
     apply = {
@@ -21,6 +23,7 @@ in
         id = "video.scaler";
         section = "Video";
         label = "Scaling";
+        observe = "bbox";
         choices = [
           (choice "auto" "Auto")
           (choice "fit" "Fit")
@@ -43,6 +46,7 @@ in
         id = "video.filter";
         section = "Video";
         label = "Filter";
+        observe = "colors";
         choices = [
           (choice "linear" "Smooth")
           (choice "nearest" "Sharp")

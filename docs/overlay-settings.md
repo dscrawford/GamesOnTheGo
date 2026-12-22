@@ -102,7 +102,7 @@ rendered to `share/gotg/settings.json` in each environment. A row:
 | `gamescope` | `XChangeProperty` on gamescope's root, `{atom, values}` | gamescope's display (`GAMESCOPE_WAYLAND_DISPLAY`, `:0` in Game Mode, #160) |
 | `gamescopectl` | a ConVar through gamescope_control | the same |
 | `retroarch` | one UDP datagram, `{command}` with `{value}` substituted, optional reply | `network_cmd_enable` |
-| `keys` | presses on the overlay's uinput keyboard (`keyboard.rs`); `{press: {value: chord}}` or `{cycle: chord, order: [...]}`, where the press count comes from the value in effect | focus (Dolphin uses `pipe` instead) |
+| `keys` | hotkeys typed through XTEST into `class`'s window (`settings_keys.rs`): `{chord, order}` for a ring (it may pass places no choice offers), or `{reset, presses: {value: [keys]}}` to a known end and then the choice's own keys | the window on X11 and focused (Dolphin uses `pipe` instead) |
 | `pipe` | `PRESS X` / `RELEASE X` into Dolphin's FIFO: `{fifo, reset, presses: {value: [buttons]}}`, or `{fifo, cycle: button, length}` for a ring, pressed until its screenshot reads as the choice; presses a busy Dolphin missed are made again | the FIFO made before launch, and Dolphin reading it (a press waits up to 20 s for that, so a remembered choice is restored as the game starts) |
 | `pactl` | volume, mute or sink of the game's sink-inputs, by pid | a pulse server |
 | `stream` | `apply.json`, as #155 does | the stream directory |
@@ -236,8 +236,9 @@ not "now".
 | `settings-retroarch` (`nix/checks`) | cage headless, pixman, lavapipe, retroarch-bare plus fceumm with our test ROM, and mrboom | `video.filter` (SET_SHADER), `video.aspect` and `video.integer` (restart) | log lines; counter at `$10` not reset after the restart | bbox 940 to 1280 px; color count for sharp/smooth |
 | `settings-gamescope` (NixOS VM test, `udmabuf` loaded) | gamescope `--backend headless` -W1280 -H800 -w640 -h480 with a solid window | `video.scaler`, `video.filter`, `video.fps_limit` | `xprop -root` | `gamescopectl screenshot`: bbox 4:3 versus full; edge colors |
 | `settings-audio` | pulseaudio `-n`, two null sinks, a tone client | `audio.volume`, `audio.mute`, `audio.output` | `pactl -f json list sink-inputs` | RMS of each sink's monitor (a move silences one and fills the other) |
-| `settings-pcsx2` (slice d) | cage, pcsx2-qt `-batch -nogui` on a homebrew ELF | aspect cycle, upscale | `emulog.txt` OSD lines | screenshot size |
+| `settings-pcsx2` | cage, pixman, lavapipe; env-ps2's launch on a GS dump of ours (`tests/fixtures/gs-dump`), which needs no BIOS | `video.resolution` (Decrease upscale x11, Increase x N-1), `video.aspect` (the 5-step ring) | `emulog.txt` OSD lines | cage's frame (4:3 or 16:9 wide) and PCSX2's internal-resolution screenshot (640N x 480N) |
 | `settings-dolphin` | cage, pixman, lavapipe through foreign-gl's `GOTG_VK_DRIVER_FILES`, Dolphin's memory as a memfd (`LD_PRELOAD`, since a build's `/dev/shm` can be 64 MiB); env-gamecube's launch on `tests/fixtures/gx-dol`, our GPU-only homebrew | `video.resolution` (Decrease IR x8, then Increase IR x N), `video.aspect` (the aspect ring) | the screenshot's measure | each screenshot's size, and its two halves' colours |
+| `settings-melonds` | cage, pixman, env-nds's launch on `tests/fixtures/nds-halves` (each screen two halves from registers alone, the edge moving a pixel every 16 frames); no GL | `video.swap` (kept ring), `emulator.speed` (stepped until read) | `now=set` and the kept file; the title's speed | which screen is on the left; frames a second from the edge's motion; a relaunch starts swapped |
 
 The test ROMs are ours, a few dozen bytes of 6502 kept as hex in `tests/`,
 so nothing copyrighted is in CI. Every check is listed in
@@ -257,6 +258,19 @@ reads back, takes a frame from the recording, and grades:
 It ends with a table: row, choice, apply time, read-back, frame check. It
 needs no uinput, so it runs in a sandbox, and the owner runs it on the Deck,
 where gamescope is Steam's.
+
+As built (`src/client/lib/qa-settings.sh`): the walk starts after
+`--boot-wait`, and the run is made long enough for it. A row's `observe`
+(`bbox`, `colors`, or none) says what its frame should show. Each
+choice's frame, a second after its apply, is compared with one taken just
+before it: the trimmed picture's size for `bbox`, the spread of its edges
+moving by a fifth for `colors` (a colour count could not tell sharp from
+smooth on a title that animates), and for none only that something is
+drawn. A row whose backend is missing, or whose `via` is not live
+(`restart`), is listed as `skip` with the reason. gamescope rows are graded
+on read-back alone, because the recording is cage's output and gamescope
+composites outside it. The results land in `verdict.json` as the
+`settings` axis and in `settings/` in the run, with every frame taken.
 
 ## 5. Slices, each a mergeable PR
 
@@ -281,3 +295,43 @@ frames from its check, on `pr-visuals`.
   Deck has to show whether that holds after a QAM open and close.
 - `pactl` is not in SteamOS's base image. The client ships nixpkgs'
   (`qa/tools.nix` already does).
+
+## melonDS
+
+Two live rows, `via: keys`: hotkeys typed through **XTEST** into melonDS's
+window (`settings_keys.rs`), not the uinput keyboard, because XTEST works the
+same on every Xwayland (cage in a check, sway, gamescope on the Deck) and
+needs no `/dev/uinput`. So the environment runs melonDS on xcb. A press waits
+until the focused window's `WM_CLASS` is melonDS.
+
+- **Swap screens** (`HK_SwapScreens`, Page Up). A toggle with no read-back, so
+  where it is lives in `{state}/settings/video.swap`: the preLaunch starts
+  melonDS from it, and each press moves it. It shows "set".
+- **Speed** (`HK_FastForwardToggle`, Home). It starts off on every run
+  (`EmuThread.cpp`). Read back from the title's `[fps/target]`: fast when past
+  5/4 of the target. It is pressed until the title says the choice. A game the
+  machine cannot run past 75 fps reads back as normal.
+
+Two things seen on real melonDS. Qt drops the first key XTEST sends, so a
+Shift tap goes first. A hotkey with a modifier whose modifier comes up first
+never releases (`EmuInstance::onKeyRelease` compares the release with the
+modifiers held then), so the keys are unmodified.
+
+Not offered live:
+- frame limit: it looks the same as fast-forward, and the title cannot tell
+  them apart;
+- screen emphasis: from even sizing the hotkey goes to top and never back
+  (`Window.cpp` `onScreenEmphasisToggled`);
+- the restart rows: they wait on the `settings:` restart, which is not built
+  yet.
+
+## PCSX2
+
+No game runs without Sony's BIOS, but a GS dump replays with none
+(`VMManager.cpp:1250-1254`), so the check draws a dump we write
+(`tests/fixtures/gs-dump/gsdump.py`: two sprites, the orange and blue halves
+of a 640x448 NTSC frame). Its rows are hotkeys env-ps2 binds in `[Hotkeys]`
+(F9/F10 upscale, F11 aspect, F12 screenshot), typed by `keys` with PCSX2 on
+XWayland. An internal-resolution screenshot takes its aspect from the config,
+not the hotkey (`GSRenderer.cpp` `GetCurrentAspectRatioFloat`), so the check
+sees the aspect in cage's frame and the resolution in that screenshot.

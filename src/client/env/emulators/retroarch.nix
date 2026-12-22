@@ -279,6 +279,7 @@ in
             id = "video.shader";
             section = "Video";
             label = "Shader";
+            observe = "colors";
             choices = [
               {
                 value = "nearest";
