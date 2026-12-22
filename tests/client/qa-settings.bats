@@ -53,12 +53,13 @@ fake_retroarch() {
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.bind(("127.0.0.1", int(sys.argv[1])))
+open(sys.argv[3], "w").close()
 with open(sys.argv[2], "a", buffering=1) as log:
     while True:
         log.write(s.recv(4096).decode().strip() + "\n")
-' "$1" "$RA_LOG" &
+' "$1" "$RA_LOG" "$TEST_TMP/retroarch.ready" &
   RA_PID=$!
-  sleep 0.5
+  wait_for 10 test -e "$TEST_TMP/retroarch.ready"
 }
 
 teardown() {
@@ -210,7 +211,7 @@ EOF
   r="$RUN/settings/results.jsonl"
   [[ "$(jq -sr '.[2].grade + ": " + .[2].why' "$r")" == \
     "skip: not verifiable by frames: the picture moved while paused ("*" px)" ]]
-  qa_settings_table "$r" | grep -q "bilinear .* skip .*not verifiable by frames"
+  qa_settings_table "$r" | grep "bilinear .* skip .*not verifiable by frames" >/dev/null
 }
 
 @test "grade: a shader row walked without a pause is skipped, not graded on a moving picture" {

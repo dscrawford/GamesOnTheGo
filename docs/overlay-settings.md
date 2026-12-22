@@ -273,8 +273,10 @@ RetroArch redraws one frame through each shader (`runloop.c`,
 least 1 pixel in 2000. On SM64, three runs: 0 pixels moved while paused,
 bilinear changed 1293-1853 of 921600, crt about 25000, lcd 8000-9800. A row
 not shown still is `skip`, "not verifiable by frames", never pass or fail.
-`GET_STATUS` is not used to confirm the pause: it segfaults RetroArch 1.22.2
-with mupen64plus-next here. A row whose backend is missing, or whose `via` is not live
+Nothing in GOTG may send `GET_STATUS` to RetroArch's command port: it
+segfaults RetroArch 1.22.2 with mupen64plus-next (one probe at 60 s killed
+an SM64 run that otherwise ran 150 s), so the pause is confirmed from the
+recording instead. A row whose backend is missing, or whose `via` is not live
 (`restart`), is listed as `skip` with the reason. gamescope rows are graded
 on read-back alone, because the recording is cage's output and gamescope
 composites outside it. The results land in `verdict.json` as the
