@@ -64,8 +64,8 @@ _qa_settings_since() {
 # order. $1 run directory, $2 the table, $3 the boot wait.
 qa_settings_walk() {
   local rundir="$1" table="$2" boot_wait="$3" dir="$1/settings"
-  local ks start row id value t0 t1 said status
-  local settle="${GOTG_QA_SETTINGS_SETTLE:-2}"
+  local ks start row id value pre t0 t1 said status
+  local settle="${GOTG_QA_SETTINGS_SETTLE:-1}"
   ks="$(killswitch_bin)" || return 0
   while [[ ! -s "$rundir/recording.start" ]]; do
     [[ ! -f "$rundir/status" ]] || return 0
@@ -81,6 +81,7 @@ qa_settings_walk() {
       '{id: $id, before: $at}' >>"$dir/walk.jsonl"
     while IFS= read -r value; do
       [[ ! -f "$rundir/status" ]] || return 0
+      pre="$(_qa_settings_since "$start")"
       t0="$(date +%s%N)"
       status=0
       said="$("$ks" --apply "$table" "$id=$value" 2>&1 </dev/null)" || status=$?
@@ -88,8 +89,8 @@ qa_settings_walk() {
       sleep "$settle"
       jq -nc --arg id "$id" --arg value "$value" --arg said "$said" \
         --argjson status "$status" --argjson ms "$(((t1 - t0) / 1000000))" \
-        --argjson at "$(_qa_settings_since "$start")" \
-        '{id: $id, value: $value, said: $said, status: $status, ms: $ms, at: $at}' >>"$dir/walk.jsonl"
+        --argjson pre "$pre" --argjson at "$(_qa_settings_since "$start")" \
+        '{id: $id, value: $value, said: $said, status: $status, ms: $ms, pre: $pre, at: $at}' >>"$dir/walk.jsonl"
     done < <(jq -r '.choices[]' <<<"$row")
   done <"$dir/plan.jsonl"
   touch "$dir/done"
@@ -166,7 +167,7 @@ qa_settings_readback() {
 # Grade a walk: settings/results.jsonl, one line per choice (and one per
 # skipped row), each {row, choice, ms, readback, frame, grade}.
 qa_settings_grade() {
-  local rundir="$1" dir="$1/settings" row id observe via read default choice entry
+  local rundir="$1" dir="$1/settings" row id observe via read default choice entry pre
   local prev_value prev_measure measure moved readback frame grade at
   mkdir -p "$dir/frames"
   : >"$dir/results.jsonl"
@@ -199,6 +200,13 @@ qa_settings_grade() {
         continue
       fi
       readback="$(qa_settings_readback "$id" "$choice" "$(jq -r .said <<<"$entry")" "$(jq -r .status <<<"$entry")")"
+      # Measured against the frame just before its own apply where there is one:
+      # a title that animates moves less in a second than across a whole step.
+      pre="$(jq -r '.pre // empty' <<<"$entry")"
+      if [[ -n "$pre" ]]; then
+        qa_frame "$rundir/video.mkv" "$pre" "$dir/frames/$id=$choice-pre.png" </dev/null 2>/dev/null || true
+        prev_measure="$(qa_settings_measure "$dir/frames/$id=$choice-pre.png")"
+      fi
       # ffmpeg reads stdin, and stdin here is the list of choices.
       qa_frame "$rundir/video.mkv" "$(jq -r .at <<<"$entry")" "$dir/frames/$id=$choice.png" </dev/null 2>/dev/null || true
       measure="$(qa_settings_measure "$dir/frames/$id=$choice.png")"

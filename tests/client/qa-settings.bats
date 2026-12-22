@@ -91,7 +91,7 @@ red_then_card() {
 --apply $TABLE video.shader=bilinear" ]
   [ "$(jq -sr 'map(select(.value)) | map(.said) | join("|")' "$RUN/settings/walk.jsonl")" = \
     "video.shader=nearest now=nearest raw=[1]|video.shader=bilinear now=bilinear raw=[1]" ]
-  jq -se '.[0].before >= 0 and all(.[1:][]; .ms >= 0 and .at >= 0 and .status == 0)' "$RUN/settings/walk.jsonl"
+  jq -se '.[0].before >= 0 and all(.[1:][]; .ms >= 0 and .pre <= .at and .status == 0)' "$RUN/settings/walk.jsonl"
 }
 
 @test "walk: a session that is over is not walked" {
@@ -128,7 +128,7 @@ red_then_card() {
   cat >"$RUN/settings/walk.jsonl" <<'EOF'
 {"id": "video.shader", "before": 0.5}
 {"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 120, "at": 1.0}
-{"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 340, "at": 3.0}
+{"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 340, "pre": 1.9, "at": 3.0}
 EOF
   qa_settings_grade "$RUN"
   r="$RUN/settings/results.jsonl"
