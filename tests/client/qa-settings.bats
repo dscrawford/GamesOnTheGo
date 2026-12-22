@@ -46,6 +46,26 @@ EOF
   export GOTG_KILLSWITCH_BIN="$TEST_TMP/gotg-killswitch" FAKE_LOG="$TEST_TMP/applied"
 }
 
+# A RetroArch command port on UDP $1; every command it got goes to $RA_LOG.
+fake_retroarch() {
+  export RA_LOG="$TEST_TMP/retroarch.log"
+  python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+open(sys.argv[3], "w").close()
+with open(sys.argv[2], "a", buffering=1) as log:
+    while True:
+        log.write(s.recv(4096).decode().strip() + "\n")
+' "$1" "$RA_LOG" "$TEST_TMP/retroarch.ready" &
+  RA_PID=$!
+  wait_for 10 test -e "$TEST_TMP/retroarch.ready"
+}
+
+teardown() {
+  [[ -z "${RA_PID:-}" ]] || kill "$RA_PID" 2>/dev/null || true
+}
+
 # Two seconds of one still frame, a box on red, then two of a moving test card: a shader
 # whose choice lands at second 3 changed the colours; one at second 1 did not.
 red_then_card() {
@@ -94,6 +114,18 @@ red_then_card() {
   jq -se '.[0].before >= 0 and all(.[1:][]; .ms >= 0 and .pre <= .at and .status == 0)' "$RUN/settings/walk.jsonl"
 }
 
+@test "walk: a shader row is walked with RetroArch paused, a still frame noted, and resumed after" {
+  fake_killswitch
+  port=$((20000 + RANDOM % 20000))
+  jq --argjson p "$port" '.retroarch.port = $p' "$TABLE" >"$TEST_TMP/t.json"
+  fake_retroarch "$port"
+  qa_settings_plan "$TEST_TMP/t.json" >"$RUN/settings/plan.jsonl"
+  date +%s.%N >"$RUN/recording.start"
+  GOTG_QA_SETTINGS_SETTLE=0 run -0 qa_settings_walk "$RUN" "$TEST_TMP/t.json" 0
+  jq -se '.[0].still >= .[0].before and .[1].pre >= .[0].still' "$RUN/settings/walk.jsonl"
+  [ "$(paste -sd, "$RA_LOG")" = "PAUSE_TOGGLE,PAUSE_TOGGLE" ]
+}
+
 @test "walk: a session that is over is not walked" {
   fake_killswitch
   qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
@@ -127,7 +159,7 @@ red_then_card() {
   red_then_card
   qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
   cat >"$RUN/settings/walk.jsonl" <<'EOF'
-{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "before": 0.5, "still": 1.0}
 {"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 120, "at": 1.0}
 {"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 340, "pre": 1.9, "at": 3.0}
 EOF
@@ -135,7 +167,7 @@ EOF
   r="$RUN/settings/results.jsonl"
   [ "$(jq -sr 'map("\(.row) \(.choice) \(.grade)") | join(",")' "$r")" = \
     "video.scaler - skip,video.shader nearest pass,video.shader bilinear pass,video.aspect - skip" ]
-  [[ "$(jq -sr '.[2].frame' "$r")" == "detail "*" -> "* ]]
+  [[ "$(jq -sr '.[2].frame' "$r")" == *" px changed" ]]
   [ -f "$RUN/settings/frames/video.shader=bilinear.png" ]
 }
 
@@ -143,7 +175,7 @@ EOF
   red_then_card
   qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
   cat >"$RUN/settings/walk.jsonl" <<'EOF'
-{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "before": 0.5, "still": 1.0}
 {"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 1, "at": 1.0}
 {"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 1, "at": 3.0}
 EOF
@@ -159,19 +191,47 @@ EOF
   ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=red:size=320x240:rate=10:d=4,drawbox=x=40:y=40:w=100:h=100:color=blue:t=fill" "$RUN/video.mkv"
   qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
   cat >"$RUN/settings/walk.jsonl" <<'EOF'
-{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "before": 0.5, "still": 1.0}
+{"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 1, "at": 1.0}
+{"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 1, "pre": 1.9, "at": 3.0}
+EOF
+  qa_settings_grade "$RUN"
+  [ "$(jq -sr '.[2].grade + ": " + .[2].frame' "$RUN/settings/results.jsonl")" = "fail: picture unchanged (0 px)" ]
+}
+
+@test "grade: a shader row on a picture that moved while paused is skipped, saying why" {
+  red_then_card
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  cat >"$RUN/settings/walk.jsonl" <<'EOF'
+{"id": "video.shader", "before": 0.5, "still": 3.0}
 {"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 1, "at": 1.0}
 {"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 1, "at": 3.0}
 EOF
   qa_settings_grade "$RUN"
-  [ "$(jq -sr '.[2].grade' "$RUN/settings/results.jsonl")" = fail ]
+  r="$RUN/settings/results.jsonl"
+  [[ "$(jq -sr '.[2].grade + ": " + .[2].why' "$r")" == \
+    "skip: not verifiable by frames: the picture moved while paused ("*" px)" ]]
+  qa_settings_table "$r" | grep "bilinear .* skip .*not verifiable by frames" >/dev/null
+}
+
+@test "grade: a shader row walked without a pause is skipped, not graded on a moving picture" {
+  red_then_card
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  cat >"$RUN/settings/walk.jsonl" <<'EOF'
+{"id": "video.shader", "before": 0.5, "still": null}
+{"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 1, "at": 1.0}
+{"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 1, "at": 3.0}
+EOF
+  qa_settings_grade "$RUN"
+  [ "$(jq -sr 'map(select(.row == "video.shader") | .grade + " " + .why) | unique | join("|")' \
+    "$RUN/settings/results.jsonl")" = "skip not verifiable by frames: the game was not paused" ]
 }
 
 @test "grade: set-only where nothing reads back, fail on a wrong read-back or a choice never reached" {
   red_then_card
   qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
   cat >"$RUN/settings/walk.jsonl" <<'EOF'
-{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "before": 0.5, "still": 1.0}
 {"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=set", "status": 0, "ms": 1, "at": 1.0}
 EOF
   qa_settings_grade "$RUN"
@@ -189,7 +249,7 @@ EOF
         "values": {"nearest": "/n", "bilinear": "/b"}}' "$TABLE" >"$TEST_TMP/t.json"
   qa_settings_plan "$TEST_TMP/t.json" >"$RUN/settings/plan.jsonl"
   cat >"$RUN/settings/walk.jsonl" <<'EOF'
-{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "before": 0.5, "still": 1.0}
 {"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=set", "status": 0, "ms": 1750, "at": 1.0}
 EOF
   qa_settings_grade "$RUN"
