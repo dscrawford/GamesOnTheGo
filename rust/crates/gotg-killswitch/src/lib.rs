@@ -43,6 +43,7 @@ pub mod settings;
 pub mod settings_apply;
 pub mod settings_keys;
 pub mod settings_menu;
+pub mod settings_switch;
 pub mod shapes;
 pub mod stamp;
 pub mod states;
