@@ -78,7 +78,7 @@ pkgs.runCommand "check-settings-stream"
     sunshine sun/sunshine.conf --creds gotg check >/dev/null 2>&1
     sunshine sun/sunshine.conf >sun/out.log 2>&1 &
     api() { curl -sk -u gotg:check -H 'Content-Type: application/json' "$@" https://localhost:47990/api/pin; }
-    for _ in $(seq 60); do api >/dev/null && break; sleep 0.5; done
+    for _ in $(seq 240); do api >/dev/null && break; sleep 0.5; done
     unset DISPLAY
 
     # Paired as `gotg stream pair` leaves it: Moonlight's config under the client's.
@@ -88,14 +88,21 @@ pkgs.runCommand "check-settings-stream"
     paired() { grep -qs 'apps.size=' "$home/Moonlight Game Streaming Project/Moonlight.conf"; }
     XDG_CONFIG_HOME="$home" QT_QPA_PLATFORM=offscreen ${moonlight} pair 127.0.0.1 --pin 4321 >pair.log 2>&1 &
     pair=$!
-    for _ in $(seq 60); do
+    # Up to 2 minutes: a runner still building other checks is slow to pair.
+    for _ in $(seq 240); do
       id="$(api | jq -r '.pairings[0].id // empty')"
       [ -z "$id" ] || api -X POST -d "{\"pairing_id\": \"$id\", \"pin\": \"4321\", \"name\": \"check\"}" >/dev/null
       paired && break
       sleep 0.5
     done
     kill "$pair" 2>/dev/null || true
-    paired || fail "Moonlight never paired"
+    paired || {
+      echo "Moonlight:" >&2
+      tail -n 30 pair.log >&2
+      echo "Sunshine:" >&2
+      grep -av CAP_SYS_ADMIN sun/sunshine.log | tail -n 40 >&2
+      fail "Moonlight never paired"
+    }
 
     # The client, streaming at Balanced and the preset's 60 fps, as the overlay beside it sees it.
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
