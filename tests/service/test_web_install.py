@@ -34,7 +34,7 @@ def test_the_worker_is_served_at_the_root_before_authentication_and_never_cached
 def test_the_shell_is_the_pages_and_nothing_authenticated(served):
     body = served.call("GET", "/sw.js", token=None)[2].decode()
     shell = json.loads(re.search(r"const SHELL = (\[.*?\]);", body).group(1))
-    expected = {"ui/", "ui/js/main.js", "ui/js/views/downloads.js", "ui/manifest.webmanifest"}
+    expected = {"ui/", "ui/js/main.js", "ui/js/views/device.js", "ui/manifest.webmanifest"}
     expected |= {"play/", "play/offline.js"}
     assert expected <= set(shell)
     others = tuple(f"{a}/" for a in AUTHENTICATED if a != "play")

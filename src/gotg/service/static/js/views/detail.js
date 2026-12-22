@@ -18,7 +18,7 @@ export async function detail(root, ctx) {
   // Filled in once the service says how this system plays; empty if it has no player.
   // Waiting and failing are said: on a slow phone a silent row read as "no Play".
   const play = h("div", { class: "play" });
-  // "Download for offline", or what is on this device and how big it is.
+  // Whether this device keeps the game, and how big it is.
   const keep = h("div", { class: "keep" });
   // The "Mods:" choice Play, Stream and Install all follow; "" is the plain game.
   const pick = { variant: "" };
@@ -29,12 +29,10 @@ export async function detail(root, ctx) {
       if (variant !== pick.variant) return; // another build was chosen meanwhile
       play.replaceChildren();
       if (plan && plan.mode === "browser") {
-        const expired = ctx.offline && api.offlineAccount().expired;
         play.replaceChildren(
-          expired ? h("button", { class: "primary", id: "play", disabled: true }, "▶ Play: connect once to keep playing offline")
-            : h("a", { class: "button primary", href: api.playUrl(platform, id, variant), id: "play" }, "▶ Play in browser"),
+          h("a", { class: "button primary", href: api.playUrl(platform, id, variant), id: "play" }, "▶ Play in browser"),
           ...(plan.experimental ? [h("span", { class: "dim" }, " experimental: may stutter on slower devices")] : []));
-        if (ctx.account) offlineRow(keep, ctx, game, plan);
+        if (ctx.account) keptRow(keep, ctx, game, plan);
       } else {
         keep.replaceChildren();
         if (plan && plan.nix) {
@@ -274,54 +272,20 @@ export function portsSection(game, list) {
   ];
 }
 
-const MB = (n) => bytes(n);
-
-/** The game's offline row: "Download for offline" with its size, the progress of one, or what is kept and Remove. */
-async function offlineRow(where, ctx, game, plan) {
+/** Whether this device keeps the game (it does once played here), with Remove. */
+async function keptRow(where, ctx, game, plan) {
   const { Offline } = api;
-  let rom;
-  try {
-    rom = Offline.pickRom(game.files, plan.exts, plan.system);
-  } catch {
-    return where.replaceChildren();
-  }
   const kept = await Offline.find(ctx.account, game.platform, game.id, plan.variant || "").catch(() => null);
-  const fresh = kept && kept.rom.sha256 === rom.sha256 && (await Offline.romFor(kept));
-  if (fresh) {
-    const remove = h("button", { class: "row", id: "remove-offline" }, "Remove from this device");
-    remove.onclick = async () => {
-      remove.disabled = true;
-      await Offline.remove(kept.key);
-      offlineRow(where, ctx, game, plan);
-    };
-    const size = kept.rom.size + (kept.patch ? kept.patch.size : 0);
-    where.replaceChildren(h("p", { class: "kept-line", id: "kept" }, `✓ Downloaded: plays offline · ${MB(size)} on this device`),
-      ctx.offline ? "" : remove);
-    return;
+  if (!kept || !(await Offline.romFor(kept))) {
+    return where.replaceChildren(h("p", { class: "dim", id: "not-kept" },
+      ctx.offline ? "Not on this device." : "Stays on this device once you play it, to play again with no network."));
   }
-  if (ctx.offline) {
-    return where.replaceChildren(h("p", { class: "dim" }, "Not downloaded to this device."));
-  }
-  if (!rom.sha256) {
-    return where.replaceChildren(h("p", { class: "dim", id: "no-offline" }, "Cannot be kept offline: the catalog has no checksum for its file."));
-  }
-  const label = `↓ Download for offline (${MB(rom.size_bytes)} + emulator)`;
-  const button = h("button", { class: "row", id: "download-offline" }, kept ? `↓ Update the offline copy (${MB(rom.size_bytes)})` : label);
-  const status = h("span", { class: "dim", id: "offline-progress" });
-  button.onclick = async () => {
-    button.disabled = true;
-    try {
-      const conn = await api.connection();
-      const { persisted } = await Offline.download(conn, ctx.account, game, plan, (what, got, total) => {
-        status.textContent = what === "game" ? ` ${Math.floor((100 * got) / (total || 1))}% of ${MB(total)}` : ` getting the ${what}…`;
-      });
-      if (kept && kept.rom.sha256 !== rom.sha256) await Offline.tidy().catch(() => {}); // the old file
-      await offlineRow(where, ctx, game, plan);
-      if (!persisted) where.append(h("p", { class: "dim", id: "not-persisted" }, "The browser may clear downloads when the device runs short of space; installing the app makes that less likely."));
-    } catch (e) {
-      button.disabled = false;
-      status.textContent = ` Could not download: ${e.message}. Try again to resume.`;
-    }
+  const remove = h("button", { class: "row", id: "remove-kept" }, "Remove from this device");
+  remove.onclick = async () => {
+    remove.disabled = true;
+    await Offline.remove(kept.key);
+    keptRow(where, ctx, game, plan);
   };
-  where.replaceChildren(button, status);
+  where.replaceChildren(h("p", { class: "kept-line", id: "kept" },
+    `✓ On this device: plays offline · ${bytes(kept.rom.size + (kept.patch ? kept.patch.size : 0))}`), ctx.offline ? "" : remove);
 }
