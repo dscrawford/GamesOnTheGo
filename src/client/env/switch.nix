@@ -124,6 +124,26 @@ in
       }}
     fi
 
+    # The overlay's rows (overlaySettings below): the keys its live row types,
+    # F6 because Ryujinx binds no resolution key and F9 is its dock toggle
+    # (MainWindow.axaml), and the next-launch choices it kept, after the
+    # Deck's defaults so that a choice beats them.
+    if [ -f "$gotg_ryujinx_config" ]; then
+      gotg_ryujinx_aspect="" gotg_ryujinx_docked=""
+      [ ! -f "$state/settings/video.aspect" ] || read -r gotg_ryujinx_aspect <"$state/settings/video.aspect" || true
+      [ ! -f "$state/settings/video.docked" ] || read -r gotg_ryujinx_docked <"$state/settings/video.docked" || true
+      ${gotgJqEdit {
+        file = "$gotg_ryujinx_config";
+        args = ''--arg aspect "$gotg_ryujinx_aspect" --arg docked "$gotg_ryujinx_docked"'';
+        filter = ''
+          .hotkeys.res_scale_up = "F6" | .hotkeys.screenshot = "F8"
+           | .aspect_ratio = ({"4x3": "Fixed4x3", "16x9": "Fixed16x9", "16x10": "Fixed16x10",
+               "21x9": "Fixed21x9", "32x9": "Fixed32x9", "stretched": "Stretched"}[$aspect] // .aspect_ratio)
+           | .docked_mode = (if $docked == "" then .docked_mode else $docked == "docked" end)'';
+        indent = "  ";
+      }}
+    fi
+
     # Ryujinx reads updates and DLC only from games/<title>/{updates,dlc}.json,
     # and a launch by path skips the library screen that writes them — so they
     # are written here from the NCA headers, every launch (milliseconds, and a
@@ -143,6 +163,118 @@ in
         echo "gotg: could not register this game's updates and DLC; launching without them" >&2
     fi
   '';
+
+  # The overlay's rows. The resolution is live: Ryujinx's ResScaleUp hotkey
+  # steps it round 1-4 (AppHost.cs), read back from the size of the screenshot
+  # its screenshot hotkey saves. The rest are read at boot only, and Ryujinx
+  # has no save states to restart from, so they are kept for the next launch.
+  overlaySettings.rows =
+    let
+      launch = id: {
+        via = "launch";
+        at = "{state}/settings/${id}";
+      };
+    in
+    [
+      {
+        id = "video.res_scale";
+        section = "Video";
+        label = "Resolution";
+        choices = [
+          {
+            value = "1";
+            label = "Native";
+          }
+          {
+            value = "2";
+            label = "2x";
+          }
+          {
+            value = "3";
+            label = "3x";
+          }
+          {
+            value = "4";
+            label = "4x";
+          }
+        ];
+        default = "1";
+        apply = {
+          via = "keys";
+          class = "Ryujinx";
+          chord = [ "F6" ];
+          order = [
+            "1"
+            "2"
+            "3"
+            "4"
+          ];
+        };
+        read = {
+          via = "screenshot";
+          key = "F8";
+          measure = "switch";
+          dir = "{state}/config/Ryujinx/screenshots";
+          config = "{state}/config/Ryujinx/Config.json";
+          values = {
+            "1" = 1;
+            "2" = 2;
+            "3" = 3;
+            "4" = 4;
+          };
+        };
+      }
+      {
+        id = "video.aspect";
+        section = "Video";
+        label = "Aspect (next launch)";
+        choices = [
+          {
+            value = "16x9";
+            label = "16:9";
+          }
+          {
+            value = "4x3";
+            label = "4:3";
+          }
+          {
+            value = "16x10";
+            label = "16:10";
+          }
+          {
+            value = "21x9";
+            label = "21:9";
+          }
+          {
+            value = "32x9";
+            label = "32:9";
+          }
+          {
+            value = "stretched";
+            label = "Stretch";
+          }
+        ];
+        default = "16x9";
+        apply = launch "video.aspect";
+      }
+      {
+        id = "video.docked";
+        section = "Video";
+        label = "Mode (next launch)";
+        choices = [
+          {
+            value = "docked";
+            label = "Docked";
+          }
+          {
+            value = "handheld";
+            label = "Handheld";
+          }
+        ];
+        default = "docked";
+        apply = launch "video.docked";
+      }
+    ];
 
   env = {
     # Ryujinx ships its own libSDL2.so — genuine SDL2 2.30.0 — and .NET loads

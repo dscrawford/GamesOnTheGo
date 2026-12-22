@@ -23,6 +23,9 @@ pub fn keysym(name: &str) -> Option<u32> {
         "End" => 0xff57,
         "Insert" => 0xff63,
         "Shift_L" => 0xffe1,
+        // Ryujinx's res_scale_up and screenshot as switch.nix binds them.
+        "F6" => 0xffc3,
+        "F8" => 0xffc5,
         "F9" => 0xffc6,
         "F10" => 0xffc7,
         "F11" => 0xffc8,

@@ -312,6 +312,47 @@ Not offered live:
 - the restart rows: they wait on the `settings:` restart, which is not built
   yet.
 
+
+## Ryujinx
+
+Ryubing 1.3.3, on X11 (Avalonia under Xwayland), so the melonDS `keys`
+backend reaches it. Hotkeys work only while its window has the focus
+(`AppHost.cs:1247`). The preLaunch binds them every launch: ResScaleUp to F6
+(unbound by default; F9 is the menu's dock toggle, `MainWindow.axaml:40`) and
+Screenshot to F8.
+
+- **Resolution**, live. F6 steps the scale round 1-4
+  (`AppHost.cs:1343-1349`). Read back by `via: screenshot` with
+  `measure: switch` (`settings_switch.rs`): F8 saves the frame the game
+  queued, at the render scale (`Gpu/Window.cs:211-214`), to
+  `screenshots/` (`AppHost.cs:408`). Its height over 1080 docked or 720
+  handheld (`AndroidSurfaceComposerClient.cs`, `docked_mode` in Config.json)
+  is the scale. The picture is removed once measured.
+- **Aspect** and **Mode** (docked/handheld), next launch. Ryujinx reads them
+  at boot and has no save states, so the rows are `via: launch`: the choice is
+  kept in `{state}/settings/<id>`, shows "set", and the preLaunch writes it
+  into Config.json after the Deck's defaults. Their labels say "(next launch)".
+
+`checks.settings-ryujinx` runs this on real Ryujinx in the build sandbox:
+`tests/fixtures/nx-nro`, a freestanding NRO built there with nixpkgs' aarch64
+gcc, clears the frame am says (1920x1080 docked, 1280x720 handheld) orange and
+blue through nvdrv and queues it to vi. Each pick goes through
+`gotg-killswitch --apply`, is read back, and is seen: a screenshot taken there
+(size and both halves) for the scale, the homebrew's own log for the mode, and
+the picture's width over height in a grim shot for the aspect.
+
+What the check changes: an empty `prod.keys` (Ryujinx needs the file,
+`Program.cs:149`; a homebrew needs no keys), Vulkan (lavapipe), and
+`SoftwarePageTable`, since the other memory modes map guest memory from a
+64 MiB `/dev/shm` and fault. A homebrew is copied out of the store because
+Ryujinx opens it read-write (`ProcessLoader.cs:177`).
+
+Not offered:
+- Mode live: F9 toggles it, but the homebrew asks once, so the check cannot
+  see a game follow it.
+- Aspect live: only a status-bar click; no hotkey.
+- On a Deck the Mode row shows Docked by default while the Deck's own default
+  is handheld; a choice made there does win.
 ## PCSX2
 
 No game runs without Sony's BIOS, but a GS dump replays with none

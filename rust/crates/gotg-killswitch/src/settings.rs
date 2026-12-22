@@ -60,6 +60,9 @@ pub enum Apply {
         reset: Vec<String>,
         presses: BTreeMap<String, Vec<String>>,
     },
+    /// Nothing live: the choice is kept in the file `at`, which the next
+    /// launch writes into the emulator's config (Ryujinx's rows).
+    Launch { at: String },
     /// A backend a later slice adds: the row is shown as "set", not applied.
     Later(String),
 }
@@ -119,6 +122,16 @@ pub enum Read {
         class: String,
         values: Vec<(String, u32)>,
     },
+    /// Ryujinx's screenshot, `key` typed into `class`'s window, saved in
+    /// `dir` and measured as a scaled Switch frame (`settings_switch`),
+    /// docked or not as its `config` says.
+    KeyShot {
+        class: String,
+        key: String,
+        dir: String,
+        config: String,
+        values: Vec<(String, u32)>,
+    },
     /// A screenshot the program takes when `button` is pressed on `fifo`,
     /// saved under `dir`, measured and named by `values`.
     Screenshot {
@@ -138,7 +151,11 @@ impl Read {
     pub fn settles(&self) -> bool {
         matches!(
             self,
-            Self::Log { .. } | Self::Stream { .. } | Self::Screenshot { .. } | Self::Speed { .. }
+            Self::Log { .. }
+                | Self::Stream { .. }
+                | Self::Screenshot { .. }
+                | Self::Speed { .. }
+                | Self::KeyShot { .. }
         )
     }
 
@@ -147,7 +164,7 @@ impl Read {
         let at = match self {
             Self::Log { names, .. } => names.iter().position(|(choice, _)| choice == value)?,
             Self::Stream { values, .. } => values.iter().position(|v| v == value)?,
-            Self::Screenshot { values, .. } | Self::Speed { values, .. } => {
+            Self::Screenshot { values, .. } | Self::Speed { values, .. } | Self::KeyShot { values, .. } => {
                 return values.iter().find(|(v, _)| v == value).map(|(_, n)| vec![*n]);
             }
             _ => return None,
@@ -191,7 +208,7 @@ impl Row {
             Apply::Stream(_) => Some(Backend::Stream),
             Apply::Pipe { .. } | Apply::Ring { .. } => Some(Backend::Pipe),
             Apply::Keys { .. } | Apply::KeysPresses { .. } => Some(Backend::Keys),
-            Apply::Later(_) => None,
+            Apply::Launch { .. } | Apply::Later(_) => None,
         }
     }
 
@@ -201,7 +218,9 @@ impl Row {
             let at = usize::try_from(*raw.first()?).ok()?;
             return names.get(at).map(|(choice, _)| choice.as_str());
         }
-        if let Read::Screenshot { values, .. } | Read::Speed { values, .. } = &self.read {
+        if let Read::Screenshot { values, .. } | Read::Speed { values, .. } | Read::KeyShot { values, .. } =
+            &self.read
+        {
             let raw = *raw.first()?;
             return values.iter().find(|(_, n)| *n == raw).map(|(v, _)| v.as_str());
         }
@@ -280,6 +299,11 @@ fn apply(row: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
     }
     if via == "keys" {
         return keys(apply, choices, at);
+    }
+    if via == "launch" {
+        return Ok(Apply::Launch {
+            at: text(apply, "at", at)?.to_owned(),
+        });
     }
     if via != "gamescope" {
         return Ok(Apply::Later(via.to_owned()));
@@ -476,6 +500,25 @@ fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read
             class: text(read, "class", at)?.to_owned(),
             values: numbers(read, choices, at)?,
         }),
+        "screenshot" if matches!(apply, Apply::Keys { .. }) => {
+            if text(read, "measure", at)? != "switch" {
+                return Err(format!("{at}: a screenshot by key measures a switch frame"));
+            }
+            let key = text(read, "key", at)?;
+            if crate::settings_keys::keysym(key).is_none() {
+                return Err(format!("{at}: unknown key {key}"));
+            }
+            let Apply::Keys { class, .. } = apply else {
+                return Err(format!("{at}: a screenshot by key needs a keys apply"));
+            };
+            Ok(Read::KeyShot {
+                class: class.clone(),
+                key: key.to_owned(),
+                dir: text(read, "dir", at)?.to_owned(),
+                config: text(read, "config", at)?.to_owned(),
+                values: numbers(read, choices, at)?,
+            })
+        }
         "screenshot" => {
             let fifo = match apply {
                 Apply::Pipe { fifo, .. } | Apply::Ring { fifo, .. } => fifo.clone(),
@@ -667,6 +710,11 @@ pub enum Step {
         chord: Vec<String>,
         length: u32,
     },
+    /// The choice written to the file `at`, for the next launch.
+    Keep {
+        value: String,
+        at: String,
+    },
 }
 
 impl Step {
@@ -758,6 +806,10 @@ pub fn plan(row: &Row, value: &str) -> Result<Vec<Step>, String> {
             }
             Ok(steps)
         }
+        Apply::Launch { at } => Ok(vec![Step::Keep {
+            value: value.to_owned(),
+            at: at.clone(),
+        }]),
         Apply::Later(via) => Err(format!("{}: {via} is not built yet", row.id)),
     }
 }
@@ -1145,6 +1197,57 @@ mod tests {
         assert_eq!(t.sections(Session::default()), vec![("Audio".into(), vec![1])]);
         assert!(plan(&t.rows[1], "100").is_err(), "pactl is a later slice");
         assert_eq!(t.rows[1].choices[0].label, "100", "label defaults to value");
+    }
+
+    fn ryujinx() -> Vec<Value> {
+        let scales = json!([{"value": "1"}, {"value": "2"}, {"value": "3"}, {"value": "4"}]);
+        vec![
+            json!({ "id": "video.res_scale", "section": "Video", "label": "Resolution",
+                "choices": scales, "default": "1",
+                "apply": { "via": "keys", "class": "Ryujinx", "chord": ["F6"],
+                    "order": ["1", "2", "3", "4"] },
+                "read": { "via": "screenshot", "key": "F8", "measure": "switch",
+                    "dir": "{state}/shots", "config": "{state}/Config.json",
+                    "values": { "1": 1, "2": 2, "3": 3, "4": 4 } } }),
+            json!({ "id": "video.docked", "section": "Video", "label": "Docked",
+                "choices": [{"value": "on"}, {"value": "off"}], "default": "on",
+                "apply": { "via": "launch", "at": "{state}/settings/video.docked" } }),
+        ]
+    }
+
+    #[test]
+    fn ryujinx_rows_step_a_ring_its_screenshot_reads_or_wait_for_a_launch() {
+        let t = table(ryujinx()).expect("parses");
+        assert_eq!(t.rows[0].needs(), Some(Backend::Keys));
+        assert_eq!(
+            plan(&t.rows[0], "3"),
+            Ok(vec![Step::KeysRing {
+                class: "Ryujinx".into(),
+                chord: vec!["F6".into()],
+                length: 4,
+            }])
+        );
+        assert_eq!(t.rows[0].read.raw_of("3"), Some(vec![3]));
+        assert_eq!(t.rows[0].choice_for(&[4]), Some("4"));
+        assert!(t.rows[0].read.settles());
+        assert_eq!(t.rows[1].needs(), None, "shown wherever there is a table");
+        assert_eq!(t.rows[1].read, Read::Stored);
+        assert_eq!(
+            plan(&t.rows[1], "off"),
+            Ok(vec![Step::Keep {
+                value: "off".into(),
+                at: "{state}/settings/video.docked".into(),
+            }])
+        );
+        let mut rows = ryujinx();
+        rows[0]["read"]["key"] = json!("F13");
+        assert!(table(rows).is_err(), "not a key a table may name");
+        let mut rows = ryujinx();
+        rows[0]["read"]["measure"] = json!("size");
+        assert!(table(rows).is_err());
+        let mut rows = ryujinx();
+        rows[1]["apply"].as_object_mut().expect("object").remove("at");
+        assert!(table(rows).is_err(), "a launch row says where it is kept");
     }
 
     #[test]
