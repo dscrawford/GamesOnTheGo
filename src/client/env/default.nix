@@ -118,6 +118,10 @@ let
     }
     // lib.optionalAttrs (base ? configFiles || patch ? configFiles) {
       configFiles = (base.configFiles or { }) // (patch.configFiles or { });
+    }
+    # The platform's overlay rows drive its emulator; a port answers none.
+    // lib.optionalAttrs (patch ? emulator && !(patch ? overlaySettings)) {
+      overlaySettings = { };
     };
 
   # A platform's legacy locations are written for the whole platform — ares kept
