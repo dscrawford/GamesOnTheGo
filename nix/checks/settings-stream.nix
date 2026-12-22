@@ -86,19 +86,49 @@ pkgs.runCommand "check-settings-stream"
     # only given to a paired client, so that is the mark.
     home="$GOTG_CONFIG_DIR/stream/moonlight"
     paired() { grep -qs 'apps.size=' "$home/Moonlight Game Streaming Project/Moonlight.conf"; }
-    XDG_CONFIG_HOME="$home" QT_QPA_PLATFORM=offscreen ${moonlight} pair 127.0.0.1 --pin 4321 >pair.log 2>&1 &
-    pair=$!
-    # Up to 2 minutes: a runner still building other checks is slow to pair.
-    for _ in $(seq 240); do
-      id="$(api | jq -r '.pairings[0].id // empty')"
-      [ -z "$id" ] || api -X POST -d "{\"pairing_id\": \"$id\", \"pin\": \"4321\", \"name\": \"check\"}" >/dev/null
-      paired && break
-      sleep 0.5
+    # Sunshine's side: the client it now trusts, named by the PIN we sent.
+    trusted() {
+      curl -sk -u gotg:check https://localhost:47990/api/clients/list |
+        jq -e '.named_certs | any(.name == "check")' >/dev/null
+    }
+    # One attempt: Moonlight asks, and the PIN goes to Sunshine only once its
+    # request is listed as pending; never before, and once per request. The
+    # attempt ends paired on both sides, rejected (Moonlight says "Incorrect
+    # PIN" and unpairs, as on #271), or after 2 minutes.
+    pair_once() {
+      local sent="" id
+      XDG_CONFIG_HOME="$home" QT_QPA_PLATFORM=offscreen ${moonlight} pair 127.0.0.1 --pin 4321 >pair.log 2>&1 &
+      local pid=$!
+      for _ in $(seq 240); do
+        id="$(api | jq -r '.pairings[-1].id // empty')"
+        if [ -n "$id" ] && [ "$id" != "$sent" ]; then
+          echo "PIN for $id: $(api -X POST -d "{\"pairing_id\": \"$id\", \"pin\": \"4321\", \"name\": \"check\"}")" >>pin.log &
+          sent="$id"
+        fi
+        if paired && trusted; then
+          kill "$pid" 2>/dev/null || true
+          return 0
+        fi
+        if grep -q "Incorrect PIN" pair.log || ! kill -0 "$pid" 2>/dev/null; then
+          break
+        fi
+        sleep 0.5
+      done
+      kill "$pid" 2>/dev/null || true
+      return 1
+    }
+    for attempt in 1 2; do
+      pair_once && break
+      echo "pairing attempt $attempt failed" >&2
+      [ "$attempt" = 2 ] || cp pair.log pair-1.log
     done
-    kill "$pair" 2>/dev/null || true
-    paired || {
+    paired && trusted || {
+      echo "Moonlight, first attempt:" >&2
+      grep -av "Executing request" pair-1.log | tail -n 15 >&2 || true
       echo "Moonlight:" >&2
       tail -n 30 pair.log >&2
+      echo "PIN submissions:" >&2
+      cat pin.log >&2 || true
       echo "Sunshine:" >&2
       grep -av CAP_SYS_ADMIN sun/sunshine.log | tail -n 40 >&2
       fail "Moonlight never paired"
