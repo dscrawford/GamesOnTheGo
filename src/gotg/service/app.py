@@ -250,6 +250,7 @@ class Handler(
     files_dir: Path | None
     ejs_dir: Path | None = None
     play_patches_dir: Path | None = None
+    play_roms_dir: Path | None = None
     games_dir: Path | None = None
     streams: threading.BoundedSemaphore
     scans: threading.BoundedSemaphore
@@ -874,6 +875,7 @@ def make_server(
     logs: LogsStore | None = None,
     ejs_dir: Path | None = None,
     play_patches_dir: Path | None = None,
+    play_roms_dir: Path | None = None,
     games_dir: Path | None = None,
     ports: PortsStore | None = None,
     hosts: HostStore | None = None,
@@ -909,6 +911,7 @@ def make_server(
             "files_dir": files_dir,
             "ejs_dir": ejs_dir,
             "play_patches_dir": play_patches_dir,
+            "play_roms_dir": play_roms_dir,
             # A ports store's own games_dir wins, so the two never disagree.
             "games_dir": ports.games_dir if ports else games_dir,
             "streams": threading.BoundedSemaphore(stream_slots),

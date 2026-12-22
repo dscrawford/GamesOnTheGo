@@ -324,16 +324,18 @@
   }
   const find = (account, platform, id, variant = "") => idbGet("games", gameKey(account, platform, id, variant));
 
-  // ROM, patch, emulator, catalog row, plan and cover. `conn` is {at, token, byteHosts}.
+  // ROM (the catalog's, or plan.rom when the server built it), patch, emulator, catalog row, plan and cover. `conn` is {at, token, byteHosts}.
   async function keep(conn, account, game, plan, progress = () => {}) {
     if (plan.mode !== "browser") throw new Error("this game does not play in a browser");
-    const rom = pickRom(game.files, plan.exts, plan.system);
+    // A variant built on the server comes from this service, never a byte host.
+    const rom = plan.rom || pickRom(game.files, plan.exts, plan.system);
+    const from = plan.rom ? { ...conn, byteHosts: [] } : conn;
     if (!/^[0-9a-f]{64}$/.test(rom.sha256 || "")) {
       throw new Error("the catalog has no checksum for this game's file, so a copy could not be checked");
     }
     progress("emulator", 0, 1);
     await keepCore(conn.at, plan.core);
-    await keepFile(conn, gamePath(game.platform, game.id, rom.name), { sha256: rom.sha256, size: rom.size_bytes },
+    await keepFile(from, plan.rom ? plan.rom.url : gamePath(game.platform, game.id, rom.name), { sha256: rom.sha256, size: rom.size_bytes },
       (got, total) => progress("game", got, total));
     let patch = null;
     if (plan.patch) {

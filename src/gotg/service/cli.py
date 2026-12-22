@@ -305,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
     ejs_dir = Path(os.environ["GOTG_EJS_DIR"]) if os.environ.get("GOTG_EJS_DIR") else None
     patches = os.environ.get("GOTG_PLAY_PATCHES_DIR", "")
     play_patches_dir = Path(patches) if patches else None
+    roms = os.environ.get("GOTG_PLAY_ROMS_DIR", "")
+    play_roms_dir = Path(roms) if roms else None
     try:
         stream_slots = int(os.environ.get("GOTG_STREAM_SLOTS", "4"))
         if stream_slots < 1:
@@ -320,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         "files_dir": files_dir,
         "ejs_dir": ejs_dir,
         "play_patches_dir": play_patches_dir,
+        "play_roms_dir": play_roms_dir,
         "games_dir": games_dir_from_env(),
         "stream_slots": stream_slots,
         "token_store": token_store,

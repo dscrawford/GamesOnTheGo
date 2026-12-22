@@ -14,6 +14,8 @@ in the repository: see docs/browser-play.md and nix/emulatorjs.nix.
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import re
 import urllib.parse
@@ -140,11 +142,45 @@ def patch_name(game_id: str, variant: str) -> str:
     return f"{game_id}.{variant}.ups"
 
 
-def play_plan(platform: str, game_id: str, variant: str = "", patches_dir: Path | None = None) -> dict | None:
+def built_rom(roms_dir: Path | None, platform: str, game_id: str, variant: str, exts: tuple[str, ...]) -> Path | None:
+    """A variant built whole by Nix, under GOTG_PLAY_ROMS_DIR/<platform>/ (nix/play-roms.nix zips it)."""
+    if roms_dir is None:
+        return None
+    for ext in (".zip", *exts):
+        path = roms_dir / platform / f"{game_id}.{variant}{ext}"
+        if path.is_file():
+            return path
+    return None
+
+
+@functools.cache
+def _sha256(path: Path, size: int, mtime_ns: int) -> str:
+    with path.open("rb") as src:
+        return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+def rom_view(path: Path, platform: str, game_id: str, variant: str) -> dict:
+    """The plan's `rom`: the page fetches it from `url` and keeps it by `sha256`, as a catalog file."""
+    stat = path.stat()
+    return {
+        "name": path.name,
+        "url": f"/play/rom/{platform}/{game_id}/{variant}",
+        "sha256": _sha256(path, stat.st_size, stat.st_mtime_ns),
+        "size_bytes": stat.st_size,
+    }
+
+
+def play_plan(
+    platform: str,
+    game_id: str,
+    variant: str = "",
+    patches_dir: Path | None = None,
+    roms_dir: Path | None = None,
+) -> dict | None:
     """How to play a game, or None when the names are not shaped like a catalog entry.
 
-    A variant plays in a tab only as a UPS patch on the catalog's ROM, which the
-    page applies itself; any other variant (a source build, a mod) stays with Nix."""
+    A variant plays in a tab as a ROM Nix built on the server, or as a UPS patch
+    on the catalog's ROM, which the page applies itself; any other stays with Nix."""
     if not (PLATFORM_RE.match(platform) and ENTRY_ID_RE.match(game_id)):
         return None
     if variant and not VARIANT_RE.match(variant):
@@ -156,13 +192,16 @@ def play_plan(platform: str, game_id: str, variant: str = "", patches_dir: Path 
         return {**plan, "mode": "nix", "unsupported": platform in UNSUPPORTED, "reason": reason}
     attr = save_attr(platform, game_id)
     if variant:
-        name = patch_name(game_id, variant)
-        if patches_dir is None or not (patches_dir / platform / name).is_file():
+        rom = built_rom(roms_dir, platform, game_id, variant, core.exts)
+        if rom is not None:
+            plan = {**plan, "variant": variant, "rom": rom_view(rom, platform, game_id, variant)}
+        elif patches_dir is not None and (patches_dir / platform / patch_name(game_id, variant)).is_file():
+            plan = {**plan, "variant": variant, "patch": f"/play/patch/{platform}/{game_id}/{variant}"}
+        else:
             reason = f"The {variant} build is made by the Nix launcher; it does not play in a browser."
             return {**plan, "mode": "nix", "unsupported": False, "reason": reason, "variant": variant}
-        # Its own save: a patched game's battery file is not the plain one's.
+        # Its own save: a variant's battery file is not the plain game's.
         attr = f"{attr}-{variant.replace('_', '-')}"
-        plan = {**plan, "variant": variant, "patch": f"/play/patch/{platform}/{game_id}/{variant}"}
     return {**plan, "mode": "browser", "save_attr": attr, **core.view()}
 
 
