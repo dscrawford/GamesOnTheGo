@@ -1,0 +1,232 @@
+#!/usr/bin/env bats
+# `gotg qa --settings`: the walk against a stand-in gotg-killswitch, and the
+# grading against recordings synthesized so the right answer is known.
+
+bats_require_minimum_version 1.5.0
+
+load helper
+
+setup() {
+  setup_env
+  load_client_libs
+  unset GAMESCOPE_WAYLAND_DISPLAY
+  export GOTG_ENV_STATE="$TEST_TMP/env-state"
+  TABLE="$TEST_TMP/settings.json"
+  cat >"$TABLE" <<'EOF'
+{"retroarch": {"port": 55355},
+ "rows": [
+  {"id": "video.scaler", "section": "Video", "label": "Scaling", "default": "auto", "observe": "bbox",
+   "choices": [{"value": "auto"}, {"value": "fit"}],
+   "apply": {"via": "gamescope", "atom": "GAMESCOPE_NEW_SCALING_SCALER", "values": {"auto": 0, "fit": 2}},
+   "read": {"via": "gamescope"}},
+  {"id": "video.shader", "section": "Video", "label": "Shader", "default": "nearest", "observe": "colors",
+   "choices": [{"value": "nearest"}, {"value": "bilinear"}],
+   "apply": {"via": "retroarch", "commands": {"nearest": "SET_SHADER n", "bilinear": "SET_SHADER b"}}},
+  {"id": "video.aspect", "section": "Video", "label": "Aspect", "default": "core",
+   "choices": [{"value": "core"}, {"value": "full"}],
+   "apply": {"via": "restart"}}
+ ]}
+EOF
+  RUN="$TEST_TMP/run"
+  mkdir -p "$RUN/settings"
+}
+
+# A gotg-killswitch whose --apply reads every choice back as taken.
+fake_killswitch() {
+  {
+    printf '#!%s\n' "$(command -v bash)"
+    cat <<'EOF'
+[ "$1" = --apply ] || exit 2
+printf '%s\n' "$*" >>"$FAKE_LOG"
+pair="$3"
+echo "$pair now=${pair#*=} raw=[1]"
+EOF
+  } >"$TEST_TMP/gotg-killswitch"
+  chmod +x "$TEST_TMP/gotg-killswitch"
+  export GOTG_KILLSWITCH_BIN="$TEST_TMP/gotg-killswitch" FAKE_LOG="$TEST_TMP/applied"
+}
+
+# Two seconds of one still frame, a box on red, then two of a moving test card: a shader
+# whose choice lands at second 3 changed the colours; one at second 1 did not.
+red_then_card() {
+  ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "color=red:size=320x240:rate=10:d=2,drawbox=x=40:y=40:w=100:h=100:color=blue:t=fill" \
+    -f lavfi -i "testsrc2=size=320x240:rate=10:d=2" \
+    -filter_complex "[0:v][1:v]concat=n=2:v=1[v]" -map "[v]" "$RUN/video.mkv"
+}
+
+@test "plan: a row is walked only where its backend is, and says why not" {
+  run -0 qa_settings_plan "$TABLE"
+  [ "$(jq -sr '.[0].why' <<<"$output")" = "no gamescope here" ]
+  [ "$(jq -sr '.[1].why' <<<"$output")" = "" ]
+  [ "$(jq -sr '.[2].why' <<<"$output")" = "restart: not live" ]
+  [ "$(jq -sr '.[2].observe' <<<"$output")" = none ]
+  GAMESCOPE_WAYLAND_DISPLAY=gamescope-0 run -0 qa_settings_plan "$TABLE"
+  [ "$(jq -sr '.[0].why' <<<"$output")" = "" ]
+}
+
+@test "plan: RetroArch rows need the command port, Dolphin's a state directory" {
+  jq 'del(.retroarch)' "$TABLE" >"$TEST_TMP/noport.json"
+  run -0 qa_settings_plan "$TEST_TMP/noport.json"
+  [ "$(jq -sr '.[1].why' <<<"$output")" = "no RetroArch command port" ]
+  unset GOTG_ENV_STATE
+  run -1 qa_settings_have "$TABLE" pipe
+}
+
+@test "plan: the budget is the walked rows' choices, a Dolphin ring the longest" {
+  qa_settings_plan "$TABLE" >"$TEST_TMP/plan"
+  [ "$(qa_settings_budget <"$TEST_TMP/plan")" = 10 ]
+  jq -c '{id: "video.aspect", via: "pipe", why: "", choices: ["4:3", "16:9"],
+          budget: 45}' -n >>"$TEST_TMP/plan"
+  [ "$(qa_settings_budget <"$TEST_TMP/plan")" = 100 ]
+}
+
+@test "walk: each offered choice goes through --apply, in order, timed and placed in the recording" {
+  fake_killswitch
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  date +%s.%N >"$RUN/recording.start"
+  GOTG_QA_SETTINGS_SETTLE=0 run -0 qa_settings_walk "$RUN" "$TABLE" 0
+  [ -f "$RUN/settings/done" ]
+  [ "$(cat "$FAKE_LOG")" = "--apply $TABLE video.shader=nearest
+--apply $TABLE video.shader=bilinear" ]
+  [ "$(jq -sr 'map(select(.value)) | map(.said) | join("|")' "$RUN/settings/walk.jsonl")" = \
+    "video.shader=nearest now=nearest raw=[1]|video.shader=bilinear now=bilinear raw=[1]" ]
+  jq -se '.[0].before >= 0 and all(.[1:][]; .ms >= 0 and .at >= 0 and .status == 0)' "$RUN/settings/walk.jsonl"
+}
+
+@test "walk: a session that is over is not walked" {
+  fake_killswitch
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  echo 124 >"$RUN/status"
+  run -0 qa_settings_walk "$RUN" "$TABLE" 0
+  [ ! -e "$FAKE_LOG" ]
+  [ ! -e "$RUN/settings/done" ]
+}
+
+@test "read-back: the value --apply says is in effect, set, or why it failed" {
+  [ "$(qa_settings_readback video.shader crt 'video.shader=crt now=crt raw=[2]' 0)" = crt ]
+  [ "$(qa_settings_readback video.shader crt 'video.shader=crt now=set' 0)" = set ]
+  [ "$(qa_settings_readback video.shader crt 'video.shader=crt failed: no answer' 1)" = "failed: no answer" ]
+  [ "$(qa_settings_readback video.shader crt 'video.shader: crt is not built yet' 2)" = \
+    "failed: video.shader: crt is not built yet (exit 2)" ]
+}
+
+@test "frame: bbox and colours must move when the choice did, and nothing is asked of none" {
+  [[ "$(qa_settings_frame_check bbox 1 '940x720 300' '1280x720 300')" == "ok bbox 940x720 -> 1280x720" ]]
+  [[ "$(qa_settings_frame_check bbox 1 '940x720 300' '940x720 900')" == "bad bbox unchanged 940x720" ]]
+  [[ "$(qa_settings_frame_check bbox 0 '940x720 300' '940x720 300')" == "ok same choice, 940x720" ]]
+  [[ "$(qa_settings_frame_check colors 1 '640x480 211' '640x480 131111')" == "ok colors 211 -> 131111" ]]
+  [[ "$(qa_settings_frame_check colors 1 '640x480 211' '640x480 215')" == bad* ]]
+  [[ "$(qa_settings_frame_check none 1 '640x480 211' '640x480 215')" == "ok drawn, no change expected" ]]
+  [[ "$(qa_settings_frame_check none 1 '' '640x480 1')" == "bad blank frame" ]]
+  [[ "$(qa_settings_frame_check colors 1 '640x480 211' '')" == "bad no frame" ]]
+}
+
+@test "grade: a read-back that matches and a frame that moved pass; the rest are graded for what they are" {
+  red_then_card
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  cat >"$RUN/settings/walk.jsonl" <<'EOF'
+{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 120, "at": 1.0}
+{"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 340, "at": 3.0}
+EOF
+  qa_settings_grade "$RUN"
+  r="$RUN/settings/results.jsonl"
+  [ "$(jq -sr 'map("\(.row) \(.choice) \(.grade)") | join(",")' "$r")" = \
+    "video.scaler - skip,video.shader nearest pass,video.shader bilinear pass,video.aspect - skip" ]
+  [[ "$(jq -sr '.[2].frame' "$r")" == "colors "*" -> "* ]]
+  [ -f "$RUN/settings/frames/video.shader=bilinear.png" ]
+}
+
+@test "grade: a colour change that never shows fails though the read-back says it took" {
+  ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=red:size=320x240:rate=10:d=4,drawbox=x=40:y=40:w=100:h=100:color=blue:t=fill" "$RUN/video.mkv"
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  cat >"$RUN/settings/walk.jsonl" <<'EOF'
+{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=nearest raw=[0]", "status": 0, "ms": 1, "at": 1.0}
+{"id": "video.shader", "value": "bilinear", "said": "video.shader=bilinear now=bilinear raw=[1]", "status": 0, "ms": 1, "at": 3.0}
+EOF
+  qa_settings_grade "$RUN"
+  [ "$(jq -sr '.[2].grade' "$RUN/settings/results.jsonl")" = fail ]
+}
+
+@test "grade: set-only where nothing reads back, fail on a wrong read-back or a choice never reached" {
+  red_then_card
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  cat >"$RUN/settings/walk.jsonl" <<'EOF'
+{"id": "video.shader", "before": 0.5}
+{"id": "video.shader", "value": "nearest", "said": "video.shader=nearest now=set", "status": 0, "ms": 1, "at": 1.0}
+EOF
+  qa_settings_grade "$RUN"
+  r="$RUN/settings/results.jsonl"
+  [ "$(jq -sr '.[1].grade' "$r")" = set-only ]
+  [ "$(jq -sr '.[2].grade + ": " + .[2].why' "$r")" = "fail: not reached before the run ended" ]
+  sed -i 's/now=set/now=bilinear raw=[1]/' "$RUN/settings/walk.jsonl"
+  qa_settings_grade "$RUN"
+  [ "$(jq -sr '.[1].grade + " " + .[1].readback' "$r")" = "fail bilinear" ]
+}
+
+@test "verdict: the settings axis is there only for a --settings run, and fails on any fail" {
+  red_then_card
+  qa_settings_plan "$TABLE" >"$RUN/settings/plan.jsonl"
+  : >"$RUN/settings/walk.jsonl"
+  run -0 qa_settings_verdict "$RUN"
+  [ "$(jq -c '{pass, fail, skip}' <<<"$output")" = '{"pass":false,"fail":2,"skip":2}' ]
+  jq '.rows |= map(select(.id != "video.shader"))' "$TABLE" >"$TEST_TMP/t.json"
+  qa_settings_plan "$TEST_TMP/t.json" >"$RUN/settings/plan.jsonl"
+  run -0 qa_settings_verdict "$RUN"
+  [ "$(jq -c '{pass, why}' <<<"$output")" = '{"pass":null,"why":"no row is offered here"}' ]
+}
+
+@test "table: row, choice, apply time, read-back, grade and frame check, one line each" {
+  printf '%s\n' \
+    '{"row":"video.shader","choice":"bilinear","ms":340,"readback":"bilinear","frame":"colors 1 -> 9","grade":"pass"}' \
+    '{"row":"video.scaler","choice":"-","ms":null,"readback":"-","frame":"-","grade":"skip","why":"no gamescope here"}' \
+    >"$TEST_TMP/results"
+  run -0 qa_settings_table "$TEST_TMP/results"
+  [[ "${lines[0]}" == *"row"*"choice"*"apply"*"read-back"*"grade"*"frame"* ]]
+  [[ "${lines[1]}" =~ video\.shader\ +bilinear\ +0\.3s\ +bilinear\ +pass\ +colors\ 1\ -\>\ 9 ]]
+  [[ "${lines[2]}" =~ video\.scaler\ +-\ +-\ +-\ +skip\ +no\ gamescope\ here ]]
+}
+
+@test "args: --settings is asked for, written down, run again and sent to a real machine" {
+  _qa_parse_args usa.zelda --settings
+  [ "$QA_SETTINGS" = 1 ]
+  QA_VARIANT="" QA_DURATION=60 QA_BOOT_WAIT=15 QA_BLESS="" QA_OVERLAY_AT=""
+  [ "$(_qa_remote_args | tr '\n' ' ')" = "usa.zelda --duration 60 --boot-wait 15 --settings " ]
+  qa_record_run "$TEST_TMP/r" usa.zelda "" desktop 60 15 "" "" "" none 1
+  [ "$(jq .settings "$TEST_TMP/r/run.json")" = true ]
+  [[ "$(qa_rerun_args "$TEST_TMP/r")" == *" --settings" ]]
+  qa_record_run "$TEST_TMP/s" usa.zelda "" desktop 60 15 ""
+  [[ "$(qa_rerun_args "$TEST_TMP/s")" != *"--settings"* ]]
+  _qa_parse_args usa.zelda
+  [ -z "$QA_SETTINGS" ]
+}
+
+@test "prepare: the launch's table is planned and the run made long enough to walk it" {
+  fake_killswitch
+  settings_overlay() { printf '%s\n%s\n' "$TABLE" "desktop-docked snes env-snes"; }
+  PLAY_ATTR=env-snes QA_PLATFORM=snes QA_BOOT_WAIT=30 QA_DURATION=20
+  qa_record_run "$RUN" usa.zelda "" desktop 20 30 ""
+  _qa_settings_prepare "$RUN"
+  [ "$QA_SETTINGS_TABLE" = "$TABLE" ]
+  [ "$QA_DURATION" = 45 ]
+  [ "$(jq .duration "$RUN/run.json")" = 45 ]
+  [ "$(wc -l <"$RUN/settings/plan.jsonl")" = 3 ]
+}
+
+@test "prepare: a game with no table, or no gotg-killswitch, is refused" {
+  fake_killswitch
+  settings_overlay() { :; }
+  PLAY_ATTR=env-x QA_PLATFORM=x
+  run _qa_settings_prepare "$RUN"
+  [[ "$output" == *"env-x has no settings table"* ]]
+  export GOTG_KILLSWITCH_BIN="" PATH="$TEST_TMP/empty"
+  run _qa_settings_prepare "$RUN"
+  [[ "$output" == *"--settings needs gotg-killswitch"* ]]
+}
+
+@test "qa --help names --settings" {
+  run -0 _qa_parse_args --help
+  [[ "$output" == *"--settings"*"gotg-killswitch --apply"* ]]
+}

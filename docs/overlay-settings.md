@@ -259,6 +259,17 @@ It ends with a table: row, choice, apply time, read-back, frame check. It
 needs no uinput, so it runs in a sandbox, and the owner runs it on the Deck,
 where gamescope is Steam's.
 
+As built (`src/client/lib/qa-settings.sh`): the walk starts after
+`--boot-wait`, and the run is made long enough for it. A row's `observe`
+(`bbox`, `colors`, or none) says what its frame should show. Each choice's
+frame is compared with the frame before it: the trimmed picture's size for
+`bbox`, a colour count that moves by a tenth for `colors`, and for none only
+that something is drawn. A row whose backend is missing, or whose `via` is
+not live (`restart`), is listed as `skip` with the reason. gamescope rows
+are graded on read-back alone, because the recording is cage's output and
+gamescope composites outside it. The results land in `verdict.json` as the
+`settings` axis and in `settings/` in the run, with every frame taken.
+
 ## 5. Slices, each a mergeable PR
 
 - **(a)** `settings.rs`, `settings_apply.rs` with the trait, the generic

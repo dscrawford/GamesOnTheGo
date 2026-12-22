@@ -319,11 +319,15 @@ qa_verdict() {
   local retroarch
   retroarch="$(qa_retroarch_verdict "$rundir")"
 
+  local settings=null
+  [[ ! -f "$rundir/settings/plan.jsonl" ]] || settings="$(qa_settings_verdict "$rundir")"
+
   jq -n \
     --argjson boots "$boots" --argjson status "$status" \
     --argjson retroarch "$retroarch" \
     --argjson audio "$audio" --argjson video "$video" \
     --argjson graphics "$graphics" --argjson overlay "$overlay" \
+    --argjson settings "$settings" \
     --argjson rms_min "${GOTG_QA_RMS_MIN:--45}" \
     --argjson silence_max "${GOTG_QA_SILENCE_MAX:-15}" \
     --argjson black_frac_max "${GOTG_QA_BLACK_FRAC_MAX:-0.25}" \
@@ -358,7 +362,7 @@ qa_verdict() {
         retroarch: $retroarch,
         graphics: $graphics,
         overlay: $overlay
-      }
+      } + (if $settings == null then {} else {settings: $settings} end)
     } | .pass = ([.checks[].pass] | all(. != false))' \
     >"$rundir/verdict.json.checks"
   # Which machine the run pretended to be, beside the checks: a pass on a
