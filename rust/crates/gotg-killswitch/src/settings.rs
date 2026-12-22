@@ -28,8 +28,43 @@ pub enum Apply {
     /// The stream this machine plays: `apply.json`, which reconnects
     /// Moonlight (stream.rs builds these rows from `stream.json`).
     Stream(StreamField),
+    /// Hotkeys pressed through Dolphin's Pipes device (`Pipes.cpp`): `reset`
+    /// to a known end, then the choice's own presses.
+    Pipe {
+        fifo: String,
+        reset: Vec<String>,
+        presses: BTreeMap<String, Vec<String>>,
+    },
+    /// A hotkey that steps a ring of `length` values (Dolphin's aspect
+    /// toggle), pressed until the read-back says the choice: where the ring
+    /// is cannot be asked, only seen.
+    Ring {
+        fifo: String,
+        button: String,
+        length: u32,
+    },
     /// A backend a later slice adds: the row is shown as "set", not applied.
     Later(String),
+}
+
+/// What a Dolphin screenshot says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Measure {
+    /// Internal resolution: the height over the GameCube's 480 lines, to the
+    /// nearest whole (an XFB of 448 to 528 lines rounds right up to 4x).
+    Scale,
+    /// 1 for a 16:9 frame, 0 for a 4:3 one: wider than 3:2 or not.
+    Shape,
+}
+
+impl Measure {
+    pub fn of(self, width: u32, height: u32) -> u32 {
+        let height = height.max(1);
+        match self {
+            Self::Scale => (height + 240) / 480,
+            Self::Shape => u32::from(width * 2 > height * 3),
+        }
+    }
 }
 
 /// Which of a stream's choices a Stream row is.
@@ -61,13 +96,27 @@ pub enum Read {
         field: StreamField,
         values: Vec<String>,
     },
+    /// A screenshot the program takes when `button` is pressed on `fifo`,
+    /// saved under `dir`, measured and named by `values`.
+    Screenshot {
+        fifo: String,
+        button: String,
+        dir: String,
+        measure: Measure,
+        values: Vec<(String, u32)>,
+    },
 }
 
 impl Read {
     /// A log only says what took effect once the program gets to it, so its
     /// read-back is waited on until it names the choice applied.
+    /// So is a screenshot: one taken as Dolphin redraws at a new internal
+    /// resolution can still be the frame before.
     pub fn settles(&self) -> bool {
-        matches!(self, Self::Log { .. } | Self::Stream { .. })
+        matches!(
+            self,
+            Self::Log { .. } | Self::Stream { .. } | Self::Screenshot { .. }
+        )
     }
 
     /// What a read-back of `value` would be.
@@ -75,6 +124,9 @@ impl Read {
         let at = match self {
             Self::Log { names, .. } => names.iter().position(|(choice, _)| choice == value)?,
             Self::Stream { values, .. } => values.iter().position(|v| v == value)?,
+            Self::Screenshot { values, .. } => {
+                return values.iter().find(|(v, _)| v == value).map(|(_, n)| vec![*n]);
+            }
             _ => return None,
         };
         Some(vec![u32::try_from(at).ok()?])
@@ -114,6 +166,7 @@ impl Row {
             Apply::Gamescope { .. } => Some(Backend::Gamescope),
             Apply::Retroarch { .. } => Some(Backend::Retroarch),
             Apply::Stream(_) => Some(Backend::Stream),
+            Apply::Pipe { .. } | Apply::Ring { .. } => Some(Backend::Pipe),
             Apply::Later(_) => None,
         }
     }
@@ -123,6 +176,10 @@ impl Row {
         if let Read::Log { names, .. } = &self.read {
             let at = usize::try_from(*raw.first()?).ok()?;
             return names.get(at).map(|(choice, _)| choice.as_str());
+        }
+        if let Read::Screenshot { values, .. } = &self.read {
+            let raw = *raw.first()?;
+            return values.iter().find(|(_, n)| *n == raw).map(|(v, _)| v.as_str());
         }
         if let Read::Stream { values, .. } = &self.read {
             return values
@@ -144,6 +201,7 @@ pub enum Backend {
     Gamescope,
     Retroarch,
     Stream,
+    Pipe,
 }
 
 /// What this session has: a row whose backend is missing is not shown.
@@ -152,6 +210,8 @@ pub struct Session {
     pub gamescope: bool,
     pub retroarch: bool,
     pub stream: bool,
+    /// A launch with a state directory, where a Dolphin row's FIFO lives.
+    pub pipe: bool,
 }
 
 impl Session {
@@ -160,6 +220,7 @@ impl Session {
             Some(Backend::Gamescope) => self.gamescope,
             Some(Backend::Retroarch) => self.retroarch,
             Some(Backend::Stream) => self.stream,
+            Some(Backend::Pipe) => self.pipe,
             None => true,
         }
     }
@@ -185,6 +246,9 @@ fn apply(row: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
     let via = text(apply, "via", at)?;
     if via == "retroarch" {
         return retroarch(apply, choices, at);
+    }
+    if via == "pipe" {
+        return pipe(apply, choices, at);
     }
     if via != "gamescope" {
         return Ok(Apply::Later(via.to_owned()));
@@ -231,6 +295,47 @@ fn retroarch(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, Strin
     Ok(Apply::Retroarch { commands })
 }
 
+fn buttons(list: Option<&Value>) -> Option<Vec<String>> {
+    list?
+        .as_array()?
+        .iter()
+        .map(|b| b.as_str().filter(|b| !b.is_empty()).map(str::to_owned))
+        .collect()
+}
+
+fn pipe(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
+    let fifo = text(apply, "fifo", at)?.to_owned();
+    if let Some(button) = apply.get("cycle") {
+        let button = button
+            .as_str()
+            .filter(|b| !b.is_empty())
+            .ok_or_else(|| format!("{at}: a pipe cycle names no button"))?;
+        let length = apply
+            .get("length")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n >= 2)
+            .ok_or_else(|| format!("{at}: a pipe cycle has no length"))?;
+        return Ok(Apply::Ring {
+            fifo,
+            button: button.to_owned(),
+            length,
+        });
+    }
+    let reset = buttons(apply.get("reset")).unwrap_or_default();
+    let table = apply
+        .get("presses")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{at}: pipe apply has no presses"))?;
+    let mut presses = BTreeMap::new();
+    for choice in choices {
+        let list = buttons(table.get(&choice.value))
+            .ok_or_else(|| format!("{at}: no pipe presses for {}", choice.value))?;
+        presses.insert(choice.value.clone(), list);
+    }
+    Ok(Apply::Pipe { fifo, reset, presses })
+}
+
 fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read, String> {
     let Some(read) = row.get("read") else {
         return Ok(Read::Stored);
@@ -262,6 +367,38 @@ fn read(row: &Value, apply: &Apply, choices: &[Choice], at: &str) -> Result<Read
                 file: text(read, "file", at)?.to_owned(),
                 after: text(read, "after", at)?.to_owned(),
                 names,
+            })
+        }
+        "screenshot" => {
+            let fifo = match apply {
+                Apply::Pipe { fifo, .. } | Apply::Ring { fifo, .. } => fifo.clone(),
+                _ => return Err(format!("{at}: a screenshot read needs a pipe apply")),
+            };
+            let measure = match text(read, "measure", at)? {
+                "scale" => Measure::Scale,
+                "shape" => Measure::Shape,
+                other => return Err(format!("{at}: unknown measure {other}")),
+            };
+            let said = read
+                .get("values")
+                .and_then(Value::as_object)
+                .ok_or_else(|| format!("{at}: a screenshot read has no values"))?;
+            let values = choices
+                .iter()
+                .map(|c| {
+                    said.get(&c.value)
+                        .and_then(Value::as_u64)
+                        .and_then(|n| u32::try_from(n).ok())
+                        .map(|n| (c.value.clone(), n))
+                        .ok_or_else(|| format!("{at}: no screenshot value for {}", c.value))
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Read::Screenshot {
+                fifo,
+                button: text(read, "button", at)?.to_owned(),
+                dir: text(read, "dir", at)?.to_owned(),
+                measure,
+                values,
             })
         }
         other => Err(format!("{at}: unknown read {other}")),
@@ -306,6 +443,11 @@ impl Table {
             }
             let apply = apply(row, &choices, &at)?;
             let read = read(row, &apply, &choices, &at)?;
+            if matches!(apply, Apply::Ring { .. }) && !matches!(read, Read::Screenshot { .. }) {
+                return Err(format!(
+                    "{at}: a pipe cycle is stepped by its screenshot, and has none"
+                ));
+            }
             out.push(Row {
                 section: text(row, "section", &at)?.to_owned(),
                 label: text(row, "label", &at)?.to_owned(),
@@ -390,16 +532,30 @@ pub enum Step {
         field: StreamField,
         value: String,
     },
+    /// Buttons pressed and released in turn on a Pipes FIFO.
+    Press {
+        fifo: String,
+        buttons: Vec<String>,
+    },
+    /// A ring stepped, one press at a time, until it reads as the choice
+    /// (`settings_apply::run`): at most `length - 1` presses.
+    Ring {
+        fifo: String,
+        button: String,
+        length: u32,
+    },
 }
 
 impl Step {
     /// How long it may take: a reconnect is a Moonlight quit and a new
     /// stream, about 8 s (docs/stream-settings.md).
+    ///
+    /// A press waits for Dolphin to open its FIFO, which it does a few
+    /// seconds into a launch: a remembered choice is restored then.
     pub fn time(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(if matches!(self, Self::Stream { .. }) {
-            20
-        } else {
-            2
+        std::time::Duration::from_secs(match self {
+            Self::Stream { .. } | Self::Press { .. } | Self::Ring { .. } => 20,
+            _ => 2,
         })
     }
 }
@@ -420,6 +576,19 @@ pub fn plan(row: &Row, value: &str) -> Result<Vec<Step>, String> {
         Apply::Stream(field) => Ok(vec![Step::Stream {
             field: *field,
             value: value.to_owned(),
+        }]),
+        Apply::Pipe { fifo, reset, presses } => Ok(vec![Step::Press {
+            fifo: fifo.clone(),
+            buttons: reset
+                .iter()
+                .chain(presses.get(value).into_iter().flatten())
+                .cloned()
+                .collect(),
+        }]),
+        Apply::Ring { fifo, button, length } => Ok(vec![Step::Ring {
+            fifo: fifo.clone(),
+            button: button.clone(),
+            length: *length,
         }]),
         Apply::Later(via) => Err(format!("{}: {via} is not built yet", row.id)),
     }
@@ -569,6 +738,91 @@ mod tests {
         let mut short = row;
         short["read"]["values"] = json!({ "nearest": "/nearest.slangp" });
         assert!(table(vec![short]).is_err());
+    }
+
+    fn dolphin_rows() -> Vec<Value> {
+        let shot = |measure: &str, values: Value| {
+            json!({ "via": "screenshot", "button": "Y", "dir": "{state}/shots",
+                    "measure": measure, "values": values })
+        };
+        vec![
+            json!({ "id": "video.resolution", "section": "Video", "label": "Resolution",
+                "choices": [ {"value": "1"}, {"value": "2"}, {"value": "3"} ], "default": "1",
+                "apply": { "via": "pipe", "fifo": "{state}/Pipes/gotg", "reset": ["X", "X"],
+                           "presses": { "1": ["B"], "2": ["B", "B"], "3": ["B", "B", "B"] } },
+                "read": shot("scale", json!({ "1": 1, "2": 2, "3": 3 })) }),
+            json!({ "id": "video.aspect", "section": "Video", "label": "Aspect",
+                "choices": [ {"value": "4:3"}, {"value": "16:9"} ], "default": "4:3",
+                "apply": { "via": "pipe", "fifo": "{state}/Pipes/gotg", "cycle": "A", "length": 4 },
+                "read": shot("shape", json!({ "4:3": 0, "16:9": 1 })) }),
+        ]
+    }
+
+    #[test]
+    fn a_pipe_row_presses_down_to_its_floor_then_up_to_the_choice() {
+        let t = table(dolphin_rows()).expect("parses");
+        let res = t.row("video.resolution").expect("row");
+        assert_eq!(res.needs(), Some(Backend::Pipe));
+        assert_eq!(
+            plan(res, "2"),
+            Ok(vec![Step::Press {
+                fifo: "{state}/Pipes/gotg".into(),
+                buttons: ["X", "X", "B", "B"].map(String::from).to_vec(),
+            }])
+        );
+        assert_eq!(res.read.raw_of("3"), Some(vec![3]));
+        assert_eq!(res.choice_for(&[2]), Some("2"));
+        assert_eq!(res.choice_for(&[5]), None);
+        assert!(res.read.settles(), "a screenshot can be of the frame before");
+        let aspect = t.row("video.aspect").expect("row");
+        assert_eq!(
+            plan(aspect, "16:9"),
+            Ok(vec![Step::Ring {
+                fifo: "{state}/Pipes/gotg".into(),
+                button: "A".into(),
+                length: 4,
+            }])
+        );
+        assert_eq!(aspect.choice_for(&[1]), Some("16:9"));
+        let only = |s: Session| t.sections(s).first().map_or(0, |(_, rows)| rows.len());
+        assert_eq!(only(Session::default()), 0, "no state directory, no FIFO");
+        assert_eq!(
+            only(Session {
+                pipe: true,
+                ..Default::default()
+            }),
+            2
+        );
+    }
+
+    #[test]
+    fn a_bad_pipe_row_refuses_the_table() {
+        let mut no_length = dolphin_rows();
+        no_length[1]["apply"]["length"] = json!(1);
+        assert!(table(no_length).is_err());
+        let mut unseen = dolphin_rows();
+        unseen[1]["read"] = json!({ "via": "stored" });
+        assert!(table(unseen).is_err(), "a ring is stepped until it is seen");
+        let mut no_presses = dolphin_rows();
+        no_presses[0]["apply"]["presses"] = json!({ "1": ["B"] });
+        assert!(table(no_presses).is_err());
+        let mut shot_of_gamescope = vec![scaler()];
+        shot_of_gamescope[0]["read"] =
+            json!({ "via": "screenshot", "button": "Y", "dir": "d", "measure": "scale", "values": {} });
+        assert!(table(shot_of_gamescope).is_err());
+    }
+
+    #[test]
+    fn a_screenshot_measures_dolphins_frames() {
+        // Sizes of the check's own homebrew in Dolphin 2609 (settings-dolphin).
+        assert_eq!(Measure::Scale.of(640, 527), 1);
+        assert_eq!(Measure::Scale.of(1280, 1054), 2);
+        assert_eq!(Measure::Scale.of(3350, 1440), 3);
+        assert_eq!(Measure::Scale.of(2560, 2108), 4);
+        assert_eq!(Measure::Shape.of(640, 527), 0);
+        assert_eq!(Measure::Shape.of(778, 480), 1);
+        assert_eq!(Measure::Shape.of(640, 480), 0);
+        assert_eq!(Measure::Shape.of(854, 480), 1);
     }
 
     #[test]
