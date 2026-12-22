@@ -1,0 +1,6 @@
+Info: request /pair phrase=getservercert
+Info: request /pair clientchallenge
+Info: request /pair serverchallengeresp
+Critical: Incorrect PIN
+Info: request /unpair
+FAIL: Moonlight never paired
