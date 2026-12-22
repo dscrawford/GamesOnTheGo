@@ -53,6 +53,13 @@ pub enum Apply {
         order: Vec<String>,
         at: Option<String>,
     },
+    /// Hotkeys typed into `class`'s window: `reset` to a known end, then the
+    /// choice's own keys (PCSX2's upscale, which stops at either end).
+    KeysPresses {
+        class: String,
+        reset: Vec<String>,
+        presses: BTreeMap<String, Vec<String>>,
+    },
     /// A backend a later slice adds: the row is shown as "set", not applied.
     Later(String),
 }
@@ -183,7 +190,7 @@ impl Row {
             Apply::Retroarch { .. } => Some(Backend::Retroarch),
             Apply::Stream(_) => Some(Backend::Stream),
             Apply::Pipe { .. } | Apply::Ring { .. } => Some(Backend::Pipe),
-            Apply::Keys { .. } => Some(Backend::Keys),
+            Apply::Keys { .. } | Apply::KeysPresses { .. } => Some(Backend::Keys),
             Apply::Later(_) => None,
         }
     }
@@ -360,6 +367,29 @@ fn pipe(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
     Ok(Apply::Pipe { fifo, reset, presses })
 }
 
+fn keys_presses(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
+    let known = |keys: Vec<String>| match keys.iter().find(|k| crate::settings_keys::keysym(k).is_none()) {
+        Some(name) => Err(format!("{at}: unknown key {name}")),
+        None => Ok(keys),
+    };
+    let reset = known(buttons(apply.get("reset")).unwrap_or_default())?;
+    let table = apply
+        .get("presses")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{at}: keys presses is not a table"))?;
+    let mut presses = BTreeMap::new();
+    for choice in choices {
+        let keys =
+            buttons(table.get(&choice.value)).ok_or_else(|| format!("{at}: no keys for {}", choice.value))?;
+        presses.insert(choice.value.clone(), known(keys)?);
+    }
+    Ok(Apply::KeysPresses {
+        class: text(apply, "class", at)?.to_owned(),
+        reset,
+        presses,
+    })
+}
+
 /// A read's `values`: the number each choice reads back as.
 fn numbers(read: &Value, choices: &[Choice], at: &str) -> Result<Vec<(String, u32)>, String> {
     let said = read
@@ -379,6 +409,9 @@ fn numbers(read: &Value, choices: &[Choice], at: &str) -> Result<Vec<(String, u3
 }
 
 fn keys(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
+    if apply.get("presses").is_some() {
+        return keys_presses(apply, choices, at);
+    }
     let chord = buttons(apply.get("chord"))
         .filter(|c| !c.is_empty())
         .ok_or_else(|| format!("{at}: keys apply has no chord"))?;
@@ -386,11 +419,12 @@ fn keys(apply: &Value, choices: &[Choice], at: &str) -> Result<Apply, String> {
         return Err(format!("{at}: unknown key {name}"));
     }
     let order = buttons(apply.get("order")).ok_or_else(|| format!("{at}: keys apply has no order"))?;
+    // The ring may have places no choice offers (PCSX2's Stretch and 10:7).
     let mut sorted: Vec<&str> = order.iter().map(String::as_str).collect();
     sorted.sort_unstable();
-    let mut wanted: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
-    wanted.sort_unstable();
-    if order.len() < 2 || sorted != wanted {
+    sorted.dedup();
+    let once = |c: &Choice| order.iter().filter(|o| **o == c.value).count() == 1;
+    if order.len() < 2 || sorted.len() != order.len() || !choices.iter().all(once) {
         return Err(format!("{at}: a keys order names every choice once"));
     }
     let kept = match apply.get("at") {
@@ -706,6 +740,24 @@ pub fn plan(row: &Row, value: &str) -> Result<Vec<Step>, String> {
             chord: chord.clone(),
             length: u32::try_from(order.len()).map_err(|e| e.to_string())?,
         }]),
+        Apply::KeysPresses {
+            class,
+            reset,
+            presses,
+        } => {
+            let mut steps: Vec<Step> = Vec::new();
+            for key in reset.iter().chain(presses.get(value).into_iter().flatten()) {
+                match steps.last_mut() {
+                    Some(Step::Keys { chord, times, .. }) if chord[0] == *key => *times += 1,
+                    _ => steps.push(Step::Keys {
+                        class: class.clone(),
+                        chord: vec![key.clone()],
+                        times: 1,
+                    }),
+                }
+            }
+            Ok(steps)
+        }
         Apply::Later(via) => Err(format!("{}: {via} is not built yet", row.id)),
     }
 }
@@ -939,6 +991,87 @@ mod tests {
         assert_eq!(Measure::Shape.of(778, 480), 1);
         assert_eq!(Measure::Shape.of(640, 480), 0);
         assert_eq!(Measure::Shape.of(854, 480), 1);
+    }
+
+    fn pcsx2_rows() -> Vec<Value> {
+        let log = |after: &str, values: Value| json!({ "via": "log", "file": "{state}/emulog.txt", "after": after, "values": values });
+        vec![
+            json!({ "id": "video.resolution", "section": "Video", "label": "Resolution",
+                "choices": [ {"value": "1"}, {"value": "2"}, {"value": "3"} ], "default": "1",
+                "apply": { "via": "keys", "class": "pcsx2-qt", "reset": ["F9", "F9", "F9"],
+                           "presses": { "1": [], "2": ["F10"], "3": ["F10", "F10"] } },
+                "read": log("OSD [UpscaleMultiplierChanged]:",
+                            json!({ "1": "native resolution", "2": " 2x.", "3": " 3x." })) }),
+            json!({ "id": "video.aspect", "section": "Video", "label": "Aspect",
+                "choices": [ {"value": "auto"}, {"value": "4:3"}, {"value": "16:9"} ], "default": "auto",
+                "apply": { "via": "keys", "class": "pcsx2-qt", "chord": ["F11"],
+                           "order": ["stretch", "auto", "4:3", "16:9", "10:7"] },
+                "read": log("OSD [CycleAspectRatio]:",
+                            json!({ "auto": "'Auto 4:3/3:2'", "4:3": "'4:3'", "16:9": "'16:9'" })) }),
+        ]
+    }
+
+    #[test]
+    fn a_keys_row_presses_down_to_its_floor_then_up_to_the_choice() {
+        let t = table(pcsx2_rows()).expect("parses");
+        let res = t.row("video.resolution").expect("row");
+        assert_eq!(res.needs(), Some(Backend::Keys));
+        let keys = |key: &str, times| Step::Keys {
+            class: "pcsx2-qt".into(),
+            chord: vec![key.into()],
+            times,
+        };
+        assert_eq!(plan(res, "3"), Ok(vec![keys("F9", 3), keys("F10", 2)]));
+        assert_eq!(plan(res, "1"), Ok(vec![keys("F9", 3)]));
+        let said = |line: &str| res.read.from_log(&format!("[ 1.0] {line}\n"));
+        assert_eq!(
+            said("OSD [UpscaleMultiplierChanged]: Upscale multiplier set to native resolution. (640 x 448)"),
+            Some(vec![0])
+        );
+        assert_eq!(
+            said("OSD [UpscaleMultiplierChanged]: Upscale multiplier increased to 12x. (7680 x 5376)"),
+            None,
+            "12x is not 2x"
+        );
+    }
+
+    #[test]
+    fn a_keys_ring_may_pass_places_no_choice_offers() {
+        let t = table(pcsx2_rows()).expect("parses");
+        let aspect = t.row("video.aspect").expect("row");
+        assert_eq!(
+            plan(aspect, "16:9"),
+            Ok(vec![Step::KeysRing {
+                class: "pcsx2-qt".into(),
+                chord: vec!["F11".into()],
+                length: 5,
+            }])
+        );
+        let said = |line: &str| aspect.read.from_log(&format!("[ 1.0] {line}\n"));
+        assert_eq!(
+            said("OSD [CycleAspectRatio]: Aspect ratio set to '4:3'."),
+            Some(vec![1])
+        );
+        assert_eq!(
+            said("OSD [CycleAspectRatio]: Aspect ratio set to 'Auto 4:3/3:2'."),
+            Some(vec![0])
+        );
+        assert_eq!(
+            said("OSD [CycleAspectRatio]: Aspect ratio set to 'Stretch'."),
+            None
+        );
+        let mut missing = pcsx2_rows();
+        missing[1]["apply"]["order"] = json!(["stretch", "auto", "4:3", "10:7"]);
+        assert!(table(missing).is_err(), "16:9 is on no place of the ring");
+        let mut twice = pcsx2_rows();
+        twice[1]["apply"]["order"] = json!(["auto", "4:3", "16:9", "4:3"]);
+        assert!(table(twice).is_err());
+        let mut unknown = pcsx2_rows();
+        unknown[0]["apply"]["presses"]["2"] = json!(["F1"]);
+        assert!(table(unknown).is_err());
+        let mut short = pcsx2_rows();
+        short[0]["apply"]["presses"] = json!({ "1": [], "2": ["F10"] });
+        assert!(table(short).is_err());
     }
 
     #[test]
