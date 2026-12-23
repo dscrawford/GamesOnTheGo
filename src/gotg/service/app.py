@@ -63,6 +63,7 @@ from . import admin_page, web_install
 from .artcache import ArtCache
 from .config import TIMEOUT, USER_AGENT, Config
 from .oauth import OAuth
+from .play_builds import PlayBuilds
 from .ratelimit import RateLimiter
 from .routes_admin import AdminRoutes
 from .routes_art import ArtRoutes
@@ -251,6 +252,8 @@ class Handler(
     ejs_dir: Path | None = None
     play_patches_dir: Path | None = None
     play_roms_dir: Path | None = None
+    play_recipes_dir: Path | None = None
+    play_builds: PlayBuilds | None = None
     games_dir: Path | None = None
     streams: threading.BoundedSemaphore
     scans: threading.BoundedSemaphore
@@ -876,6 +879,8 @@ def make_server(
     ejs_dir: Path | None = None,
     play_patches_dir: Path | None = None,
     play_roms_dir: Path | None = None,
+    play_recipes_dir: Path | None = None,
+    play_builds_dir: Path | None = None,
     games_dir: Path | None = None,
     ports: PortsStore | None = None,
     hosts: HostStore | None = None,
@@ -912,6 +917,11 @@ def make_server(
             "ejs_dir": ejs_dir,
             "play_patches_dir": play_patches_dir,
             "play_roms_dir": play_roms_dir,
+            "play_recipes_dir": play_recipes_dir,
+            # Only the pod with the catalog builds: it is the one with the ROMs.
+            "play_builds": PlayBuilds(play_recipes_dir, play_builds_dir, catalog)
+            if play_recipes_dir and play_builds_dir and catalog
+            else None,
             # A ports store's own games_dir wins, so the two never disagree.
             "games_dir": ports.games_dir if ports else games_dir,
             "streams": threading.BoundedSemaphore(stream_slots),

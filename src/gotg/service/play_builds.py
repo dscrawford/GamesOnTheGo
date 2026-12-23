@@ -124,7 +124,7 @@ class PlayBuilds:
         directory.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=directory, prefix="work.") as work:
             work_dir = Path(work)
-            env = {"PATH": "/usr/bin:/bin", "HOME": str(work_dir), "LC_ALL": "C.UTF-8"}
+            env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(work_dir), "LC_ALL": "C.UTF-8"}
             target = ""
             for i, (meta, opener, var) in enumerate(sources):
                 # Copied out of the library by fd, so a recipe sees no path a torrent can retarget.
@@ -150,7 +150,9 @@ class PlayBuilds:
                 raise BuildError(f"the recipe ran past {TIMEOUT}s") from e
             out = state / found.out
             if run.returncode != 0 or not out.is_file():
-                said = [line for line in run.stderr.splitlines() if line.strip()]
+                # The recipe names the copies it was handed; the person knows the catalog's names.
+                inputs = re.escape(str(work_dir / "in")) + r"/\d+/"
+                said = [re.sub(inputs, "", line) for line in run.stderr.splitlines() if line.strip()]
                 raise BuildError(said[-1] if said else f"the recipe exited {run.returncode} with no ROM")
             part = zipped.with_suffix(".part")
             with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:

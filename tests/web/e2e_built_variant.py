@@ -1,4 +1,4 @@
-"""A variant Nix built on the server, played in a real browser against the real service and EmulatorJS.
+"""Variants made on the server, played in a real browser against the real service and EmulatorJS.
 
 Not collected by pytest (needs playwright and the emulatorjs build):
 
@@ -6,16 +6,19 @@ Not collected by pytest (needs playwright and the emulatorjs build):
     PLAYWRIGHT_BROWSERS_PATH=<browsers> PYTHONPATH=src:tests/service:tests/web \\
     python tests/web/e2e_built_variant.py [outdir]
 
-The catalog holds the plain game; GOTG_PLAY_ROMS_DIR holds a different cartridge
-as its `built` variant, as nix/play-roms.nix lays out Emerald's rogue. The tab
-boots the built one from /play/rom (never /games, never a byte host), keeps it,
-boots it again offline from the device, and saves under the variant's own attr.
+The catalog holds the plain game. Its `built` variant is a different cartridge in
+GOTG_PLAY_ROMS_DIR, as nix/play-roms.nix lays out Emerald's rogue; its `made`
+variant is a recipe in GOTG_PLAY_RECIPES_DIR, as nix/play-recipes.nix writes Smash
+Remix's, that makes it from another catalog game (a combo's `requires`). Each
+boots from its own route (never the catalog's ROM), is kept, boots again offline
+from the device, and saves under the variant's own attr.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -37,8 +40,7 @@ out.mkdir(parents=True, exist_ok=True)
 EJS = Path(os.environ["GOTG_E2E_EJS"])
 WEB = Path(os.environ["GOTG_E2E_WEB"])
 
-PLATFORM, GAME, VARIANT = "gb", "usa.built_demo", "built"
-ATTR = "env-web-gb-usa_built_demo-built"
+PLATFORM, GAME, SOURCE = "gb", "usa.built_demo", "usa.built_source"
 
 hits: list[str] = []
 _parse = service_app.Handler.parse_request
@@ -81,51 +83,67 @@ def boot(page, shot):
 tmp = Path(tempfile.mkdtemp(prefix="gotg-built-"))
 plain, built = game_boy_rom(b"PLAIN"), game_boy_rom(b"BUILT ON SERVER")
 (tmp / "library" / "release").mkdir(parents=True)
-(tmp / "library" / "release" / f"{GAME}.gb").write_bytes(plain)
 catalog = CatalogStore(db=tmp / "state" / "catalog.db", roots=[tmp / "library"])
-catalog.upsert(PLATFORM, GAME, {
-    "handler": "single_file", "title": "Built Demo",
-    "files": [{"name": f"{GAME}.gb", "path": str(tmp / "library" / "release" / f"{GAME}.gb"),
-               "size_bytes": len(plain), "mtime": 1, "sha256": hashlib.sha256(plain).hexdigest()}],
-})  # fmt: skip
+for game, rom in ((GAME, plain), (SOURCE, built)):
+    (tmp / "library" / "release" / f"{game}.gb").write_bytes(rom)
+    catalog.upsert(PLATFORM, game, {
+        "handler": "single_file", "title": game,
+        "files": [{"name": f"{game}.gb", "path": str(tmp / "library" / "release" / f"{game}.gb"),
+                   "size_bytes": len(rom), "mtime": 1, "sha256": hashlib.sha256(rom).hexdigest()}],
+    })  # fmt: skip
 roms = tmp / "roms"
 (roms / PLATFORM).mkdir(parents=True)
-(roms / PLATFORM / f"{GAME}.{VARIANT}.gb").write_bytes(built)
+(roms / PLATFORM / f"{GAME}.built.gb").write_bytes(built)
+recipes = tmp / "recipes"
+(recipes / PLATFORM).mkdir(parents=True)
+recipe = recipes / PLATFORM / f"{GAME}.made"
+recipe.write_text('#!/bin/sh\nset -eu\nmkdir -p "$1/made"\ncat "$GOTG_GAME_GB_USA_BUILT_SOURCE" >"$1/made/out.gb"\n')
+recipe.chmod(0o755)
+(recipes / PLATFORM / f"{GAME}.made.json").write_text(json.dumps({"out": "made/out.gb", "requires": [f"gb/{SOURCE}"]}))
 
-with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)), catalog=catalog,
-           ejs_dir=EJS, play_roms_dir=roms) as w, sync_playwright() as p:  # fmt: skip
-    base = w.served.url
-    alice = w.token_for("alice")
-    browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-    context = browser.new_context(viewport={"width": 1100, "height": 800})
-    context.add_init_script(f"sessionStorage.setItem('gotg.bearer', {alice!r})")
+
+def play(context, base, alice, variant, route):
+    attr = f"env-web-gb-usa_built_demo-{variant}"
     page = context.new_page()
     errors: list[str] = []
     harmless = ("Wake Lock", "checkForUpdates")  # headless refusals; see e2e_offline.harmless
     page.on("pageerror", lambda e: any(h in f"{e}{e.stack}" for h in harmless) or errors.append(str(e)))
-
-    page.goto(f"{base}/ui/")
-    until(page, "navigator.serviceWorker.controller !== null", 15)  # what opens /play offline
-    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}&variant={VARIANT}")
-    boot(page, "1-built-variant-online.png")
-    rom_hits = [h for h in hits if h.startswith(f"GET /play/rom/{PLATFORM}/{GAME}/{VARIANT}")]
+    hits.clear()
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}&variant={variant}")
+    boot(page, f"{variant}-1-online.png")
+    rom_hits = [h for h in hits if h.startswith(f"GET /play/{route}/{PLATFORM}/{GAME}/{variant}")]
     assert rom_hits, hits
     assert not [h for h in hits if h.startswith("GET /games/")], f"the catalog's ROM was fetched: {hits}"
-    loaded = page.evaluate("window.EJS_gameName || ''")
-    print(f"built variant booted online from {rom_hits[0]} ({loaded!r})")
+    print(f"{variant} booted online from {rom_hits}")
 
     # Kept on the device by its sha256: offline it boots from there, asking nothing.
     page.evaluate("window.EJS_emulator.gameManager.saveSaveFiles()")
     until(page, "(window.GotgSaved || 0) >= 1", 30)
     context.set_offline(True)
     hits.clear()
-    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}&variant={VARIANT}")
-    boot(page, "2-built-variant-offline.png")
-    assert not [h for h in hits if "/play/rom/" in h or "/games/" in h], hits
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}&variant={variant}")
+    boot(page, f"{variant}-2-offline.png")
+    assert not [h for h in hits if "/play/" in h and route in h or "/games/" in h], hits
     context.set_offline(False)
-
-    status, _, _ = w.served.call("GET", f"/saves/{ATTR}", token=alice)
-    assert status == 200, f"no save under {ATTR}: {status}"
+    status, _, _ = w.served.call("GET", f"/saves/{attr}", token=alice)
+    assert status == 200, f"no save under {attr}: {status}"
     assert not errors, errors
+    page.close()
+
+
+with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)), catalog=catalog, ejs_dir=EJS,
+           play_roms_dir=roms, play_recipes_dir=recipes, play_builds_dir=tmp / "builds") as w, \
+        sync_playwright() as p:  # fmt: skip
+    base = w.served.url
+    alice = w.token_for("alice")
+    browser = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+    context = browser.new_context(viewport={"width": 1100, "height": 800})
+    context.add_init_script(f"sessionStorage.setItem('gotg.bearer', {alice!r})")
+    first = context.new_page()
+    first.goto(f"{base}/ui/")
+    until(first, "navigator.serviceWorker.controller !== null", 15)  # what opens /play offline
+    first.close()
+    play(context, base, alice, "built", "rom")
+    play(context, base, alice, "made", "build")
     browser.close()
     print("ok")

@@ -22,6 +22,7 @@ import urllib.parse
 from pathlib import Path
 
 from ..contract import ENTRY_ID_RE, PLATFORM_RE
+from . import play_builds
 
 # EmulatorJS needs wasm, blob workers and the styles its loader injects. Nothing
 # third-party: every asset comes from /play/ejs on this origin. 'unsafe-eval' is
@@ -176,11 +177,13 @@ def play_plan(
     variant: str = "",
     patches_dir: Path | None = None,
     roms_dir: Path | None = None,
+    recipes_dir: Path | None = None,
 ) -> dict | None:
     """How to play a game, or None when the names are not shaped like a catalog entry.
 
-    A variant plays in a tab as a ROM Nix built on the server, or as a UPS patch
-    on the catalog's ROM, which the page applies itself; any other stays with Nix."""
+    A variant plays in a tab as a ROM Nix built, as one its recipe makes from the
+    catalog's ROMs on the pod that holds them, or as a UPS patch the page applies
+    itself; any other stays with Nix."""
     if not (PLATFORM_RE.match(platform) and ENTRY_ID_RE.match(game_id)):
         return None
     if variant and not VARIANT_RE.match(variant):
@@ -195,6 +198,8 @@ def play_plan(
         rom = built_rom(roms_dir, platform, game_id, variant, core.exts)
         if rom is not None:
             plan = {**plan, "variant": variant, "rom": rom_view(rom, platform, game_id, variant)}
+        elif play_builds.recipe(recipes_dir, platform, game_id, variant) is not None:
+            plan = {**plan, "variant": variant, "build": f"/play/build/{platform}/{game_id}/{variant}"}
         elif patches_dir is not None and (patches_dir / platform / patch_name(game_id, variant)).is_file():
             plan = {**plan, "variant": variant, "patch": f"/play/patch/{platform}/{game_id}/{variant}"}
         else:

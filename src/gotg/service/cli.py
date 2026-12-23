@@ -307,6 +307,11 @@ def main(argv: list[str] | None = None) -> int:
     play_patches_dir = Path(patches) if patches else None
     roms = os.environ.get("GOTG_PLAY_ROMS_DIR", "")
     play_roms_dir = Path(roms) if roms else None
+    recipes = os.environ.get("GOTG_PLAY_RECIPES_DIR", "")
+    play_recipes_dir = Path(recipes) if recipes else None
+    # Beside the catalog's database by default: the state volume of the pod with the ROMs.
+    builds = os.environ.get("GOTG_PLAY_BUILDS_DIR", "") or (str(catalog.db.parent / "play-builds") if catalog else "")
+    play_builds_dir = Path(builds) if builds else None
     try:
         stream_slots = int(os.environ.get("GOTG_STREAM_SLOTS", "4"))
         if stream_slots < 1:
@@ -323,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
         "ejs_dir": ejs_dir,
         "play_patches_dir": play_patches_dir,
         "play_roms_dir": play_roms_dir,
+        "play_recipes_dir": play_recipes_dir,
+        "play_builds_dir": play_builds_dir,
         "games_dir": games_dir_from_env(),
         "stream_slots": stream_slots,
         "token_store": token_store,

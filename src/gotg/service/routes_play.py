@@ -3,8 +3,8 @@
 The page and `/play/ejs/...` are answered before authentication, like the admin
 page: they are static code that holds no secret (the token is typed into the page
 and used for `/catalog`, `/games` and `/saves`, which authenticate as ever). Only
-`/play/plan/<platform>/<id>[?variant=]`, `/play/patch/...` and `/play/rom/<platform>/<id>/<variant>`
-are credentialed.
+`/play/plan/<platform>/<id>[?variant=]`, `/play/patch/...`, `/play/rom/<platform>/<id>/<variant>`
+and `/play/build/...` (a pod with the catalog) are credentialed.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import shutil
 import urllib.parse
 from pathlib import Path
 
-from . import play_page
+from . import play_builds, play_page
 from .routes_catalog import advertised_hosts
 from .routes_files import open_contained
 
@@ -133,8 +133,33 @@ class PlayRoutes:
         if not (plan and plan.get("rom")):
             self._problem(404, "no such build")
             return
-        directory = self.play_roms_dir / platform
-        fd = open_contained(directory / plan["rom"]["name"], directory)
+        self._send_built(self.play_roms_dir / platform / plan["rom"]["name"], plan["rom"]["sha256"])
+
+    def _play_build(self, platform: str, game_id: str, variant: str, info: bool) -> None:
+        """A mod its recipe makes from the catalog's ROMs (play_builds); `?info` is its name, sha256 and size."""
+        core = play_page.CORES.get(platform)
+        plan = play_page.play_plan(platform, game_id, variant, recipes_dir=self.play_recipes_dir) if core else None
+        if not (plan and plan.get("build")):
+            self._problem(404, "no such build")
+            return
+        if self.play_builds is None:
+            self._problem(503, "this service holds no catalog to build from")
+            return
+        try:
+            built = self.play_builds.build(platform, game_id, variant, core.exts)
+        except play_builds.BuildError as error:
+            self._problem(422, str(error))
+            return
+        if built is None:
+            self._problem(404, "no such build")
+            return
+        if info:
+            self._json(200, {"name": built.name, "sha256": built.sha256, "size_bytes": built.size_bytes})
+            return
+        self._send_built(built.path, built.sha256)
+
+    def _send_built(self, path: Path, sha256: str) -> None:
+        fd = open_contained(path, path.parent)
         if fd is None:
             self._problem(404, "no such build")
             return
@@ -143,7 +168,7 @@ class PlayRoutes:
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(size))
-            self.send_header("ETag", f'"{plan["rom"]["sha256"]}"')
+            self.send_header("ETag", f'"{sha256}"')
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "private, max-age=86400")
             self.end_headers()
@@ -162,11 +187,16 @@ class PlayRoutes:
         if self.command in ("GET", "HEAD") and len(segments) == 4 and segments[0] == "rom" and segments[3]:
             self._play_rom(*segments[1:])
             return
+        if self.command in ("GET", "HEAD") and len(segments) == 4 and segments[0] == "build" and segments[3]:
+            self._play_build(*segments[1:], info="info" in urllib.parse.parse_qs(parts.query, keep_blank_values=True))
+            return
         if self.command != "GET" or len(segments) != 3 or segments[0] != "plan":
             self._problem(404, "ask /play/plan/<platform>/<id>")
             return
         variant = urllib.parse.parse_qs(parts.query).get("variant", [""])[0]
-        plan = play_page.play_plan(segments[1], segments[2], variant, self.play_patches_dir, self.play_roms_dir)
+        plan = play_page.play_plan(
+            segments[1], segments[2], variant, self.play_patches_dir, self.play_roms_dir, self.play_recipes_dir
+        )
         if plan is None:
             self._problem(404, "not a platform and game id")
             return
