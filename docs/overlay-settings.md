@@ -124,6 +124,12 @@ A row is shown only when its backend is present in this session: no
 gamescope display means no gamescope rows, and no stream directory means no
 Stream rows.
 
+An environment leaves out a gamescope row that can do nothing for it with
+`overlaySettings.without`. RetroArch and ares draw at the panel's size, so
+gamescope's Scaling has nothing to scale: they drop `video.scaler` and carry
+an Aspect row of their own instead, `via: launch` (RetroArch's
+`aspect_ratio_index`, ares' `Video/Output`), until `restart` is built.
+
 ### Remembered
 
 `~/.config/gotg/settings.json` is written only by the client (`.part`, then
