@@ -72,6 +72,7 @@ from .leaving import Leaving
 from .machines import Offer
 from .menu import INSTALL_ON, STREAM, Menu
 from .nav import Nav
+from .pointer import Pointer
 from .prepare import Preparer, is_ready
 from .restart import Restart, usable
 from .saves_choice import Choice
@@ -99,6 +100,10 @@ assert intents.Key.LEFT == pygame.K_LEFT and intents.Key.RIGHT == pygame.K_RIGHT
 
 # How often the machines screen asks again, so "asked" turns into "updated".
 MACHINES_REFRESH_SECONDS = 5.0
+
+
+# What moves the selection without the pointer: after one, hover waits (pointer.py).
+_STEPS = (pygame.KEYDOWN, pygame.CONTROLLERBUTTONDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION)
 
 
 def _intent(event) -> Intent:
@@ -878,6 +883,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         elif event.type == pygame.MOUSEMOTION:
             over = key_at(typing, font_at, screen.get_size(), event.pos)
             if over is not None:
+                if over != (typing.row, typing.col):
+                    trace.say("key-hover", key=list(over), pos=list(event.pos))
                 typing = typing.at(*over)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             over = key_at(typing, font_at, screen.get_size(), event.pos)
@@ -1123,6 +1130,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
 
     # Held directions, from the d-pad or the left stick, as repeated steps.
     steer = Nav()
+    # Whether hover may move the selection, after a pad or key last did.
+    pointer = Pointer()
 
     try:
         while running:
@@ -1181,6 +1190,13 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                     if not keyboard_heard(getattr(event, "key", None), drives):
                         trace.say("key-refused", key=getattr(event, "key", None))
                         continue
+
+                if event.type == pygame.MOUSEMOTION:
+                    pointer, hovers = pointer.moved(tuple(event.pos), tuple(event.rel))
+                    if not hovers:
+                        continue
+                elif event.type in _STEPS:
+                    pointer = pointer.stepped()
 
                 handlers[current_screen()](event)
 
