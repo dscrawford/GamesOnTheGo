@@ -32,7 +32,9 @@ let
       gotgPkgs
       ;
   };
-  served = sub: platform: name: builtins.pathExists (env + "/${sub}/${platform}/${name}.nix");
+  served =
+    sub: platform: name:
+    builtins.pathExists (env + "/${sub}/${platform}/${name}.nix");
 
   entries = lib.concatMap (
     platform:

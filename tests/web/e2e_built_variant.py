@@ -126,7 +126,8 @@ def play(context, base, alice, variant, route):
     assert not [h for h in hits if "/play/" in h and route in h or "/games/" in h], hits
     context.set_offline(False)
     # Pushed once the network is back, on the page's own timer.
-    assert eventually(lambda: w.served.call("GET", f"/saves/{attr}", token=alice)[0] == 200, 30), f"no save under {attr}"
+    saved = lambda: w.served.call("GET", f"/saves/{attr}", token=alice)[0] == 200  # noqa: E731
+    assert eventually(saved, 30), f"no save under {attr}"
     assert not errors, errors
     page.close()
 
