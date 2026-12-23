@@ -647,8 +647,121 @@ def page_js(module: str, expression: str):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
 def test_the_page_script_parses():
-    for name in ("app.js", "game.js"):
+    for name in ("app.js", "game.js", "decode.js", "decode-worker.js"):
         subprocess.run(["node", "--check", str(ROOT / "src/gotg/service/static/stream" / name)], check=True)
+
+
+# --- decoding in the page (WebCodecs) --------------------------------------------
+
+ANSWER = "\r\n".join(
+    [
+        "v=0",
+        "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+        "a=rtpmap:111 opus/48000/2",
+        "m=video 9 UDP/TLS/RTP/SAVPF 97 96 98",
+        "a=rtpmap:97 rtx/90000",
+        "a=fmtp:97 apt=96",
+        "a=rtpmap:96 {codec}/90000",
+        "a=fmtp:96 {fmtp}",
+        "a=rtpmap:98 VP8/90000",
+        "",
+    ]
+)
+NODE = pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
+
+
+def decoder_string(codec: str, fmtp: str, width: int, height: int, fps: int = 60):
+    sdp = json.dumps(ANSWER.format(codec=codec, fmtp=fmtp))
+    return page_js("decode.js", f"p.codecString(p.negotiated({sdp}), {{width: {width}, height: {height}, fps: {fps}}})")
+
+
+@NODE
+def test_the_answers_video_codec_is_read_past_rtx_and_the_audio():
+    sdp = json.dumps(ANSWER.format(codec="H264", fmtp="packetization-mode=1;profile-level-id=42e01f"))
+    assert page_js("decode.js", f"p.negotiated({sdp})") == {
+        "name": "H264",
+        "fmtp": {"packetization-mode": "1", "profile-level-id": "42e01f"},
+    }
+    assert page_js("decode.js", 'p.negotiated("v=0\\r\\nm=audio 9 X 111\\r\\n")') is None
+
+
+@NODE
+@pytest.mark.parametrize(
+    ("codec", "fmtp", "width", "height", "said"),
+    [
+        # The level is the stream's own, not the SDP's 3.1: a lower promise means software decoding.
+        ("H264", "profile-level-id=42e01f", 1920, 1080, "avc3.42e02a"),
+        ("H264", "profile-level-id=640c1f", 1280, 720, "avc3.640c20"),
+        ("H264", "packetization-mode=1", 1280, 720, "avc3.42e020"),
+        ("H265", "profile-id=1", 1920, 1080, "hev1.1.6.L123.B0"),
+        ("H265", "profile-id=2", 1920, 1080, "hev1.2.4.L123.B0"),
+        ("AV1", "profile=0", 1920, 1080, "av01.0.09M.08"),
+        ("VP9", "profile-id=0", 1280, 720, "vp09.00.41.08"),
+    ],
+)
+def test_the_decoder_is_promised_the_level_of_the_stream_asked_for(codec, fmtp, width, height, said):
+    assert decoder_string(codec, fmtp, width, height) == said
+
+
+@NODE
+def test_nothing_decodes_before_a_key_frame_and_a_late_decoder_starts_over():
+    gate = lambda *args: page_js("decode.js", f"p.gate({', '.join(json.dumps(a) for a in args)})")  # noqa: E731
+    assert gate(True, "delta", 0) == {"decode": False, "needKey": True, "reset": False}
+    assert gate(True, "key", 0) == {"decode": True, "needKey": False, "reset": False}
+    assert gate(False, "delta", 3) == {"decode": True, "needKey": False, "reset": False}
+    # Behind: emptied, a key frame asked for, and nothing shown till it comes.
+    assert gate(False, "delta", 4) == {"decode": False, "needKey": True, "reset": True}
+    assert gate(False, "key", 9)["decode"] is True
+    assert gate(False, "empty", 0) == {"decode": False, "needKey": False, "reset": False}
+
+
+@NODE
+@pytest.mark.parametrize(
+    ("can", "chosen", "where"),
+    [
+        ({"decoder": True, "transform": True}, None, "page"),
+        ({"decoder": True, "transform": True}, "browser", "browser"),
+        ({"decoder": True, "transform": True}, "page", "page"),
+        # Safari before 17.4 and Firefox without WebCodecs keep the browser's own decoder.
+        ({"decoder": False, "transform": True}, "page", "browser"),
+        ({"decoder": True, "transform": False}, None, "browser"),
+    ],
+)
+def test_the_page_decodes_where_the_browser_lets_it_unless_told_not_to(can, chosen, where):
+    assert page_js("decode.js", f"p.decoding({json.dumps(can)}, {json.dumps(chosen)})") == where
+    assert page_js("decode.js", f"p.decodeLabel({json.dumps(where)})") == (
+        "Decoder: GOTG" if where == "page" else "Decoder: browser"
+    )
+
+
+@NODE
+def test_the_bar_says_how_the_picture_is_decoded():
+    mine = {"name": "H264", "width": 1920, "height": 1080, "dropped": 2, "hardware": True}
+    said = page_js(
+        "decode.js", f"p.statsText({{...{json.dumps(mine)}, ...p.tally([{{ms: 2}}, {{ms: 4}}, {{}}], 0.5)}})"
+    )
+    assert said == "H.264 1920x1080, 4 fps, decode 3.0 ms, hardware, 2 dropped"
+    before = {"framesDecoded": 100, "totalDecodeTime": 1.0}
+    after = {
+        "framesDecoded": 160, "totalDecodeTime": 1.3, "framesPerSecond": 60, "framesDropped": 1,
+        "frameWidth": 1280, "frameHeight": 720, "powerEfficientDecoder": False, "decoderImplementation": "FFmpeg",
+    }  # fmt: skip
+    said = page_js(
+        "decode.js", f"p.statsText({{name: 'H264', ...p.browserTally({json.dumps(before)}, {json.dumps(after)})}})"
+    )
+    assert said == "H.264 1280x720, 60 fps, decode 5.0 ms, software, FFmpeg, 1 dropped"
+    # A first reading has nothing to compare with.
+    assert page_js("decode.js", f"p.browserTally(null, {json.dumps(after)})")["fps"] == 60
+
+
+def test_the_page_has_the_decoder_button_and_the_stats_line(world):
+    svc, _, _ = world
+    body = svc.call("GET", "/stream/play/desk", token=None)[2]
+    assert b'<span id="stats"></span>' in body and b'<button id="decode" type="button" hidden>' in body
+    status, headers, _ = svc.call("GET", "/stream/play/-/decode-worker.js", token=None)
+    assert status == 200 and headers["Content-Type"].startswith("text/javascript")
+    # A module worker is a script to the policy: script-src 'self' covers it.
+    assert "script-src 'self'" in play.POLICY and "worker-src" not in play.POLICY
 
 
 class SunshinePairingBridge(BaseHTTPRequestHandler):

@@ -60,10 +60,12 @@ PAGE = """<!doctype html>
     <span id="host"></span>
     <span id="status">Not connected</span>
     <span id="pads"></span>
+    <span id="stats"></span>
     <button id="go" type="button">Play</button>
     <button id="stop" type="button" hidden>Stop</button>
     <button id="sound" type="button" hidden>Sound on</button>
     <button id="touch" type="button" hidden>Touch controls</button>
+    <button id="decode" type="button" hidden>Decoder: browser</button>
     <button id="full" type="button">Fullscreen</button>
   </div>
 </main>

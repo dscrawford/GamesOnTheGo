@@ -262,6 +262,16 @@ browser ──HTTPS──▶ GOTG service ──HTTP, LAN──▶ gate :48100 �
 - **Latency.** The bridge re-packetises on the host (well under a millisecond),
   asks for zero playout delay and sends 20 % FEC. What a browser adds over native
   Moonlight is its decoder and jitter buffer, so expect a frame or two more.
+- **The page decodes the video itself** where the browser has WebCodecs and
+  lets a page at the receiver's encoded frames (`stream/decode.js`,
+  `decode-worker.js`). A worker takes each frame off the receiver before the
+  browser's jitter buffer, hands it to a `VideoDecoder` (hardware preferred,
+  tuned for latency) and draws it to a canvas over the `<video>`, which goes on
+  playing the sound. A decoder more than 3 frames behind is emptied and a key
+  frame asked for. If it cannot decode, the worker passes the frames on and the
+  browser's decoder takes over. The bar says which codec, size, frame rate,
+  decode time and whether it is hardware; "Decoder: GOTG / browser" switches
+  for the next Play and is remembered.
 - **Network.** TCP 48100 on a personal host, from the service (the cluster
   nodes); UDP 48110-48119 on the host, from the browser. A host registers its
   gate's port (`gate`), so the cluster host's slots each have their own
