@@ -30,9 +30,13 @@ from test_controllers import EV_KEY_T, EVENT, PATIENCE, Picker, _clone_node, _so
 EIGHTBITDO = dict(vendor=0x2DC8, product=0x6003, version=0x0111, phys="e8:47:3a:00:e2:e2")
 
 # danstick checks for a seated pad whose node has gone every 2 s
-# (server.rs STALE_CHECK_SECONDS) and rebuilds; a return is noticed on the
-# next attach scan after that.
+# (server.rs STALE_CHECK_SECONDS); a return is noticed on the next attach
+# scan after that.
 REBUILD = 4.0
+
+# Whatever device the kernel makes next takes the dropped pad's node number;
+# over an evening that is a clone of danstick's own, or Steam's mirror of one.
+STRANGER = dict(name="E2E Stranger Pad", vendor=0x1D6B, product=0x0002, version=1)
 
 
 def _read_all(fd: int) -> list[tuple[int, int, int]]:
@@ -137,11 +141,16 @@ def test_a_pad_that_drops_and_returns_drives_only_its_own_seat(daemon, sdl):
 
             # Out of range. Its node is freed, and the next device made takes the number.
             third.close()
+            time.sleep(0.3)
+            stranger = FakePad(**STRANGER)
             picker.run(REBUILD)
             assert picker.seated(3), "danstick dropped the seat of a pad that only went out of range"
-            if clones.stale():
-                clones.open()
+            assert not clones.stale(), "the other players' clones were rebuilt under the game"
             _each_drives_its_own(clones, {1: first, 2: second}, "while the third pad is away")
+            heard = clones.heard(stranger)
+            assert not heard, (
+                f"a device on the dropped pad's node number was taken for the pad by player(s) {sorted(heard)}"
+            )
 
             # Back, on whatever node is free now.
             third = FakePad("8BitDo Pro 2", **EIGHTBITDO)
@@ -151,12 +160,13 @@ def test_a_pad_that_drops_and_returns_drives_only_its_own_seat(daemon, sdl):
                 f"danstick never wired the returning pad ({node}) back to seat 3; roster {picker.players}"
             )
             picker.run(1.0)
-            if clones.stale():
-                clones.open()
+            assert not clones.stale(), "the clones were rebuilt under the game when the pad came back"
             _each_drives_its_own(clones, {1: first, 2: second, 3: third}, "after the return")
+            assert not clones.heard(stranger), "the stranger drives a seat"
         finally:
             clones.close()
             third.close()
+            stranger.close()
             picker.close()
 
 
@@ -191,12 +201,15 @@ def test_a_pad_that_returns_to_a_seat_given_up_takes_it_by_a_hold(daemon, sdl):
         third = FakePad("8BitDo Pro 2", **EIGHTBITDO)
         picker = _seat_three(daemon, sdl, first, second, third)
         clones = Clones([1, 2, 3])
+        stranger = None
         try:
             clones.open()
             _each_drives_its_own(clones, {1: first, 2: second, 3: third}, "before the drop")
 
             seen = _recording(picker)
             third.close()
+            time.sleep(0.3)
+            stranger = FakePad(**STRANGER)
             assert picker.until(lambda p: _gone(seen, 3), seconds=REBUILD), (
                 "danstick never said the third pad was removed; the overlay would keep its seat"
             )
@@ -212,4 +225,6 @@ def test_a_pad_that_returns_to_a_seat_given_up_takes_it_by_a_hold(daemon, sdl):
         finally:
             clones.close()
             third.close()
+            if stranger is not None:
+                stranger.close()
             picker.close()
