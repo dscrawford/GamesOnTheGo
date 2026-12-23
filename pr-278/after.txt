@@ -1,0 +1,5 @@
+$ pytest tests/e2e/test_returning.py
+# E2E run 51274914046 on the cluster, danstick 9cafa10
+
+PASSED test_a_pad_that_returns_to_a_seat_given_up_takes_it_by_a_hold (20.9 s)
+PASSED test_a_pad_that_drops_and_returns_drives_only_its_own_seat (23.2 s)

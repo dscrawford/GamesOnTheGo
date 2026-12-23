@@ -1,0 +1,9 @@
+$ pytest tests/e2e/test_returning.py
+# E2E run 51242417739 on the cluster, danstick a5b188d
+
+PASSED test_a_pad_that_returns_to_a_seat_given_up_takes_it_by_a_hold (21.1 s)
+FAILED test_a_pad_that_drops_and_returns_drives_only_its_own_seat (31.8 s)
+E  danstick never wired the returning pad (/dev/input/event7) back to seat 3
+E    seat 1: E2E Xbox Pad   node event4
+E    seat 2: E2E Other Pad  node event5
+E    seat 3: 8BitDo Pro 2   node event6
