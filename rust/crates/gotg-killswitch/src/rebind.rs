@@ -470,6 +470,19 @@ mod tests {
     }
 
     #[test]
+    fn the_last_step_of_a_whole_walk_is_not_its_end() {
+        // danstick's step after the last press names no control; what says
+        // whether the walk was kept comes after it.
+        let mut rebind = Rebind::default();
+        rebind.start(1, "n64", "console:n64", 0.0);
+        rebind.apply(&step(1, "start", 13, 14), 0.2);
+        rebind.apply(&step(1, "", 14, 14), 0.3);
+        assert_eq!(rebind.view(0.3).and_then(|v| v.stored), None, "not ended yet");
+        rebind.apply(&done(1, true), 0.3);
+        assert_eq!(rebind.view(0.4).and_then(|v| v.stored), Some(true));
+    }
+
+    #[test]
     fn somebody_elses_wizard_is_not_this_ones() {
         let mut rebind = Rebind::default();
         rebind.start(1, "n64", "console:n64", 0.0);

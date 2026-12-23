@@ -227,6 +227,15 @@ in
           mv "$1.new" "$1"
           rm -f "$1.over"
         }
+        # The overlay's Aspect row (overlaySettings below), kept for this launch.
+        # Always written once chosen: RetroArch saves the last one in its own file.
+        gotg_ra_aspect=""
+        [ ! -f "$state/settings/video.aspect" ] || read -r gotg_ra_aspect <"$state/settings/video.aspect" || true
+        case "$gotg_ra_aspect" in
+        core) gotg_ra_over "$ra/gotg.cfg" 'aspect_ratio_index = "22"' ;;
+        4x3) gotg_ra_over "$ra/gotg.cfg" 'aspect_ratio_index = "0"' ;;
+        stretch) gotg_ra_over "$ra/gotg.cfg" 'aspect_ratio_index = "24"' ;;
+        esac
         gotg_ra_over "$ra/gotg.cfg" "''${GOTG_RETROARCH_SET:-}"
 
         # Core options are RetroArch's file to write too: ours replace their
@@ -274,7 +283,35 @@ in
       # preset it applied (video_shader_parse.c, MSG_APPLYING_SHADER).
       overlaySettings = {
         retroarch.port = commandPort;
+        # RetroArch draws at the panel's size, so gamescope has nothing to scale.
+        without = [ "video.scaler" ];
         rows = [
+          # Not settable live in 1.22.2 (docs/overlay-settings.md): the launch
+          # writes aspect_ratio_index (gfx/video_defines.h; 24 is Full).
+          {
+            id = "video.aspect";
+            section = "Video";
+            label = "Aspect (next launch)";
+            choices = [
+              {
+                value = "core";
+                label = "Original";
+              }
+              {
+                value = "4x3";
+                label = "4:3";
+              }
+              {
+                value = "stretch";
+                label = "Stretch";
+              }
+            ];
+            default = "core";
+            apply = {
+              via = "launch";
+              at = "{state}/settings/video.aspect";
+            };
+          }
           {
             id = "video.shader";
             section = "Video";
