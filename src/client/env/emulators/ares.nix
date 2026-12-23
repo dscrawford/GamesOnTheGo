@@ -59,6 +59,49 @@
       # manages, and the GL output stays where it was.
       fullscreenFlag = "--pseudofullscreen";
       padConsole = console;
+      # The overlay's Aspect row, kept for this launch: ares takes the last
+      # --setting it is given, and {machine} is where these land.
+      setup = ''
+        gotg_ares_aspect=""
+        [ ! -f "$state/settings/video.aspect" ] || read -r gotg_ares_aspect <"$state/settings/video.aspect" || true
+        case "$gotg_ares_aspect" in
+        original) gotg_machine_args+=(--setting Video/Output=Scale) ;;
+        integer) gotg_machine_args+=(--setting Video/Output=Integer) ;;
+        stretch) gotg_machine_args+=(--setting Video/Output=Stretch) ;;
+        esac
+      '';
+      overlaySettings = {
+        # ares draws at the panel's size, so gamescope has nothing to scale.
+        without = [ "video.scaler" ];
+        # Video/Output (desktop-ui/program/platform.cpp at v148) is read at
+        # start; live it is ares' GTK menu only.
+        rows = [
+          {
+            id = "video.aspect";
+            section = "Video";
+            label = "Aspect (next launch)";
+            choices = [
+              {
+                value = "original";
+                label = "Original";
+              }
+              {
+                value = "integer";
+                label = "Integer";
+              }
+              {
+                value = "stretch";
+                label = "Stretch";
+              }
+            ];
+            default = "original";
+            apply = {
+              via = "launch";
+              at = "{state}/settings/video.aspect";
+            };
+          }
+        ];
+      };
       args = [
         # A launch from the sofa goes straight to the game; the windowed UI is
         # one Esc away when wanted. Expands to nothing from a terminal — see

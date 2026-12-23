@@ -237,7 +237,9 @@ pub fn parse(line: &[u8]) -> Option<Event> {
             control: text(&root, "control"),
             index: count(&root, "index"),
             total: count(&root, "total"),
-            done: flag(&root, "done"),
+            // danstick's last step says `done` too, before the event that says
+            // whether the walk was kept: only that one, with `stored`, is the end.
+            done: flag(&root, "done") && root.contains_key("stored"),
             stored: flag(&root, "stored"),
             captured: root
                 .get("captured")
@@ -561,6 +563,19 @@ mod tests {
             Some(Event::Mapping {
                 done: true,
                 stored: true,
+                ..
+            })
+        ));
+        // A complete walk as danstick sends it: the last step, then the end.
+        assert!(matches!(
+            parsed(r#"{"event":"mapping","player":2,"control":"","index":14,"total":14,"done":true}"#),
+            Some(Event::Mapping { done: false, .. })
+        ));
+        assert!(matches!(
+            parsed(r#"{"event":"mapping","player":2,"done":true,"stored":false}"#),
+            Some(Event::Mapping {
+                done: true,
+                stored: false,
                 ..
             })
         ));

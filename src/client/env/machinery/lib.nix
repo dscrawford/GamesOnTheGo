@@ -365,11 +365,13 @@ let
     else
       null;
   # The overlay's settings table: gamescope's rows, then the emulator's.
+  # `without` names gamescope rows that do nothing for this emulator.
   settingsTable =
     let
       common = import ./settings.nix;
+      kept = lib.filter (row: !lib.elem row.id (overlaySettings.without or [ ])) common.rows;
     in
-    common // overlaySettings // { rows = common.rows ++ overlaySettings.rows or [ ]; };
+    common // removeAttrs overlaySettings [ "without" ] // { rows = kept ++ overlaySettings.rows or [ ]; };
   # Read by the CLI from the built GC root: a file read, never a nix evaluation,
   # the same rule env_attr already obeys so that nothing on the launch or the
   # sync path needs nix to be usable.
