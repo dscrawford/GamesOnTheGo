@@ -184,6 +184,7 @@ class PrepareDone:
     chip: str | None = None
     begin: tuple | None = None
     launch: tuple | None = None
+    prepare_again: bool = False
 
 
 def on_prepare_done(
@@ -197,11 +198,14 @@ def on_prepare_done(
     game,
     variant: str | None,
     version: str | None,
+    ready: Callable[[], bool] = lambda: True,
+    again: bool = False,
 ) -> PrepareDone:
     """The loader stopped running. `after` is what it was for, `lines` its
     last output, `picker` the report's picker root; `restoring` and `starting`
     are the game a restore and a saves check were for; `game`, `variant` and
-    `version` are the loader's own."""
+    `version` are the loader's own. `ready` asks the client whether the launch
+    would still do work, and `again` says this loader already was the retry."""
     if not ok:
         return PrepareDone(failed=True, chip="failed" if after == "self-update" else None)
     if after is None:
@@ -225,6 +229,9 @@ def on_prepare_done(
         # A save kept: the game starts with it, and no second question -- the
         # two sides now agree.
         return PrepareDone(clear=True, launch=starting)
+    # The launch gets no window of ours: a build left for it is a blank Deck, so build it here.
+    if after == "play" and not again and not ready():
+        return PrepareDone(prepare_again=True)
     return PrepareDone(clear=True, begin=(game, after, variant, version))
 
 

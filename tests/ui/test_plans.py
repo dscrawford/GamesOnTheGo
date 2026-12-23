@@ -141,10 +141,13 @@ def test_a_usable_new_root_is_gone_to_and_usability_is_not_asked_when_it_need_no
     assert plans.plan_restart("/nix/store/a", "/nix/store/a", asked).action == plans.NOOP
 
 
-def done(after, ok=True, lines=(), picker=None, restoring=None, starting=None, game=GAME, variant=None, version=None):
+def done(
+    after, ok=True, lines=(), picker=None, restoring=None, starting=None, game=GAME, variant=None, version=None,
+    ready=lambda: True, again=False,
+):
     return plans.on_prepare_done(
         after, ok, lines, picker=picker, restoring=restoring, starting=starting,
-        game=game, variant=variant, version=version,
+        game=game, variant=variant, version=version, ready=ready, again=again,
     )
 
 
@@ -202,6 +205,22 @@ def test_restored_or_kept_with_nothing_remembered_falls_through_to_the_verb():
 def test_any_other_verb_starts_what_the_loader_prepared():
     p = done("play", variant="mod", version="v1")
     assert p.begin == (GAME, "play", "mod", "v1") and p.clear and not p.clear_restoring
+
+
+def test_a_play_still_not_ready_after_the_install_installs_again_on_the_loader():
+    # The Deck: the window went for a launch that still had a build to do.
+    p = done("play", variant="mod", ready=lambda: False)
+    assert p.prepare_again and not p.clear and p.begin is None
+
+
+def test_the_second_install_launches_whatever_readiness_says():
+    p = done("play", variant="mod", ready=lambda: False, again=True)
+    assert p.begin == (GAME, "play", "mod", None) and not p.prepare_again
+
+
+def test_readiness_is_asked_only_for_a_play():
+    for after in (None, "install", "uninstall", "configure"):
+        assert not done(after, ready=never_asked).prepare_again
 
 
 def test_a_conflict_is_a_choice_and_anything_else_launches():
