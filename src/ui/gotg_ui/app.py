@@ -569,6 +569,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     preparer: Preparer | None = None
     installs = Installs()
     prepare_failed = False
+    # This loader is the second install for a play that was still not ready.
+    prepared_again = False
     # What happens when the loader succeeds: exec the verb, or come back here.
     after_prepare: str | None = None
     # The game a restore was for, to start once it is done.
@@ -624,7 +626,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
         """A verb chosen in a game's menu: plans.plan_pick says what it means,
         this carries it out."""
-        nonlocal preparer, after_prepare, storage, saves, listing
+        nonlocal preparer, after_prepare, storage, saves, listing, prepared_again
+        prepared_again = False
         plan = plans.plan_pick(
             game,
             verb,
@@ -1092,7 +1095,12 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
 
     def apply_prepare_done(done: plans.PrepareDone) -> None:
         """Carry out what a finished loader leaves to do (plans.on_prepare_done)."""
-        nonlocal preparer, prepare_failed, after_prepare, restoring, chosen, running
+        nonlocal preparer, prepare_failed, after_prepare, restoring, chosen, running, prepared_again
+        if done.prepare_again:
+            trace.say("prepare-again", game=preparer.game.key if preparer.game else None)
+            preparer = Preparer(preparer.game, None, preparer.variant, preparer.version)
+            prepared_again = True
+            return
         if done.failed:
             prepare_failed = True
         if done.clear:
@@ -1254,6 +1262,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                         game=preparer.game,
                         variant=preparer.variant,
                         version=preparer.version,
+                        ready=lambda: preparer.game is not None and is_ready(preparer.game, preparer.variant),
+                        again=prepared_again,
                     )
                 )
             # Reconnected here rather than on a timer: connect() on an absent

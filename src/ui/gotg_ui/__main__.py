@@ -95,6 +95,13 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return _play(found[0])
 
+    from . import alone
+
+    if alone.claim() is None:
+        print(f"gotg-ui: already open (pid {alone.holder()}); leaving its session alone", file=sys.stderr)
+        alone.tell()
+        return 0
+
     from .app import run  # imported here so --list and --play need no display
     from .leaving import EXIT
     from .restart import Restart
