@@ -52,6 +52,25 @@ sources = [
   "https://github.com/gonetz/GLideN64/issues/2588",
 ]
 
+[games."usa.mario_party_3.combo"]
+why = """\
+Mp3-Combination rewrites the header's CRCs, so the database finds it by \
+neither MD5 nor CRC and the core falls back to CountPerOp 2. MP3, MP2 and \
+MP1 each get 1."""
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/mupen64plus-core/src/main/rom.c#L180-L210",
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L9541-L9546",
+]
+options = { mupen64plus-CountPerOp = "1" }
+
+[games."usa.mario_party_3.combo-mp2"]
+why = "As the 3-game combo: the patched ROM is unknown to the database, so CountPerOp falls back to 2."
+sources = [
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/mupen64plus-core/src/main/rom.c#L180-L210",
+  "https://github.com/libretro/mupen64plus-libretro-nx/blob/6752836de8b224febfd5708444755b77712ac939/custom/mupen64plus-core/main/mupen64plus.ini.h#L9541-L9546",
+]
+options = { mupen64plus-CountPerOp = "1" }
+
 [games."usa.paper_mario"]
 why = """\
 The database sets flash and CountPerOp 1. Its sprites are TEX_RECTs, kept \
