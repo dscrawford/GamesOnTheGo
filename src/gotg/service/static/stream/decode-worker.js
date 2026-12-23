@@ -1,5 +1,4 @@
-// The page's own video decoder: the receiver's encoded frames into a VideoDecoder,
-// each picture drawn as it comes out. A worker, so a busy page never holds a frame.
+// The receiver's encoded frames into a VideoDecoder, each drawn as it comes out.
 // When it cannot go on it passes the frames through and the browser decodes them.
 import { gate, tally } from "./decode.js";
 

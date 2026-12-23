@@ -1,5 +1,4 @@
-// Decoding the stream's video in the page (WebCodecs) rather than in the browser's
-// WebRTC pipeline: which codec was agreed, what to feed the decoder, what to say.
+// Decoding the video in the page (WebCodecs): the codec agreed, what to feed, what to say.
 // Pure: no DOM, no decoder, so node can test it.
 
 // Frames waiting in the decoder before it counts as behind: a game shows the newest or nothing.

@@ -47,7 +47,7 @@ const ON_SCREEN = "touch";
 // The bar's toggle: null until pressed, then what it said, for the rest of the page.
 let touchChosen = null;
 const screenPad = touchpad($("touchpad"));
-// What this browser offers for decoding in the page; `legacy` is Chrome before RTCRtpScriptTransform.
+// `legacy`: Chrome before RTCRtpScriptTransform.
 const CAN = {
   decoder: "VideoDecoder" in window && "OffscreenCanvas" in window,
   transform: "RTCRtpScriptTransform" in window || "createEncodedStreams" in (window.RTCRtpReceiver?.prototype ?? {}),
