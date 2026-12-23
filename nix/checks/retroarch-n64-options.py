@@ -54,6 +54,9 @@ owners = [
     "jpn.doubutsu_no_mori",
     "usa.bugs_life",
 ]
+# Games the core's database cannot find, by MD5 or by header CRC.
+unknown = ["usa.super_smash_bros.remix", "usa.mario_party_3.combo", "usa.mario_party_3.combo-mp2"]
+owners += unknown[1:]
 for key in owners:
     if key not in games:
         fail(f"{key}: no row in the table")
@@ -62,8 +65,8 @@ for key, g in games.items():
         fail(f"{key}: no why")
     if not any(s.startswith("https://") for s in g.get("sources", [])):
         fail(f"{key}: no source")
-    # Any CountPerOp but 0 replaces the database's; Remix 2.x is not in it.
-    if "mupen64plus-CountPerOp" in g.get("options", {}) and key != "usa.super_smash_bros.remix":
+    # Any CountPerOp but 0 replaces the database's; these ROMs are not in it.
+    if "mupen64plus-CountPerOp" in g.get("options", {}) and key not in unknown:
         fail(f"{key}: CountPerOp replaces the core database's")
 
 # Every option written, the platform's and machine's included, is one the
@@ -108,6 +111,9 @@ expect(remix, "default", "mupen64plus-CountPerOp", "1")
 oot = "usa.legend_of_zelda_ocarina_of_time_rev2"
 expect(oot, "deck", "mupen64plus-parallel-rdp-upscaling", "1x")  # the game over the machine
 expect(oot, "deck", "mupen64plus-parallel-rdp-vi-aa", "False")  # the machine's other keys stay
+for combo in unknown[1:]:
+    for machine in ("default", "deck"):
+        expect(combo, machine, "mupen64plus-CountPerOp", "1")
 sm64 = "usa.super_mario_64"
 expect(sm64, "deck", "mupen64plus-parallel-rdp-native-texture-lod", "True")  # the game's machine
 expect(sm64, "default", "mupen64plus-parallel-rdp-native-texture-lod", None)
