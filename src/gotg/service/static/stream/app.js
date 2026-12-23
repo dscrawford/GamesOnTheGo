@@ -6,6 +6,7 @@ import {
   IDLE, arrival, controllerState, heldBack, maskOf, sameState, seat, stateOf, unseat, withOfferAttrs,
 } from "./pads.js";
 import { fullLabel, HIDE_AFTER_MS, shown, swallowed } from "./bar.js";
+import { browserTally, codecString, decodeLabel, decoding, negotiated, statsText } from "./decode.js";
 import { asGame, finished, pictureCheck, requestText, waiting, wanted } from "./game.js";
 import { offering, problemText } from "./problem.js";
 import { touchLabel, touchShown } from "./touch.js";
@@ -46,6 +47,22 @@ const ON_SCREEN = "touch";
 // The bar's toggle: null until pressed, then what it said, for the rest of the page.
 let touchChosen = null;
 const screenPad = touchpad($("touchpad"));
+// What this browser offers for decoding in the page; `legacy` is Chrome before RTCRtpScriptTransform.
+const CAN = {
+  decoder: "VideoDecoder" in window && "OffscreenCanvas" in window,
+  transform: "RTCRtpScriptTransform" in window || "createEncodedStreams" in (window.RTCRtpReceiver?.prototype ?? {}),
+  legacy: !("RTCRtpScriptTransform" in window),
+};
+const DECODE_KEY = "gotg.stream.decode";
+let decodeChosen = null;
+try {
+  decodeChosen = localStorage.getItem(DECODE_KEY);
+} catch {
+  // Storage can be refused; the choice then lasts for the page.
+}
+let worker = null;
+let statsTimer = null;
+let lastReport = null;
 
 $("host").textContent = want ? `${want.game} from ${host}` : host;
 document.title = want ? `GOTG: ${want.game} from ${host}` : document.title;
@@ -65,6 +82,11 @@ function fitBar() {
   for (const button of $("bar").querySelectorAll("button")) button.tabIndex = streaming ? -1 : 0;
   clearTimeout(hideTimer);
   if (streaming && touched !== null) hideTimer = setTimeout(fitBar, Math.max(0, HIDE_AFTER_MS - (now - touched)) + 20);
+}
+
+function fitDecode() {
+  $("decode").hidden = !(CAN.decoder && CAN.transform) || !!pc;
+  $("decode").textContent = decodeLabel(decoding(CAN, decodeChosen));
 }
 
 function wakeBar() {
@@ -140,11 +162,14 @@ async function start() {
   latched = new Set(navigator.getGamepads?.().filter(Boolean).map((p) => p.index) ?? []);
   $("go").hidden = true;
   say("Connecting…");
-  pc = new RTCPeerConnection({ iceServers: [] });
+  const paged = decoding(CAN, decodeChosen) === "page";
+  pc = new RTCPeerConnection({ iceServers: [], ...(paged && CAN.legacy ? { encodedInsertableStreams: true } : {}) });
   document.activeElement?.blur();
   wakeBar();
+  fitDecode();
   fitTouch();
-  pc.addTransceiver("video", { direction: "recvonly" });
+  const video = pc.addTransceiver("video", { direction: "recvonly" });
+  if (paged) decodeHere(video.receiver);
   pc.addTransceiver("audio", { direction: "recvonly" });
   pads = pc.createDataChannel("moonlight.control.controller", { ordered: false, maxRetransmits: 0 });
   pads.binaryType = "arraybuffer";
@@ -203,8 +228,11 @@ async function start() {
   }
   const where = response.headers.get("Location");
   streamUrl = where ? new URL(where, response.url).href : null;
-  await pc.setRemoteDescription({ type: "answer", sdp: await response.text() });
+  const answer = await response.text();
+  showPicture(answer);
+  await pc.setRemoteDescription({ type: "answer", sdp: answer });
   $("stop").hidden = false;
+  watchStats(negotiated(answer)?.name || "");
 }
 
 // Posts the game's request before the bridge starts "GOTG game", which claims it.
@@ -272,6 +300,60 @@ function letGo(reason = "closed in the browser") {
   cover("");
 }
 
+// The receiver's encoded frames go to a worker, which decodes them itself.
+function decodeHere(receiver) {
+  worker = new Worker(new URL("decode-worker.js", import.meta.url), { type: "module" });
+  worker.onmessage = ({ data }) => {
+    if (data.stats) $("stats").textContent = statsText(data.stats);
+    if (data.fallback) browserDecodes(data.fallback);
+  };
+  worker.onerror = (event) => browserDecodes(event.message || "the decoder did not load");
+  if (CAN.legacy) {
+    const { readable, writable } = receiver.createEncodedStreams();
+    worker.postMessage({ readable, writable }, [readable, writable]);
+  } else {
+    receiver.transform = new RTCRtpScriptTransform(worker, {});
+  }
+}
+
+// Once the answer names the codec, the worker gets a canvas over the video to draw on.
+function showPicture(answer) {
+  if (!worker) return;
+  const video = negotiated(answer);
+  const size = mode();
+  const canvas = document.createElement("canvas");
+  canvas.id = "picture";
+  $("screen").after(canvas);
+  const surface = canvas.transferControlToOffscreen();
+  worker.postMessage(
+    { canvas: surface, config: { name: video?.name || "", codec: codecString(video, size), width: size.width, height: size.height } },
+    [surface],
+  );
+}
+
+// The worker passes the frames on from here, so the <video> under the canvas has the picture.
+function browserDecodes(why) {
+  console.warn(`GOTG: the browser decodes this stream (${why})`);
+  $("picture")?.remove();
+  lastReport = null;
+}
+
+function watchStats(name) {
+  clearInterval(statsTimer);
+  statsTimer = setInterval(async () => {
+    const peer = pc;
+    // The worker says its own while its canvas is up.
+    if (!peer || $("picture")) return;
+    let report = null;
+    (await peer.getStats().catch(() => [])).forEach((r) => {
+      if (r.type === "inbound-rtp" && r.kind === "video") report = r;
+    });
+    if (!report || peer !== pc) return;
+    $("stats").textContent = statsText({ name, ...browserTally(lastReport, report) });
+    lastReport = report;
+  }, 1000);
+}
+
 async function videoPackets(peer) {
   let packets = 0;
   (await peer.getStats()).forEach((report) => {
@@ -313,6 +395,13 @@ function teardown(reason) {
   streamUrl = null;
   pc?.close();
   pc = null;
+  worker?.terminate();
+  worker = null;
+  $("picture")?.remove();
+  clearInterval(statsTimer);
+  lastReport = null;
+  $("stats").textContent = "";
+  fitDecode();
   pads = null;
   sent = new Map();
   $("screen").srcObject = null;
@@ -414,6 +503,16 @@ $("go").addEventListener("click", () => {
 });
 $("stop").addEventListener("click", () => stop());
 $("full").addEventListener("click", fullscreen);
+// Takes effect at the next Play: a stream keeps the decoder it started with.
+$("decode").addEventListener("click", () => {
+  decodeChosen = decoding(CAN, decodeChosen) === "page" ? "browser" : "page";
+  try {
+    localStorage.setItem(DECODE_KEY, decodeChosen);
+  } catch {
+    // Kept for this page only.
+  }
+  fitDecode();
+});
 $("touch").addEventListener("click", () => {
   touchChosen = $("touchpad").hidden;
   fitTouch();
@@ -449,6 +548,7 @@ import("../../../ui/js/gamepad.js").then(({ padNav }) => padNav({
   },
 })).catch(() => {});
 showPads();
+fitDecode();
 $("go").disabled = true;
 say("Asking whether this host is offering browser play…");
 reach();
