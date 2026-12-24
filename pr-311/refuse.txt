@@ -1,0 +1,5 @@
+error: Steam is running in Game Mode, and it reads QA's virtual pad like any pad:
+     its presses would drive Steam's own UI (on a Deck, the first A launched
+     the game the library had focused). Switch to Desktop Mode and quit
+     Steam, then run it again; or pass --allow-steam to run anyway.
+exit 1
