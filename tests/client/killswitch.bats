@@ -146,6 +146,15 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   [[ "$(cat "$WATCHER_LOG")" == *"--leave $TEST_TMP/leave"* ]]
 }
 
+@test "a picker holding a window is told when the game is next" {
+  fake_watcher
+  GOTG_STARTING="$TEST_TMP/starting" gotg play usa.zelda
+  wait_for_watcher
+  [[ "$(cat "$TEST_TMP/starting")" == started ]]
+  GOTG_STARTING="$TEST_TMP/no-such-dir/starting" gotg play usa.zelda
+  [[ ! -e "$TEST_TMP/no-such-dir" ]]
+}
+
 @test "with no picker waiting, or a leave file nowhere, there is no Back" {
   fake_watcher
   gotg play usa.zelda

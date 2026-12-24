@@ -16,8 +16,9 @@ import os
 import shutil
 import signal
 import subprocess
+from collections.abc import Callable
 
-from . import leaving
+from . import leaving, starting
 from .catalog import Game
 
 
@@ -34,9 +35,7 @@ def gotg_bin() -> str:
     return os.environ.get("GOTG_BIN") or "gotg"
 
 
-def command_for(
-    game: Game, verb: str = "play", variant: str | None = None, version: str | None = None
-) -> list[str]:
+def command_for(game: Game, verb: str = "play", variant: str | None = None, version: str | None = None) -> list[str]:
     """`gotg <verb> <platform>/<id> [variant]`.
 
     Qualified, always. Ids are unique per platform and not globally — the
@@ -82,9 +81,7 @@ def play(game: Game, verb: str = "play", variant: str | None = None, version: st
         raise LaunchError(f"could not start {command[0]}: {error}") from error
 
 
-def play_and_wait(
-    game: Game, verb: str = "play", variant: str | None = None, version: str | None = None
-) -> str:
+def play_and_wait(game: Game, verb: str = "play", variant: str | None = None, version: str | None = None) -> str:
     """Run the client's verb and wait for it; say `back` or `exit` (leaving.py)."""
     return run_and_wait(game, verb, variant, version)[0]
 
@@ -99,6 +96,14 @@ def run_and_wait(
     where = leaving.leave_dir()
     word_file = os.path.join(where, "leave")
     said_file = os.path.join(where, "said")
+    env = {**os.environ, "GOTG_LEAVE": word_file}
+    hold = None
+    if verb == "play":
+        starting_file = env["GOTG_STARTING"] = starting.file_in(where)
+
+        def hold(child: subprocess.Popen, going: Callable[[], bool]) -> None:
+            starting.hold(game.title, starting_file, lambda: going() or child.poll() is not None)
+
     try:
         try:
             # A group of its own, as the game led one when it was exec'd: the
@@ -106,15 +111,13 @@ def run_and_wait(
             # process must not be in it.
             said = open(said_file, "w") if streams else None  # noqa: SIM115 - the child holds it
             try:
-                child = subprocess.Popen(
-                    command, env={**os.environ, "GOTG_LEAVE": word_file}, process_group=0, stdout=said
-                )
+                child = subprocess.Popen(command, env=env, process_group=0, stdout=said)
             finally:
                 if said is not None:
                     said.close()
         except OSError as error:
             raise LaunchError(f"could not start {command[0]}: {error}") from error
-        stopped = _wait(child)
+        stopped = _wait(child, hold)
         result = last_line(said_file) if streams else None
         if stopped:
             # Asked to go ourselves -- a session ending -- is out, whatever the overlay said.
@@ -134,8 +137,9 @@ def last_line(path: str) -> str | None:
     return "".join(c for c in lines[-1] if c.isprintable())[:120] if lines else None
 
 
-def _wait(child: subprocess.Popen) -> bool:
-    """Wait for the client, passing on a signal meant for the session. True when one came."""
+def _wait(child: subprocess.Popen, hold: Callable[[subprocess.Popen, Callable[[], bool]], None] | None = None) -> bool:
+    """Wait for the client, passing on a signal meant for the session. True when one came.
+    `hold` runs first and is told when one has, so it can let go."""
     came: list[int] = []
 
     def forward(signum, _frame) -> None:
@@ -148,6 +152,8 @@ def _wait(child: subprocess.Popen) -> bool:
     wanted = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
     before = {sig: signal.signal(sig, forward) for sig in wanted}
     try:
+        if hold is not None:
+            hold(child, lambda: bool(came))
         child.wait()
     finally:
         for sig, handler in before.items():
