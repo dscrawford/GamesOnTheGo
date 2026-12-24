@@ -110,7 +110,9 @@ let
 
   # What a mod does to one game's own files, one game per file.
   mods = [
+    (import ../mods/modded-disc.nix { inherit pkgs; })
     (import ../mods/sunshine.nix { inherit pkgs; })
+    (import ../mods/mario-party-4-dx.nix { inherit pkgs; })
     (import ../mods/luigis-mansion-2.nix { inherit pkgs; })
     (import ../mods/totk-ultracam.nix { inherit pkgs lib; })
     (import ../mods/botw-ultracam.nix { inherit pkgs lib; })

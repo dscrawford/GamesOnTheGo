@@ -213,6 +213,7 @@ nix run gotg#n64.usa.legend_of_zelda_four_swords_adventures.2p
 |---|---|
 | `gamecube.usa.super_mario_sunshine` | `bse`, `bsmso` |
 | `gamecube.usa.legend_of_zelda_four_swords_adventures` | `2p`, `3p`, `4p` (split-screen) |
+| `gamecube.usa.mario_party_4_rev1` | `pc` (Party Board, the decomp port), `dx` (MP4DX 2.0.3 on Dolphin, patched onto the USA 1.01 disc at first launch) |
 | `n64.usa.super_mario_64` | `pc`, `pc-2p`, `pc-3p`, `pc-4p` (sm64coopdx, split-screen) |
 | `n64.usa.legend_of_zelda_majoras_mask` | `rando` |
 | `n64.usa.legend_of_zelda_ocarina_of_time_rev2` | `rando`, `2p`, `3p`, `4p` (Anchor co-op, split-screen) |
