@@ -44,25 +44,16 @@ in
     }:
     let
       run = "${base.emulator}/bin/${base.bin}";
-      # The port binds INADDR_ANY and has no option to bind loopback, so the whole
-      # session gets a network namespace of its own: player one's host is
-      # reachable from the other copies on 127.0.0.1 and from nowhere else.
-      session = pkgs.writeShellApplication {
-        name = "gotg-acmp-session";
-        runtimeInputs = [ pkgs.bubblewrap ];
-        text = ''
-          split=${gotgPkgs.splitscreen}/bin/splitscreen-session
-          if bwrap --dev-bind / / --unshare-net true 2>/dev/null; then
-            exec bwrap --die-with-parent --dev-bind / / --unshare-net "$split" "$@"
-          fi
-          echo "gotg: no network namespace here; player one hosts on every interface" >&2
-          exec "$split" "$@"
-        '';
-      };
+      # The port binds INADDR_ANY with no bind option; this bind() makes it loopback
+      # (wineserver owns the sockets). A network namespace cost the copies Xwayland.
+      loopback = pkgs.runCommandCC "gotg-acmp-loopback" { } ''
+        mkdir -p $out/lib
+        $CC -shared -fPIC -O2 -o $out/lib/libgotg-loopback.so ${./acgc-mp-loopback.c} -ldl
+      '';
     in
     {
-      emulator = session;
-      bin = "gotg-acmp-session";
+      emulator = gotgPkgs.splitscreen;
+      bin = "splitscreen-session";
       # A nested sway with a gamescope per copy; see sm64-coop-split.nix.
       ownsSession = true;
       args = [
@@ -89,7 +80,7 @@ in
           # Borderless: gamescope's monitor is the slot, so the copy fills it.
           gotg_acmp_home "$gotg_home" 2
 
-          gotg_argv=(${lib.escapeShellArg run} "$gotg_home")
+          gotg_argv=(env "LD_PRELOAD=${loopback}/lib/libgotg-loopback.so" ${lib.escapeShellArg run} "$gotg_home")
           if [ "$gotg_n" -eq 1 ]; then
             gotg_argv+=(--host "$gotg_port")
           else

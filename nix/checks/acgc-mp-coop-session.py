@@ -21,7 +21,13 @@ for client in clients:
     assert joined == f"127.0.0.1:{port}", f"{client.id} joins {joined}, but the host holds {port}"
     assert client.pre_launch, f"{client.id} does not wait for the host"
 
-# argv[1] is the player's directory: their save/ and settings.ini.
-homes = [i.command[1] for i in session.instances]
+# Every copy binds loopback only: env LD_PRELOAD=<shim> <launcher> <dir> ...
+for i in session.instances:
+    assert i.command[0] == "env" and i.command[1].startswith("LD_PRELOAD=") and i.command[1].endswith(
+        "/libgotg-loopback.so"
+    ), f"{i.id} can be reached from other machines: {i.command[:2]}"
+
+# The player's directory: their save/ and settings.ini.
+homes = [i.command[3] for i in session.instances]
 assert len(set(homes)) == expected, f"{path}: player directories collide: {homes}"
 print(f"{expected}p ok: port {port}, homes {homes}")
