@@ -59,29 +59,8 @@ in
 
     # A folder of its own, so a player's own textures stay. Newest release wins:
     # a top-up adds one beside the last and removes none.
-    hd="$data/texture_pack/gotg-hd"
-    hd_stamp="$data/.gotg-hd-pack"
-    hd_zip=""
-    if [ -d "$install/extras" ]; then
-      hd_zip="$(find "$install/extras" -maxdepth 1 -type f -name '*.zip' | sort -V | tail -n 1)"
-    fi
-    if [ -n "$hd_zip" ]; then
-      hd_want="$(basename "$hd_zip") $(stat -c %s "$hd_zip")"
-      if [ "$(cat "$hd_stamp" 2>/dev/null)" != "$hd_want" ] || [ ! -d "$hd" ]; then
-        echo "unpacking the HD texture pack $(basename "$hd_zip"), once" >&2
-        rm -rf "$hd" "$hd.new" "$hd_stamp"
-        mkdir -p "$hd.new"
-        if unzip -q -o "$hd_zip" -d "$hd.new"; then
-          mv "$hd.new" "$hd"
-          printf '%s' "$hd_want" >"$hd_stamp"
-        else
-          rm -rf "$hd.new"
-          echo "could not unpack $hd_zip; playing with the original textures" >&2
-        fi
-      fi
-    elif [ -e "$hd_stamp" ]; then
-      rm -rf "$hd" "$hd_stamp"
-    fi
+    ${helpers.acHdPack}
+    gotg_hd_pack "$data/texture_pack/gotg-hd" "$data/.gotg-hd-pack"
 
     # Full screen follows the launch; the rest of config.json is the player's.
     # Background input is already on when gotg play exported
