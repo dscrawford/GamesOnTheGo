@@ -26,6 +26,8 @@ setup() {
   lock_gotg_at "aaaaaaaa"
   # What the shim answers; a test exports its own before asking.
   export LIBRARY_LATEST="aaaaaaaa" EVAL_GAMES_JSON='{}'
+  # The deletion after update self runs detached; here, in line, unless a test asks.
+  export GOTG_CLEAN_DETACH=0
   updates_nix
 }
 
@@ -1060,4 +1062,36 @@ store_has() { [ -e "$TEST_TMP/store/$1" ]; }
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"nothing to clean"* ]]
   [ ! -e "$NIX_LOG.store" ]
+}
+
+@test "while a stream is hosted nothing is deleted either" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda-2
+  gotg update
+  export GOTG_STREAM_FILE="$TEST_TMP/stream.json" GOTG_STREAM_SESSION_BIN="$TEST_TMP/bin/gotg-stream-session"
+  echo '{}' >"$GOTG_STREAM_FILE"
+  make_stub "$GOTG_STREAM_SESSION_BIN" 'echo "{\"id\": \"s1\"}"'
+  roots_want n64.usa.zelda zelda-3
+  gotg update
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"a stream is being hosted"* ]]
+  store_has zelda
+  rm -f "$GOTG_STREAM_FILE"
+  gotg clean
+  ! store_has zelda
+}
+
+@test "update self says it is done first: the deletion is detached, so the picker restarts without waiting on it" {
+  prep_self_update
+  roots_want
+  gotg update self
+  export EVAL_APPS_JSON="{\"gotg\": \"$TEST_TMP/store/app-3\", \"ui\": \"$TEST_TMP/store/ui-3\"}"
+  export GOTG_CLEAN_DETACH=1 PATH="$TEST_TMP/bin:$PATH"
+  make_stub "$TEST_TMP/bin/setsid" 'printf "%s\n" "$*" >>"'"$TEST_TMP"'/setsid.log"'
+  gotg update self
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$TEST_TMP/setsid.log")" == "-f "*"/bin/gotg clean" ]]
+  [ ! -e "$NIX_LOG.store" ]
+  [ "$(tail -n1 <<<"$output")" = "$(printf 'picker\t%s' "$TEST_TMP/store/ui-3")" ]
 }

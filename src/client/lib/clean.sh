@@ -126,8 +126,10 @@ clean_collect() {
     ((dry)) || [[ ! -f "$pending" ]] || : >"$pending"
     return 0
   fi
-  if ((!dry)) && [[ "$(machines_busy)" == game ]]; then
-    log "a game is running; old builds are deleted after the next update or \`gotg clean\`"
+  local busy
+  busy="$(machines_busy)"
+  if ((!dry)) && [[ -n "$busy" ]]; then
+    log "$(if [[ "$busy" == stream ]]; then echo "a stream is being hosted"; else echo "a game is running"; fi); old builds are deleted after the next update or \`gotg clean\`"
     return 0
   fi
   mapfile -t doomed < <(
@@ -155,12 +157,24 @@ clean_collect() {
   : >"$pending"
 }
 
-# The step an update ends with, under its lock: no nix call when nothing moved.
+# Under the update's lock: no nix call when nothing moved.
 clean_after_update() {
   local snapshot="$1"
   clean_enabled || return 0
   clean_rotate "$snapshot"
-  [[ ! -s "$(clean_pending)" ]] || clean_collect 0
+}
+
+# After the update has reported, as the liveness scan reads the whole store.
+# <bg: 0|1>: detached, for a caller waiting on this process (the picker, the timer).
+clean_collect_after_update() {
+  local bg="${1:-0}"
+  clean_enabled && [[ -s "$(clean_pending)" ]] || return 0
+  if ((bg)) && [[ "${GOTG_CLEAN_DETACH:-1}" == 1 ]] && command -v setsid >/dev/null; then
+    setsid -f "$GOTG_ROOT/bin/gotg" clean >>"$GOTG_STATE_DIR/clean.log" 2>&1 </dev/null || true
+    return 0
+  fi
+  log "deleting the old builds this update replaced"
+  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" clean_collect 0
 }
 
 clean_record_gone() {

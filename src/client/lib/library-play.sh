@@ -297,6 +297,7 @@ library_update_self() {
   rm -f "$results"
   foreign_gl_sync
   library_refresh_picker_art
+  clean_collect_after_update 1
 }
 
 # The picker's Steam artwork from the client just placed, which is the one
@@ -743,6 +744,7 @@ library_update_game() {
   snapshot="$(clean_snapshot)"
   library_build_roots "$library" "$results" "${attrs[@]}"
   clean_after_update "$snapshot"
+  clean_collect_after_update 0
   while IFS=$'\t' read -r attr kind; do
     case "$kind" in
       same | built) log "$attr: up to date" ;;
@@ -833,5 +835,6 @@ cmd_update() {
   foreign_gl_sync
   library_refresh_picker_art
   machines_offer "$offer"
+  clean_collect_after_update 0
   ((failed == 0)) || die "$failed game(s) did not rebuild"
 }
