@@ -97,7 +97,12 @@ let
       # ends and, in a session of its own, when this launcher is killed outright.
       # (A pid namespace would do it, but the game renders black under one.)
       setsid -f env -u WINEPREFIX ${sweep}/bin/gotg-wine-sweep --after $$ "$WINEPREFIX" </dev/null >/dev/null 2>&1
-      "''${jail[@]}" --chdir "$dir" wine ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$@" &
+      # Run from <dir>: the port writes client_log.txt (its stdout, with the texture
+      # pack's "[TexturePack] Loaded N" line) beside the exe, not in the store.
+      ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$dir/AnimalCrossing.exe"
+      ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/SDL2.dll "$dir/SDL2.dll"
+      export AC_CLIENT_LOG=1
+      "''${jail[@]}" --chdir "$dir" wine "$dir/AnimalCrossing.exe" "$@" &
       game=$!
       # shellcheck disable=SC2329 # run from the traps
       end_wine() {
