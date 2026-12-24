@@ -165,26 +165,24 @@ def _clones(player: int) -> set[str]:
     return found
 
 
-def _keys(fds: dict[str, int]) -> dict[str, int]:
-    """How many key events each hop's node has had since it was last read."""
-    return {hop: sum(1 for kind, _, _ in _drain(fd) if kind == EV_KEY_T) for hop, fd in fds.items()}
-
-
-def _taps(pad: FakePad, fd: int, taps: int = 60) -> list[float]:
-    """Milliseconds from a write on the client's pad to the read on the host's clone."""
-    out: list[float] = []
+def _taps(pad: FakePad, fd: int, via: int, taps: int = 60) -> list[tuple[float, float]]:
+    """Milliseconds from a write on the client's pad to the host's clone, and of that to the client's clone."""
+    out: list[tuple[float, float]] = []
     _drain(fd)
+    _drain(via)
     for turn in range(taps):
         value = 1 if turn % 2 == 0 else 0
         sent = time.monotonic()
         pad.down(BTN_SOUTH) if value else pad.up(BTN_SOUTH)
-        end = sent + 1.0
+        end, left = sent + 1.0, None
         while time.monotonic() < end:
-            if select.select([fd], [], [], 0.001)[0]:
-                arrived = time.monotonic()
-                if any(k == EV_KEY_T and c == BTN_SOUTH and v == value for k, c, v in _drain(fd)):
-                    out.append((arrived - sent) * 1000)
-                    break
+            ready = select.select([fd, via], [], [], 0.001)[0]
+            arrived = time.monotonic()
+            if via in ready and any(k == EV_KEY_T and c == BTN_SOUTH and v == value for k, c, v in _drain(via)):
+                left = arrived
+            if fd in ready and any(k == EV_KEY_T and c == BTN_SOUTH and v == value for k, c, v in _drain(fd)):
+                out.append(((arrived - sent) * 1000, ((left or arrived) - sent) * 1000))
+                break
         time.sleep(0.03)
     return out
 
@@ -319,19 +317,15 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
 
             with open(pads / "seats.json") as seats:
                 sent = json.load(seats)[0]["clone"]
-            hops = {
-                "client's clone": os.open(sent, os.O_RDONLY | os.O_NONBLOCK),
-                "Sunshine's pad": os.open(f"/dev/input/{seat['node']}", os.O_RDONLY | os.O_NONBLOCK),
-            }
+            # Sunshine's own pad is not read: the host's danstick has it grabbed.
+            via = os.open(sent, os.O_RDONLY | os.O_NONBLOCK)
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
             try:
-                _keys(hops)
-                latencies = _taps(pad, fd)
-                said(f"key events per hop over 60 presses: {_keys(hops)}")
+                timed = _taps(pad, fd, via)
             finally:
                 os.close(fd)
-                for hop in hops.values():
-                    os.close(hop)
+                os.close(via)
+            latencies = [total for total, _ in timed]
             assert len(latencies) >= 54, (
                 f"{len(latencies)} of 60 presses on the client's pad reached the host's game\n{evidence()}"
             )
@@ -339,7 +333,11 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
             said(f"pad to host clone: p50 {p50:.1f} ms, p95 {p95:.1f} ms, max {max(latencies):.1f} ms")
             churn = sum(1 for e in host.daemon.seen if e.get("event") == "state")
             said(f"host danstick sent {churn} states")
-            assert p95 < 3 * A_FRAME_MS, f"a press took {p95:.1f} ms through a loopback stream (p50 {p50:.1f})"
+            slow = sorted(timed, reverse=True)[:6]
+            said("slowest presses, total (to the client's clone): " + ", ".join(f"{t:.1f} ({c:.1f})" for t, c in slow))
+            assert p95 < 3 * A_FRAME_MS, (
+                f"a press took {p95:.1f} ms through a loopback stream (p50 {p50:.1f})\n{evidence()}"
+            )
         finally:
             client.stop()
             host.stop()
