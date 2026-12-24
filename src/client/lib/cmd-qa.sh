@@ -601,6 +601,8 @@ _qa_pad_key() {
 
 # Seat the virtual pad as player 1 for this run only; the machine's
 # own controllers.json, likely pinned to a real pad, stays untouched.
+# Every other pad is hidden, as danstick_launch_ready (which qa never reaches)
+# does: Party Board seated the Deck's own controls, opened first, as player 1.
 # $1 the run directory.
 _qa_seat_pad() {
   local rundir="$1" pad_key
@@ -608,6 +610,8 @@ _qa_seat_pad() {
   if [[ -n "$pad_key" && "$pad_key" != "null/null" ]]; then
     jq -n --arg key "$pad_key" '{order: [$key]}' >"$rundir/controllers.json"
     export GOTG_PADS_ORDER_FILE="$rundir/controllers.json"
+    unset SDL_GAMECONTROLLER_IGNORE_DEVICES
+    export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x045e/0x028e"
   else
     warn "could not find the virtual pad among SDL's controllers — bindings may go to a real one"
   fi
