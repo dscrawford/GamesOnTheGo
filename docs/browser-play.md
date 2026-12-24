@@ -44,16 +44,41 @@ The game page's **Mods:** row lists the flake's variants of a game
 on a service with no ports store). Play follows the choice:
 `/play/?platform=&id=&variant=` asks `/play/plan/<platform>/<id>?variant=`.
 
-A variant plays in a tab only when it is a UPS patch on the catalog's ROM, as
-Mother 3's `english` is. Each patch lives in
-`src/client/env/patches/<platform>/<id>.<variant>.nix`, pinned once for both
-the launcher's variant and the service. `nix/play-patches.nix` gathers them
-into `GOTG_PLAY_PATCHES_DIR`, and the plan names
-`/play/patch/<platform>/<id>/<variant>`. The page unzips the ROM, checks the
-patch's source CRC and applies it itself (`static/play/patch.js`), then hands
-EmulatorJS a plain cartridge. A variant without a patch (Emerald's `rogue` is
-built from source) gets the launcher line instead. A variant's save is its own:
-`env-web-<platform>-<id>-<variant>`.
+A variant plays in a tab in one of three ways:
+
+- **Built by Nix on the server.** A variant compiled from source with no base
+  ROM (Emerald's `rogue`, from pokeemerald-rogue) has its derivation in
+  `src/client/env/roms/<platform>/<id>.<variant>.nix`. The launcher's variant
+  and the service share it. `nix/play-roms.nix` gathers them into
+  `GOTG_PLAY_ROMS_DIR` in the service image, and the plan carries `rom`:
+  `{name, url, sha256, size_bytes}`, with `url` being
+  `/play/rom/<platform>/<id>/<variant>` (credentialed). The page fetches the
+  ROM from this service, never from a byte host, and keeps it for offline play
+  by that sha256, the same way it keeps a catalog file.
+- **Made from catalog ROMs by its own recipe**, as Smash Remix (an xdelta)
+  and the Mario Party combos (a BPS over three games) are. `nix/play-recipes.nix`
+  takes the variant's launcher `preLaunch` into `GOTG_PLAY_RECIPES_DIR` for
+  every variant on a browser platform that runs on the platform's emulator and
+  hands it a ROM under `{state}`. The plan names `build`:
+  `/play/build/<platform>/<id>/<variant>`. Only the pod with the catalog
+  answers it (gotg-library; elsewhere it is a 503), so the page asks the byte
+  hosts first. That pod copies the ROMs out of the library, runs the recipe,
+  and caches the zipped result under `GOTG_PLAY_BUILDS_DIR` (by default
+  `play-builds/` beside the catalog's database). The cache is keyed by the
+  recipe and every source's sha256. `?info` gives `{name, sha256, size_bytes}`,
+  building first if need be. The page then keeps the build by that sha256. A
+  recipe that refuses (the wrong dump, a missing game) comes back as a 422 with
+  its own message.
+- **A UPS patch on the catalog's ROM**, as Mother 3's `english` is. Each patch
+  lives in `src/client/env/patches/<platform>/<id>.<variant>.nix` and is pinned
+  once for both the launcher's variant and the service. `nix/play-patches.nix`
+  gathers them into `GOTG_PLAY_PATCHES_DIR`, and the plan names
+  `/play/patch/<platform>/<id>/<variant>`. The page unzips the ROM, checks the
+  patch's source CRC and applies it itself (`static/play/patch.js`), then hands
+  EmulatorJS a plain cartridge.
+
+Any other variant (a native port, say) gets the launcher line.
+A variant's save is its own: `env-web-<platform>-<id>-<variant>`.
 
 ## Saves
 

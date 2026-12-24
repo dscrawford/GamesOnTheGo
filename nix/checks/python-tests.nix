@@ -31,10 +31,12 @@ pkgs.runCommand "check-python-tests" {
   cp ${../../src/client/lib/common.sh} src/client/lib/common.sh
   # The browser player's cores are packaged from the list the service
   # reads (test_play), and /ports names a game's builds by the
-  # environment files (test_ports).
+  # environment files (test_ports), and the variants Nix builds whole
+  # are laid out by their files (test_play).
   mkdir -p nix src/client/env
   cp ${../../nix/emulatorjs.nix} nix/emulatorjs.nix
   cp -r ${../../src/client/env/games} src/client/env/games
+  cp -r ${../../src/client/env/roms} src/client/env/roms
   cp ${../../pyproject.toml} pyproject.toml
   chmod -R u+w tests src config nix
   # Random order; the seed comes from $out, so the same inputs replay it.

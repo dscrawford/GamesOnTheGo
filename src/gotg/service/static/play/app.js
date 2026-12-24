@@ -153,7 +153,11 @@
     byteHosts = catalog.files_urls || (catalog.files_url ? [catalog.files_url] : []);
     const game = catalog.games.find((g) => g.platform === platform && g.id === gameId);
     if (!game) throw new Error("no such game: " + platform + "/" + gameId);
-    return { game, rom: Off.pickRom(game.files, plan.exts, plan.system) };
+    if (plan.build && !plan.rom) {
+      status("making the " + variant + " build (the first time takes a while)");
+      plan.rom = await Off.builtRom({ at, token, byteHosts }, plan.build);
+    }
+    return { game, rom: plan.rom || Off.pickRom(game.files, plan.exts, plan.system) };
   }
 
   // Played here, kept here until cleared; null (and streamed) when it cannot be kept.
@@ -175,7 +179,10 @@
   async function romBlob(file) {
     const kept = /^[0-9a-f]{64}$/.test(file.sha256 || "") && await Off.romBySha(file.sha256, file.size_bytes);
     if (kept) return kept;
-    const response = await Off.fetchGame({ at, token, byteHosts }, Off.gamePath(platform, gameId, file.name));
+    // A file with a url was built on the server (plan.rom): by this service, or by the byte hosts (hosts).
+    const response = file.url
+      ? await Off.fetchGame({ at, token, byteHosts: file.hosts ? byteHosts : [] }, file.url)
+      : await Off.fetchGame({ at, token, byteHosts }, Off.gamePath(platform, gameId, file.name));
     const total = Number(response.headers.get("Content-Length")) || file.size_bytes || 0;
     const reader = response.body.getReader();
     const chunks = [];
