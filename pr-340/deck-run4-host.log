@@ -1,0 +1,4 @@
+[NET][IDENTITY] host: peer 0 bound to GUEST slot 1 (first contact: token minted; host-derived, home PersonalID is the key)
+[NET] host: peer 0 identity OK (player_id=4909, land_id=0x3078 hash=0x4AB9A02A name=D420202020202020) -> READY
+[NET][IDENTITY] host: peer 1 bound to GUEST slot 2 (first contact: token minted; host-derived, home PersonalID is the key)
+[NET] host: peer 1 identity OK (player_id=20697, land_id=0x3078 hash=0x4AB9A02A name=D420202020202020) -> READY

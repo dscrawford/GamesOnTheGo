@@ -1,0 +1,4 @@
+[NET] host: peer 0 identity OK (player_id=6497, land_id=0x3078 hash=0x4AB9A02A name=D420202020202020) -> READY
+[NET] host: identity received from peer 1 (player_id=2749 land_id=0x3078 hash=0x4AB9A02A has_save=1)
+[NET][IDENTITY] host: peer 1 REFUSED before READY: the guest name is already used by another guest of this town
+[NET] host: peer 1 disconnected
