@@ -1,5 +1,5 @@
 # Animal Crossing online -- `gotg play usa.animal_crossing mp`: ACGC-PC-Multiplayer
-# under Wine, hosting on UDP 7777. Its saves are its own, never Nookery's GCI.
+# under Wine, joining towns (mp-host hosts one). Its saves are its own, never Nookery's GCI.
 {
   pkgs,
   helpers,
@@ -9,6 +9,49 @@
 let
   # Every PE in the release is x86-64; wineWow is uncached and buys nothing.
   wine = pkgs.wine64Packages.stagingFull;
+  # Play Online adds a server only from a keyboard, so these are saved for a pad
+  # to pick: the household's mp-host machines. Names are 1..32 printable ASCII.
+  servers = [ ];
+  # gotg-wine-sweep [--after <pid>] <prefix>: end every process of a Wine prefix,
+  # once <pid> is gone. winedevice.exe ignores TERM and outlived a session that
+  # killed the launcher, so it is matched by WINEPREFIX and KILLed after a grace.
+  # Run it with WINEPREFIX unset, or it matches itself.
+  sweep = pkgs.writeShellApplication {
+    name = "gotg-wine-sweep";
+    runtimeInputs = [
+      wine
+      pkgs.coreutils
+      pkgs.gnugrep
+    ];
+    text = ''
+      after=""
+      if [ "''${1:-}" = --after ]; then
+        after="$2"
+        shift 2
+      fi
+      prefix="''${1:?Wine prefix required}"
+      ours() {
+        local e p
+        for e in /proc/[0-9]*/environ; do
+          p="''${e#/proc/}"
+          p="''${p%/environ}"
+          [ "$p" != $$ ] && [ "$p" != "$PPID" ] || continue
+          grep -qzxF "WINEPREFIX=$prefix" "$e" 2>/dev/null && echo "$p"
+        done
+        return 0
+      }
+      if [ -n "$after" ]; then
+        while kill -0 "$after" 2>/dev/null; do sleep 1; done
+      fi
+      WINEPREFIX="$prefix" wineserver -k 2>/dev/null || true
+      for _ in $(seq 12); do
+        [ -n "$(ours)" ] || exit 0
+        sleep 0.25
+      done
+      # shellcheck disable=SC2046 # one pid per word
+      kill -KILL $(ours) 2>/dev/null || true
+    '';
+  };
   # gotg-acgc-mp <dir> [args]: run from <dir> with a Wine prefix of its own, in
   # a bwrap jail: the filesystem read-only, $HOME empty but for <dir> and the
   # disc (read-only), so a prebuilt Windows binary cannot read the rest of home.
@@ -18,6 +61,7 @@ let
       wine
       pkgs.bubblewrap
       pkgs.coreutils
+      pkgs.util-linux
     ];
     text = ''
       dir="''${1:?player directory required}"
@@ -50,16 +94,17 @@ let
         echo "first run: preparing the Wine prefix in $WINEPREFIX" >&2
         "''${jail[@]}" wineboot --init >/dev/null 2>&1 || true
       fi
-      # Not exec: Wine's daemons outlived a stopped session, holding gamescope's
-      # reaper, so end them however the game ends. (A pid namespace renders black.)
+      # Not exec: Wine's daemons outlive the game. The sweep runs when the game
+      # ends and, in a session of its own, when this launcher is killed outright.
+      # (A pid namespace would do it, but the game renders black under one.)
+      setsid -f env -u WINEPREFIX ${sweep}/bin/gotg-wine-sweep --after $$ "$WINEPREFIX" </dev/null >/dev/null 2>&1
       "''${jail[@]}" --chdir "$dir" wine ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$@" &
       game=$!
       # shellcheck disable=SC2329 # run from the traps
       end_wine() {
         trap - EXIT TERM INT HUP
         kill -TERM "$game" 2>/dev/null || true
-        wineserver -k 2>/dev/null || true
-        timeout 5 wineserver -w 2>/dev/null || wineserver -k9 2>/dev/null || true
+        env -u WINEPREFIX ${sweep}/bin/gotg-wine-sweep "$WINEPREFIX"
       }
       trap end_wine EXIT
       trap 'end_wine; exit 143' TERM INT HUP
@@ -128,6 +173,21 @@ in
       fi
     }
     gotg_acmp_home "$gotg_saves/acgc-mp" "$([ -n "''${gotg_fullscreen:-}" ] && echo 2 || echo 0)"
+
+    # Each missing from servers.ini is added; the player's own entries stay.
+    gotg_servers="$gotg_saves/acgc-mp/save/mp/servers.ini"
+    mkdir -p "$(dirname "$gotg_servers")"
+    # An entry appended to a last line with no newline would break the file.
+    if [ -s "$gotg_servers" ] && [ -n "$(tail -c 1 "$gotg_servers")" ]; then echo >>"$gotg_servers"; fi
+    for gotg_srv in ${
+      pkgs.lib.escapeShellArgs (map (s: "${s.name}|${s.address}|${toString (s.port or 7777)}") servers)
+    }; do
+      IFS='|' read -r gotg_sname gotg_saddr gotg_sport <<<"$gotg_srv"
+      grep -qixF "name = $gotg_sname" "$gotg_servers" 2>/dev/null ||
+        printf '[server]\nname = %s\naddress = %s\nport = %s\n' \
+          "$gotg_sname" "$gotg_saddr" "$gotg_sport" >>"$gotg_servers"
+    done
+
   '';
 
   saves = [ "acgc-mp/save/**" ];
