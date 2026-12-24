@@ -159,7 +159,7 @@ s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
   [[ "${lines[1]}" == "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight pair 192.168.0.42:47989 --pin "[0-9][0-9][0-9][0-9] ]]
   [[ "${lines[2]}" == 'inbox [{"pin":"'*'","client":"'*'","user":"dan"'* ]]
   [ "${lines[3]}" = "moonlight closed" ]
-  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --vsync --multi-controller --no-swap-gamepad-buttons" ]
+  [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --vsync --multi-controller --no-swap-gamepad-buttons --no-quit-after" ]
   [ "${lines[5]}" = "moonlight hides nothing" ]
   [ "${lines[6]}" = "moonlight sees only anything; steam ignores unset" ]
   [ "${lines[7]}" = "moonlight env allow=unset steam=unset hidapi=unset udev_off=unset seat_nodes=unset unfocused=unset" ]
@@ -672,6 +672,8 @@ live_says() { [ "$(jq -r "$2" "$(live)/$1.json" 2>/dev/null)" = "$3" ]; }
   rm -f "$HOLD"
   wait "$pid"
   ! grep -q -- '--quit-after' "$EVENTS"
+  # Said outright: a quit-after left in Moonlight's own settings ended the host's game at the reconnect.
+  [ -z "$(grep ' stream .* GOTG game ' "$EVENTS" | grep -v -- ' --no-quit-after$')" ]
   ! grep -q '^moonlight quit 192' "$EVENTS"
   [ ! -e "$(live)" ]
 }
