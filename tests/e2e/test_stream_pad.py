@@ -9,6 +9,7 @@ nothing from a Deck while every check was green.
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import select
@@ -151,9 +152,17 @@ def _devices() -> str:
         return f"({error})"
 
 
-def _node(entry: dict) -> str:
-    node = entry.get("node") or ""
-    return node if node.startswith("/") else f"/dev/input/{node}"
+def _clones(player: int) -> set[str]:
+    """The nodes of every clone of seat `player`: both sides' dansticks share this kernel."""
+    found = set()
+    for name in glob.glob("/sys/class/input/event*/device/name"):
+        try:
+            with open(name) as text:
+                if text.read().strip() == f"danstick Player {player}":
+                    found.add("/dev/input/" + name.split("/")[4])
+        except OSError:
+            pass
+    return found
 
 
 def _taps(pad: FakePad, fd: int, taps: int = 60) -> list[float]:
@@ -199,6 +208,8 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
                 _tail(client.root / "client.log", 15),
                 "--- host relay",
                 _tail(host.root / "relay.log"),
+                "--- host danstick log",
+                _tail(host.root / "run" / "danstick" / "danstick.log", 40),
                 "--- client seats file",
                 _tail(pads / "seats.json"),
                 f"links: {sorted(os.listdir(pads / 'links')) if (pads / 'links').is_dir() else 'none'}",
@@ -267,6 +278,7 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
             said("client: sending 1 pad(s)")
 
             # The host's game side: its own danstick and the relay beside the game.
+            clients = {node for player in range(1, 5) for node in _clones(player)}
             host.start_danstick()
             host.spawn(
                 ["gotg-killswitch", "--pid", str(os.getpid()), "--hold-ms", "3000", "--relay", "--platform", "n64"],
@@ -280,9 +292,9 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
                 if _sunshine_pads():
                     break
                 time.sleep(0.5)
-            pads = _sunshine_pads()
-            assert pads, f"Sunshine made no pad: Moonlight sent the host no controller\n{evidence()}"
-            said(f"sunshine pads: {pads}")
+            made = _sunshine_pads()
+            assert made, f"Sunshine made no pad: Moonlight sent the host no controller\n{evidence()}"
+            said(f"sunshine pads: {made}")
 
             def host_seat():
                 players = host.state().get("players") or []
@@ -291,9 +303,10 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
             assert _until(host_seat, 15), f"the host's danstick never seated Sunshine's pad\n{evidence()}"
             seat = host_seat()[0]
             said(f"host seat: {seat}")
-            clones = {c.get("player"): _node(c) for c in host.state().get("reserved") or []}
-            clone = clones.get(seat.get("player"))
-            assert clone, f"the host's seat {seat.get('player')} has no clone\n{evidence()}"
+            # danstick lists a clone under `reserved` only until its seat is taken.
+            mine = _clones(seat.get("player")) - clients
+            assert len(mine) == 1, f"the host's seat {seat.get('player')} has no one clone: {mine}\n{evidence()}"
+            clone = mine.pop()
 
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
             try:
