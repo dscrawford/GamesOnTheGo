@@ -1,7 +1,5 @@
-# A Harbour Masters port's source, byte for byte what nixpkgs' deepClone fetch
-# makes, from a shallow one. deepClone clones every submodule's whole history
-# and repacks it, only for these three files; the ports are unfree, so no
-# cache holds that fetch and each device ran it at the first launch.
+# nixpkgs' deepClone fetch of a Harbour Masters port, made shallow with the same bytes:
+# they are unfree, so no cache holds it, and each device cloned every submodule's history.
 { fetchFromGitHub }:
 {
   owner ? "HarbourMasters",
