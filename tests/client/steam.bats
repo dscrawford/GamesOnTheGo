@@ -697,6 +697,9 @@ pending_file() { printf '%s/steam-pending.json' "$GOTG_STATE_DIR"; }
 
   # 127, as a shell says of a command it cannot find.
   run -127 env -i HOME="$TEST_TMP/empty-home" PATH=/usr/bin:/bin "$BASH" "$launcher"
+  # Where /bin has mkdir (any host but the Nix sandbox), it says so in its log.
+  local log="$TEST_TMP/empty-home/.local/state/gotg/logs/gotg-ui.log"
+  [[ ! -f "$log" ]] || output="$(cat "$log")"
   [[ "$output" == *"no gotg-ui"* ]]
   [[ "$output" == *"nix run gotg#update"* ]]
 }
