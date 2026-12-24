@@ -324,16 +324,18 @@
   }
   const find = (account, platform, id, variant = "") => idbGet("games", gameKey(account, platform, id, variant));
 
-  // ROM, patch, emulator, catalog row, plan and cover. `conn` is {at, token, byteHosts}.
+  // ROM (the catalog's, or plan.rom when the server built it), patch, emulator, catalog row, plan and cover. `conn` is {at, token, byteHosts}.
   async function keep(conn, account, game, plan, progress = () => {}) {
     if (plan.mode !== "browser") throw new Error("this game does not play in a browser");
-    const rom = pickRom(game.files, plan.exts, plan.system);
+    // A variant Nix built comes from this service; one a recipe made, from the byte hosts that made it.
+    const rom = plan.rom || pickRom(game.files, plan.exts, plan.system);
+    const from = plan.rom && !plan.rom.hosts ? { ...conn, byteHosts: [] } : conn;
     if (!/^[0-9a-f]{64}$/.test(rom.sha256 || "")) {
       throw new Error("the catalog has no checksum for this game's file, so a copy could not be checked");
     }
     progress("emulator", 0, 1);
     await keepCore(conn.at, plan.core);
-    await keepFile(conn, gamePath(game.platform, game.id, rom.name), { sha256: rom.sha256, size: rom.size_bytes },
+    await keepFile(from, plan.rom ? plan.rom.url : gamePath(game.platform, game.id, rom.name), { sha256: rom.sha256, size: rom.size_bytes },
       (got, total) => progress("game", got, total));
     let patch = null;
     if (plan.patch) {
@@ -523,7 +525,16 @@
     return outcomes;
   }
 
+  // A mod its recipe makes on the pod holding the ROMs (plan.build): made there now
+  // if it is not yet, then fetched like a catalog file, by its sha256.
+  async function builtRom(conn, build) {
+    const response = await fetchGame(conn, build + "?info");
+    const info = await response.json();
+    return { name: info.name, sha256: info.sha256, size_bytes: info.size_bytes, url: build, hosts: true };
+  }
+
   window.GotgOffline = {
+    builtRom,
     Sha256, pickRom, gamePath, fetchGame, keepFile, keepCore, hasCore, coreSize,
     rememberAccount, forgetAccount, offlineAccount, gameKey, list, find, keep, romFor, patchFor, romBySha,
     remove, removeAll, tidy: collect, storage, pack, unpack, getSave, putSave, saves, removeSave, clearSaves,

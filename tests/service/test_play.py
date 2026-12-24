@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from harness import CLIENT_TOKEN, serve
 
+from gotg.contract import ENTRY_ID_RE
 from gotg.saves import ATTR_RE
 from gotg.service import play_page
 from gotg.service.app import Config
@@ -541,3 +542,65 @@ def test_the_page_loads_the_patcher_before_the_player():
     page = play_page.PAGE
     assert page.index('src="patch.js"') < page.index('src="app.js"')
     assert "play/patch.js" in play_page.routes()
+
+
+@pytest.fixture
+def built(tmp_path):
+    roms = tmp_path / "roms"
+    (roms / "gba").mkdir(parents=True)
+    (roms / "gba" / "world.pokemon_emerald_version.rogue.gba").write_bytes(b"ROGUE-ROM")
+    (tmp_path / "secret.gba").write_bytes(b"nope")
+    with serve(Config(token=CLIENT_TOKEN), play_roms_dir=roms) as s:
+        yield s
+
+
+def test_a_built_variant_plays_in_the_browser_from_the_service(built):
+    import hashlib
+
+    plan = json.loads(built.call("GET", "/play/plan/gba/world.pokemon_emerald_version?variant=rogue")[2])
+    assert plan["mode"] == "browser" and plan["variant"] == "rogue" and "patch" not in plan
+    assert plan["rom"] == {
+        "name": "world.pokemon_emerald_version.rogue.gba",
+        "url": "/play/rom/gba/world.pokemon_emerald_version/rogue",
+        "sha256": hashlib.sha256(b"ROGUE-ROM").hexdigest(),
+        "size_bytes": len(b"ROGUE-ROM"),
+    }
+    assert plan["save_attr"] == "env-web-gba-world_pokemon_emerald_version-rogue"
+    plain = json.loads(built.call("GET", "/play/plan/gba/world.pokemon_emerald_version")[2])
+    assert "rom" not in plain and plain["save_attr"] == "env-web-gba-world_pokemon_emerald_version"
+
+
+def test_the_built_rom_is_served_to_a_signed_in_caller_only(built):
+    status, headers, body = built.call("GET", "/play/rom/gba/world.pokemon_emerald_version/rogue")
+    assert status == 200 and body == b"ROGUE-ROM"
+    assert built.call("GET", "/play/rom/gba/world.pokemon_emerald_version/rogue", token=None)[0] == 401
+    for path in (
+        "/play/rom/gba/world.pokemon_emerald_version/english",
+        "/play/rom/gba/world.pokemon_emerald_version/..",
+        "/play/rom/../secret",
+        "/play/rom/nes/world.pokemon_emerald_version/rogue",
+    ):
+        assert built.call("GET", path)[0] in (400, 404), path
+
+
+def test_a_built_variant_without_a_roms_dir_stays_with_nix():
+    plan = play_page.play_plan("gba", "world.pokemon_emerald_version", "rogue")
+    assert plan["mode"] == "nix"
+
+
+def test_nix_gathers_built_roms_by_platform_and_variant():
+    root = Path(__file__).parents[2] / "src/client/env/roms"
+    for platform in (p for p in root.iterdir() if p.is_dir()):
+        assert platform.name in play_page.CORES, platform
+        for rom in platform.glob("*.nix"):
+            game_id, _, variant = rom.stem.rpartition(".")
+            assert ENTRY_ID_RE.match(game_id) and play_page.VARIANT_RE.match(variant), rom
+            assert (Path(__file__).parents[2] / f"src/client/env/games/{platform.name}/{rom.name}").is_file(), rom
+
+
+def test_the_zipped_build_is_preferred(tmp_path):
+    (tmp_path / "gba").mkdir()
+    (tmp_path / "gba" / "world.x.rogue.gba").write_bytes(b"bare")
+    (tmp_path / "gba" / "world.x.rogue.zip").write_bytes(b"PK")
+    plan = play_page.play_plan("gba", "world.x", "rogue", roms_dir=tmp_path)
+    assert plan["rom"]["name"] == "world.x.rogue.zip" and plan["rom"]["size_bytes"] == 2
