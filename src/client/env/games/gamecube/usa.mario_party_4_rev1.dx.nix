@@ -22,5 +22,8 @@ in
 base
 // {
   inherit (disc) path;
+  # Past the first-run disc patch and the silent opening logos: 0-22 s of
+  # silence on a desktop.
+  qaBootWait = 30;
   preLaunch = base.preLaunch + disc.preLaunch;
 }

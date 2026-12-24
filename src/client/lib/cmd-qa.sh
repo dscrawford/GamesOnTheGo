@@ -957,6 +957,22 @@ _qa_regrade() {
   _qa_report "$rundir"
 }
 
+# The run's own launch state, saves and danstick, exported before play_prepare
+# so every helper that derives a path agrees on them. $1 the run directory.
+qa_scratch_env() {
+  local rundir="$1"
+  export GOTG_ENV_STATE_DIR="$rundir/env-state"
+  # Syncing a scratch state against the real journal made the next real
+  # launch push a stale save over a newer one.
+  export GOTG_SAVES_DIR="$rundir/saves" GOTG_SAVES_OFFLINE=1
+  # The virtual pad is never seated through danstick. A desktop's env.sh, left
+  # by any earlier session, has danstick_emit bind Dolphin's ports to
+  # `danstick Player N` clones this run never made (#335).
+  export GOTG_DANSTICK_RUNTIME="$rundir/danstick"
+  # No zenity: this is a terminal (or CI) workflow even when a display exists.
+  export GOTG_NO_DIALOG=1
+}
+
 cmd_qa() {
   _qa_parse_args "$@"
   [[ -z "$QA_HELP" ]] || return 0
@@ -986,14 +1002,7 @@ cmd_qa() {
   # somebody may want to repeat.
   qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "${QA_BOOT_WAIT:-null}" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC" "$QA_PAD" "$QA_SETTINGS"
 
-  # Scratch launch state, set before play_prepare so every helper that derives
-  # a path from env_state_dir agrees on it.
-  export GOTG_ENV_STATE_DIR="$rundir/env-state"
-  # Scratch saves too: syncing a scratch state against the real journal
-  # made the next real launch push a stale save over a newer one.
-  export GOTG_SAVES_DIR="$rundir/saves" GOTG_SAVES_OFFLINE=1
-  # No zenity: this is a terminal (or CI) workflow even when a display exists.
-  export GOTG_NO_DIALOG=1
+  qa_scratch_env "$rundir"
 
   # Not locals: the EXIT trap runs after this function's scope is gone.
   QA_PAD_PID="" QA_SINK_MODULE="" QA_PULSE_PID="" QA_WALK_PID=""
