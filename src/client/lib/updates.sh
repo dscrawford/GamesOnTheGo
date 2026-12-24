@@ -55,12 +55,15 @@ updates_attr_key() {
   printf '%s/%s.%s' "$platform" "$region" "$name"
 }
 
-# Where the library's gotg came from, as a flake reference -- for a GitHub
-# input, the one kind whose head is a cheap question. Anything else (a path,
-# a git checkout: a developer's library) has no "latest" and says nothing.
+# Where the library's gotg came from, as a flake reference -- a server's
+# /source or a GitHub input, the kinds whose head is a cheap question.
+# Anything else (a path, a git checkout: a developer's library) has no
+# "latest" and says nothing.
 updates_gotg_original() {
-  jq -r '.nodes.gotg.original // {} | select(.type == "github")
-         | "github:\(.owner)/\(.repo)" + (if .ref then "/" + .ref else "" end)' \
+  jq -r '.nodes.gotg.original // {}
+         | if .type == "github" then "github:\(.owner)/\(.repo)" + (if .ref then "/" + .ref else "" end)
+           elif .type == "tarball" and (.url // "" | test("/source/[^?]+$")) then "tarball+" + .url
+           else empty end' \
     "$1/flake.lock" 2>/dev/null || true
 }
 

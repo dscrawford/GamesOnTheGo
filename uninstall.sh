@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Take GOTG off a machine. The inverse of install.sh, minus Nix.
 #
-#   curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/uninstall.sh | bash
+#   curl --proto '=https' --tlsv1.2 -fsSL https://gotg.dcraw.net/uninstall.sh | bash
 #
 # Removes what install.sh built from the library -- the launcher, the picker
 # and the games' roots, and the library itself -- the picker's Steam shortcut,

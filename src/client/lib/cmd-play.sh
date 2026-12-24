@@ -10,7 +10,7 @@ cmd_install() {
   local library game lattr root launcher
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library configured: a game is installed from one now.
-     Make one:  nix flake init -t github:dscrawford/GamesOnTheGo/feat/nix-games#library
+     Make one:  nix flake init -t tarball+<server>/source/HEAD#library
      then:      gotg library <that directory>"
   game="$(manifest_find "$want")"
   variant="$(game_variant "$game" "$variant")"
@@ -113,7 +113,7 @@ cmd_play() {
   local library
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library configured: a game is played from one now.
-     Make one:  nix flake init -t github:dscrawford/GamesOnTheGo/feat/nix-games#library
+     Make one:  nix flake init -t tarball+<server>/source/HEAD#library
      then:      gotg library <that directory>"
   library_play "$library" "$want" "$variant" "$want_version" "$@"
 }
