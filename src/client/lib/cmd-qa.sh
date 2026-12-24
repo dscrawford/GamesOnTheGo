@@ -601,6 +601,12 @@ _qa_pad_key() {
 
 # Seat the virtual pad as player 1 for this run only; the machine's
 # own controllers.json, likely pinned to a real pad, stays untouched.
+#
+# And every other pad out of the game's sight, as danstick_launch_ready does
+# for a launch, which a qa run never reaches. A port that takes SDL's first
+# gamepad as player 1 got the Deck's own controls: Party Board added the
+# Steam Deck Controller before this pad, sat on its title screen through
+# every Start, and failed audio when the title gave up and went quiet.
 # $1 the run directory.
 _qa_seat_pad() {
   local rundir="$1" pad_key
@@ -608,6 +614,8 @@ _qa_seat_pad() {
   if [[ -n "$pad_key" && "$pad_key" != "null/null" ]]; then
     jq -n --arg key "$pad_key" '{order: [$key]}' >"$rundir/controllers.json"
     export GOTG_PADS_ORDER_FILE="$rundir/controllers.json"
+    unset SDL_GAMECONTROLLER_IGNORE_DEVICES
+    export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x045e/0x028e"
   else
     warn "could not find the virtual pad among SDL's controllers — bindings may go to a real one"
   fi
