@@ -78,6 +78,10 @@ _uninstall_roots() {
     rest="${rest%.spec}"
     # Only the game's own names: "<attr>[.<variant>][.by|.spec]".
     [[ -z "$rest" || "$rest" =~ ^\.[a-z0-9][a-z0-9_-]*$ ]] || continue
+    if [[ "$name" != *.by && "$name" != *.spec && -L "$path" ]]; then
+      clean_let_go "$(readlink "$path")"
+      clean_forget "games/$name"
+    fi
     rm -rf -- "$path"
     [[ "$name" == *.by || "$name" == *.spec ]] || log "removed build: $path"
     removed=1

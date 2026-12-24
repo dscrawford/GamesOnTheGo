@@ -293,10 +293,11 @@ library_update_self() {
   [[ -f "$library/flake.lock" ]] || die "the library at $library has no flake.lock to move"
   local results
   results="$(mktemp)"
-  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_locked "$library" 0 "$results"
+  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_cleaned "$library" 0 "$results"
   rm -f "$results"
   foreign_gl_sync
   library_refresh_picker_art
+  clean_collect_after_update 1
 }
 
 # The picker's Steam artwork from the client just placed, which is the one
@@ -448,6 +449,14 @@ _library_place_stream() {
   _library_place "$out" "$link" || return 1
   [[ -z "$lacks" ]] || warn "the library builds a $attr without $lacks; no game can be streamed from here until: gotg update"
   log "$attr: up to date (the running host picks it up at the next login)"
+}
+
+# The update, then what it replaced kept or let go (clean.sh).
+_library_update_cleaned() {
+  local snapshot
+  snapshot="$(clean_snapshot)"
+  _library_update_locked "$@"
+  clean_after_update "$snapshot"
 }
 
 # <library> <games: 0|1> <results>: one flake update, one evaluation, one
@@ -731,7 +740,11 @@ library_update_game() {
   done < <(library_root_attrs)
   found=${#attrs[@]}
   results="$(mktemp)"
+  local snapshot
+  snapshot="$(clean_snapshot)"
   library_build_roots "$library" "$results" "${attrs[@]}"
+  clean_after_update "$snapshot"
+  clean_collect_after_update 0
   while IFS=$'\t' read -r attr kind; do
     case "$kind" in
       same | built) log "$attr: up to date" ;;
@@ -796,8 +809,9 @@ cmd_update() {
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library configured: set GOTG_LIBRARY, or \`library\` in $GOTG_CONFIG_FILE"
   local kind results same=0
+  local -a gone=()
   results="$(mktemp)"
-  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_locked "$library" 1 "$results"
+  with_lock "$GOTG_STATE_DIR/locks/library.lock" "" "" _library_update_cleaned "$library" 1 "$results"
   while IFS=$'\t' read -r attr kind; do
     root="$(library_games_dir)/$attr"
     case "$kind" in
@@ -805,7 +819,10 @@ cmd_update() {
       built) log "$attr: up to date" ;;
       # Not removed for the person: the last build still runs, saves and
       # all, and may be the one they wanted.
-      gone) warn "$attr is no longer in the library; its last build still runs. To let it go: rm $root $root.by" ;;
+      gone)
+        gone+=("$attr")
+        warn "$attr is no longer in the library; its last build still runs. To let it go: gotg clean --gone"
+        ;;
       *)
         warn "$attr: could not rebuild; the build already here still runs"
         failed=$((failed + 1))
@@ -813,9 +830,11 @@ cmd_update() {
     esac
   done <"$results"
   rm -f "$results"
+  clean_record_gone "${gone[@]}"
   ((same == 0)) || log "$same game(s) already up to date; nothing built for them"
   foreign_gl_sync
   library_refresh_picker_art
   machines_offer "$offer"
+  clean_collect_after_update 0
   ((failed == 0)) || die "$failed game(s) did not rebuild"
 }

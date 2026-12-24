@@ -256,7 +256,8 @@ SHIM
   gotg update
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"n64.usa.zelda.rando is no longer in the library"* ]]
-  [[ "$stderr" == *"rm $(GAMES)/n64.usa.zelda.rando"* ]]
+  [[ "$stderr" == *"gotg clean --gone"* ]]
+  [ "$(cat "$GOTG_STATE_DIR/prev/gone")" = n64.usa.zelda.rando ]
   [ -e "$(GAMES)/n64.usa.zelda.rando" ]
   grep -qF "build $GOTG_LIBRARY#n64.usa.zelda -o $(GAMES)/n64.usa.zelda" "$NIX_LOG"
 }
