@@ -54,10 +54,12 @@ in
     fi
 
     # gotg_acmp_home <dir> <fullscreen 0|1|2>: a player's working directory, which
-    # is where the port looks for rom/, save/ and settings.ini.
+    # is where the port looks for rom/, shaders/, save/ and settings.ini.
     gotg_acmp_home() {
       mkdir -p "$1/save"
       ln -sfn "$gotg_disc" "$1/rom"
+      # Its shaders are read from the working directory too, not beside the exe.
+      ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/shaders "$1/shaders"
       if [ -f "$1/settings.ini" ]; then
         sed -i "s/^fullscreen *=.*/fullscreen = $2/" "$1/settings.ini"
       else

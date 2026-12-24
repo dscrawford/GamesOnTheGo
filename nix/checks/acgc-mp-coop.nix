@@ -34,6 +34,8 @@ let
           { echo "${name}: p$p does not read the one converted disc" >&2; exit 1; }
         grep -qx 'fullscreen = 2' "$state/coop/p$p/settings.ini" ||
           { echo "${name}: p$p is not borderless in its slot" >&2; exit 1; }
+        [ -e "$state/coop/p$p/shaders/default.vert" ] ||
+          { echo "${name}: p$p has no shaders/, and the port exits without them" >&2; exit 1; }
       done
     '';
 in
