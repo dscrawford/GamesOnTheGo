@@ -51,14 +51,65 @@ let
       kill -KILL $(ours) 2>/dev/null || true
     '';
   };
-  # gotg-acgc-mp <dir> [args]: run from <dir> with a Wine prefix of its own, in
-  # a bwrap jail: the filesystem read-only, $HOME empty but for <dir> and the
-  # disc (read-only), so a prebuilt Windows binary cannot read the rest of home.
+  # gotg-acmp-jail <dir> <cmd...>: run <cmd> in a bwrap jail for a prebuilt Windows
+  # binary. The filesystem is read-only; $HOME, /tmp and the runtime dir are empty
+  # but for <dir>, the disc and pack (read-only), the display and sound sockets
+  # and Wine's server dir, so no session bus, agent or other socket is in reach.
+  jail = pkgs.writeShellApplication {
+    name = "gotg-acmp-jail";
+    runtimeInputs = [
+      pkgs.bubblewrap
+      pkgs.coreutils
+    ];
+    text = ''
+      dir="''${1:?player directory required}"
+      shift
+      jail=(bwrap --die-with-parent --ro-bind / / --dev-bind /dev /dev --tmpfs /tmp)
+      for var in DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS SSH_AUTH_SOCK SSH_AGENT_PID \
+        GPG_AGENT_INFO GNOME_KEYRING_CONTROL KRB5CCNAME; do
+        jail+=(--unsetenv "$var")
+      done
+      if [ -n "''${HOME:-}" ] && [ "$HOME" != / ]; then
+        jail+=(--tmpfs "$HOME")
+      fi
+      run="''${XDG_RUNTIME_DIR:-}"
+      [ -z "$run" ] || jail+=(--tmpfs "$run")
+      socket() { [ ! -S "$1" ] || jail+=(--bind "$1" "$1"); }
+      if [ -n "$run" ]; then
+        case "''${WAYLAND_DISPLAY:-}" in
+          "") ;;
+          /*) socket "$WAYLAND_DISPLAY" ;;
+          *) socket "$run/$WAYLAND_DISPLAY" ;;
+        esac
+        socket "$run/pulse/native"
+        socket "$run/pipewire-0"
+      fi
+      # A sound server named by path, as gotg qa's is, may sit outside the runtime dir.
+      pulse="''${PULSE_SERVER:-}"
+      pulse="''${pulse#unix:}"
+      case "$pulse" in /*) socket "$pulse" ;; esac
+      [ ! -d /tmp/.X11-unix ] || jail+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)
+      # Wine's server socket, shared so the sweep's wineserver -k reaches it.
+      wine_tmp="/tmp/.wine-$(id -u)"
+      [ -d "$wine_tmp" ] || mkdir -m 700 "$wine_tmp"
+      jail+=(--bind "$wine_tmp" "$wine_tmp" --bind "$dir" "$dir")
+      disc="$(readlink -f "$dir/rom")"
+      [ ! -e "$disc" ] || jail+=(--ro-bind "$disc" "$disc")
+      if [ -L "$dir/texture_pack" ]; then
+        pack="$(readlink -f "$dir/texture_pack")"
+        [ ! -e "$pack" ] || jail+=(--ro-bind "$pack" "$pack")
+      fi
+      # X11 auth, which a desktop session keeps in $HOME or the runtime dir.
+      xauth="''${XAUTHORITY:-''${HOME:-/nonexistent}/.Xauthority}"
+      [ ! -f "$xauth" ] || jail+=(--ro-bind "$xauth" "$xauth")
+      exec "''${jail[@]}" --chdir "$dir" "$@"
+    '';
+  };
+  # gotg-acgc-mp <dir> [args]: the port, from <dir>, with a Wine prefix of its own, jailed.
   run = pkgs.writeShellApplication {
     name = "gotg-acgc-mp";
     runtimeInputs = [
       wine
-      pkgs.bubblewrap
       pkgs.coreutils
       pkgs.util-linux
     ];
@@ -69,26 +120,7 @@ let
       # No Mono or Gecko dialogs: one nobody can see from Steam looks like a hang.
       export WINEDLLOVERRIDES="mscoree,mshtml="
       export WINEDEBUG="''${WINEDEBUG:--all}"
-      jail=(bwrap --die-with-parent --ro-bind / / --dev-bind /dev /dev --bind /tmp /tmp)
-      if [ -n "''${HOME:-}" ] && [ "$HOME" != / ]; then
-        jail+=(--tmpfs "$HOME")
-      fi
-      for keep in "''${XDG_RUNTIME_DIR:-}" "$dir"; do
-        [ -z "$keep" ] || jail+=(--bind "$keep" "$keep")
-      done
-      # A sound server named by path, as gotg qa's is, may sit outside the runtime dir.
-      pulse="''${PULSE_SERVER:-}"
-      pulse="''${pulse#unix:}"
-      case "$pulse" in /*) jail+=(--bind "$(dirname "$pulse")" "$(dirname "$pulse")") ;; esac
-      disc="$(readlink -f "$dir/rom")"
-      jail+=(--ro-bind "$disc" "$disc")
-      if [ -L "$dir/texture_pack" ]; then
-        pack="$(readlink -f "$dir/texture_pack")"
-        jail+=(--ro-bind "$pack" "$pack")
-      fi
-      # X11 auth, which a desktop session keeps in $HOME.
-      xauth="''${XAUTHORITY:-$HOME/.Xauthority}"
-      [ ! -e "$xauth" ] || jail+=(--ro-bind "$xauth" "$xauth")
+      jail=(${jail}/bin/gotg-acmp-jail "$dir")
       if [ ! -d "$WINEPREFIX/drive_c" ]; then
         echo "first run: preparing the Wine prefix in $WINEPREFIX" >&2
         "''${jail[@]}" wineboot --init >/dev/null 2>&1 || true
@@ -102,7 +134,7 @@ let
       ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$dir/AnimalCrossing.exe"
       ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/SDL2.dll "$dir/SDL2.dll"
       export AC_CLIENT_LOG=1
-      "''${jail[@]}" --chdir "$dir" wine "$dir/AnimalCrossing.exe" "$@" &
+      "''${jail[@]}" wine "$dir/AnimalCrossing.exe" "$@" &
       game=$!
       # shellcheck disable=SC2329 # run from the traps
       end_wine() {
