@@ -85,10 +85,12 @@ spec:
               mountPath: /tmp
           resources:
             requests:
-              cpu: "1"
+              cpu: "2"
               memory: 1Gi
             limits:
-              cpu: "2"
+              # The stream test encodes, decodes and draws in software and uses
+              # whatever it is given: p95 was 63 to 67 ms at 2 and 38.5 ms at 4.
+              cpu: "4"
               memory: 2Gi
       volumes:
         - name: uinput
