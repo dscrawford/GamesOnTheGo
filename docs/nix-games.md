@@ -68,7 +68,7 @@ leads: ids repeat across platforms and an attribute path cannot carry the
   records a commit and `gotg update` asks the same URL for the head. `HEAD` is
   the default branch; `gotg library --branch` changes it. A library that
   still names `github:` is moved over by its next `gotg update`, once its
-  server answers `/source`.
+  server answers `/source` (`GOTG_KEEP_GITHUB=1` skips that).
 - **The catalog** is the service's `GET /catalog`, which the website updates
   regularly, as a flake input pinned by `flake.lock` (`nix flake update
   catalog` refreshes it). Its `files_url` names where the bytes are, and the

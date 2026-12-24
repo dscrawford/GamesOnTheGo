@@ -421,13 +421,23 @@ ask_token() {
 }
 
 # The netrc gotg login keeps, written first so Nix can fetch the login itself.
+# As login_netrc does: this host's line replaced, every other host's kept,
+# and the file swapped in whole.
 write_netrc() {
-  local host="${1#*://}"
+  local host="${1#*://}" netrc="$CONFIG_DIR/netrc" next
   host="${host%%/*}"
   host="${host%%:*}"
   [[ "$host" =~ ^[A-Za-z0-9.-]+$ && "$2" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || return 1
   mkdir -p "$CONFIG_DIR"
-  (umask 077 && printf 'machine %s login gotg password %s\n' "$host" "$2" >"$CONFIG_DIR/netrc")
+  next="$(umask 077 && mktemp "$netrc.XXXXXX")" || return 1
+  if {
+    [[ ! -f "$netrc" ]] || grep -v "^machine $host " "$netrc" || true
+    printf 'machine %s login gotg password %s\n' "$host" "$2"
+  } >"$next" && mv -f "$next" "$netrc"; then
+    return 0
+  fi
+  rm -f "$next"
+  return 1
 }
 
 hand_netrc() {

@@ -775,6 +775,18 @@ EOF
   [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine gotg.example login gotg password claimed-token" ]
 }
 
+@test "the installer's netrc keeps every other host's line, and replaces only its own" {
+  load_installer
+  mkdir -p "$GOTG_CONFIG_DIR"
+  printf 'machine cache.example login a password one\nmachine gotg.example login gotg password old\n' \
+    >"$GOTG_CONFIG_DIR/netrc"
+  write_netrc https://gotg.example new-token
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine cache.example login a password one
+machine gotg.example login gotg password new-token" ]
+  [ "$(stat -c %a "$GOTG_CONFIG_DIR/netrc")" = 600 ]
+  [ -z "$(find "$GOTG_CONFIG_DIR" -name 'netrc.*')" ]
+}
+
 @test "an invite link names the server, the source and all" {
   other_linux
   load_installer
