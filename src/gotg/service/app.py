@@ -77,6 +77,7 @@ from .routes_play import PlayRoutes
 from .routes_played import PlayedRoutes
 from .routes_ports import PortsRoutes
 from .routes_saves import SavesRoutes
+from .routes_source import SCRIPTS, SourceRoutes
 from .routes_static import STATIC_DIR, StaticRoutes, static_file
 from .routes_stream import StreamRoutes
 from .routes_stream_play import StreamPlayRoutes
@@ -235,6 +236,7 @@ class Handler(
     LogsRoutes,
     CatalogRoutes,
     FileRoutes,
+    SourceRoutes,
     AdminRoutes,
     OAuthRoutes,
     BaseHTTPRequestHandler,
@@ -426,10 +428,12 @@ class Handler(
             return None
 
     def _basic_allowed(self) -> bool:
-        """The catalog's client read, and nothing else. A library flake pins
-        the catalog as an input, and Nix authenticates a fetch only through
+        """The catalog's client read and /source, and nothing else. A library
+        flake pins both as inputs, and Nix authenticates a fetch only through
         its netrc-file -- HTTP Basic. Everywhere else a token is a bearer."""
         parts = urllib.parse.urlsplit(self.path)
+        if self.command in ("GET", "HEAD") and parts.path.startswith("/source/"):
+            return True
         return self.command == "GET" and parts.path == "/catalog" and not parts.query
 
     @staticmethod
@@ -778,6 +782,10 @@ class Handler(
             self._send_worker(web_install.worker(web_root, self.revision))
             return True
 
+        if self.command in ("GET", "HEAD") and clean in SCRIPTS and self.listener != "admin":
+            self._source_script(clean)
+            return True
+
         if clean == "healthz":
             self.close_connection = True
             self._send(200, b'{"ok":true}', "application/json")
@@ -850,6 +858,8 @@ class Handler(
             self._games(rest)
         elif prefix == "files":
             self._files(rest)
+        elif prefix == "source":
+            self._source(rest)
         elif prefix == "play":
             self._play(rest)
         elif prefix == "auth":
