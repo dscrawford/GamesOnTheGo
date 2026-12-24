@@ -69,45 +69,48 @@ in
         "coop/*/prefix/**"
       ];
 
-      preLaunch = (base.preLaunch or "") + ''
-        mkdir -p "$state/splitscreen"
-        # Per launch: a crashed session can leave the last one taken.
-        gotg_port="$(${freePort}/bin/gotg-acmp-port)"
+      preLaunch =
+        "gotg_acmp_split=1\n"
+        + (base.preLaunch or "")
+        + ''
+          mkdir -p "$state/splitscreen"
+          # Per launch: a crashed session can leave the last one taken.
+          gotg_port="$(${freePort}/bin/gotg-acmp-port)"
 
-        gotg_instances='[]'
-        for gotg_n in $(seq 1 ${toString players}); do
-          gotg_home="$state/coop/p$gotg_n"
-          # Borderless: gamescope's monitor is the slot, so the copy fills it.
-          gotg_acmp_home "$gotg_home" 2
+          gotg_instances='[]'
+          for gotg_n in $(seq 1 ${toString players}); do
+            gotg_home="$state/coop/p$gotg_n"
+            # Borderless: gamescope's monitor is the slot, so the copy fills it.
+            gotg_acmp_home "$gotg_home" 2
 
-          gotg_argv=(env "LD_PRELOAD=${loopback}/lib/libgotg-loopback.so" ${lib.escapeShellArg run} "$gotg_home")
-          if [ "$gotg_n" -eq 1 ]; then
-            gotg_argv+=(--host "$gotg_port")
-          else
-            gotg_argv+=(--connect "127.0.0.1:$gotg_port")
-          fi
-          # One argument per line: jq's --args reads a leading dash as an option.
-          gotg_command="$(printf '%s\n' "''${gotg_argv[@]}" | ${jq} -Rsc 'split("\n")[:-1]')"
-          gotg_seat="$(${seat} "$gotg_n")"
-          gotg_instance="$(
-            ${jq} -nc --arg id "p$gotg_n" --argjson command "$gotg_command" \
-              --argjson seat "$gotg_seat" \
-              '{ id: $id, command: $command, gamescope: true,
-                 devices: $seat.devices, isolate_input: $seat.isolate }'
-          )"
-          if [ "$gotg_n" -gt 1 ]; then
+            gotg_argv=(env "LD_PRELOAD=${loopback}/lib/libgotg-loopback.so" ${lib.escapeShellArg run} "$gotg_home")
+            if [ "$gotg_n" -eq 1 ]; then
+              gotg_argv+=(--host "$gotg_port")
+            else
+              gotg_argv+=(--connect "127.0.0.1:$gotg_port")
+            fi
+            # One argument per line: jq's --args reads a leading dash as an option.
+            gotg_command="$(printf '%s\n' "''${gotg_argv[@]}" | ${jq} -Rsc 'split("\n")[:-1]')"
+            gotg_seat="$(${seat} "$gotg_n")"
             gotg_instance="$(
-              ${jq} -c --arg port "$gotg_port" \
-                '.pre_launch = [["${waitForHost}/bin/gotg-acmp-wait", $port]]' <<<"$gotg_instance"
+              ${jq} -nc --arg id "p$gotg_n" --argjson command "$gotg_command" \
+                --argjson seat "$gotg_seat" \
+                '{ id: $id, command: $command, gamescope: true,
+                   devices: $seat.devices, isolate_input: $seat.isolate }'
             )"
-          fi
-          gotg_instances="$(${jq} -nc --argjson acc "$gotg_instances" --argjson one "$gotg_instance" '$acc + [$one]')"
-        done
+            if [ "$gotg_n" -gt 1 ]; then
+              gotg_instance="$(
+                ${jq} -c --arg port "$gotg_port" \
+                  '.pre_launch = [["${waitForHost}/bin/gotg-acmp-wait", $port]]' <<<"$gotg_instance"
+              )"
+            fi
+            gotg_instances="$(${jq} -nc --argjson acc "$gotg_instances" --argjson one "$gotg_instance" '$acc + [$one]')"
+          done
 
-        # Every launch: it names this launch's port and this machine's pads.
-        ${jq} -n --argjson instances "$gotg_instances" \
-          '{ layout: { name: "grid" }, audio: { merge: true }, instances: $instances }' \
-          >"$state/splitscreen/session.json"
-      '';
+          # Every launch: it names this launch's port and this machine's pads.
+          ${jq} -n --argjson instances "$gotg_instances" \
+            '{ layout: { name: "grid" }, audio: { merge: true }, instances: $instances }' \
+            >"$state/splitscreen/session.json"
+        '';
     };
 }

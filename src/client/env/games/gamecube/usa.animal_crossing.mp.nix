@@ -9,9 +9,6 @@
 let
   # Every PE in the release is x86-64; wineWow is uncached and buys nothing.
   wine = pkgs.wine64Packages.stagingFull;
-  # Play Online adds a server only from a keyboard, so these are saved for a pad
-  # to pick: the household's mp-host machines. Names are 1..32 printable ASCII.
-  servers = [ ];
   # gotg-wine-sweep [--after <pid>] <prefix>: end every process of a Wine prefix,
   # once <pid> is gone. winedevice.exe ignores TERM and outlived a session that
   # killed the launcher, so it is matched by WINEPREFIX and KILLed after a grace.
@@ -132,6 +129,7 @@ in
 
   path = [
     pkgs.dolphin-emu
+    pkgs.jq
     pkgs.unzip
   ];
 
@@ -174,20 +172,30 @@ in
     }
     gotg_acmp_home "$gotg_saves/acgc-mp" "$([ -n "''${gotg_fullscreen:-}" ] && echo 2 || echo 0)"
 
-    # Each missing from servers.ini is added; the player's own entries stay.
-    gotg_servers="$gotg_saves/acgc-mp/save/mp/servers.ini"
-    mkdir -p "$(dirname "$gotg_servers")"
-    # An entry appended to a last line with no newline would break the file.
-    if [ -s "$gotg_servers" ] && [ -n "$(tail -c 1 "$gotg_servers")" ]; then echo >>"$gotg_servers"; fi
-    for gotg_srv in ${
-      pkgs.lib.escapeShellArgs (map (s: "${s.name}|${s.address}|${toString (s.port or 7777)}") servers)
-    }; do
-      IFS='|' read -r gotg_sname gotg_saddr gotg_sport <<<"$gotg_srv"
-      grep -qixF "name = $gotg_sname" "$gotg_servers" 2>/dev/null ||
-        printf '[server]\nname = %s\naddress = %s\nport = %s\n' \
-          "$gotg_sname" "$gotg_saddr" "$gotg_sport" >>"$gotg_servers"
-    done
-
+    # Play Online adds a server only from a keyboard, so a pad gets one per stream
+    # host this client knows (`gotg stream hosts`), read here: never in the repo.
+    # The player's own entries stay. The port takes IPv4 or hostnames, not IPv6.
+    # Split screen joins by --connect, so has no use for it.
+    if [ -z "''${gotg_acmp_split:-}" ]; then
+      gotg_servers="$gotg_saves/acgc-mp/save/mp/servers.ini"
+      mkdir -p "$(dirname "$gotg_servers")"
+      gotg_hosts="$(timeout 20 "''${GOTG_BIN:-gotg}" stream hosts --json 2>/dev/null |
+        jq -r '.hosts[]? | select((.shared | not) and (.self | not))
+          | [(.name | gsub("[^A-Za-z0-9 _.-]"; "") | gsub("^ +| +$"; "") | .[:32]),
+             ((.addresses // [.address]) | map(select(test("^[0-9.]+$"))) | first // empty)]
+          | select(.[0] != "" and length == 2) | @tsv' 2>/dev/null || true)"
+      if [ -z "$gotg_hosts" ]; then
+        echo "gotg: this client knows no stream host, so Play Online starts with no saved server" >&2
+      fi
+      # An entry appended to a last line with no newline would break the file.
+      if [ -s "$gotg_servers" ] && [ -n "$(tail -c 1 "$gotg_servers")" ]; then echo >>"$gotg_servers"; fi
+      while IFS=$'\t' read -r gotg_sname gotg_saddr; do
+        [ -n "$gotg_sname" ] || continue
+        grep -qixF "name = $gotg_sname" "$gotg_servers" 2>/dev/null ||
+          printf '[server]\nname = %s\naddress = %s\nport = 7777\n' \
+            "$gotg_sname" "$gotg_saddr" >>"$gotg_servers"
+      done <<<"$gotg_hosts"
+    fi
   '';
 
   saves = [ "acgc-mp/save/**" ];
