@@ -280,10 +280,14 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
             # The host's game side: its own danstick and the relay beside the game.
             clients = {node for player in range(1, 5) for node in _clones(player)}
             host.start_danstick()
+            # A game of its own: the entrypoint execs pytest, and the relay refuses to watch pid 1.
+            game = host.spawn(["sleep", "600"], "game.log")
             host.spawn(
-                ["gotg-killswitch", "--pid", str(os.getpid()), "--hold-ms", "3000", "--relay", "--platform", "n64"],
+                ["gotg-killswitch", "--pid", str(game.pid), "--hold-ms", "3000", "--relay", "--platform", "n64"],
                 "relay.log",
             )
+            relaying = _until(lambda: "relaying for" in _tail(host.root / "relay.log"), 10)
+            assert relaying, f"the host's relay never started\n{evidence()}"
 
             assert _until(lambda: "Video stream is" in _tail(log, 400), 120), f"Moonlight never streamed\n{evidence()}"
             # Moonlight says a pad has arrived with its first input.
