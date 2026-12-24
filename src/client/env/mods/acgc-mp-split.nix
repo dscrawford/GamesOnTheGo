@@ -106,6 +106,8 @@ in
             gotg_argv=(env "LD_PRELOAD=${loopback}/lib/libgotg-loopback.so" ${lib.escapeShellArg run} "$gotg_home")
             if [ "$gotg_n" -eq 1 ]; then
               gotg_argv+=(--host "$gotg_port")
+              # GOTG_ACMP_AUTOJOIN=1: player one enters the town as its first resident at boot.
+              [ "''${GOTG_ACMP_AUTOJOIN:-}" != 1 ] || gotg_argv+=(--bootstrap-resident 0)
             else
               gotg_argv+=(--connect "127.0.0.1:$gotg_port")
               # GOTG_ACMP_AUTOJOIN=1: each guest joins at boot with a default profile, no Rover scene

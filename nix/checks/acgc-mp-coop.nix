@@ -101,9 +101,9 @@ let
 
       # GOTG_ACMP_AUTOJOIN=1: every guest, and only the guests, joins at boot.
       GOTG_ACMP_AUTOJOIN=1 gen "$TMPDIR/install"
-      jq -e '(.instances[0].command | index("--guest") == null) and ([.instances[1:][] | .command | index("--guest")] | all(. != null))' \
+      jq -e '(.instances[0].command | index("--guest") == null) and (.instances[0].command | index("--bootstrap-resident") != null) and ([.instances[1:][] | .command | index("--guest")] | all(. != null))' \
         "$state/splitscreen/session.json" >/dev/null ||
-        { echo "${name}: GOTG_ACMP_AUTOJOIN does not make exactly the guests join" >&2; exit 1; }
+        { echo "${name}: GOTG_ACMP_AUTOJOIN does not make player one enter and exactly the guests join" >&2; exit 1; }
 
       # A bundle with no zip: the links and the unpacked pack are gone.
       gen "$TMPDIR/no-install"
