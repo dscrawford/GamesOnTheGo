@@ -46,17 +46,21 @@
     fi
 
     # Straight into the game, full screen as launched, nothing phoning home;
-    # the rest of config.json is the player's.
+    # the rest of config.json is the player's. Background input is already on
+    # when gotg play exported SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS (danstick.sh),
+    # and asking aurora for it then is fatal: SDL refuses a hint its
+    # environment overrides, and aurora aborts with "Error initializing window".
     config="$pb/config.json"
     [ -f "$config" ] && jq -e 'type == "object"' "$config" >/dev/null 2>&1 || echo '{}' >"$config"
     jq --argjson fs "$([ -n "''${gotg_fullscreen:-}" ] && echo true || echo false)" \
-      --argjson card "$card" '. + {
+      --argjson card "$card" \
+      --argjson bg "$([ -z "''${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS+set}" ] && echo true || echo false)" '. + {
         "video.enableFullscreen": $fs,
         "backend.skipPreLaunchUI": true,
         "backend.cardFileType": $card,
         "backend.checkForUpdates": false,
         "backend.enableCrashReporting": false,
-        "game.allowBackgroundInput": true
+        "game.allowBackgroundInput": $bg
       }' "$config" >"$config.gotg" && mv "$config.gotg" "$config"
   '';
 }

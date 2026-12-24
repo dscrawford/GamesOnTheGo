@@ -42,7 +42,7 @@ pkgs.runCommand "check-mario-party-4-pc"
       esac
       (
         set -euo pipefail
-        export XDG_DATA_HOME="$root/state/data" saves_state="$root/saves" gotg_fullscreen=1
+        export XDG_DATA_HOME="$root/state/data" saves_state="$root/saves" gotg_fullscreen=1 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
         state="$root/state"
         source "$preLaunchPath"
         source "$preLaunchPath"
@@ -50,7 +50,8 @@ pkgs.runCommand "check-mario-party-4-pc"
       pb="$root/state/data/MarioPartyRD/Party Board"
       jq -e --argjson c "$2" '."backend.cardFileType" == $c and ."video.enableFullscreen"
         and ."backend.skipPreLaunchUI" and (."backend.checkForUpdates" | not)
-        and (."backend.enableCrashReporting" | not)' "$pb/config.json" >/dev/null ||
+        and (."backend.enableCrashReporting" | not)
+        and (."game.allowBackgroundInput" | not)' "$pb/config.json" >/dev/null ||
         fail "$1: config.json $(cat "$pb/config.json")"
     }
     probe raw 0
