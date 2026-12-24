@@ -97,7 +97,7 @@ in
             fi
             # Borderless: gamescope's monitor is the slot, so the copy fills it.
             gotg_acmp_home "$gotg_home" 2
-            # A guest joins from a copy of the host's town ("no valid town save" without it); its own profile is in save/mp.
+            # A guest arrives in a copy of the host's town ("no valid town save" without one).
             if [ "$gotg_n" -gt 1 ]; then
               rm -rf "$gotg_home/save/card_a"
               [ ! -d "$gotg_town" ] || cp -a "$gotg_town" "$gotg_home/save/card_a"
