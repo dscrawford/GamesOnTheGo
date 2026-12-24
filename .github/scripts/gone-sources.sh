@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Leave out of an environments build each installable whose closure needs a
-# source listed in .github/gone-sources.txt (upstream took it down) that no
-# substituter this job reads has and whose download still fails. Every other
-# installable, and every unlisted source, builds and fails as before.
-#
-#   gone-sources.sh <list> <installable>...   prints the installables to build, one a line
+# Drops each installable that needs a source in .github/gone-sources.txt which
+# no substituter has and which no longer downloads; unlisted sources are untouched.
+#   gone-sources.sh <list> <installable>...   prints the installables to build
 set -euo pipefail
 
 list="$1"
