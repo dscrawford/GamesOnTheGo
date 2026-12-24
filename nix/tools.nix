@@ -37,6 +37,8 @@ in
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
+    # Its online-play fork, the Windows release under Wine; see the package.
+    acgc-mp = pkgs.callPackage ../pkgs/acgc-mp { };
     # Mario Party 4 -- Party Board, the native port off the marioparty4 decomp.
     partyboard = pkgs.callPackage ../pkgs/partyboard { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see

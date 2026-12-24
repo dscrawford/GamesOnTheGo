@@ -110,13 +110,17 @@ let
 
   # What a mod does to one game's own files, one game per file.
   mods = [
+    (import ../mods/modded-disc.nix { inherit pkgs; })
     (import ../mods/sunshine.nix { inherit pkgs; })
+    (import ../mods/mario-party-4-dx.nix { inherit pkgs; })
     (import ../mods/luigis-mansion-2.nix { inherit pkgs; })
     (import ../mods/totk-ultracam.nix { inherit pkgs lib; })
     (import ../mods/botw-ultracam.nix { inherit pkgs lib; })
     (import ../mods/skyward-sword.nix { inherit pkgs lib; })
     (import ../mods/four-swords-split.nix { inherit pkgs lib; })
     (import ../mods/sm64-coop-split.nix { inherit pkgs lib; })
+    (import ../mods/acgc-mp-split.nix { inherit pkgs lib; })
+    (import ../mods/ac-hd-pack.nix { })
     (import ../mods/oot-coop-split.nix { inherit pkgs lib; })
     (import ../mods/coop-variant.nix { })
     (import ../mods/kirby-forgotten-land.nix { inherit pkgs lib; })

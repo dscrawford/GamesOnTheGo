@@ -286,6 +286,21 @@ LOG
   stop_saves_service
 }
 
+# --- a run is its own machine ---
+
+@test "a run reads no danstick the machine published before it" {
+  export XDG_RUNTIME_DIR="$TEST_TMP/xdg"
+  mkdir -p "$XDG_RUNTIME_DIR/danstick"
+  echo "export SDL_GAMECONTROLLERCONFIG='030000005e0400008e02000010010000,danstick Player 1,a:b0'" \
+    >"$XDG_RUNTIME_DIR/danstick/env.sh"
+  danstick_published >/dev/null
+
+  qa_scratch_env "$TEST_TMP/run"
+  [ "$GOTG_ENV_STATE_DIR" = "$TEST_TMP/run/env-state" ]
+  run danstick_published
+  [ "$status" -ne 0 ]
+}
+
 # --- one directory per run ---
 
 @test "two runs started in the same second get directories of their own" {
