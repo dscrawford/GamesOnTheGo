@@ -40,6 +40,9 @@ cmd_install() {
     download_game "$game"
   fi
 
+  # A gigabyte on a Deck: here it is under the loader, at the launch it was under nothing.
+  foreign_gl_ensure "$(env_attr "$game" "$variant")"
+
   launcher="$(launcher_write "$game")"
   log ""
   log "installed: $(manifest_field "$game" title)"

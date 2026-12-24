@@ -41,9 +41,7 @@ foreign_gl_fetch() {
     return 0
   }
   root="$(foreign_gl_dir)/$(basename "$path")"
-  if [[ -e "$path/lib/dri" && "$(readlink -f "$root" 2>/dev/null)" == "$path" ]]; then
-    return 0
-  fi
+  ! foreign_gl_kept "$path" || return 0
   # A portable build (nix/portable.nix) carries its mesa, and has no nix to
   # fetch one with or to keep a root for.
   if [[ "${GOTG_PORTABLE:-}" == 1 && -e "$path/lib/dri" ]]; then
@@ -55,6 +53,22 @@ foreign_gl_fetch() {
   # mesa every NixOS machine downloads, or finds it here already.
   "$(nix_bin)" build "$path" -o "$root" ||
     warn "could not fetch the GL this machine needs ($path); the game may start without a picture"
+}
+
+# A mesa already here, with its root.
+foreign_gl_kept() {
+  [[ -e "$1/lib/dri" && "$(readlink -f "$(foreign_gl_dir)/$(basename "$1")" 2>/dev/null)" == "$1" ]]
+}
+
+# Whether a launch of this environment would fetch GL first: `complete ready`.
+foreign_gl_here() {
+  local file
+  foreign_gl_needed || return 0
+  for file in "$(env_root "$1")/share/gotg/foreign-gl" "$(foreign_gl_self)"; do
+    [[ -f "$file" ]] || continue
+    foreign_gl_valid "$(head -n1 "$file")" || continue
+    foreign_gl_kept "$(head -n1 "$file")" || return 1
+  done
 }
 
 # What one file names, fetched if this machine needs it.

@@ -114,3 +114,24 @@ fetched() { grep -F -- "build $1 -o $GOTG_STATE_DIR/foreign-gl/$(basename "$1")"
   gotg update
   [ ! -e "$GOTG_STATE_DIR/foreign-gl/$(basename "$MESA")" ]
 }
+
+@test "install fetches it, so the picker's loader shows the wait and the launch has none" {
+  # On a Deck the first play of a new environment fetched a gigabyte of mesa
+  # after the picker had given its window up: Steam's library, then nothing.
+  export GOTG_HOST_GL="$TEST_TMP/no-such-gl"
+  gotg install usa.zelda
+  [ "$status" -eq 0 ]
+  fetched "$MESA"
+}
+
+@test "ready is not ready while the GL a launch would fetch is missing" {
+  export GOTG_HOST_GL="$TEST_TMP/no-such-gl"
+  root_game n64.usa.zelda
+  gotg download usa.zelda
+  gotg complete ready n64/usa.zelda
+  [ "$status" -ne 0 ]
+
+  export GOTG_HOST_GL="$TEST_TMP"
+  gotg complete ready n64/usa.zelda
+  [ "$status" -eq 0 ]
+}

@@ -84,6 +84,7 @@ complete_ready() {
   lattr="$(library_attr "$game" "$variant" 2>/dev/null)" || return 1
   library_current "$library" "$lattr" || return 1
   game_is_installed "$game" || return 1
+  foreign_gl_here "$(env_attr "$game" "$variant" 2>/dev/null)" || return 1
   # A positive token, not just exit 0: a client too old to know `ready` falls
   # through this file's catch-all `*) return 0` and would read as ready — the
   # UI requires the word as well as the code.
