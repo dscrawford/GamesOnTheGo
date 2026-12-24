@@ -382,7 +382,9 @@ ensure_login() {
     write_netrc "$SERVER" "$token" || die "could not write $CONFIG_DIR/netrc"
   fi
   hand_netrc
-  printf '%s\n' "$token" | change nix run "$FLAKE#login" -- --server "$SERVER" --token-stdin ||
+  # A here-string, not a pipe: a login that reads nothing (a dry run) would
+  # SIGPIPE the writer, and pipefail makes that a failed sign-in.
+  change nix run "$FLAKE#login" -- --server "$SERVER" --token-stdin <<<"$token" ||
     die "could not sign in to $SERVER"
 }
 
@@ -397,8 +399,8 @@ claim_token() {
     warn "not an https invite link: $claim"
     return 1
   }
-  reply="$(printf '{"code":"%s"}' "$code" |
-    curl -fsS --connect-timeout 10 --max-time 30 -X POST --data-binary @- "$url/claim")" || return 1
+  reply="$(curl -fsS --connect-timeout 10 --max-time 30 -X POST --data-binary @- "$url/claim" \
+    <<<"{\"code\":\"$code\"}")" || return 1
   token="$(printf '%s' "$reply" | sed -nE 's/.*"token"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p')"
   [[ -n "$token" ]] || return 1
   printf '%s' "$token"
