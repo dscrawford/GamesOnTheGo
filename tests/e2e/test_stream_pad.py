@@ -165,6 +165,27 @@ def _clones(player: int) -> set[str]:
     return found
 
 
+# danstick's hotplug.rs follows a new device with rescans for SETTLE_SECONDS (1.0).
+SCAN_SETTLE = 1.5
+
+
+def _sides(timed: list[tuple[float, float]]) -> str:
+    """p50/p95/max of the whole trip and of its first hop, the client's clone."""
+    out = []
+    for name, values in (("pad to host clone", [t for t, _ in timed]), ("pad to client clone", [c for _, c in timed])):
+        if not values:
+            return "no press arrived"
+        p50, p95 = _percentile(values, 0.5), _percentile(values, 0.95)
+        out.append(f"{name} p50 {p50:.1f} p95 {p95:.1f} max {max(values):.1f} ms")
+    return f"{len(timed)} presses, " + "; ".join(out)
+
+
+def _late(timed: list[tuple[float, float]]) -> str:
+    """Each press over a frame, by its order: total (to the client's clone)."""
+    late = [f"#{n} {t:.1f} ({c:.1f})" for n, (t, c) in enumerate(timed) if t > A_FRAME_MS]
+    return ", ".join(late) or "none"
+
+
 def _taps(pad: FakePad, fd: int, via: int, taps: int = 60) -> list[tuple[float, float]]:
     """Milliseconds from a write on the client's pad to the host's clone, and of that to the client's clone."""
     out: list[tuple[float, float]] = []
@@ -188,7 +209,7 @@ def _taps(pad: FakePad, fd: int, via: int, taps: int = 60) -> list[tuple[float, 
 
 
 @needs_a_stream
-def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
+def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsys):
     if any(shutil.which(tool) is None for tool in TOOLS):
         raise ToolsMissing(", ".join(tool for tool in TOOLS if shutil.which(tool) is None))
     client, host = Side(room, tmp_path, "client"), Side(room, tmp_path, "host")
@@ -197,7 +218,9 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
 
     def said(line: str) -> None:
         report.append(line)
-        print(f"stream-pad: {line}", flush=True)
+        # The numbers are wanted from a passing run too.
+        with capsys.disabled():
+            print(f"stream-pad: {line}", flush=True)
 
     pads = client.root / "run" / "gotg" / "stream-pads"
 
@@ -321,20 +344,24 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
             via = os.open(sent, os.O_RDONLY | os.O_NONBLOCK)
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
             try:
+                # Sunshine's pad is a second old: both dansticks rescan every device for
+                # a second after one appears (hotplug.rs), and a press waits behind a scan.
+                arriving = _taps(pad, fd, via, 30)
+                time.sleep(SCAN_SETTLE)
                 timed = _taps(pad, fd, via)
             finally:
                 os.close(fd)
                 os.close(via)
-            latencies = [total for total, _ in timed]
-            assert len(latencies) >= 54, (
-                f"{len(latencies)} of 60 presses on the client's pad reached the host's game\n{evidence()}"
-            )
-            p50, p95 = _percentile(latencies, 0.5), _percentile(latencies, 0.95)
-            said(f"pad to host clone: p50 {p50:.1f} ms, p95 {p95:.1f} ms, max {max(latencies):.1f} ms")
+            said(f"while the new pad settles: {_sides(arriving)}; late: {_late(arriving)}")
+            said(f"settled: {_sides(timed)}; late: {_late(timed)}")
             churn = sum(1 for e in host.daemon.seen if e.get("event") == "state")
             said(f"host danstick sent {churn} states")
-            slow = sorted(timed, reverse=True)[:6]
-            said("slowest presses, total (to the client's clone): " + ", ".join(f"{t:.1f} ({c:.1f})" for t, c in slow))
+            assert len(timed) == 60, (
+                f"{len(timed)} of 60 presses on the client's pad reached the host's game\n{evidence()}"
+            )
+            near = _percentile([to_clone for _, to_clone in timed], 0.95)
+            assert near < A_FRAME_MS, f"a press took {near:.1f} ms to reach the client's clone\n{evidence()}"
+            p50, p95 = (_percentile([total for total, _ in timed], f) for f in (0.5, 0.95))
             assert p95 < 3 * A_FRAME_MS, (
                 f"a press took {p95:.1f} ms through a loopback stream (p50 {p50:.1f})\n{evidence()}"
             )
