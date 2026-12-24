@@ -1,0 +1,44 @@
+# env-genesis-ares {"console":"MegaDrive","emulator":"ares","isolate":true}
+### 1 player(s)
+## log
+player 1: Xbox 360 Controller -> MegaDrive port 1 (8 inputs)
+## state/env/env-genesis-ares/data/ares/settings.bml
+MegaDrive
+  Input
+    Controller.Port.1
+      Control.Pad
+        A: 0300724daa2a0000bb5b000010000000/0/3/2;;
+        B: 0300724daa2a0000bb5b000010000000/0/3/0;;
+        C: 0300724daa2a0000bb5b000010000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000010000000/0/1/1/Hi;0300724daa2a0000bb5b000010000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000010000000/0/1/0/Lo;0300724daa2a0000bb5b000010000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000010000000/0/1/0/Hi;0300724daa2a0000bb5b000010000000/0/0/0/Hi;
+        Start: 0300724daa2a0000bb5b000010000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;
+### 4 player(s)
+## log
+player 1: Xbox 360 Controller -> MegaDrive port 1 (8 inputs)
+player 2: Xbox 360 Controller -> MegaDrive port 2 (8 inputs)
+## state/env/env-genesis-ares/data/ares/settings.bml
+MegaDrive
+  Input
+    Controller.Port.2
+      Control.Pad
+        A: 0300724daa2a0000bb5b000020000000/0/3/2;;
+        B: 0300724daa2a0000bb5b000020000000/0/3/0;;
+        C: 0300724daa2a0000bb5b000020000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000020000000/0/1/1/Hi;0300724daa2a0000bb5b000020000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000020000000/0/1/0/Lo;0300724daa2a0000bb5b000020000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000020000000/0/1/0/Hi;0300724daa2a0000bb5b000020000000/0/0/0/Hi;
+        Start: 0300724daa2a0000bb5b000020000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000020000000/0/1/1/Lo;0300724daa2a0000bb5b000020000000/0/0/1/Lo;
+    Controller.Port.1
+      Control.Pad
+        A: 0300724daa2a0000bb5b000010000000/0/3/2;;
+        B: 0300724daa2a0000bb5b000010000000/0/3/0;;
+        C: 0300724daa2a0000bb5b000010000000/0/3/1;;
+        Down: 0300724daa2a0000bb5b000010000000/0/1/1/Hi;0300724daa2a0000bb5b000010000000/0/0/1/Hi;
+        Left: 0300724daa2a0000bb5b000010000000/0/1/0/Lo;0300724daa2a0000bb5b000010000000/0/0/0/Lo;
+        Right: 0300724daa2a0000bb5b000010000000/0/1/0/Hi;0300724daa2a0000bb5b000010000000/0/0/0/Hi;
+        Start: 0300724daa2a0000bb5b000010000000/0/3/7;;
+        Up: 0300724daa2a0000bb5b000010000000/0/1/1/Lo;0300724daa2a0000bb5b000010000000/0/0/1/Lo;
