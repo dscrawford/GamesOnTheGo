@@ -283,17 +283,17 @@ pkgs.runCommand "check-recipes" {
 
   # Animal Crossing: the RVZ in a bundle, the HD pack's zip kept whole beside
   # it, and never picked as the disc for being the bigger file.
-  raw=$TMPDIR/raw-ac && mkdir -p "$raw/extras/mod_v25"
-  touch "$raw/Animal Crossing (USA).7z"
-  head -c 4096 /dev/zero > "$raw/extras/mod_v25/ACHD V25.zip"
-  ${acProbe}/bin/gotg-recipe single_archive $raw $TMPDIR/out/usa.ac
+  acraw=$TMPDIR/raw-ac && mkdir -p "$acraw/extras/mod_v25"
+  touch "$acraw/Animal Crossing (USA).7z"
+  head -c 4096 /dev/zero > "$acraw/extras/mod_v25/ACHD V25.zip"
+  ${acProbe}/bin/gotg-recipe single_archive $acraw $TMPDIR/out/usa.ac
   [ "$(cat $TMPDIR/out/usa.ac/usa.ac.rvz)" = "rvz-of:iso-bytes" ]
   [ "$(stat -c %s $TMPDIR/out/usa.ac/extras/mod_v25-ACHD_V25.zip)" = 4096 ]
   [ ! -e $TMPDIR/out/usa.ac.rvz ]
   # A newer release, topped up onto that bundle.
-  raw=$TMPDIR/raw-ac-topup && mkdir -p "$raw/extras/mod_v26"
-  printf 'v26' > "$raw/extras/mod_v26/ACHD V26.zip"
-  ${acProbe}/bin/gotg-recipe extras $raw $TMPDIR/out/usa.ac
+  acraw=$TMPDIR/raw-ac-topup && mkdir -p "$acraw/extras/mod_v26"
+  printf 'v26' > "$acraw/extras/mod_v26/ACHD V26.zip"
+  ${acProbe}/bin/gotg-recipe extras $acraw $TMPDIR/out/usa.ac
   [ "$(cat $TMPDIR/out/usa.ac/extras/mod_v26-ACHD_V26.zip)" = v26 ]
   [ "$(cat $TMPDIR/out/usa.ac/usa.ac.rvz)" = "rvz-of:iso-bytes" ]
 
