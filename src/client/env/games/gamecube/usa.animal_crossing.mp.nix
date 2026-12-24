@@ -17,6 +17,7 @@ let
     runtimeInputs = [
       wine
       pkgs.bubblewrap
+      pkgs.coreutils
     ];
     text = ''
       dir="''${1:?player directory required}"
@@ -49,7 +50,22 @@ let
         echo "first run: preparing the Wine prefix in $WINEPREFIX" >&2
         "''${jail[@]}" wineboot --init >/dev/null 2>&1 || true
       fi
-      exec "''${jail[@]}" --chdir "$dir" wine ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$@"
+      # Not exec: Wine's daemons outlived a stopped session, holding gamescope's
+      # reaper, so end them however the game ends. (A pid namespace renders black.)
+      "''${jail[@]}" --chdir "$dir" wine ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$@" &
+      game=$!
+      # shellcheck disable=SC2329 # run from the traps
+      end_wine() {
+        trap - EXIT TERM INT HUP
+        kill -TERM "$game" 2>/dev/null || true
+        wineserver -k 2>/dev/null || true
+        timeout 5 wineserver -w 2>/dev/null || wineserver -k9 2>/dev/null || true
+      }
+      trap end_wine EXIT
+      trap 'end_wine; exit 143' TERM INT HUP
+      status=0
+      wait "$game" || status=$?
+      exit "$status"
     '';
   };
 in

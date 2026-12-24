@@ -14,6 +14,10 @@ let
     in
     ''
       echo "== ${name}"
+      # Wine's daemons outlived a stopped session; the launcher ends them itself.
+      run="$(grep -oE '/nix/store/[a-z0-9]+-gotg-acgc-mp' ${env}/bin/gotg-play | head -1)"
+      grep -q -- "wineserver -k9" "$run/bin/gotg-acgc-mp" ||
+        { echo "${name}: a stopped copy leaves its Wine running" >&2; exit 1; }
       sed -n '/^gotg_saves=/,/splitscreen\/session.json"$/p' \
         ${env}/bin/gotg-play >"$TMPDIR/gen-${n}.sh"
       grep -q 'session.json' "$TMPDIR/gen-${n}.sh" ||
