@@ -271,7 +271,7 @@ posts_over() { (($(requests POST /stream/hosts | wc -l) > $1)); }
   chmod +x "$T/nix"
   GOTG_LIBRARY="$lib" GOTG_NIX="$T/nix" GOTG_STREAM_REV=1111111111111111111111111111111111111111 host session
   [ "$status" -eq 0 ]
-  [ "$(cat "$T/nix-calls")" = "flake lock --override-input gotg github:dscrawford/GamesOnTheGo/1111111111111111111111111111111111111111 $lib" ]
+  [ "$(cat "$T/nix-calls")" = "flake lock --override-input gotg tarball+$GOTG_SERVICE_URL/source/1111111111111111111111111111111111111111 $lib" ]
   rm "$T/nix-calls"
   GOTG_LIBRARY="$lib" GOTG_NIX="$T/nix" GOTG_STREAM_REV=0000000000000000000000000000000000000000 host session
   [ "$status" -eq 0 ]

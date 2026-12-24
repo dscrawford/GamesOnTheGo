@@ -176,6 +176,7 @@ $NIX_CONFIG}"
 # with what" through these globals, set by the step named:
 #
 #   LOGIN_SERVER   the --server given             (_login_parse_args)
+#   LOGIN_STDIN    1 for --token-stdin            (_login_parse_args)
 #   LOGIN_CLAIM    the --claim given, trailing / stripped (_login_parse_args)
 #   LOGIN_MACHINE  the --machine given, for an invite that leaves it open (_login_parse_args)
 #   LOGIN_URL      the service, no trailing /      (_login_claim_parts, _login_ask)
@@ -186,11 +187,18 @@ $NIX_CONFIG}"
 # The arguments: `nix run <library>#login` passes --server, because
 # the library knows its server and the one question left is the token.
 _login_parse_args() {
-  LOGIN_SERVER="" LOGIN_CLAIM="" LOGIN_MACHINE="" LOGIN_URL="" LOGIN_CODE="" LOGIN_TOKEN="" LOGIN_NAME=""
+  LOGIN_SERVER="" LOGIN_CLAIM="" LOGIN_MACHINE="" LOGIN_URL="" LOGIN_CODE="" LOGIN_TOKEN="" LOGIN_NAME="" LOGIN_STDIN=0
   if [[ "${1:-}" == "--server" ]]; then
     LOGIN_SERVER="${2:-}"
     [[ -n "$LOGIN_SERVER" ]] || die "usage: gotg login [--claim <url>] [--server <url>]"
     shift 2
+  fi
+  # The installer spends the claim itself (GOTG is behind the token too) and
+  # hands the token over here, where no prompt is a terminal to answer.
+  if [[ "${1:-}" == "--token-stdin" ]]; then
+    [[ -n "$LOGIN_SERVER" ]] || die "usage: gotg login --server <url> --token-stdin"
+    LOGIN_STDIN=1
+    shift
   fi
   if [[ "${1:-}" == "--claim" ]]; then
     LOGIN_CLAIM="${2:-}"
@@ -265,6 +273,14 @@ _login_claim_exchange() {
 # No claim: the server (given or asked for) and a token typed in.
 # Sets LOGIN_URL and LOGIN_TOKEN.
 _login_ask() {
+  if ((LOGIN_STDIN)); then
+    LOGIN_URL="${LOGIN_SERVER%/}"
+    IFS= read -r LOGIN_TOKEN || true
+    [[ -n "$LOGIN_TOKEN" ]] || die "no token on stdin"
+    url_is_private_or_tls "$LOGIN_URL" || die "that url is http, which sends the token in the clear: $LOGIN_URL"
+    LOGIN_NAME="$(_login_whoami "$LOGIN_URL" "$LOGIN_TOKEN")"
+    return 0
+  fi
   if [[ -n "$LOGIN_SERVER" ]]; then
     LOGIN_URL="$LOGIN_SERVER"
   else
@@ -276,6 +292,16 @@ _login_ask() {
     die "that url is http, which sends the token in the clear: $LOGIN_URL"
   LOGIN_TOKEN="$(prompt_secret "Token: ")"
   [[ -n "$LOGIN_TOKEN" ]] || die "a token is required"
+}
+
+# Whose a token is, or nothing (the legacy token names nobody). $1 url, $2 token.
+_login_whoami() {
+  local name
+  _login_check_token "$2"
+  name="$(printf 'header = "Authorization: Bearer %s"\n' "$2" |
+    curl --config - -fsS --connect-timeout 10 --max-time 30 "$1/auth/whoami" 2>/dev/null |
+    jq -r '.name // empty' 2>/dev/null)" || true
+  printable "$name"
 }
 
 # The shape every bearer token has; anything else would also corrupt

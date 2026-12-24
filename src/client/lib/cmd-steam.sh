@@ -853,7 +853,7 @@ for gotg_ui in \
 done
 
 printf '%(%FT%T)T: no gotg-ui on PATH (%s) or in any Nix profile.\n' -1 "$PATH"
-printf 'Install it with: nix profile add github:dscrawford/GamesOnTheGo#gotg-ui\n'
+printf 'Install it with: nix run gotg#update\n'
 exit 127
 LAUNCHER
   chmod +x "$launcher"

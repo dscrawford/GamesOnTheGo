@@ -849,7 +849,7 @@ EOF
 fake_checkout() {
   local co="$TEST_TMP/co"
   mkdir -p "$co/templates/library" "$co/src/client"
-  printf '%s\n' '{ inputs.gotg.url = "github:dscrawford/GamesOnTheGo";' \
+  printf '%s\n' '{ inputs.gotg.url = "tarball+https://gotg.dcraw.net/source/HEAD";' \
     '  inputs.catalog.url = "file+https://gotg.dcraw.net/catalog";' \
     '  server = "https://gotg.dcraw.net"; }' >"$co/templates/library/flake.nix"
   git -C "$co" init -q

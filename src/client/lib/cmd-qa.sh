@@ -696,7 +696,7 @@ qa_scratch_library() {
   [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || return 1
   dir="$GOTG_STATE_DIR/qa/library"
   mkdir -p "$dir"
-  sed -e "s|github:dscrawford/GamesOnTheGo|git+file://$top|" -e "s|https://gotg.dcraw.net|$url|g" \
+  sed -e "s|tarball+https://gotg.dcraw.net/source/HEAD|git+file://$top|" -e "s|https://gotg.dcraw.net|$url|g" \
     "$top/templates/library/flake.nix" >"$dir/flake.nix"
   "$(nix_bin)" flake update --flake "$dir" --allow-dirty-locks >&2 || return 1
   printf '%s' "$dir"

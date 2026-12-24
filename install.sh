@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Put GOTG on a machine that has never heard of Nix.
 #
-#   curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh | bash
+#   curl --proto '=https' --tlsv1.2 -fsSL https://gotg.dcraw.net/install.sh | bash -s -- --claim <invite url>
 #
 # Or, on a Steam Deck, download it and run it from Konsole in Desktop Mode.
 #
@@ -16,7 +16,6 @@
 # controllers.
 set -euo pipefail
 
-FLAKE="${GOTG_FLAKE_REF:-github:dscrawford/GamesOnTheGo}"
 NIX_INSTALLER="${GOTG_NIX_INSTALLER:-https://nixos.org/nix/install}"
 # Overridable so the tests can put a SteamOS in front of it, and so a rule can
 # be written somewhere harmless. Nothing else has a reason to set them.
@@ -35,8 +34,14 @@ CONFIG_DIR="${GOTG_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gotg}"
 LIBRARY_DIR="${GOTG_LIBRARY_DIR:-$CONFIG_DIR/library}"
 SERVER="${GOTG_SERVER:-https://gotg.dcraw.net}"
 TEMPLATE_SERVER="https://gotg.dcraw.net"
+# GOTG itself, which the server serves to its own tokens (/source): the
+# repository is private, so no flake reference past this needs GitHub.
+source_flake() { printf 'tarball+%s/source/master' "${SERVER%/}"; }
+FLAKE="${GOTG_FLAKE_REF:-$(source_flake)}"
 # An invite link, which is the whole of first contact when there is one.
 CLAIM="${GOTG_CLAIM:-}"
+# Or the token itself, for an install nobody is at.
+TOKEN="${GOTG_TOKEN:-}"
 MACHINE=""
 
 C_OK=$'\e[32m'; C_WARN=$'\e[33m'; C_ERR=$'\e[31m'; C_DIM=$'\e[2m'; C_OFF=$'\e[0m'
@@ -307,6 +312,7 @@ ensure_library() {
   fi
   if [[ -f "$LIBRARY_DIR/flake.nix" ]]; then
     skip "a library in $LIBRARY_DIR"
+    library_off_github
     step "moving its gotg to the newest"
     change nix flake update gotg --flake "$LIBRARY_DIR" ||
       warn "could not update the library's gotg; what it has is what builds"
@@ -316,6 +322,21 @@ ensure_library() {
       die "could not make a library from $FLAKE#library"
     set_library_server
   fi
+}
+
+# A library from before the repository was private names it on GitHub, which
+# its token cannot read: the same branch, from the server's /source.
+library_off_github() {
+  local flake="$LIBRARY_DIR/flake.nix" branch
+  grep -qE 'gotg\.url = "github:dscrawford/GamesOnTheGo(/[^"]*)?";' "$flake" || return 0
+  branch="$(sed -nE 's|.*gotg\.url = "github:dscrawford/GamesOnTheGo/([^"]+)";.*|\1|p' "$flake" | head -n1)"
+  step "pointing the library's gotg at ${SERVER%/}/source"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    change replace github:dscrawford/GamesOnTheGo with "tarball+${SERVER%/}/source/${branch:-HEAD}" in "$flake"
+    return 0
+  fi
+  sed -i -E "s|gotg\.url = \"github:dscrawford/GamesOnTheGo(/[^\"]*)?\";|gotg.url = \"tarball+${SERVER%/}/source/${branch:-HEAD}\";|" "$flake" ||
+    die "could not point $flake at ${SERVER%/}/source"
 }
 
 # The template is a library of one server; this machine's may be another.
@@ -332,23 +353,85 @@ set_library_server() {
   sed -i "s|$TEMPLATE_SERVER|${SERVER%/}|g" "$flake" || die "could not write $SERVER into $flake"
 }
 
-# The token, before anything reads the library: its catalog is a flake input
-# Nix fetches with the token as a netrc password, so a library built before
-# a login is a 401 in nix's own words. The login app of this repository, not
-# the library's -- that one is itself behind the catalog.
+# The token, before anything is fetched: the catalog and GOTG itself (/source)
+# are both behind it, and Nix sends it only from a netrc. So the claim is
+# spent here, by curl, and the flake's login then writes the rest of it.
 ensure_login() {
   if [[ -s "$CONFIG_DIR/netrc" ]]; then
     skip "logged in ($CONFIG_DIR/netrc)"
     return 0
   fi
+  local token
   if [[ -n "$CLAIM" ]]; then
     step "signing in with the invite link"
-    change nix run "$FLAKE#login" -- --claim "$CLAIM" ${MACHINE:+--machine "$MACHINE"} ||
-      die "the invite link did not sign in"
+    if [[ "$DRY_RUN" == "1" ]]; then
+      change spend the invite link "$CLAIM"
+      token="<token>"
+    else
+      token="$(claim_token "$CLAIM")" || die "the invite link did not sign in"
+    fi
   else
     step "signing in to $SERVER (the token, from whoever runs it)"
-    change nix run "$FLAKE#login" -- --server "$SERVER" || die "could not sign in to $SERVER"
+    if [[ "$DRY_RUN" == "1" ]]; then
+      token="<token>"
+    else
+      token="$(ask_token)" || die "a token is needed to sign in to $SERVER"
+    fi
   fi
+  if [[ "$DRY_RUN" != "1" ]]; then
+    write_netrc "$SERVER" "$token" || die "could not write $CONFIG_DIR/netrc"
+  fi
+  hand_netrc
+  printf '%s\n' "$token" | change nix run "$FLAKE#login" -- --server "$SERVER" --token-stdin ||
+    die "could not sign in to $SERVER"
+}
+
+# An invite link's token: one POST, the code in the body (never the URL,
+# which logs keep), the plaintext only ever on stdout.
+claim_token() {
+  local claim="${1%/}" url code reply token
+  url="${claim%%/claim/*}"
+  code="${claim##*/claim/}"
+  code="${code%%\?*}"
+  [[ "$claim" == https://*/claim/* && "$code" =~ ^gotgi_[A-Za-z0-9_-]{40,50}$ ]] || {
+    warn "not an https invite link: $claim"
+    return 1
+  }
+  reply="$(printf '{"code":"%s"}' "$code" |
+    curl -fsS --connect-timeout 10 --max-time 30 -X POST --data-binary @- "$url/claim")" || return 1
+  token="$(printf '%s' "$reply" | sed -nE 's/.*"token"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p')"
+  [[ -n "$token" ]] || return 1
+  printf '%s' "$token"
+}
+
+ask_token() {
+  local token="$TOKEN"
+  [[ -z "$token" ]] || {
+    printf '%s' "$token"
+    return 0
+  }
+  [[ -r /dev/tty ]] || return 1
+  printf 'Token for %s: ' "$SERVER" >/dev/tty
+  IFS= read -r -s token </dev/tty || true
+  printf '\n' >/dev/tty
+  [[ -n "$token" ]] || return 1
+  printf '%s' "$token"
+}
+
+# The netrc gotg login keeps, written first so Nix can fetch the login itself.
+write_netrc() {
+  local host="${1#*://}"
+  host="${host%%/*}"
+  host="${host%%:*}"
+  [[ "$host" =~ ^[A-Za-z0-9.-]+$ && "$2" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || return 1
+  mkdir -p "$CONFIG_DIR"
+  (umask 077 && printf 'machine %s login gotg password %s\n' "$host" "$2" >"$CONFIG_DIR/netrc")
+}
+
+hand_netrc() {
+  [[ "${NIX_CONFIG:-}" == *"netrc-file = $CONFIG_DIR/netrc"* ]] && return 0
+  export NIX_CONFIG="netrc-file = $CONFIG_DIR/netrc${NIX_CONFIG:+
+$NIX_CONFIG}"
 }
 
 # The picker, the launcher and every game already here, built from the
@@ -358,8 +441,7 @@ ensure_login() {
 # user's nix.conf is its own to write.
 build_library() {
   step "building the picker, and any game already here, from $LIBRARY_DIR"
-  export NIX_CONFIG="netrc-file = $CONFIG_DIR/netrc${NIX_CONFIG:+
-$NIX_CONFIG}"
+  hand_netrc
   # Locked by its path first: Nix writes no lock through a store copy, and
   # `nix run <dir>#update` on an unlocked library evaluated one -- whose apps
   # then named that copy as the library, and update tried to lock it there.
@@ -384,8 +466,8 @@ leave_profile() {
 }
 
 install_gotg() {
-  ensure_library
   ensure_login
+  ensure_library
   build_library
   leave_profile
 }
@@ -496,10 +578,10 @@ main() {
       --dry-run | -n) DRY_RUN=1 ;;
       --server)
         [[ $# -gt 0 ]] || die "--server wants a url"
-        SERVER="$1"
+        SERVER="$1" SERVER_GIVEN=1
         shift
         ;;
-      --server=*) SERVER="${arg#--server=}" ;;
+      --server=*) SERVER="${arg#--server=}" SERVER_GIVEN=1 ;;
       --claim)
         [[ $# -gt 0 ]] || die "--claim wants an invite url"
         CLAIM="$1"
@@ -523,6 +605,11 @@ main() {
       *) die "unknown option: $arg (try --help)" ;;
     esac
   done
+  # An invite names its server; the library and the source are of that one.
+  if [[ -n "$CLAIM" && -z "${GOTG_SERVER:-}" && -z "${SERVER_GIVEN:-}" && "$CLAIM" == https://*/claim/* ]]; then
+    SERVER="${CLAIM%%/claim/*}"
+  fi
+  [[ -n "${GOTG_FLAKE_REF:-}" ]] || FLAKE="$(source_flake)"
   [[ "$DRY_RUN" == "1" ]] && say "  (dry run: nothing will be changed)"
   say ""
   say "  GOTG — installing onto $(is_steamos && echo "SteamOS" || echo "this machine")"

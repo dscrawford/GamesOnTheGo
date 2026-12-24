@@ -270,19 +270,42 @@ library_branch() {
   [[ -n "$library" ]] || die "no library configured; gotg library <flake ref or directory>"
   flake="$library/flake.nix"
   if [[ -z "$branch" ]]; then
-    branch="$(sed -nE 's|.*gotg\.url = "github:[^/"]+/[^/"]+/([^"]+)";.*|\1|p' "$flake" 2>/dev/null | head -n1)"
-    [[ -n "$branch" ]] || branch="the repository's default branch"
+    branch="$(sed -nE -e 's|.*gotg\.url = "github:[^/"]+/[^/"]+/([^"]+)";.*|\1|p' \
+      -e 's|.*gotg\.url = "tarball\+https?://[^"]*/source/([^"]+)";.*|\1|p' "$flake" 2>/dev/null | head -n1)"
+    [[ -n "$branch" && "$branch" != HEAD ]] || branch="the repository's default branch"
     printf '%s\n' "$branch"
     return 0
   fi
   # A slash would need github:'s ?ref= form; a leading dash is an option.
   [[ "$branch" =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]] || die "not a branch name this can follow: $branch"
   library_writable "$library" || die "the library at $library is not a directory this can write"
-  grep -qE 'gotg\.url = "github:[^/"]+/[^/"]+(/[^"]*)?";' "$flake" ||
-    die "$flake does not name gotg as github:<owner>/<repo>; set its gotg.url by hand"
-  sed -i -E "s|(gotg\.url = \"github:[^/\"]+/[^/\"]+)(/[^\"]*)?\";|\1/$branch\";|" "$flake"
+  if grep -qE 'gotg\.url = "tarball\+https?://[^"]*/source/[^"]*";' "$flake"; then
+    sed -i -E "s|(gotg\.url = \"tarball\+https?://[^\"]*/source)/[^\"]*\";|\1/$branch\";|" "$flake"
+  elif grep -qE 'gotg\.url = "github:[^/"]+/[^/"]+(/[^"]*)?";' "$flake"; then
+    sed -i -E "s|(gotg\.url = \"github:[^/\"]+/[^/\"]+)(/[^\"]*)?\";|\1/$branch\";|" "$flake"
+  else
+    die "$flake does not name gotg as <server>/source or github:<owner>/<repo>; set its gotg.url by hand"
+  fi
   log "the library follows $branch"
   library_update_self
+}
+
+# A library made before the repository was private pins it on GitHub, which
+# its token cannot read: the same branch from its server's /source -- once
+# that answers, so an update against an older server changes nothing.
+library_off_github() {
+  local library="$1" flake="$1/flake.nix" branch server
+  grep -qE 'gotg\.url = "github:dscrawford/GamesOnTheGo(/[^"]*)?";' "$flake" 2>/dev/null || return 0
+  library_writable "$library" || return 0
+  server="$(sed -nE 's|^[[:space:]]*server = "(https?://[^"]+)";.*|\1|p' "$flake" | head -n1)"
+  server="${server%/}"
+  [[ "$server" =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || return 0
+  branch="$(sed -nE 's|.*gotg\.url = "github:dscrawford/GamesOnTheGo/([^"]+)";.*|\1|p' "$flake" | head -n1)"
+  branch="${branch:-HEAD}"
+  service_have && service_curl -fsS --max-time 30 -o /dev/null -I "$server/source/$branch" 2>/dev/null || return 0
+  sed -i -E "s|gotg\.url = \"github:dscrawford/GamesOnTheGo(/[^\"]*)?\";|gotg.url = \"tarball+$server/source/$branch\";|" "$flake" ||
+    return 0
+  log "the library now fetches GOTG from $server/source/$branch"
 }
 
 # The picker's chip: the pin moved to origin's head, then the client and the
@@ -494,6 +517,7 @@ _library_update_locked() {
     die "$1"
   }
   if ((moved)); then
+    library_off_github "$library"
     cp -f "$library/flake.lock" "$library/flake.lock.before-update"
     trap '_update_self_undo; exit 143' TERM INT HUP
     log "moving the library to the newest gotg"

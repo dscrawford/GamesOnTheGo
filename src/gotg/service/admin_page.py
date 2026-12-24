@@ -71,7 +71,7 @@ PAGE = """<!doctype html>
           <button data-copy="minted-install-link">Copy install link</button></div>
         <p class="dim">The claim link, for <code>gotg login --claim</code>:</p>
         <div class="copy"><input id="minted-link" readonly><button data-copy="minted-link">Copy link</button></div>
-        <p class="dim">For them to run, with Nix:</p>
+        <p class="dim">On a machine that already has GOTG:</p>
         <div class="copy"><input id="minted-play" readonly><button data-copy="minted-play">Copy</button></div>
         <p class="dim">Or the whole install (a Deck, or Linux without Nix):</p>
         <div class="copy"><input id="minted-install" readonly><button data-copy="minted-install">Copy</button></div>
@@ -369,10 +369,10 @@ SCRIPT = r"""
         $("minted-install-link").value = base + "/install#" + code;
         $("minted-expires").textContent = when(Date.now() / 1000 + body.ttl_days * 86400);
         $("minted-link").value = link;
-        $("minted-play").value = "nix run github:dscrawford/GamesOnTheGo#login -- --claim " + link;
+        const installer = (publicUrl || location.origin) + "/install.sh";
+        $("minted-play").value = "nix run gotg#login -- --claim " + link;
         $("minted-install").value =
-          "curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
-          + " | bash -s -- --claim " + link;
+          "curl --proto '=https' --tlsv1.2 -fsSL " + installer + " | bash -s -- --claim " + link;
         $("minted").hidden = false;
         $("invite-error").hidden = true;
         $("name").value = "";
