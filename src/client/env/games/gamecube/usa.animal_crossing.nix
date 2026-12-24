@@ -50,13 +50,19 @@ in
     rm -rf "$old/rom" "$state/prefix"
 
     # Full screen follows the launch; the rest of config.json is the player's.
+    # Background input is already on when gotg play exported
+    # SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS (danstick.sh), and asking aurora for
+    # it then is fatal: SDL refuses a hint its environment overrides, and
+    # aurora aborts with "Error initializing window" (usa.mario_party_4_rev1.pc.nix).
     config="$data/config.json"
     mode="$([ -n "''${gotg_fullscreen:-}" ] && echo 1 || echo 0)"
+    bg="$([ -z "''${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS+set}" ] && echo true || echo false)"
     if [ -f "$config" ] && jq -e 'type == "object"' "$config" >/dev/null 2>&1; then
-      jq --argjson m "$mode" '.["video.windowMode"] = $m' "$config" >"$config.gotg" &&
+      jq --argjson m "$mode" --argjson bg "$bg" \
+        '.["video.windowMode"] = $m | .["input.allowBackgroundInput"] = $bg' "$config" >"$config.gotg" &&
         mv "$config.gotg" "$config"
     elif [ ! -e "$config" ]; then
-      printf '{"video.windowMode": %s}\n' "$mode" >"$config"
+      printf '{"video.windowMode": %s, "input.allowBackgroundInput": %s}\n' "$mode" "$bg" >"$config"
     fi
   '';
 
