@@ -24,11 +24,23 @@ runs:
   using: composite
   steps:
     - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      if: runner.environment != 'self-hosted'
       with:
         # fallback: a narinfo the cache served but whose NAR it then refused
         # (GitHub's 418 "rate limit exceeded") was a failed job; now it is a
         # local build. The timeouts keep an unreachable cache from stalling.
         extra-conf: |
+          fallback = true
+          connect-timeout = 5
+          stalled-download-timeout = 60
+    # The cluster's runner (vars.CI_RUNNER) is an unprivileged pod, as e2e.yml's
+    # is: no systemd, and no user namespaces for Nix's sandbox.
+    - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      if: runner.environment == 'self-hosted'
+      with:
+        init: none
+        extra-conf: |
+          sandbox = false
           fallback = true
           connect-timeout = 5
           stalled-download-timeout = 60
