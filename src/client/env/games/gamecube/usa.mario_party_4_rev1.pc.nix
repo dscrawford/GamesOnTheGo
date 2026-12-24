@@ -38,7 +38,7 @@
     # Once: a save loaded from the overlay runs this again in the same
     # environment, and the swap done twice is no swap.
     if [ -n "''${SDL_GAMECONTROLLERCONFIG:-}" ] && [ "$SDL_GAMECONTROLLERCONFIG" != "''${GOTG_PARTYBOARD_PADS:-}" ]; then
-      SDL_GAMECONTROLLERCONFIG="$(printf '%s\n' "$SDL_GAMECONTROLLERCONFIG" | sed -E -f ${./partyboard-pads.sed})"
+      SDL_GAMECONTROLLERCONFIG="$(printf '%s\n' "$SDL_GAMECONTROLLERCONFIG" | sed -E -f ${../../emulators/partyboard-pads.sed})"
       export SDL_GAMECONTROLLERCONFIG GOTG_PARTYBOARD_PADS="$SDL_GAMECONTROLLERCONFIG"
     fi
 

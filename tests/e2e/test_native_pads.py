@@ -18,45 +18,58 @@ import pytest
 from fakepad import ABS_X, ABS_Y, BTN_TL, BTN_TR, FakePad
 from test_controllers import PATIENCE, Picker, _socket
 
-# Opens the first gamepad SDL lists and reports what it reads, until stdin closes.
+# Opens the first gamepad SDL3 lists, as aurora does, and reports what it reads until stdin closes.
 PROBE = r"""
-import json, sys, select, time
-import os, subprocess
+import ctypes, json, os, select, subprocess, sys, time
 if len(sys.argv) > 1 and os.environ.get("SDL_GAMECONTROLLERCONFIG"):
     os.environ["SDL_GAMECONTROLLERCONFIG"] = subprocess.run(
         ["sed", "-E", "-f", sys.argv[1]], input=os.environ["SDL_GAMECONTROLLERCONFIG"],
         capture_output=True, text=True, check=True).stdout
-import pygame
-from pygame._sdl2 import controller
-pygame.init()
-controller.init()
+sdl = ctypes.CDLL(os.environ["GOTG_E2E_LIBSDL3"])
+sdl.SDL_Init.restype = ctypes.c_bool
+sdl.SDL_GetGamepads.restype = ctypes.POINTER(ctypes.c_uint32)
+sdl.SDL_OpenGamepad.restype = ctypes.c_void_p
+sdl.SDL_OpenGamepad.argtypes = [ctypes.c_uint32]
+sdl.SDL_GetGamepadName.restype = ctypes.c_char_p
+sdl.SDL_GetGamepadName.argtypes = [ctypes.c_void_p]
+sdl.SDL_GetGamepadMapping.restype = ctypes.c_char_p
+sdl.SDL_GetGamepadMapping.argtypes = [ctypes.c_void_p]
+sdl.SDL_GetGamepadAxis.restype = ctypes.c_int16
+sdl.SDL_GetGamepadAxis.argtypes = [ctypes.c_void_p, ctypes.c_int]
+sdl.SDL_GetGamepadButton.restype = ctypes.c_bool
+sdl.SDL_GetGamepadButton.argtypes = [ctypes.c_void_p, ctypes.c_int]
+sdl.SDL_GetError.restype = ctypes.c_char_p
+if not sdl.SDL_Init(0x2000):  # SDL_INIT_GAMEPAD
+    print(json.dumps({"error": sdl.SDL_GetError().decode()}), flush=True)
+    sys.exit(1)
 pad = None
 end = time.monotonic() + 10
 while pad is None and time.monotonic() < end:
-    pygame.event.pump()
-    for i in range(controller.get_count()):
-        if controller.is_controller(i):
-            pad = controller.Controller(i)
-            break
+    sdl.SDL_PumpEvents()
+    count = ctypes.c_int(0)
+    ids = sdl.SDL_GetGamepads(ctypes.byref(count))
+    if count.value:
+        pad = sdl.SDL_OpenGamepad(ids[0])
     time.sleep(0.05)
-if pad is None:
+if not pad:
     print(json.dumps({"error": "no gamepad"}), flush=True)
     sys.exit(1)
-print(json.dumps({"ready": True, "name": pad.name, "mapping": pad.get_mapping()}), flush=True)
-axes = {"leftx": pygame.CONTROLLER_AXIS_LEFTX, "lefty": pygame.CONTROLLER_AXIS_LEFTY,
-        "lefttrigger": pygame.CONTROLLER_AXIS_TRIGGERLEFT, "righttrigger": pygame.CONTROLLER_AXIS_TRIGGERRIGHT}
-buttons = {"leftshoulder": pygame.CONTROLLER_BUTTON_LEFTSHOULDER,
-           "rightshoulder": pygame.CONTROLLER_BUTTON_RIGHTSHOULDER}
+name = sdl.SDL_GetGamepadName(pad)
+mapping = sdl.SDL_GetGamepadMapping(pad)
+print(json.dumps({"ready": True, "name": (name or b"").decode(), "mapping": (mapping or b"").decode()}), flush=True)
+# SDL_GamepadAxis and SDL_GamepadButton.
+axes = {"leftx": 0, "lefty": 1, "lefttrigger": 4, "righttrigger": 5}
+buttons = {"leftshoulder": 9, "rightshoulder": 10}
 peak = {name: 0 for name in axes}
 held = {name: False for name in buttons}
 while not select.select([sys.stdin], [], [], 0.01)[0]:
-    pygame.event.pump()
+    sdl.SDL_UpdateGamepads()
     for name, axis in axes.items():
-        value = pad.get_axis(axis)
+        value = sdl.SDL_GetGamepadAxis(pad, axis)
         if abs(value) > abs(peak[name]):
             peak[name] = value
     for name, button in buttons.items():
-        held[name] = held[name] or bool(pad.get_button(button))
+        held[name] = held[name] or bool(sdl.SDL_GetGamepadButton(pad, button))
 print(json.dumps({"peak": peak, "held": held}), flush=True)
 """
 
@@ -80,15 +93,25 @@ def daemon360(daemon, request):
     return daemon
 
 
+# What danstick.sh exports for a launch (danstick_clear_steam_env), plus a headless video driver.
+LAUNCH = {
+    "SDL_VIDEODRIVER": "dummy",
+    "SDL_JOYSTICK_HIDAPI": "0",
+    "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1",
+    "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT": "0x045e/0x028e",
+}
+
 # The remap Party Board's launch applies (usa.mario_party_4_rev1.pc.nix), from the tree.
 PARTYBOARD_SED = os.path.join(
     os.environ.get("GOTG_DEV_ROOT", os.path.join(os.path.dirname(__file__), "..", "..")),
-    "src/client/env/games/gamecube/partyboard-pads.sed",
+    "src/client/env/emulators/partyboard-pads.sed",
 )
 
 
 def _play(daemon, sdl, *probe_args: str) -> tuple[dict, dict]:
     """Seat a pad, start the probe as a game under `danstick exec`, move the stick and press LB and RB."""
+    if not os.path.exists(os.environ.get("GOTG_E2E_LIBSDL3", "")):
+        pytest.fail("no SDL3 here (GOTG_E2E_LIBSDL3): run this through `nix run .#test-controllers`")
     with FakePad("E2E Native Pad", vendor=0x2DC8, product=0x3106) as pad:
         picker = Picker(_socket(daemon), sdl)
         try:
@@ -97,7 +120,7 @@ def _play(daemon, sdl, *probe_args: str) -> tuple[dict, dict]:
             picker.run(1.0)
             game = subprocess.Popen(
                 ["danstick", "exec", "--", sys.executable, "-c", PROBE, *probe_args],
-                env={**os.environ, **daemon.env, "SDL_VIDEODRIVER": "dummy", "SDL_JOYSTICK_HIDAPI": "0"},
+                env={**os.environ, **daemon.env, **LAUNCH},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -126,6 +149,7 @@ def _play(daemon, sdl, *probe_args: str) -> tuple[dict, dict]:
 def test_a_native_port_reads_the_360_clone_s_left_stick(daemon360, sdl):
     hello, seen = _play(daemon360, sdl)
     under = f"{seen} under {hello['mapping']}"
+    assert hello["name"] == "danstick Player 1", f"SDL did not take danstick's mapping: {hello}"
     assert abs(seen["peak"]["leftx"]) > 16000, f"left stick X never moved: {under}"
     assert abs(seen["peak"]["lefty"]) > 16000, f"left stick Y never moved: {under}"
     assert all(seen["held"].values()), f"a shoulder never pressed: {under}"

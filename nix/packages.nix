@@ -165,6 +165,8 @@ envs
       }:$PATH"
       export PYTHONPATH="$root/src/ui''${PYTHONPATH:+:$PYTHONPATH}"
       export GOTG_E2E_RETROARCH="''${GOTG_E2E_RETROARCH:-${retroarch-states-e2e}}"
+      # SDL3, as the native ports link it: test_native_pads.py reads the clones through it.
+      export GOTG_E2E_LIBSDL3="''${GOTG_E2E_LIBSDL3:-${pkgs.sdl3.lib}/lib/libSDL3.so.0}"
       export SDL_VIDEODRIVER="''${SDL_VIDEODRIVER:-dummy}"
       # Nothing here plays a sound; without this every test's
       # pygame.init() probed ALSA, and in a pod logged a screenful of
