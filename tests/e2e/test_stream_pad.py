@@ -60,6 +60,15 @@ def _tail(path, lines: int = 40) -> str:
         return f"({error})"
 
 
+def _throttle() -> dict[str, int]:
+    """This pod's CPU-limit counters: periods it ran in, periods it was stopped in, and for how long."""
+    try:
+        with open("/sys/fs/cgroup/cpu.stat") as stat:
+            return {key: int(value) for key, value in (line.split() for line in stat)}
+    except (OSError, ValueError):
+        return {}
+
+
 def _stalls(side: Side, since: int) -> str:
     """danstick's own "slow step" lines (its loop held 20 ms or more) written after byte `since`."""
     try:
@@ -364,6 +373,8 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
             via = os.open(sent, os.O_RDONLY | os.O_NONBLOCK)
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
             logged = {side: os.path.getsize(side.log) if side.log.exists() else 0 for side in (client, host)}
+            before = _throttle()
+            began = time.monotonic()
             try:
                 # Twice, either side of the second danstick rescans for after a device appears
                 # (hotplug.rs): the late presses were as many in the second span as the first.
@@ -375,6 +386,13 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
                 os.close(via)
             said(f"while the new pad settles: {_sides(arriving)}; late: {_late(arriving)}")
             said(f"settled: {_sides(timed)}; late: {_late(timed)}")
+            spent, after = time.monotonic() - began, _throttle()
+            used = {key: after.get(key, 0) - before.get(key, 0) for key in after}
+            said(
+                f"the pod's CPU limit, over both spans ({spent:.1f} s): stopped in {used.get('nr_throttled')} of "
+                f"{used.get('nr_periods')} periods for {used.get('throttled_usec', 0) / 1000:.0f} ms in all, "
+                f"used {used.get('usage_usec', 0) / 1e6:.1f} CPU-seconds"
+            )
             said(f"client danstick, over both spans: {_stalls(client, logged[client])}")
             said(f"host danstick, over both spans: {_stalls(host, logged[host])}")
             churn = sum(1 for e in host.daemon.seen if e.get("event") == "state")
