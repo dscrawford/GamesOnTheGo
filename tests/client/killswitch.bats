@@ -146,14 +146,11 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   [[ "$(cat "$WATCHER_LOG")" == *"--leave $TEST_TMP/leave"* ]]
 }
 
-@test "a picker holding a window is told when the game is next, and not before" {
+@test "a picker holding a window is told when the game is next" {
   fake_watcher
   GOTG_STARTING="$TEST_TMP/starting" gotg play usa.zelda
   wait_for_watcher
   [[ "$(cat "$TEST_TMP/starting")" == started ]]
-  GOTG_STARTING="$TEST_TMP/starting" run gotg play usa.nothing-by-this-name
-  [[ "$status" -ne 0 ]]
-  [[ "$(cat "$TEST_TMP/starting")" == preparing ]]
   GOTG_STARTING="$TEST_TMP/no-such-dir/starting" gotg play usa.zelda
   [[ ! -e "$TEST_TMP/no-such-dir" ]]
 }

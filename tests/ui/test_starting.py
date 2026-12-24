@@ -81,3 +81,19 @@ def test_only_a_play_is_held(tmp_path, monkeypatch):
     monkeypatch.setattr(starting, "hold", hold)
     monkeypatch.setenv("GOTG_BIN", client(tmp_path, '[ -z "${GOTG_STARTING:-}" ]'))
     assert launch.run_and_wait(GAME, "configure")[0] == "back"
+
+
+def test_without_pygame_the_wait_still_ends(monkeypatch):
+    import sys
+
+    from gotg_ui import notice
+
+    monkeypatch.setitem(sys.modules, "pygame", None)
+    left = [2]
+
+    def done():
+        left[0] -= 1
+        return left[0] <= 0
+
+    notice.show(("a", "b"), done)
+    assert left[0] == 0

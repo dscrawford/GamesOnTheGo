@@ -8,8 +8,13 @@ from collections.abc import Callable
 
 
 def show(words: tuple[str, str], done: Callable[[], bool]) -> None:
-    """Keep `words` on screen until `done`; without a display, wait all the same."""
-    import pygame
+    """Keep `words` on screen until `done`; without pygame or a display, wait all the same."""
+    try:
+        import pygame
+    except ImportError:
+        while not done():
+            time.sleep(0.1)
+        return
 
     from . import config, display, theme
 
