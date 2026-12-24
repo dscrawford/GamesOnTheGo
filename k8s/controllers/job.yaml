@@ -85,11 +85,11 @@ spec:
               mountPath: /tmp
           resources:
             requests:
-              cpu: "1"
+              cpu: "2"
               memory: 1Gi
             limits:
-              # The stream test runs a software encoder and decoder: at 2 it was
-              # stopped in every 100 ms period, and that was its late presses.
+              # The stream test encodes, decodes and draws in software and uses
+              # whatever it is given: p95 was 63 to 67 ms at 2 and 38.5 ms at 4.
               cpu: "4"
               memory: 2Gi
       volumes:

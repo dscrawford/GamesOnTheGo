@@ -72,6 +72,21 @@ def _throttle() -> dict[str, int]:
         return {}
 
 
+def _cpu_by_name() -> dict[str, float]:
+    """CPU-seconds each program in this pod has used so far, threads included, by its name."""
+    ticks, spent = os.sysconf("SC_CLK_TCK"), {}
+    for path in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            with open(path) as stat:
+                name, _, rest = stat.read().rpartition(")")
+            fields = rest.split()
+            name = name.split("(", 1)[1]
+            spent[name] = spent.get(name, 0.0) + (int(fields[11]) + int(fields[12])) / ticks
+        except (OSError, ValueError, IndexError):
+            continue
+    return spent
+
+
 def _stalls(side: Side, since: int) -> str:
     """danstick's own "slow step" lines (its loop held 20 ms or more) written after byte `since`."""
     try:
@@ -196,8 +211,8 @@ SCAN_SETTLE = 1.5
 # on node1: danstick stalls on device changes, the controller card's (5296530b) to fix; then #308.
 MEDIAN_MS = 5.0
 
-# Three frames, for a pod its CPU limit does not stop (k8s/controllers/job.yaml): at 2 CPUs it
-# was stopped in every period and p95 was 54 to 87 ms whatever danstick did.
+# Three frames, with the pod's CPU limit at 4 (k8s/controllers/job.yaml): at 2 p95 was 54 to
+# 87 ms whatever danstick did. The pod is stopped by its limit at 4 as well.
 TAIL_MS = 3 * A_FRAME_MS
 
 
@@ -377,6 +392,7 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
             logged = {side: os.path.getsize(side.log) if side.log.exists() else 0 for side in (client, host)}
             before = _throttle()
+            burned = _cpu_by_name()
             began = time.monotonic()
             try:
                 # Twice, either side of the second danstick rescans for after a device appears
@@ -395,6 +411,12 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
                 f"the pod's CPU limit, over both spans ({spent:.1f} s): stopped in {used.get('nr_throttled')} of "
                 f"{used.get('nr_periods')} periods for {used.get('throttled_usec', 0) / 1000:.0f} ms in all, "
                 f"used {used.get('usage_usec', 0) / 1e6:.1f} CPU-seconds"
+            )
+            by_name = {name: now - burned.get(name, 0.0) for name, now in _cpu_by_name().items()}
+            most = sorted(by_name.items(), key=lambda item: -item[1])[:6]
+            said(
+                f"of {os.cpu_count()} CPUs the pod sees, CPU-seconds by program: "
+                + ", ".join(f"{name} {seconds:.1f}" for name, seconds in most)
             )
             said(f"client danstick, over both spans: {_stalls(client, logged[client])}")
             said(f"host danstick, over both spans: {_stalls(host, logged[host])}")
