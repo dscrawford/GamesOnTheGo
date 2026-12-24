@@ -22,6 +22,9 @@ let
       WINEPREFIX="$pfx" sleep 1000 &
       launcher=$!
       env -u WINEPREFIX setsid -f "$sweep/bin/gotg-wine-sweep" --after "$launcher" "$pfx"
+      # gamescope's reaper TERMs what it holds, the reparented sweep included.
+      sleep 0.5
+      pkill -TERM -f "gotg-wine-sweep --after $launcher " || true
       kill -KILL "$launcher"
       left() { grep -lzxF "WINEPREFIX=$pfx" /proc/[0-9]*/environ 2>/dev/null || true; }
       for _ in $(seq 40); do [ -n "$(left)" ] || break; sleep 0.25; done
@@ -81,6 +84,7 @@ pkgs.runCommand "check-acgc-mp-coop"
     nativeBuildInputs = [
       pkgs.jq
       pkgs.util-linux
+      pkgs.procps
       pkgs.gnused
       pkgs.gnugrep
       pkgs.zip

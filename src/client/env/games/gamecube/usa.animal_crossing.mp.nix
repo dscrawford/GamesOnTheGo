@@ -21,6 +21,8 @@ let
       pkgs.gnugrep
     ];
     text = ''
+      # A subreaper TERMs what it still holds when gamescope goes; this must outlast that.
+      trap "" TERM INT HUP
       after=""
       if [ "''${1:-}" = --after ]; then
         after="$2"
