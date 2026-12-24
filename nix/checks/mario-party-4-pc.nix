@@ -49,7 +49,8 @@ pkgs.runCommand "check-mario-party-4-pc"
       ) || fail "$1: preLaunch failed"
       pb="$root/state/data/MarioPartyRD/Party Board"
       jq -e --argjson c "$2" '."backend.cardFileType" == $c and ."video.enableFullscreen"
-        and ."backend.skipPreLaunchUI" and (."backend.checkForUpdates" | not)
+        and ."backend.skipPreLaunchUI" and ."backend.wasPresetChosen"
+        and (."backend.checkForUpdates" | not)
         and (."backend.enableCrashReporting" | not)
         and (."game.allowBackgroundInput" | not)' "$pb/config.json" >/dev/null ||
         fail "$1: config.json $(cat "$pb/config.json")"

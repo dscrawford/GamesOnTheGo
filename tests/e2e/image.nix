@@ -25,6 +25,8 @@
   src,
   # gotg-stream-session for test_stream.py; null until .#stream-session is passed in.
   streamSession ? null,
+  # Sunshine, Moonlight and their tools for test_stream_pad.py.
+  streamPad ? [ ],
 }:
 let
   # The three directories the suite needs, copied rather than referenced: the
@@ -47,7 +49,8 @@ let
       gnugrep
       procps
     ]
-    ++ lib.optional (streamSession != null) streamSession;
+    ++ lib.optional (streamSession != null) streamSession
+    ++ streamPad;
     text = ''
       set -euo pipefail
       export GOTG_DEV_ROOT=/gotg
@@ -100,7 +103,8 @@ dockerTools.buildLayeredImage {
       dockerTools.caCertificates
       tree
     ]
-    ++ lib.optional (streamSession != null) streamSession;
+    ++ lib.optional (streamSession != null) streamSession
+    ++ streamPad;
     pathsToLink = [
       "/bin"
       "/etc"

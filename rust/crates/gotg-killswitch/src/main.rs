@@ -1445,7 +1445,12 @@ impl SentSeats {
     }
 
     fn write(&mut self, state: &[u8]) {
-        let (Some(path), Some(sent)) = (self.path.as_ref(), gotg_killswitch::sending::sending(state)) else {
+        let Some(path) = self.path.as_ref() else {
+            return;
+        };
+        let sys = std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into());
+        let published = |seat| gotg_killswitch::sending::published_clone(sys.as_ref(), seat);
+        let Some(sent) = gotg_killswitch::sending::sending(state, published) else {
             return;
         };
         let text = gotg_killswitch::sending::to_json(&sent);

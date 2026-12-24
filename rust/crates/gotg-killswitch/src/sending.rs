@@ -1,6 +1,8 @@
 //! What a stream client sends the host: each seated pad's clone, by seat. Moonlight is
 //! shown these alone (docs/stream-controllers.md), so an empty seat is never a host player.
 
+use std::path::Path;
+
 use serde_json::{Map, Value, json};
 
 /// One seat on the air: its clone's node and the pad in it.
@@ -14,7 +16,9 @@ pub struct Sent {
 }
 
 /// The seats a `state` line has on the air, in seat order; None for any other line.
-pub fn sending(line: &[u8]) -> Option<Vec<Sent>> {
+/// `published` finds the clone of a seat somebody holds: danstick lists a clone under
+/// `reserved` only until its seat is taken, and a seated player's `node` is the pad's.
+pub fn sending(line: &[u8], published: impl Fn(u32) -> Option<String>) -> Option<Vec<Sent>> {
     let Value::Object(root) = serde_json::from_slice(line).ok()? else {
         return None;
     };
@@ -31,10 +35,13 @@ pub fn sending(line: &[u8]) -> Option<Vec<Sent>> {
         })
         .filter_map(|seat| {
             let player = seat_of(seat)?;
-            let (_, clone) = clones.iter().find(|(reserved, _)| *reserved == player)?;
+            let clone = match clones.iter().find(|(reserved, _)| *reserved == player) {
+                Some((_, clone)) => clone.clone(),
+                None => published(player)?,
+            };
             Some(Sent {
                 seat: player,
-                clone: clone.clone(),
+                clone,
                 pad: printable(seat.get("name").and_then(Value::as_str).unwrap_or_default()),
             })
         })
@@ -42,6 +49,25 @@ pub fn sending(line: &[u8]) -> Option<Vec<Sent>> {
     sent.sort_by_key(|sent| sent.seat);
     sent.dedup_by_key(|sent| sent.seat);
     Some(sent)
+}
+
+/// Seat `seat`'s 360 clone among the kernel's input devices under `sys`, as `/dev/input/eventN`.
+pub fn published_clone(sys: &Path, seat: u32) -> Option<String> {
+    let wanted = format!("danstick Player {seat}");
+    let said = |device: &Path, file: &str| {
+        std::fs::read_to_string(device.join(file)).map(|text| text.trim().to_owned())
+    };
+    std::fs::read_dir(sys.join("class/input"))
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let number: u32 = entry.file_name().to_str()?.strip_prefix("event")?.parse().ok()?;
+            let device = entry.path().join("device");
+            (said(&device, "name").ok()? == wanted && said(&device, "id/vendor").ok()? == "045e")
+                .then_some(number)
+        })
+        .min()
+        .map(|number| format!("/dev/input/event{number}"))
 }
 
 /// The file `gotg stream play` reads.
@@ -92,7 +118,58 @@ mod tests {
     use super::*;
 
     fn sent(line: &str) -> Vec<Sent> {
-        sending(line.as_bytes()).expect("a state")
+        sending(line.as_bytes(), |_| None).expect("a state")
+    }
+
+    /// A 360 clone per seat as the kernel lists them, the first at event20.
+    fn kernel(test: &str, seats: u32) -> std::path::PathBuf {
+        let sys = std::env::temp_dir().join(format!("gotg-sending-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sys);
+        let device = |node: u32, name: &str, vendor: &str| {
+            let dir = sys.join(format!("class/input/event{node}/device/id"));
+            std::fs::create_dir_all(&dir).expect("a device");
+            std::fs::write(dir.join("vendor"), format!("{vendor}\n")).expect("vendor");
+            std::fs::write(dir.join("../name"), format!("{name}\n")).expect("name");
+        };
+        device(5, "Microsoft X-Box 360 pad 0", "045e");
+        for seat in 1..=seats {
+            device(19 + seat, &format!("danstick Player {seat}"), "045e");
+        }
+        // A mirrored clone from before the stream, and a longer name that starts the same.
+        device(30, "danstick Player 1", "28de");
+        device(31, "danstick Player 10", "045e");
+        sys
+    }
+
+    /// danstick 36d7c31 with the Deck seated and `reserve 4`: seat 1 has left `reserved`.
+    const SEATED_DECK: &str = r#"{"event":"state","slots":4,
+        "players":[{"player":1,"name":"Microsoft X-Box 360 pad 0","node":"event5","published":true}],
+        "reserved":[{"player":2,"node":"/dev/input/event21","name":"danstick Player 2","guid":"g2"},
+                    {"player":3,"node":"/dev/input/event22","name":"danstick Player 3","guid":"g3"},
+                    {"player":4,"node":"/dev/input/event23","name":"danstick Player 4","guid":"g4"}]}"#;
+
+    #[test]
+    fn a_taken_seat_is_sent_though_danstick_no_longer_lists_its_clone() {
+        let sys = kernel("taken", 4);
+        let sent = sending(SEATED_DECK.as_bytes(), |seat| published_clone(&sys, seat)).expect("a state");
+        assert_eq!(
+            sent,
+            vec![Sent {
+                seat: 1,
+                clone: "/dev/input/event20".into(),
+                pad: "Microsoft X-Box 360 pad 0".into()
+            }],
+            "the one seat somebody holds was not sent"
+        );
+    }
+
+    #[test]
+    fn a_seats_clone_is_the_360_pad_of_exactly_its_name() {
+        let sys = kernel("named", 2);
+        assert_eq!(published_clone(&sys, 1).as_deref(), Some("/dev/input/event20"));
+        assert_eq!(published_clone(&sys, 2).as_deref(), Some("/dev/input/event21"));
+        assert_eq!(published_clone(&sys, 3), None);
+        assert_eq!(published_clone(&sys.join("nowhere"), 1), None);
     }
 
     /// The docked Deck of 2026-12-21: four reserved clones, the Deck alone seated.
@@ -156,8 +233,8 @@ mod tests {
 
     #[test]
     fn other_lines_are_not_states() {
-        assert_eq!(sending(br#"{"event":"progress","frac":0.5}"#), None);
-        assert_eq!(sending(b"not json"), None);
+        assert_eq!(sending(br#"{"event":"progress","frac":0.5}"#, |_| None), None);
+        assert_eq!(sending(b"not json", |_| None), None);
     }
 
     #[test]
