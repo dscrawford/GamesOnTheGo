@@ -1,0 +1,3 @@
+share 0 on node3: Succeeded -- 29 passed, 40 deselected, 1 xfailed in 207.75s (0:03:27)
+passed in 1617 s, build to verdict
+(the job's log of this passing run has no line from the stream test)

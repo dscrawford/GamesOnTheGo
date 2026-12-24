@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# before.log / after.log: the controller job's log of runs 51599075109 (2d672fd7) and 51609434028 (964ec096), the stream test's lines, wrapped.
+python3 render.py "PR #312: what a passing controller e2e says about the stream press" "The job's log of two passing runs of this PR (gh run view --log), stream test lines only, wrapped; the late-press list is cut" before.log "Before (2d672fd7, run 51599075109): a pass, and nothing measured" after.log "After (964ec096, run 51609434028): a pass, with its numbers" "has no line" "p50|stopped in|slow steps" > log.svg && rsvg-convert log.svg -o log.png

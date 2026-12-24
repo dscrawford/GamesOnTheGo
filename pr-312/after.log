@@ -1,0 +1,19 @@
+share 0 on node1: Succeeded -- 29 passed, 40 deselected, 1 xfailed in 204.15s (0:03:24)
+passed in 1650 s, build to verdict
+while the new pad settles: 30 presses
+      pad to host clone p50 4.2 p95 44.9 max 45.1 ms
+      pad to client clone p50 0.1 p95 23.8 max 36.1 ms
+settled: 60 presses
+      pad to host clone p50 3.5 p95 63.3 max 67.8 ms
+      pad to client clone p50 0.6 p95 43.4 max 62.5 ms
+the pod's CPU limit, over both spans (6.9 s):
+      stopped in 69 of 69 periods for 49618 ms in all
+client danstick, over both spans: 2 slow steps
+    Tick held the loop 24 ms (clients 24 ms)
+    Tick held the loop 25 ms
+host danstick, over both spans: 4 slow steps
+    Tick held the loop 38 ms (controller_changes 38 ms)
+    Tick held the loop 58 ms (refresh_seating 58 ms)
+    Tick held the loop 28 ms
+    Tick held the loop 38 ms (controller_changes 38 ms)
+host danstick sent 9 states
