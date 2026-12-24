@@ -110,6 +110,17 @@ LOG
   [ -z "$(stream_latency_summary 0 2>&1)" ]
 }
 
+@test "Moonlight's own slow-send line is not read as the stream's stats" {
+  mkdir -p "$GOTG_STATE_DIR"
+  cat >"$(stream_client_log)" <<'LOG'
+00:00:51 - SDL Info (0): net latency: 83 ms | packet loss: 0.00% | fps: 60.0 | host: 5.1 ms | decode: 100.28 ms | queue: 0.02 ms | render: 16.43 ms
+00:00:52 - SDL Info (0): Control message took over 10 ms to send (net latency: 91 ms | packet loss: 0.021271%)
+LOG
+  [ "$(stream_stats_from_log 0 | jq -c '[.latency_ms, .host_ms, .decode_ms, .render_ms]')" = '[83,5.1,100.28,16.43]' ]
+  sed -i 1d "$(stream_client_log)"
+  [ "$(stream_stats_from_log 0 | jq -c '[.latency_ms, .loss_pct]')" = '[null,null]' ]
+}
+
 @test "docked, Moonlight streams without V-Sync; in hand it keeps it; GOTG_STREAM_VSYNC decides over both" {
   mkdir -p "$GOTG_SYS/class/drm/card0-eDP-1" "$GOTG_SYS/class/drm/card0-DP-1"
   echo connected >"$GOTG_SYS/class/drm/card0-eDP-1/status"
