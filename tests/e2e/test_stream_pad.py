@@ -177,6 +177,16 @@ MEDIAN_MS = 15.0
 TAIL_MS = 150.0
 
 
+def _slow_steps(path) -> str:
+    """danstick's own "slow step" lines: what held its loop while a press waited."""
+    try:
+        with open(path, errors="replace") as text:
+            lines = [line.strip() for line in text if "slow step" in line]
+    except OSError as error:
+        return f"({error})"
+    return f"{len(lines)}: " + " | ".join(lines[-12:]) if lines else "none"
+
+
 def _sides(timed: list[tuple[float, float]]) -> str:
     """p50/p95/max of the whole trip and of its first hop, the client's clone."""
     out = []
@@ -364,6 +374,9 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
             said(f"settled: {_sides(timed)}; late: {_late(timed)}")
             churn = sum(1 for e in host.daemon.seen if e.get("event") == "state")
             said(f"host danstick sent {churn} states")
+            for side in (client, host):
+                log = side.root / "run" / "danstick" / "danstick.log"
+                said(f"{side.root.name} danstick slow steps: {_slow_steps(log)}")
             assert len(timed) == 60, (
                 f"{len(timed)} of 60 presses on the client's pad reached the host's game\n{evidence()}"
             )
