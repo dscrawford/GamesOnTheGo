@@ -12,7 +12,7 @@ have dumped yourself or bought digitally. See the note at the top of the
 In Desktop Mode, open Konsole and paste:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh | bash
+curl --proto '=https' --tlsv1.2 -fsSL https://gotg.dcraw.net/install.sh | bash
 ```
 
 It will ask for your password once or twice, and say what for before it asks.
@@ -43,7 +43,7 @@ token also cancels that person's open machine-named invites.
 The same line:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh | bash
+curl --proto '=https' --tlsv1.2 -fsSL https://gotg.dcraw.net/install.sh | bash
 ```
 
 ## With Nix already there
@@ -53,7 +53,7 @@ GOTG is a flake. Nix 2.30 or newer, with flakes on, needs no installer.
 One game, right now, with a token somebody gave you and nothing set up:
 
 ```bash
-GOTG_TOKEN=… nix run github:dscrawford/GamesOnTheGo#play -- n64.usa.donkey_kong_64
+GOTG_TOKEN=… nix run tarball+https://gotg.dcraw.net/source/HEAD#play -- n64.usa.donkey_kong_64
 ```
 
 That makes the library below in `~/.config/gotg/library`, keeps the token
@@ -64,8 +64,8 @@ the mouse. The rest of this section is the same, by hand and named `gotg`.
 Make a library, and edit its `server` and catalog url to yours:
 
 ```bash
-nix flake new ~/.config/gotg/library -t github:dscrawford/GamesOnTheGo#library
-nix run github:dscrawford/GamesOnTheGo#login   # the token, first: the catalog is fetched with it (a netrc)
+nix flake new ~/.config/gotg/library -t tarball+https://gotg.dcraw.net/source/HEAD#library
+nix run tarball+https://gotg.dcraw.net/source/HEAD#login   # the token, first: the catalog is fetched with it (a netrc)
 nix flake lock ~/.config/gotg/library          # by its path: Nix will not write a lock through the registry
 nix registry add gotg ~/.config/gotg/library   # so it is gotg#… from anywhere (the installer does this)
 nix run gotg#ui                                # the picker, straight from it
@@ -125,7 +125,7 @@ EOF
 On NixOS that line goes in `services.udev.extraRules`. The installer itself also works here:
 
 ```bash
-nix run github:dscrawford/GamesOnTheGo#install
+nix run tarball+https://gotg.dcraw.net/source/HEAD#install
 ```
 
 ## Why not an AppImage or a Flatpak
@@ -158,7 +158,7 @@ Each step checks first, so running it again only upgrades GOTG: the library's
 what it would do without doing it:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh | bash -s -- --dry-run
+curl --proto '=https' --tlsv1.2 -fsSL https://gotg.dcraw.net/install.sh | bash -s -- --dry-run
 ```
 
 Another server than the default: `bash -s -- --server https://games.example.org`.
@@ -167,7 +167,7 @@ Another server than the default: `bash -s -- --server https://games.example.org`
 | --- | --- |
 | install Nix | SteamOS 3.5+ ships `/nix` already, bind-mounted to the home partition and kept across updates; the installer just takes ownership and runs the single-user install. Elsewhere it uses the official multi-user installer. |
 | turn on flakes | GOTG is a flake and they are still behind a flag |
-| a library | `nix flake new ~/.config/gotg/library -t github:dscrawford/GamesOnTheGo#library`, of `https://gotg.dcraw.net` unless `--server <url>` (or `GOTG_SERVER`) says another; or the one here followed to the newest `gotg` |
+| a library | `nix flake new ~/.config/gotg/library -t tarball+https://gotg.dcraw.net/source/HEAD#library`, of `https://gotg.dcraw.net` unless `--server <url>` (or `GOTG_SERVER`) says another; or the one here followed to the newest `gotg` |
 | a login | `--claim <url>` redeems an invite link; else the token is asked for. First, because the catalog is a flake input Nix fetches with it |
 | `nix run <library>#update` | builds the launcher, the picker and every game already built here into `~/.local/state/gotg`, where Steam starts them; then tells gotg where the library is, which also names it `gotg` in your flake registry: `nix run gotg#ui` |
 | leave the profile | `gotg` and `gotg-ui` from an older install are taken out of the Nix profile, where they would shadow the library's copies |
@@ -197,10 +197,10 @@ rule.
 ## Uninstalling
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/uninstall.sh | bash
+curl --proto '=https' --tlsv1.2 -fsSL https://gotg.dcraw.net/uninstall.sh | bash
 ```
 
-Or, with Nix, `nix run github:dscrawford/GamesOnTheGo#uninstall`.
+Or, with Nix, `nix run tarball+https://gotg.dcraw.net/source/HEAD#uninstall`.
 
 It removes what was built from the library and the library itself, takes the
 picker out of Steam, the udev rule off the system partition, and `gotg` and
@@ -211,7 +211,7 @@ Games, saves and settings stay in `~/.local/state/gotg` and `~/.config/gotg`
 unless you ask:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/uninstall.sh | bash -s -- --games
+curl --proto '=https' --tlsv1.2 -fsSL https://gotg.dcraw.net/uninstall.sh | bash -s -- --games
 ```
 
 Nix stays: it is a package manager, not part of GOTG, and other things may use

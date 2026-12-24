@@ -61,7 +61,14 @@ leads: ids repeat across platforms and an attribute path cannot carry the
 ## Two inputs: the tools and the catalog
 
 - **`gotg`** is this repository: environments, launcher, overlay, picker,
-  `lib.mkLibrary`.
+  `lib.mkLibrary`. The repository is private, so the server serves it
+  (`GET /source/<branch or commit>`, any token, the same netrc as the
+  catalog). It reads GitHub with its own credential, `GOTG_SOURCE_TOKEN`, and
+  answers with Nix's lockable-tarball `Link: rel="immutable"`, so the lock
+  records a commit and `gotg update` asks the same URL for the head. `HEAD` is
+  the default branch; `gotg library --branch` changes it. A library that
+  still names `github:` is moved over by its next `gotg update`, once its
+  server answers `/source`.
 - **The catalog** is the service's `GET /catalog`, which the website updates
   regularly, as a flake input pinned by `flake.lock` (`nix flake update
   catalog` refreshes it). Its `files_url` names where the bytes are, and the
@@ -70,7 +77,7 @@ leads: ids repeat across platforms and an attribute path cannot carry the
 ```nix
 # a library flake (nix flake init -t gotg#library)
 {
-  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";
+  inputs.gotg.url = "tarball+https://gotg.dcraw.net/source/HEAD";
   inputs.catalog = {
     url = "file+https://gotg.dcraw.net/catalog";
     flake = false;

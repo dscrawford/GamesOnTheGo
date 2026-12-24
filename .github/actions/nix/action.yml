@@ -41,9 +41,11 @@ runs:
         restore-keys: nix-deps-v2-
     - shell: bash
       run: mkdir -p /tmp/nix-deps
+    # The cluster's runner (vars.CI_RUNNER) is an unprivileged pod, as e2e.yml's
+    # is: no systemd, and no user namespaces for Nix's sandbox.
     - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       with:
-        init: ${{ inputs.init }}
+        init: ${{ runner.environment == 'self-hosted' && 'none' || inputs.init }}
         # fallback: a narinfo the cache served but whose NAR it then refused
         # (GitHub's 418 "rate limit exceeded") was a failed job; now it is a
         # local build. The timeouts keep an unreachable cache from stalling.
@@ -53,6 +55,7 @@ runs:
           connect-timeout = 5
           stalled-download-timeout = 60
           extra-substituters = file:///tmp/nix-deps?trusted=true&priority=10
+          ${{ runner.environment == 'self-hosted' && 'sandbox = false' || '' }}
           ${{ inputs.extra-conf }}
     - name: Use the Attic cache
       if: inputs.cache == 'true' && inputs.attic-endpoint != '' && inputs.attic-token != ''

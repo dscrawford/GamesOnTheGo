@@ -15,7 +15,7 @@ permissions:
 jobs:
   fresh:
     name: last green e2e on development is under 24 h old
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - env:
