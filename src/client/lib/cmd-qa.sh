@@ -601,12 +601,8 @@ _qa_pad_key() {
 
 # Seat the virtual pad as player 1 for this run only; the machine's
 # own controllers.json, likely pinned to a real pad, stays untouched.
-#
-# And every other pad out of the game's sight, as danstick_launch_ready does
-# for a launch, which a qa run never reaches. A port that takes SDL's first
-# gamepad as player 1 got the Deck's own controls: Party Board added the
-# Steam Deck Controller before this pad, sat on its title screen through
-# every Start, and failed audio when the title gave up and went quiet.
+# Every other pad is hidden, as danstick_launch_ready (which qa never reaches)
+# does: Party Board seated the Deck's own controls, opened first, as player 1.
 # $1 the run directory.
 _qa_seat_pad() {
   local rundir="$1" pad_key
