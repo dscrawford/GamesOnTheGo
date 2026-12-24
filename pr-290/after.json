@@ -1,0 +1,8 @@
+{
+  "video.enableFullscreen": true,
+  "backend.skipPreLaunchUI": true,
+  "backend.cardFileType": 1,
+  "backend.checkForUpdates": false,
+  "backend.enableCrashReporting": false,
+  "game.allowBackgroundInput": false
+}

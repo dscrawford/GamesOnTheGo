@@ -1,0 +1,44 @@
+[info] [partyboard::config] Loading config from '/workspace/viz/r-bgoff/MarioPartyRD/Party Board/config.json'
+[error] [partyboard::main] No bundled initial pipeline cache found at '/nix/store/5ryafc6ss7780ag68bkz6kpg85i16jgj-partyboard-0.21.1/share/partyboard/bin/initial_pipeline_cache.db'
+[INFO | aurora] Aurora initializing
+Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 507904 to 16 to fit dynamic offset allocation limit.
+Warning: maxDynamicStorageBuffersPerPipelineLayout artificially reduced from 507904 to 16 to fit dynamic offset allocation limit.
+[INFO | aurora::gpu] Creating WebGPU instance
+[INFO | aurora::gpu] Attempting to initialize Vulkan
+[INFO | aurora::gpu] Created surface generation 0
+[INFO | aurora::gpu] Graphics adapter information
+  API: Vulkan
+  Device: llvmpipe (LLVM 21.1.8, 256 bits) (IntegratedGPU)
+  Driver: llvmpipe: Mesa 26.3.2 (LLVM 21.1.8)
+[INFO | aurora::gpu] Using limits:
+  maxTextureDimension1D: 16384
+  maxTextureDimension2D: 16384
+  maxTextureDimension3D: 4096
+  maxTextureArrayLayers: 2048
+  maxDynamicStorageBuffersPerPipelineLayout: 16
+  maxStorageBuffersPerShaderStage: 16
+  minUniformBufferOffsetAlignment: 64
+  minStorageBufferOffsetAlignment: 16
+[DEBUG | aurora::gpu::cache] SQLite version 3.53.3
+[DEBUG | aurora::gpu::cache] Using dawn cache at /workspace/viz/r-bgoff/Party Board/dawn_cache.db
+[DEBUG | aurora::gpu::cache] SQLite cache init succeeded
+[INFO | aurora::gpu] Using surface format BGRA8Unorm, present mode Fifo
+[MusyX] Audio backend: Dolphin AX.
+[MusyX] dsp_coef.bin missing or invalid; using Dolphin AX linear fallback.
+[INFO | aurora::gfx::pipeline_cache] No bundled initial pipeline cache found at '/nix/store/5ryafc6ss7780ag68bkz6kpg85i16jgj-partyboard-0.21.1/share/partyboard/bin/initial_pipeline_cache.db'
+[INFO | aurora] Using framebuffer size 1280x683 scale 1
+[INFO | aurora::rmlui] Loaded font face 'Alegreya SC' [regular] from 'res/AlegreyaSC-Regular.ttf'.
+[INFO | aurora::rmlui] Loaded font face 'Alegreya SC' [bold] from 'res/AlegreyaSC-Bold.ttf'.
+[INFO | aurora::rmlui] Loaded font face 'Material Symbols Rounded' [regular] from 'res/MaterialSymbolsRounded-Regular.ttf'.
+[INFO | aurora::rmlui] Loaded font face 'N64 Party' [regular] from 'res/N64Party-Monochromatic.otf'.
+[INFO | aurora::rmlui] Loaded font face 'FOT-NewRodin Pro' [weight=600] from 'res/FOT-NewRodin Pro DB.otf'.
+[INFO | partyboard::main] DVD image chosen by the launcher
+[INFO | partyboard::main] Loading DVD image: /workspace/dl/Mario Party 4 (USA) (Rev 1).nkit.iso
+[INFO | partyboard::mods] No mod enabled, booting the original disc
+[INFO | partyboard::version] Loaded game disc is GMPE01 (USA Rev 1)
+[INFO | partyboard::ra] rcheevos: Hardcore disabled
+[INFO | partyboard::ra] User agent: PartyBoard/0.21.1.0 (Linux x86_64) rcheevos/12.5
+[INFO | partyboard::ra] Not logged in
+HuMem> left memory space 64319KB(65863584)
+[DEBUG | aurora::ar] Initialized 0x1800000 bytes of ARAM!
+exit: 124

@@ -1,0 +1,8 @@
+[info] [partyboard::config] Loading config from '/workspace/viz/r-empty/MarioPartyRD/Party Board/config.json'
+[error] [partyboard::main] No bundled initial pipeline cache found at '/nix/store/5ryafc6ss7780ag68bkz6kpg85i16jgj-partyboard-0.21.1/share/partyboard/bin/initial_pipeline_cache.db'
+[INFO | aurora] Aurora initializing
+[ERROR | aurora::window] Error setting SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: An environment variable is taking priority
+[FATAL | aurora] Error initializing window
+qemu: uncaught target signal 6 (Aborted) - core dumped
+(EE) failed to read Wayland events: Broken pipe
+exit: 134
