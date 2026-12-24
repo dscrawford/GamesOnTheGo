@@ -1,0 +1,10 @@
+$ grep gotg.url templates/library/flake.nix
+    gotg.url = "tarball+https://gotg.dcraw.net/source/HEAD";
+$ curl -sI -u gotg:$TOKEN $SERVER/source/HEAD | grep -E "^(HTTP|Link|ETag)"
+HTTP/1.1 200 OK
+Link: <$SERVER/source/55d86691631ce41c0c35a450d17eb58c782cd1c1.tar.gz?rev=55d86691631ce41c0c35a450d17eb58c782cd1c1&lastModified=1798139015>; rel="immutable"
+ETag: "55d86691631ce41c0c35a450d17eb58c782cd1c1"
+$ nix flake metadata --refresh --json tarball+$SERVER/source/HEAD | jq -c .locked   # netrc: the GOTG token
+{"rev":"55d86691631ce41c0c35a450d17eb58c782cd1c1","lastModified":1798139015,"type":"tarball"}
+$ nix flake metadata --refresh tarball+$SERVER/source/HEAD   # no token
+error: unable to download …: HTTP error 401

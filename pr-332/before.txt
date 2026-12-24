@@ -1,0 +1,6 @@
+$ git grep -h -e "gotg.url =" -e "^FLAKE=" -e "raw.githubusercontent" ea1c3644 -- templates/library/flake.nix install.sh src/gotg/service/admin_page.py
+#   curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh | bash
+FLAKE="${GOTG_FLAKE_REF:-github:dscrawford/GamesOnTheGo}"
+"curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
+gotg.url = "github:dscrawford/GamesOnTheGo";
+# every one names GitHub: a private repository is a 404 for any token but the owner's
