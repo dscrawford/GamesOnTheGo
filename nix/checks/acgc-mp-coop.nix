@@ -77,9 +77,9 @@ let
       python3 ${./acgc-mp-coop-session.py} "$state/splitscreen/session.json" ${n}
       jq -e '[.instances[1:][] | .command | index("--guest")] | all(. == null)' "$state/splitscreen/session.json" >/dev/null ||
         { echo "${name}: guests join by themselves without GOTG_ACMP_AUTOJOIN" >&2; exit 1; }
-      # The shim really binds loopback, for v4 and v6 any-addresses.
+      # The shim binds loopback (v4 and v6) and drops only the first HELLO.
       shim="$(jq -r '.instances[0].command[1] | ltrimstr("LD_PRELOAD=")' "$state/splitscreen/session.json")"
-      LD_PRELOAD="$shim" python3 ${./acgc-mp-loopback-probe.py} || { echo "${name}: the host still binds every interface" >&2; exit 1; }
+      LD_PRELOAD="$shim" python3 ${./acgc-mp-loopback-probe.py} || { echo "${name}: the shim binds every interface or lets the early HELLO out" >&2; exit 1; }
       for p in $(seq 1 ${n}); do
         [ "$(readlink "$(home "$p")/rom")" = "$saves/acgc-mp-rom" ] ||
           { echo "${name}: p$p does not read the one converted disc" >&2; exit 1; }

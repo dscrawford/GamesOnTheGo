@@ -46,6 +46,7 @@ in
       run = "${base.emulator}/bin/${base.bin}";
       # The port binds INADDR_ANY with no bind option; this bind() makes it loopback
       # (wineserver owns the sockets). A network namespace cost the copies Xwayland.
+      # It also drops a guest's HELLO sent before loading, which got guests dropped mid-join.
       loopback = pkgs.runCommandCC "gotg-acmp-loopback" { } ''
         mkdir -p $out/lib
         $CC -shared -fPIC -O2 -o $out/lib/libgotg-loopback.so ${./acgc-mp-loopback.c} -ldl
