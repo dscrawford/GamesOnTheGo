@@ -30,6 +30,7 @@ clientTests.shards
 
   python-tests = import ./python-tests.nix { inherit pkgs py; };
   shellcheck = import ./shellcheck.nix { inherit pkgs; };
+  ci-scripts = import ./ci-scripts.nix { inherit pkgs; };
   client-tests = clientTests.all;
   recipes = import ./recipes.nix { inherit pkgs packages; };
   switchContent = import ./switch-content.nix { inherit pkgs; };

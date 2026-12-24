@@ -177,8 +177,12 @@ jobs:
         run: |
           mapfile -t envs < <(jq -r '.[]' <<<"$ENVS")
           echo "${#envs[@]} environment(s):"; printf '  %s\n' "${envs[@]}"
+          # After the cache step, so a source Attic still has builds.
+          .github/scripts/gone-sources.sh .github/gone-sources.txt "${envs[@]/#/.#packages.x86_64-linux.}" >build.list
+          mapfile -t envs <build.list
+          ((${#envs[@]})) || { echo "nothing left to build"; exit 0; }
           # shellcheck disable=SC2086
-          nix build --no-link $NIX_FLAGS "${envs[@]/#/.#packages.x86_64-linux.}" 2>&1 | tee build.log ||
+          nix build --no-link $NIX_FLAGS "${envs[@]}" 2>&1 | tee build.log ||
             { .github/scripts/nix-verdict.sh build.log; exit 1; }
 
   # What a library's `update self` builds -- the client and the picker, with
