@@ -6,9 +6,9 @@
 # the port reads a bare .z64, not the No-Intro archive it is distributed in, and
 # where a game lands on disk has to be known without evaluating nix for
 # `gotg list` to work offline.
-{ helpers, pkgs, ... }:
+{ helpers, gotgPkgs, ... }:
 helpers.harkinianPort {
-  port = pkgs._2ship2harkinian;
+  port = gotgPkgs._2ship2harkinian;
   bin = "2s2h";
   appName = "2ship";
   config = "2ship2harkinian.json";

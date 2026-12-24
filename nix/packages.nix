@@ -244,6 +244,7 @@ envs
     wiimms-szs-tools
     pyisotools
     shipwright
+    _2ship2harkinian
     anchor-server
     dolphin-gba-audio
     ;

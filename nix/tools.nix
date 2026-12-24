@@ -55,6 +55,20 @@ in
     dolphin-gba-audio = pkgs.callPackage ../pkgs/dolphin-gba-audio { };
     # Ship of Harkinian a release ahead of nixpkgs; see the package.
     shipwright = pkgs.callPackage ../pkgs/shipwright { };
+    # nixpkgs' 2 Ship 2 Harkinian, its source fetched shallow; see the fetch.
+    # It patches imgui and stormlib from its own `.src`, hence both overrides.
+    _2ship2harkinian =
+      let
+        src = pkgs.callPackage ../pkgs/harbourmasters-src.nix { } {
+          repo = "2ship2harkinian";
+          tag = pkgs._2ship2harkinian.version;
+          rev = "8a24047fbce8915993804e7819f4df4fa591551f";
+          hash = "sha256-+8c6AolEjM7VDhlNTnMRoQMLze4DssARlHl33nJ1zM8=";
+        };
+      in
+      (pkgs._2ship2harkinian.override { _2ship2harkinian = { inherit src; }; }).overrideAttrs {
+        inherit src;
+      };
     # The relay Ship of Harkinian's co-op talks through, run locally so four
     # copies of Ocarina of Time on one sofa need no internet.
     anchor-server = pkgs.callPackage ../pkgs/anchor-server { };

@@ -116,6 +116,8 @@ jobs:
             jq -r '"Checks to build: \(.checks | join(", ") | if . == "" then "none" else . end)",
                    "Environments to build: \(.envs | length)"' plan.json
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: No fetch a device clones in full
+        run: .github/scripts/full-history-fetches.sh
 
   nix-check:
     name: ${{ matrix.check }}
