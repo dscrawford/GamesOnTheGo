@@ -760,7 +760,7 @@ stream_play_moonlight() {
     STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
       STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="$only" \
       stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
-      --resolution "$resolution" --fps "$fps" "${rate[@]}" "${vsync[@]}" "${pads[@]}"
+      --resolution "$resolution" --fps "$fps" "${rate[@]}" "${vsync[@]}" "${pads[@]}" --no-quit-after
     pid=$!
     picked=""
     while kill -0 "$pid" 2>/dev/null; do
