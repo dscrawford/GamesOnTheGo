@@ -45,7 +45,8 @@
       ln -sfn "$gc/USA" "$pb/USA"
     fi
 
-    # Straight into the game, full screen as launched, nothing phoning home;
+    # Straight into the game, past the first-run preset modal (it blocks the
+    # pads while open), full screen as launched, nothing phoning home;
     # the rest of config.json is the player's. Background input is already on
     # when gotg play exported SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS (danstick.sh),
     # and asking aurora for it then is fatal: SDL refuses a hint its
@@ -57,6 +58,7 @@
       --argjson bg "$([ -z "''${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS+set}" ] && echo true || echo false)" '. + {
         "video.enableFullscreen": $fs,
         "backend.skipPreLaunchUI": true,
+        "backend.wasPresetChosen": true,
         "backend.cardFileType": $card,
         "backend.checkForUpdates": false,
         "backend.enableCrashReporting": false,
