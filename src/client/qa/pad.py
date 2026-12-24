@@ -162,7 +162,7 @@ def main():
     cycle = 0
     while running:
         cycle += 1
-        # About every 12 s, START and START again: a pause opened and closed.
+        # About every 15 s, START and START again: a pause opened and closed.
         if cycle % START_EVERY == 0:
             for _ in range(2):
                 if running:
