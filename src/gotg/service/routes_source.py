@@ -31,8 +31,13 @@ REF_RE = re.compile(r"^(?!.*\.\.)(?![-/])[A-Za-z0-9._/-]{1,200}(?<!/)$")
 SCRIPTS = ("install.sh", "uninstall.sh")
 SCRIPT_BRANCH = "master"
 CHUNK = 1 << 16
+# Before authentication, so anybody can ask: a minute's copy keeps polling
+# from spending the server's GitHub rate limit.
+SCRIPT_TTL = 60.0
 
 _fill_lock = threading.Lock()
+_scripts: dict[str, tuple[float, bytes]] = {}
+_scripts_lock = threading.Lock()
 
 
 class SourceMissing(Exception):
@@ -136,8 +141,9 @@ class SourceRoutes:
         headers = {
             "Link": f'<{immutable_url(self._source_base(), rev, stamp)}>; rel="immutable"',
             "ETag": f'"{rev}"',
-            # A branch moves; a commit never does.
-            "Cache-Control": "public, max-age=31536000, immutable" if ref == rev else "no-cache",
+            # A branch moves; a commit never does. Never "public": the source
+            # is private, and a shared cache must not hand it to a caller with no token.
+            "Cache-Control": "private, max-age=31536000, immutable" if ref == rev else "private, no-cache",
         }
         if self.headers.get("If-None-Match", "").strip() == f'"{rev}"':
             self.send_response(304)
@@ -179,13 +185,21 @@ class SourceRoutes:
         if not self.config.source_repo:
             self._problem(503, "this service serves no source")
             return
-        try:
-            with self._github(f"contents/{name}?ref={SCRIPT_BRANCH}", "application/vnd.github.raw") as response:
-                body = response.read()
-        except SourceMissing:
-            self._problem(404, f"master has no {name}")
-            return
-        except (urllib.error.URLError, OSError) as error:
-            self._problem(502, f"github unreachable: {error}")
-            return
+        now = self.monotonic()
+        with _scripts_lock:
+            kept = _scripts.get(name)
+        if kept is not None and now - kept[0] < SCRIPT_TTL:
+            body = kept[1]
+        else:
+            try:
+                with self._github(f"contents/{name}?ref={SCRIPT_BRANCH}", "application/vnd.github.raw") as response:
+                    body = response.read()
+            except SourceMissing:
+                self._problem(404, f"master has no {name}")
+                return
+            except (urllib.error.URLError, OSError) as error:
+                self._problem(502, f"github unreachable: {error}")
+                return
+            with _scripts_lock:
+                _scripts[name] = (now, body)
         self._send(200, body, "text/x-shellscript; charset=utf-8", {"Cache-Control": "no-cache"})
