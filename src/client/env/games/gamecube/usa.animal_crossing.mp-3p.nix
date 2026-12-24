@@ -8,7 +8,7 @@
   ...
 }:
 let
-  mp = base // import ./usa.animal_crossing.mp.nix { inherit pkgs gotgPkgs; };
+  mp = base // import ./usa.animal_crossing.mp.nix { inherit pkgs helpers gotgPkgs; };
 in
 helpers.coopVariant {
   split = helpers.acgcMpSplit;

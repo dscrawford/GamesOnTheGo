@@ -118,6 +118,7 @@ let
     (import ../mods/four-swords-split.nix { inherit pkgs lib; })
     (import ../mods/sm64-coop-split.nix { inherit pkgs lib; })
     (import ../mods/acgc-mp-split.nix { inherit pkgs lib; })
+    (import ../mods/ac-hd-pack.nix { })
     (import ../mods/oot-coop-split.nix { inherit pkgs lib; })
     (import ../mods/coop-variant.nix { })
     (import ../mods/kirby-forgotten-land.nix { inherit pkgs lib; })

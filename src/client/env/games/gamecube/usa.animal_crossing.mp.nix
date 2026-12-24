@@ -2,6 +2,7 @@
 # under Wine, hosting on UDP 7777. Its saves are its own, never Nookery's GCI.
 {
   pkgs,
+  helpers,
   gotgPkgs,
   ...
 }:
@@ -37,6 +38,10 @@ let
       case "$pulse" in /*) jail+=(--bind "$(dirname "$pulse")" "$(dirname "$pulse")") ;; esac
       disc="$(readlink -f "$dir/rom")"
       jail+=(--ro-bind "$disc" "$disc")
+      if [ -L "$dir/texture_pack" ]; then
+        pack="$(readlink -f "$dir/texture_pack")"
+        jail+=(--ro-bind "$pack" "$pack")
+      fi
       # X11 auth, which a desktop session keeps in $HOME.
       xauth="''${XAUTHORITY:-$HOME/.Xauthority}"
       [ ! -e "$xauth" ] || jail+=(--ro-bind "$xauth" "$xauth")
@@ -64,7 +69,10 @@ in
   # the title offers it only with no --host (mp-host opens this town to others).
   args = [ "{saves}/acgc-mp" ];
 
-  path = [ pkgs.dolphin-emu ];
+  path = [
+    pkgs.dolphin-emu
+    pkgs.unzip
+  ];
 
   preLaunch = ''
     # mp-host plays mp's town (savesOf), so both work in mp's state.
@@ -79,6 +87,11 @@ in
       mv "$gotg_disc/animal_crossing.iso.part" "$gotg_disc/animal_crossing.iso"
     fi
 
+    # The HD pack, unpacked once in mp's state for every mp launch and player.
+    ${helpers.acHdPack}
+    gotg_hd="$(dirname "$state")/env-gamecube-usa_animal_crossing-mp/acgc-mp-hd"
+    gotg_hd_pack "$gotg_hd" "$gotg_hd.stamp"
+
     # gotg_acmp_home <dir> <fullscreen 0|1|2>: a player's working directory, which
     # is where the port looks for rom/, shaders/, save/ and settings.ini.
     gotg_acmp_home() {
@@ -86,6 +99,12 @@ in
       ln -sfn "$gotg_disc" "$1/rom"
       # Its shaders are read from the working directory too, not beside the exe.
       ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/shaders "$1/shaders"
+      # A texture_pack/ somebody filled by hand is theirs; only the link is ours.
+      if [ -d "$gotg_hd" ] && { [ -L "$1/texture_pack" ] || [ ! -e "$1/texture_pack" ]; }; then
+        ln -sfn "$gotg_hd" "$1/texture_pack"
+      elif [ -L "$1/texture_pack" ]; then
+        rm -f "$1/texture_pack"
+      fi
       if [ -f "$1/settings.ini" ]; then
         sed -i "s/^fullscreen *=.*/fullscreen = $2/" "$1/settings.ini"
       else
