@@ -169,8 +169,9 @@ clean_after_update() {
 clean_collect_after_update() {
   local bg="${1:-0}"
   clean_enabled && [[ -s "$(clean_pending)" ]] || return 0
-  if ((bg)) && [[ "${GOTG_CLEAN_DETACH:-1}" == 1 ]] && command -v setsid >/dev/null; then
-    setsid -f "$GOTG_ROOT/bin/gotg" clean >>"$GOTG_STATE_DIR/clean.log" 2>&1 </dev/null || true
+  local setsid="${GOTG_SETSID:-setsid}"
+  if ((bg)) && [[ "${GOTG_CLEAN_DETACH:-1}" == 1 ]] && command -v "$setsid" >/dev/null; then
+    "$setsid" -f "$GOTG_ROOT/bin/gotg" clean >>"$GOTG_STATE_DIR/clean.log" 2>&1 </dev/null || true
     return 0
   fi
   log "deleting the old builds this update replaced"

@@ -1088,8 +1088,8 @@ store_has() { [ -e "$TEST_TMP/store/$1" ]; }
   roots_want
   gotg update self
   export EVAL_APPS_JSON="{\"gotg\": \"$TEST_TMP/store/app-3\", \"ui\": \"$TEST_TMP/store/ui-3\"}"
-  export GOTG_CLEAN_DETACH=1 PATH="$TEST_TMP/bin:$PATH"
-  make_stub "$TEST_TMP/bin/setsid" 'printf "%s\n" "$*" >>"'"$TEST_TMP"'/setsid.log"'
+  export GOTG_CLEAN_DETACH=1 GOTG_SETSID="$TEST_TMP/bin/setsid"
+  make_stub "$GOTG_SETSID" 'printf "%s\n" "$*" >>"'"$TEST_TMP"'/setsid.log"'
   gotg update self
   [ "$status" -eq 0 ]
   [[ "$(cat "$TEST_TMP/setsid.log")" == "-f "*"/bin/gotg clean" ]]
