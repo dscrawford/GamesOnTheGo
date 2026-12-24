@@ -1,0 +1,8 @@
+Sunshine took the default:         default gotg-stream  obs records desk.monitor
+                                                    sunshine records gotg-stream.monitor
+gotg gave the desk its sink back:  default desk         obs records desk.monitor
+                                                    sunshine records desk.monitor
+gotg pinned the recording:         default desk         obs records desk.monitor
+                                                    sunshine records gotg-stream.monitor
+the default swapped once more:     default desk         obs records desk.monitor
+                                                    sunshine records gotg-stream.monitor
