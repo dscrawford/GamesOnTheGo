@@ -724,6 +724,20 @@ judge() {
   [ "$output" = "null/null" ]
 }
 
+@test "qa step: the seated pad is the only one the game sees" {
+  cat >"$TEST_TMP/pads" <<'EOF'
+#!/bin/sh
+echo '[{"identity":"030000005e0400008e02000014010000","slot":0}]'
+EOF
+  chmod +x "$TEST_TMP/pads"
+  export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x28de/0x1205"
+  export SDL_GAMECONTROLLER_IGNORE_DEVICES="0x045e/0x028e"
+  GOTG_PADS="$TEST_TMP/pads" _qa_seat_pad "$TEST_TMP"
+  [ "$SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT" = "0x045e/0x028e" ]
+  [ -z "${SDL_GAMECONTROLLER_IGNORE_DEVICES+x}" ]
+  [ "$(jq -r '.order[0]' "$TEST_TMP/controllers.json")" = "030000005e0400008e02000014010000/0" ]
+}
+
 @test "qa step: a golden is trusted only for the timings it was blessed with" {
   printf x >"$TEST_TMP/g.png"
   jq -n '{duration: 30, boot_wait: 10}' >"$TEST_TMP/g.png.json"
