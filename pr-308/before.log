@@ -1,0 +1,18 @@
+1 failed, 28 passed, 40 deselected, 1 xfailed in 206.22s (0:03:26)
+AssertionError: a press took 54.2 ms through a loopback stream (p50 6.6)
+while the new pad settles: 30 presses
+      pad to host clone p50 1.5 p95 19.5 max 57.7 ms
+      pad to client clone p50 0.1 p95 7.6 max 57.2 ms
+settled: 60 presses
+      pad to host clone p50 6.6 p95 66.8 max 67.3 ms
+      pad to client clone p50 0.5 p95 19.7 max 50.8 ms
+the pod's CPU limit, over both spans (6.4 s):
+      stopped in 64 of 64 periods for 25915 ms in all, used 12.9 CPU-seconds
+client danstick, over both spans: 1 slow steps
+    Tick held the loop 50 ms (attach_nodes 7 ms, keyboard_hold 42 ms)
+host danstick, over both spans: 5 slow steps
+    Tick held the loop 27 ms (siblings 27 ms)
+    Tick held the loop 37 ms (siblings 36 ms)
+    Tick held the loop 37 ms (keyboard_hold 36 ms)
+    Tick held the loop 37 ms (siblings 37 ms)
+    Tick held the loop 36 ms

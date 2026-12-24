@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# before.log / after.log: share-0.log from the artifacts of runs 51614869930 (2e622087) and 51658661550 (46a07699), the stream test's lines, wrapped.
+python3 render.py "PR #308: the stream press at a 50 ms tail, CPU limit 2 and 4" "share-0.log (node1) from two runs' artifacts, stream test lines only, wrapped; the late-press list is cut. The pod is stopped by its limit in every period in both." before.log "Before (2e622087, limit 2 CPUs, danstick 00303bb4, run 51614869930): fails" after.log "After (46a07699, limit 4 CPUs, danstick f8be935e, run 51658661550): passes" "failed|AssertionError|p95 66" "29 passed|p95 27|moonlight" > log.svg && rsvg-convert log.svg -o log.png

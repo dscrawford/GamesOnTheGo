@@ -1,0 +1,14 @@
+29 passed, 40 deselected, 1 xfailed in 202.48s (0:03:22)
+while the new pad settles: 30 presses
+      pad to host clone p50 2.4 p95 27.3 max 41.8 ms
+      pad to client clone p50 1.2 p95 25.3 max 38.7 ms
+settled: 60 presses
+      pad to host clone p50 3.0 p95 27.6 max 41.6 ms
+      pad to client clone p50 0.4 p95 26.1 max 38.6 ms
+the pod's CPU limit, over both spans (5.7 s):
+      stopped in 57 of 57 periods for 27694 ms in all, used 23.0 CPU-seconds
+of 24 CPUs the pod sees, CPU-seconds by program:
+      .moonlight-wrap 17.0, .sunshine-wrapp 4.9,
+      Xvfb 0.3, .danstick-rs-wr 0.1, pulseaudio 0.1, bash 0.1
+client danstick, over both spans: 0 slow steps
+host danstick, over both spans: 0 slow steps
