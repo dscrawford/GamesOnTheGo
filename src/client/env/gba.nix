@@ -1,36 +1,43 @@
-# Game Boy Advance — ares, which works out the console from the ROM header, with its saves
-# redirected into this environment's own directory. See helpers.nix for why that
-# redirect is needed and what the trailing slash is doing.
-#
-# No `system` yet: ares files saves under a directory named for the console, and
-# nobody has read this one's name off "{state}/saves/" after a launch. Until
-# then this platform adopts nothing -- a guess would copy old saves somewhere
-# ares never reads, which looks exactly like losing them.
-{ helpers, ... }:
+# Game Boy Advance — RetroArch with mGBA. ares is one launch away:
+# alternatives/gba/ares.nix, and the save set stays in its files, under
+# "Game Boy Advance" (mia's saveName for the medium). No legacy adoption:
+# nobody has read that name off a real launch.
+{ pkgs, helpers, ... }:
 let
-  base = helpers.aresPlatform {
+  base = helpers.retroarchPlatform {
     platform = "gba";
-    console = "GameBoyAdvance";
+    core = pkgs.libretro.mgba;
+    coreLib = "mgba_libretro.so";
+    coreOptions = {
+      mgba_use_bios = "ON";
+      mgba_skip_bios = "ON";
+    };
+    library = "mGBA";
+    remap = helpers.retroarchAresAB;
+    aresSaves = {
+      dir = "Game Boy Advance";
+      format = "gba";
+    };
   };
 in
 base
 // {
-  # ares refuses to start a GBA game without the console's BIOS — its loader
-  # reads the file and errors out before the game if it is absent or wrong.
-  # Like the Switch keys it is a console's own software, placed by hand on the
-  # server and fetched here on demand, never in the store. ares opens the zip
-  # itself (Emulator::loadFirmware special-cases .zip), so it travels as
-  # /Games/gba/bios.zip and is handed over unopened.
+  # The console's BIOS, placed by hand on the server as /Games/gba/bios.zip and
+  # fetched on demand, never in the store. mGBA reads it unzipped by its
+  # name in the system directory; without it mGBA falls back to its own.
   keys = {
     into = "bios";
     files = [ "bios.zip" ];
   };
-
-  # The settings key is <EmulatorName>/Firmware/<Type>.<Region>, read off
-  # settings.cpp — ares restores command-line overrides before it saves, so
-  # this never rewrites a path someone set by hand in its own UI.
-  args = base.args ++ [
-    "--setting"
-    "GameBoyAdvance/Firmware/BIOS.World={state}/bios/bios.zip"
-  ];
+  setup = base.setup + ''
+    if [ -f "$state/bios/bios.zip" ] && [ ! -s "$state/system/gba_bios.bin" ]; then
+      ${pkgs.python3}/bin/python3 -I -c '
+    import sys, zipfile
+    z = zipfile.ZipFile(sys.argv[1])
+    m = [i for i in z.infolist() if i.file_size == 16384]
+    m and open(sys.argv[2], "wb").write(z.read(m[0]))
+    ' "$state/bios/bios.zip" "$state/system/gba_bios.bin" || echo "gotg: no GBA BIOS in bios.zip" >&2
+    fi
+  '';
+  saveExcludes = [ "saves/*.bs[0-9]" ];
 }

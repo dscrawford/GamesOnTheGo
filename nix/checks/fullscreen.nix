@@ -6,7 +6,7 @@
 # to it.
 { pkgs }:
 let
-  env = (import ../../src/client/env { inherit pkgs; }).env-gb;
+  env = (import ../../src/client/env { inherit pkgs; }).env-gb-ares;
 in
 pkgs.runCommand "check-fullscreen" { } ''
   launcher="${env}/bin/gotg-play"
