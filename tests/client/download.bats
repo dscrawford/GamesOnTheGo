@@ -900,6 +900,53 @@ SHIM
   [ "$(cat "$install/extras/mod_refolded-paperboat-hd.o2r")" = hd-pack ]
 }
 
+# A disc installed by its recipe as <id>.rvz, then the importer attached the
+# HD texture pack's zip to it: Animal Crossing on a machine that had it already.
+publish_disc_mod_game() {
+  local dir="$SERVICE_LIBRARY_DIR/gamecube"
+  mkdir -p "$dir/mods"
+  printf 'disc-7z' >"$dir/Animal Crossing (USA).7z"
+  printf 'hd-zip' >"$dir/mods/ACHD V25.zip"
+  local files
+  files="$(jq -n --arg d "$dir" \
+    --arg s1 "$(sha256sum "$dir/Animal Crossing (USA).7z" | cut -d' ' -f1)" \
+    --arg s2 "$(sha256sum "$dir/mods/ACHD V25.zip" | cut -d' ' -f1)" \
+    '[{name: "Animal Crossing (USA).7z", path: ($d + "/Animal Crossing (USA).7z"), size_bytes: 7, mtime: 1, sha256: $s1},
+      {name: "extras/mod_v25/ACHD V25.zip", path: ($d + "/mods/ACHD V25.zip"), size_bytes: 6, mtime: 1, sha256: $s2}]')"
+  add_member_game gamecube usa.animal_crossing "Animal Crossing" single_archive "$files"
+}
+
+@test "a disc its recipe installed as <id>.rvz takes a later mod release in place, no reinstall" {
+  publish_disc_mod_game
+  stub_recipe_env gamecube
+  {
+    printf '#!%s\n' "$(command -v bash)"
+    cat <<'SHIM'
+handler="$1"; raw="$2"; dest="$3"
+[ "$handler" = extras ] || exit 9
+mkdir -p "$dest/extras"
+for release in "$raw"/extras/*/; do
+  name="$(basename "$release")"
+  for f in "$release"/*; do cp "$f" "$dest/extras/$name-$(basename "$f")"; done
+done
+printf '%s' "$handler" >"$dest/handler"
+SHIM
+  } >"$GOTG_ROOTS_DIR/env-gamecube/bin/gotg-recipe"
+  chmod +x "$GOTG_ROOTS_DIR/env-gamecube/bin/gotg-recipe"
+  jq -n '{handlers: ["single_archive", "extras"]}' >"$GOTG_ROOTS_DIR/env-gamecube/share/gotg/recipe.json"
+  mkdir -p "$GOTG_GAMES_DIR/gamecube"
+  printf 'rvz-bytes' >"$GOTG_GAMES_DIR/gamecube/usa.animal_crossing.rvz"
+  gotg refresh
+
+  gotg download usa.animal_crossing
+  [ "$status" -eq 0 ]
+  local install="$GOTG_GAMES_DIR/gamecube/usa.animal_crossing"
+  [ ! -e "$GOTG_GAMES_DIR/gamecube/usa.animal_crossing.rvz" ]
+  [ "$(cat "$install/usa.animal_crossing.rvz")" = rvz-bytes ]
+  [ "$(cat "$install/extras/mod_v25-ACHD V25.zip")" = hd-zip ]
+  [ "$(cat "$install/handler")" = extras ]
+}
+
 @test "an n64 game without extras still installs as a plain file under a recipe-capable environment" {
   stub_n64_bundle_recipe_env
   add_game n64 "usa.zelda.z64" "rom" "Zelda"

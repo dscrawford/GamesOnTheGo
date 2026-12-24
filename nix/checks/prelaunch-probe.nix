@@ -81,7 +81,7 @@ let
   threedsEnv = import ../../src/client/env/3ds.nix { inherit pkgs helpers; };
 
   animalCrossingEnv = import ../../src/client/env/games/gamecube/usa.animal_crossing.nix {
-    inherit pkgs;
+    inherit pkgs helpers;
     gotgPkgs.nookery = "/nonexistent/nookery";
   };
 
@@ -140,7 +140,11 @@ let
 in
 pkgs.runCommand "check-prelaunch-probe"
   {
-    nativeBuildInputs = [ pkgs.jq ];
+    nativeBuildInputs = [
+      pkgs.jq
+      pkgs.unzip
+      pkgs.zip
+    ];
   }
   ''
     failed=
@@ -420,6 +424,30 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.animalCrossing} SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
     jq -e '."input.allowBackgroundInput" | not' "$d/state/nookery/config.json" >/dev/null ||
       fail "ac: a first launch under danstick still asks aurora for background input"
+    # The HD pack: a zip in the bundle's extras, unpacked once beside the player's own.
+    d=$(fresh ac-hd)
+    mkdir -p "$d/state/nookery/texture_pack/mine" "$d/install/extras" "$d/pack/GAF/NPCs"
+    echo mine >"$d/state/nookery/texture_pack/mine/tex1_8x8_a.dds"
+    echo v25 >"$d/pack/GAF/NPCs/tex1_32x32_b.dds"
+    (cd "$d/pack" && zip -qr "$d/install/extras/mod_v25-ACHD_V25.zip" GAF)
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    hd="$d/state/nookery/texture_pack/gotg-hd"
+    [ "$(cat "$hd/GAF/NPCs/tex1_32x32_b.dds" 2>/dev/null)" = v25 ] || fail "ac: the HD pack was not unpacked"
+    grep -q 'unpacking the HD texture pack' "$d/stderr" || fail "ac: the first unpack said nothing"
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    grep -q 'unpacking' "$d/stderr" && fail "ac: the HD pack was unpacked again on the second launch"
+    # A newer release, topped up beside the old one, replaces its folder whole.
+    echo v26 >"$d/pack/GAF/NPCs/tex1_32x32_c.dds"
+    rm "$d/pack/GAF/NPCs/tex1_32x32_b.dds"
+    (cd "$d/pack" && zip -qr "$d/install/extras/mod_v26-ACHD_V26.zip" GAF)
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    [ -e "$hd/GAF/NPCs/tex1_32x32_c.dds" ] && [ ! -e "$hd/GAF/NPCs/tex1_32x32_b.dds" ] ||
+      fail "ac: a new HD release did not replace the old one"
+    # A bundle with no pack left: the folder goes; the player's own stays.
+    rm "$d/install/extras/"*.zip
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    [ ! -e "$hd" ] && [ ! -e "$d/state/nookery/.gotg-hd-pack" ] || fail "ac: a removed HD pack is still unpacked"
+    [ "$(cat "$d/state/nookery/texture_pack/mine/tex1_8x8_a.dds")" = mine ] || fail "ac: the player's own textures were touched"
     [ -z "$failed" ] || exit 1
     touch $out
   ''

@@ -79,6 +79,16 @@ let
     ];
   };
 
+  # That disc as <id>/<id>.rvz with the catalog's extras beside it (a texture
+  # pack for a port that reads the RVZ), installed or topped up like a bundle.
+  discBundleRecipe = keep: {
+    single_archive = discArchiveRecipe.single_archive ++ [
+      (steps.collectExtrasOf keep)
+      steps.placeBundle
+    ];
+    inherit (bundleRecipe keep) extras;
+  };
+
   # The same for a PlayStation 2 disc, kept as CHD rather than RVZ.
   chdArchiveRecipe = {
     single_archive = [
@@ -120,6 +130,7 @@ in
     steps
     sceneArchiveRecipe
     discArchiveRecipe
+    discBundleRecipe
     chdArchiveRecipe
     switchRecipe
     bundleRecipe

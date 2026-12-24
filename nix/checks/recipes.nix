@@ -76,6 +76,28 @@ let
         bin = "probe-game";
         saves = [ "saves/**" ];
       };
+  # Animal Crossing's own recipe (disc plus HD pack), on an env with no port in it.
+  acProbe =
+    (import ../../src/client/env/machinery/lib.nix {
+      inherit pkgs;
+      inherit (pkgs) lib;
+    })
+      {
+        name = "recipe-ac";
+        emulator = pkgs.coreutils;
+        bin = "true";
+        inherit
+          (import ../../src/client/env/games/gamecube/usa.animal_crossing.nix {
+            inherit pkgs;
+            helpers = import ../../src/client/env/machinery/helpers.nix {
+              inherit pkgs;
+              inherit (pkgs) lib;
+            };
+            gotgPkgs.nookery = pkgs.coreutils;
+          })
+          recipes
+          ;
+      };
   overrides = builtins.fromJSON (builtins.readFile ../../src/client/data/overrides.json);
 
   # An environment nothing ships, composing its own pipeline from the
@@ -258,6 +280,22 @@ pkgs.runCommand "check-recipes" {
   touch "$raw/Game (USA).7z"
   ${gamecube}/bin/gotg-recipe single_archive $raw $TMPDIR/out/usa.game
   [ "$(cat $TMPDIR/out/usa.game.rvz)" = "rvz-of:iso-bytes" ]
+
+  # Animal Crossing: the RVZ in a bundle, the HD pack's zip kept whole beside
+  # it, and never picked as the disc for being the bigger file.
+  acraw=$TMPDIR/raw-ac && mkdir -p "$acraw/extras/mod_v25"
+  touch "$acraw/Animal Crossing (USA).7z"
+  head -c 4096 /dev/zero > "$acraw/extras/mod_v25/ACHD V25.zip"
+  ${acProbe}/bin/gotg-recipe single_archive $acraw $TMPDIR/out/usa.ac
+  [ "$(cat $TMPDIR/out/usa.ac/usa.ac.rvz)" = "rvz-of:iso-bytes" ]
+  [ "$(stat -c %s $TMPDIR/out/usa.ac/extras/mod_v25-ACHD_V25.zip)" = 4096 ]
+  [ ! -e $TMPDIR/out/usa.ac.rvz ]
+  # A newer release, topped up onto that bundle.
+  acraw=$TMPDIR/raw-ac-topup && mkdir -p "$acraw/extras/mod_v26"
+  printf 'v26' > "$acraw/extras/mod_v26/ACHD V26.zip"
+  ${acProbe}/bin/gotg-recipe extras $acraw $TMPDIR/out/usa.ac
+  [ "$(cat $TMPDIR/out/usa.ac/extras/mod_v26-ACHD_V26.zip)" = v26 ]
+  [ "$(cat $TMPDIR/out/usa.ac/usa.ac.rvz)" = "rvz-of:iso-bytes" ]
 
   # A PS2 DVD is its .iso; a PS2 CD is its cue, never the bigger track beside it.
   ${ps2}/bin/gotg-recipe single_archive $raw $TMPDIR/out/usa.ps2dvd
