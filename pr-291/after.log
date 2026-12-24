@@ -1,0 +1,7 @@
+stream-pad: client: sending 1 pad(s)
+stream-pad: sunshine pads: ['Sunshine P1 (libvirtualhid) X-Box Series Controller']
+stream-pad: host seat: {'configured': False, 'icon': 'xbox', 'keyboard': False, 'mappings': [], 'mouse': False, 'name': 'Sunshine P1 (libvirtualhid) X-Box Series Controller', 'node': 'event256', 'player': 1, 'published': True}
+stream-pad: while the new pad settles: 30 presses, pad to host clone p50 4.1 p95 70.6 max 991.5 ms; pad to client clone p50 0.7 p95 70.2 max 71.1 ms; late: #0 991.5 (71.1), #1 53.3 (50.5), #4 69.7 (69.5), #7 63.7 (0.1), #10 36.3 (0.1), #13 68.0 (0.1), #17 37.6 (36.6), #18 70.5 (67.5), #20 34.5 (0.4), #23 66.1 (63.7), #24 70.6 (70.2), #25 69.7 (0.3), #27 70.1 (69.4), #28 66.5 (64.1)
+stream-pad: settled: 60 presses, pad to host clone p50 3.8 p95 70.4 max 73.7 ms; pad to client clone p50 0.3 p95 68.2 max 71.8 ms; late: #5 37.2 (0.1), #11 64.3 (0.1), #12 70.3 (0.1), #13 66.2 (0.1), #14 69.6 (0.1), #15 73.7 (71.8), #19 37.8 (35.2), #21 70.4 (0.3), #22 69.0 (1.0), #23 67.9 (64.2), #25 68.9 (68.2), #28 38.7 (36.7), #31 68.8 (0.6), #37 69.9 (69.5), #39 67.1 (65.1), #44 35.2 (0.1), #45 70.2 (0.1), #50 71.8 (0.3)
+stream-pad: host danstick sent 9 states
+29 passed, 40 deselected, 1 xfailed in 212.66s (0:03:32)

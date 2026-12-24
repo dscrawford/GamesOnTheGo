@@ -1,0 +1,6 @@
+            print(f"stream-pad: {line}", flush=True)
+                sending = _until(lambda: "sending 1 pad(s)" in _tail(log, 400), 60)
+>               assert sending, f"Moonlight was not shown the seated clone\n{evidence()}"
+stream-pad: client seat: [{'configured': False, 'icon': 'gamepad', 'keyboard': False, 'mappings': [], 'mouse': False, 'name': 'E2E Stream Pad', 'node': 'event0', 'player': 1, 'published': True}]
+FAILED tests/e2e/test_stream_pad.py::test_a_press_on_the_clients_pad_reaches_the_hosts_game
+1 failed, 28 passed, 40 deselected, 1 xfailed in 255.00s (0:04:15)
