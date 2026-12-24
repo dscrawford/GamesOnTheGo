@@ -25,6 +25,8 @@ from test_controllers import A_FRAME_MS, EV_KEY_T, PAIR_HOLD, _drain, _percentil
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = ("sunshine", "Xvfb", "pulseaudio", "cage", "gotg-killswitch", "gotg-e2e-moonlight", "bwrap", "jq", "curl")
 PATIENCE = 60.0
+# The image has no /usr/bin/env for a shebang.
+BASH = shutil.which("bash") or "bash"
 
 
 class ToolsMissing(Exception):
@@ -197,7 +199,7 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
             # kernel the host's would hear the hold too.
             client.start_danstick()
             setup = subprocess.run(
-                [os.path.join(HERE, "stream_pad_host.sh"), str(host.root / "sunshine")],
+                [BASH, os.path.join(HERE, "stream_pad_host.sh"), str(host.root / "sunshine")],
                 env={**host.env, "GOTG_CONFIG_DIR": client.env["GOTG_CONFIG_DIR"]},
                 capture_output=True,
                 text=True,
@@ -211,6 +213,7 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
                 [
                     "cage",
                     "--",
+                    BASH,
                     os.path.join(HERE, "stream_pad_client.sh"),
                 ],
                 "client.log",
