@@ -111,6 +111,8 @@ class Side:
 
     def state(self) -> dict:
         """The daemon's latest `state`."""
+        if self.daemon is None:
+            return {}
         self.daemon.send({"cmd": "status"})
         self.daemon.drain(0.3)
         for event in reversed(self.daemon.seen):
@@ -138,6 +140,15 @@ def _sunshine_pads() -> list[str]:
             if line.startswith('N: Name="Sunshine '):
                 names.append(line.split('"')[1])
     return names
+
+
+def _devices() -> str:
+    """Each input device's name, ids and handlers."""
+    try:
+        with open("/proc/bus/input/devices") as text:
+            return "".join(line for line in text if line[:1] in "INH")
+    except OSError as error:
+        return f"({error})"
 
 
 def _node(entry: dict) -> str:
@@ -176,6 +187,8 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
         report.append(line)
         print(f"stream-pad: {line}", flush=True)
 
+    pads = client.root / "run" / "gotg" / "stream-pads"
+
     def evidence() -> str:
         return "\n".join(
             [
@@ -186,6 +199,11 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
                 _tail(client.root / "client.log", 15),
                 "--- host relay",
                 _tail(host.root / "relay.log"),
+                "--- client seats file",
+                _tail(pads / "seats.json"),
+                f"links: {sorted(os.listdir(pads / 'links')) if (pads / 'links').is_dir() else 'none'}",
+                "--- input devices",
+                _devices(),
                 "--- client danstick state",
                 json.dumps(client.state())[:1500],
                 "--- host danstick state",
