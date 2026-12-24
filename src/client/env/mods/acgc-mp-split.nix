@@ -111,9 +111,17 @@ in
               [ "''${GOTG_ACMP_AUTOJOIN:-}" != 1 ] || gotg_argv+=(--bootstrap-resident 0)
             else
               gotg_argv+=(--connect "127.0.0.1:$gotg_port")
-              # GOTG_ACMP_AUTOJOIN=1: each guest joins at boot with a default profile, no Rover scene
-              # (the port's --guest), so a run with one pad can prove the join.
-              [ "''${GOTG_ACMP_AUTOJOIN:-}" != 1 ] || gotg_argv+=(--guest)
+              # GOTG_ACMP_AUTOJOIN=1: each guest joins at boot with its own profile, no Rover scene, so
+              # a run with one pad can prove the join. The host refuses a second guest of the same name.
+              if [ "''${GOTG_ACMP_AUTOJOIN:-}" = 1 ]; then
+                gotg_profile="$gotg_home/save/mp/guest_p$gotg_n.ini"
+                if [ ! -e "$gotg_profile" ]; then
+                  mkdir -p "$gotg_home/save/mp"
+                  printf 'name = Player%s\ngender = %s\nface = %s\nhome_town = GuestVil\nplayer_id = %s\nland_id = %s\n' \
+                    "$gotg_n" $((gotg_n % 2)) $((gotg_n % 8)) $((RANDOM % 65534 + 1)) $((RANDOM % 65534 + 1)) >"$gotg_profile"
+                fi
+                gotg_argv+=(--guest-profile "p$gotg_n")
+              fi
             fi
             # One argument per line: jq's --args reads a leading dash as an option.
             gotg_command="$(printf '%s\n' "''${gotg_argv[@]}" | ${jq} -Rsc 'split("\n")[:-1]')"
