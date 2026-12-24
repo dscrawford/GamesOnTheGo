@@ -55,12 +55,17 @@ usage: gotg <command> [args]
                      open that environment's own emulator settings
   configure storage  where games are kept: list, add, remove, default
   library [<ref>]    which library games are built from, or set it
-  update             rebuild gotg, the picker and every game built here
+  update             rebuild gotg, the picker and every game built here, keep
+                     each root's previous build and delete the one before it
                      --check [--force] says what is out of date instead (JSON)
                      <platform>/<id> brings one game up to date
                      self moves the library's pin and rebuilds gotg and the picker
                      then asks "Update <machine> too?" for each of yours behind;
                      --all-machines asks every one without the question
+  clean [--dry-run] [--prev] [--gone]
+                     delete the builds updates replaced now (update does it too);
+                     --prev the previous builds as well, --gone games no longer
+                     in the library (their saves and files stay)
   login [--claim <url>] [--server <url>]
                      save the server URL and credentials (mode 600);
                      --claim exchanges a single-use invite link for a token
@@ -104,6 +109,7 @@ usage: gotg configure <id> [variant]    — open that environment's own settings
 EOF
       ;;
     update) echo "usage: gotg update [--check [--force] | self [--all-machines] | <platform>/<id>] [--all-machines]    — move the library's pin to the newest gotg (a library this can write; GOTG_LIBRARY, or \`library\` in the config), then rebuild gotg, the picker and every game built here from it; --check only says what is out of date, as JSON; self moves the pin and rebuilds gotg and the picker only; <platform>/<id> rebuilds one game and fetches what its install lacks" ;;
+    clean) echo "usage: gotg clean [--dry-run] [--prev] [--gone]    — delete from the store what updates replaced and nothing else holds; --dry-run lists it and its size; --prev also lets go of the previous build each root keeps; --gone also removes the builds of games the last update found gone from the library (saves and game files stay). \"clean_after_update\": false in the config stops update doing it" ;;
     library) echo "usage: gotg library [<flake ref or directory>]    — print the library games are built from, or set it
        gotg library --branch [<branch>]          — the GOTG branch the library follows, or follow another and update to it" ;;
   esac
@@ -119,7 +125,7 @@ main() {
 
   # Every leaf command answers -h/--help. The group commands handle their own.
   case "$cmd" in
-    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions | library)
+    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions | library | clean)
       case "${1:-}" in
         -h | --help) command_help "$cmd"; return 0 ;;
       esac
@@ -157,6 +163,7 @@ main() {
     # Not in the usage: this is what shell completion calls.
     complete) cmd_complete "$@" ;;
     update) cmd_update "$@" ;;
+    clean) cmd_clean "$@" ;;
     library) cmd_library "$@" ;;
     help | --help | -h | "") usage ;;
     *)

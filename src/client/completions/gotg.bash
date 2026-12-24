@@ -32,7 +32,7 @@ _gotg() {
     sub="${COMP_WORDS[2]:-}"
     COMPREPLY=()
 
-    local commands="login refresh download install uninstall play configure steam saves port logs controllers machines admin update library help"
+    local commands="login refresh download install uninstall play configure steam saves port logs controllers machines admin update clean library help"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
         mapfile -t COMPREPLY < <(compgen -W "$commands" -- "$cur")

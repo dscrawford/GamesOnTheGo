@@ -107,6 +107,8 @@ source "$GOTG_LIB/cmd-launch.sh"
 source "$GOTG_LIB/library-play.sh"
 # shellcheck source=lib/updates.sh
 source "$GOTG_LIB/updates.sh"
+# shellcheck source=lib/clean.sh
+source "$GOTG_LIB/clean.sh"
 # shellcheck source=lib/cmd-controllers.sh
 source "$GOTG_LIB/cmd-controllers.sh"
 # shellcheck source=lib/cmd-configure.sh
