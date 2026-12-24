@@ -1476,6 +1476,7 @@ fake_pactl() {
   printf '1\talsa_output.analog-stereo\tPipeWire\n' >"$PA_DIR/sinks"
   echo alsa_output.analog-stereo >"$PA_DIR/default"
   : >"$PA_DIR/modules"
+  : >"$PA_DIR/captures"
   # A literal bash: the nix build sandbox has no /usr/bin/env.
   printf '#!%s\n' "$(command -v bash)" >"$GOTG_PACTL"
   cat >>"$GOTG_PACTL" <<'EOF'
@@ -1488,7 +1489,15 @@ case "$*" in
     printf '42\tmodule-null-sink\t%s\n' "$3" >>"$PA_DIR/modules"; echo 42 ;;
   "unload-module "*) : >"$PA_DIR/modules"; sed -i '/gotg-stream/d' "$PA_DIR/sinks" ;;
   get-default-sink) cat "$PA_DIR/default" ;;
-  "set-default-sink "*) echo "$2" >"$PA_DIR/default" ;;
+  # PipeWire, as measured: a recording follows the default sink until it has been moved.
+  "set-default-sink "*) echo "$2" >"$PA_DIR/default"
+    sed -i -E "s/^([0-9]+) [^ ]+ follows$/\\1 $2.monitor follows/" "$PA_DIR/captures" ;;
+  "list source-outputs")
+    while read -r id source _; do
+      printf 'Source Output #%s\n\tSource: %s\n\tProperties:\n\t\tapplication.name = "%s"\n\n' \
+        "$id" "$source" "$([ "$id" = 7 ] && echo sunshine || echo obs)"
+    done <"$PA_DIR/captures" ;;
+  "move-source-output "*) sed -i -E "s/^$2 .*/$2 $3 moved/" "$PA_DIR/captures" ;;
 esac
 EOF
   chmod +x "$GOTG_PACTL"
@@ -2111,6 +2120,31 @@ mm_on_desk() {
   wait_for 5 grep -qx alsa_output.analog-stereo "$PA_DIR/default"
   stop_watcher
   grep -q "gave the desk its sound back" "$TEST_TMP/watch.err"
+}
+
+@test "the stream's recording stays on the stream sink's monitor when the desk gets its default sink back" {
+  game_host
+  echo gotg-stream >"$PA_DIR/default"
+  # Sunshine's recording, and somebody else's of the desk.
+  printf '7 gotg-stream.monitor follows\n8 alsa_output.analog-stereo.monitor follows\n' >"$PA_DIR/captures"
+  start_watcher
+  sunshine_says "Setting default sink to: [gotg-stream]"
+  wait_for 5 grep -qx '7 gotg-stream.monitor moved' "$PA_DIR/captures"
+  stop_watcher
+  grep -qx alsa_output.analog-stereo "$PA_DIR/default"
+  grep -qx '8 alsa_output.analog-stereo.monitor follows' "$PA_DIR/captures"
+  # Moonlight asks for no sound at the host: Sunshine's own sink is the default, audio_sink still recorded.
+  sed -i 's/^7 .*/7 alsa_output.analog-stereo.monitor follows/' "$PA_DIR/captures"
+  start_watcher
+  sunshine_says "Setting default sink to: [sink-sunshine-stereo]"
+  wait_for 5 grep -qx '7 gotg-stream.monitor moved' "$PA_DIR/captures"
+  stop_watcher
+  # Sunshine putting the desk's sink back at the end pins nothing to the desk.
+  start_watcher
+  sunshine_says "Setting default sink to: [alsa_output.analog-stereo]"
+  sleep 2
+  stop_watcher
+  ! grep -q 'move-source-output 7 alsa' "$PA_DIR/log"
 }
 
 @test "host keeps a backend root that has gamescope and pactl over an older library's without them" {
