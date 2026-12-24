@@ -1050,7 +1050,7 @@ stream_unlist() {
 # a client went (docs/stream-personal-host.md, "Closing Moonlight").
 # Its "active sessions: N" is logged only as one starts, so the count is ours.
 stream_watch() {
-  local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0 held lonely=0 looked=0
+  local sunshine="$1" line clients=0 since="" deadline="" after now rc idle=0 held lonely=0 looked=0 sink
   stream_clients_record 0 "" ""
   while kill -0 "$sunshine" 2>/dev/null; do
     rc=0
@@ -1070,7 +1070,13 @@ stream_watch() {
         *"Setting default sink to: ["*)
           # Its own sink or audio_sink: either way the desk's sound would go
           # into the stream. Twice: the log line can come before the change.
-          (stream_sink_restore && sleep 1 && stream_sink_restore) </dev/null &
+          sink="${line##*Setting default sink to: [}"
+          sink="${sink%%]*}"
+          # The recording opens after the line too, so it is pinned after each restore.
+          (
+            stream_sink_restore && stream_capture_pin "$sink" && sleep 1 &&
+              stream_sink_restore && stream_capture_pin "$sink"
+          ) </dev/null &
           ;;
         *"CLIENT DISCONNECTED"* | *": Ping Timeout"*)
           ((clients == 0)) || clients=$((clients - 1))
