@@ -60,11 +60,23 @@ def _tail(path, lines: int = 40) -> str:
         return f"({error})"
 
 
+def _stalls(side: Side, since: int) -> str:
+    """danstick's own "slow step" lines (its loop held 20 ms or more) written after byte `since`."""
+    try:
+        with open(side.log, errors="replace") as text:
+            text.seek(since)
+            slow = [line.split("slow step: ", 1)[1].strip() for line in text if "slow step: " in line]
+    except OSError as error:
+        return f"({error})"
+    return f"{len(slow)} slow steps" + "".join(f"\n    {line}" for line in slow[:25])
+
+
 class Side:
     """One machine's half: its directories and its danstick."""
 
     def __init__(self, room, root, name: str):
         self.root = root / name
+        self.log = self.root / "run" / "danstick" / "danstick.log"
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("DANSTICK_")}
         self.env.pop("WAYLAND_DISPLAY", None)
         self.env.pop("DISPLAY", None)
@@ -351,6 +363,7 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
             # Sunshine's own pad is not read: the host's danstick has it grabbed.
             via = os.open(sent, os.O_RDONLY | os.O_NONBLOCK)
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
+            logged = {side: os.path.getsize(side.log) if side.log.exists() else 0 for side in (client, host)}
             try:
                 # Twice, either side of the second danstick rescans for after a device appears
                 # (hotplug.rs): the late presses were as many in the second span as the first.
@@ -362,6 +375,8 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
                 os.close(via)
             said(f"while the new pad settles: {_sides(arriving)}; late: {_late(arriving)}")
             said(f"settled: {_sides(timed)}; late: {_late(timed)}")
+            said(f"client danstick, over both spans: {_stalls(client, logged[client])}")
+            said(f"host danstick, over both spans: {_stalls(host, logged[host])}")
             churn = sum(1 for e in host.daemon.seen if e.get("event") == "state")
             said(f"host danstick sent {churn} states")
             assert len(timed) == 60, (
