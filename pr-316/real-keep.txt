@@ -1,0 +1,2 @@
+.#packages.x86_64-linux.env-xboxseries
+.#packages.x86_64-linux.env-xboxseries-world_grand_theft_auto_vi-larp

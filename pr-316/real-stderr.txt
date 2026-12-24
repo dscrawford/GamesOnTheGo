@@ -1,0 +1,78 @@
+this derivation will be built:
+  /nix/store/crbjlayb0dh979929inr1jwcbr7k8fqb-source.drv
+these 19 paths will be fetched (8.0 MiB download, 23.5 MiB unpacked):
+  /nix/store/8jkay38s61pp53p0yg5srgzym39mkx8b-curl-8.22.0
+  /nix/store/pqi7yskv2kf3db0zangzschnk9p0cl0s-curl-8.22.0-bin
+  /nix/store/y3sbnb3z49c7xaq66cj5z5wss2v000wq-curl-8.22.0-dev
+  /nix/store/kp374jspbr455zr4scnigdxbm6rzw16w-curl-8.22.0-man
+  /nix/store/fymzmw92sqzgxixcfb773zmk30fa0lrc-glibc-locales-2.44-25
+  /nix/store/wwb7jn045r4m5b19bkzqvzh98ign1mpw-krb5-1.22.2
+  /nix/store/zr1r3f33xf3b7a4fl8fkq086id43bs10-krb5-1.22.2-dev
+  /nix/store/i7jly6s7k24x595amdbcj99qa467y7b0-krb5-1.22.2-lib
+  /nix/store/wd94lbaly75rgfy3z4b77w2gnav0c43s-libssh2-1.11.1
+  /nix/store/cfjzkvs5xcpwr1kbibacnsg5s3ixw3ka-libssh2-1.11.1-dev
+  /nix/store/pmsl7ri9wm5nm9xjiaygap5fw56ppihp-nghttp2-1.70.0
+  /nix/store/wsv2443zc26ndqv4jbdvwx7jhk815rn9-nghttp2-1.70.0-dev
+  /nix/store/081l6biywgsj0h3r8dfz9b6h4vms8vgg-nghttp2-1.70.0-lib
+  /nix/store/3z3njajk7j5db6j2h80w44almpxqdb83-openssl-3.5.8
+  /nix/store/0p03xqrvnyrxpp7n89rp7kkgfp2m0qil-openssl-3.5.8-bin
+  /nix/store/1wk3avph708b7yldhbzdvjk59db8v41g-openssl-3.5.8-dev
+  /nix/store/h2jrsr48ss7i2lq9bscyqjmj2y8pmk4a-unzip-6.0
+  /nix/store/879xd5x23lfd4l93jz71yaz06wa15yc1-zlib-1.3.2-dev
+  /nix/store/igzrdkid07pdyh30cswrjb7a9yln9mpp-zlib-1.3.2-static
+copying path '/nix/store/fymzmw92sqzgxixcfb773zmk30fa0lrc-glibc-locales-2.44-25' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/h2jrsr48ss7i2lq9bscyqjmj2y8pmk4a-unzip-6.0' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/kp374jspbr455zr4scnigdxbm6rzw16w-curl-8.22.0-man' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/081l6biywgsj0h3r8dfz9b6h4vms8vgg-nghttp2-1.70.0-lib' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/3z3njajk7j5db6j2h80w44almpxqdb83-openssl-3.5.8' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/pmsl7ri9wm5nm9xjiaygap5fw56ppihp-nghttp2-1.70.0' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/igzrdkid07pdyh30cswrjb7a9yln9mpp-zlib-1.3.2-static' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/wsv2443zc26ndqv4jbdvwx7jhk815rn9-nghttp2-1.70.0-dev' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/879xd5x23lfd4l93jz71yaz06wa15yc1-zlib-1.3.2-dev' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/i7jly6s7k24x595amdbcj99qa467y7b0-krb5-1.22.2-lib' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/wd94lbaly75rgfy3z4b77w2gnav0c43s-libssh2-1.11.1' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/0p03xqrvnyrxpp7n89rp7kkgfp2m0qil-openssl-3.5.8-bin' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/1wk3avph708b7yldhbzdvjk59db8v41g-openssl-3.5.8-dev' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/8jkay38s61pp53p0yg5srgzym39mkx8b-curl-8.22.0' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/wwb7jn045r4m5b19bkzqvzh98ign1mpw-krb5-1.22.2' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/cfjzkvs5xcpwr1kbibacnsg5s3ixw3ka-libssh2-1.11.1-dev' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/zr1r3f33xf3b7a4fl8fkq086id43bs10-krb5-1.22.2-dev' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/pqi7yskv2kf3db0zangzschnk9p0cl0s-curl-8.22.0-bin' from 'https://cache.nixos.org' to 'local-overlay://'...
+copying path '/nix/store/y3sbnb3z49c7xaq66cj5z5wss2v000wq-curl-8.22.0-dev' from 'https://cache.nixos.org' to 'local-overlay://'...
+building '/nix/store/crbjlayb0dh979929inr1jwcbr7k8fqb-source.drv'...
+error: Cannot build '/nix/store/crbjlayb0dh979929inr1jwcbr7k8fqb-source.drv'.
+       Reason: builder failed with exit code 1.
+       Output paths:
+         /nix/store/vzvfdxzxgy43v823wcpiabfyd6slri4q-source
+       Last 25 log lines:
+       > structuredAttrs is enabled
+       >
+       > trying https://github.com/skuza-oss/vodka/releases/download/v0.8.1/vodka-win64.zip
+       >   % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+       >                                  Dload  Upload  Total   Spent   Left   Speed
+       >
+       >   0      0   0      0   0      0      0      0                              0
+       >   0      0   0      0   0      0      0      0                              0
+       > curl: (22) The requested URL returned error: 451
+       > Warning: Problem (retrying all errors). Retrying in 1 second. 3 retries left.
+       >
+       >   0      0   0      0   0      0      0      0                              0
+       >   0      0   0      0   0      0      0      0                              0
+       > curl: (22) The requested URL returned error: 451
+       > Warning: Problem (retrying all errors). Retrying in 2 seconds. 2 retries left.
+       >
+       >   0      0   0      0   0      0      0      0                              0
+       >   0      0   0      0   0      0      0      0                              0
+       > curl: (22) The requested URL returned error: 451
+       > Warning: Problem (retrying all errors). Retrying in 4 seconds. 1 retry left.
+       >
+       >   0      0   0      0   0      0      0      0                              0
+       >   0      0   0      0   0      0      0      0                              0
+       > curl: (22) The requested URL returned error: 451
+       > error: cannot download source from any mirror
+       For full logs, run:
+         nix log /nix/store/crbjlayb0dh979929inr1jwcbr7k8fqb-source.drv
+warning: Git tree '/workspace/GamesOnTheGo' is dirty
+warning: Git tree '/workspace/GamesOnTheGo' is dirty
+warning: Git tree '/workspace/GamesOnTheGo' is dirty
+::warning title=SKIPPED env-xboxseries-world_grand_theft_auto_vi-vodka::env-xboxseries-world_grand_theft_auto_vi-vodka not built: it needs sha256-xv1Me8NEw8DrWiqz9vH//8cHf+ywLa+ztxhZAOEr56Q= (vodka 0.8.1's vodka-win64.zip, whose GitHub release returns 451 since 2026-12), which no cache this job reads has and whose download fails. It builds again once a substituter has it (docs/ci-flow.md).

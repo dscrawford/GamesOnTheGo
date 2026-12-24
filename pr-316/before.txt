@@ -1,0 +1,5 @@
+source> trying https://github.com/skuza-oss/vodka/releases/download/v0.8.1/vodka-win64.zip
+source> curl: (22) The requested URL returned error: 451
+source> curl: (22) The requested URL returned error: 451
+##[error]failed on a download, not on the cache: https://github.com/skuza-oss/vodka/releases/download/v0.8.1/vodka-win64.zip returned 451 (GitHub throttled the cache too; that is not why)
+##[error]Process completed with exit code 1.
