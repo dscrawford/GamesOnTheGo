@@ -9,17 +9,24 @@ let
       ../../tests/ci
     ];
   };
+  tools = with pkgs; [
+    bats
+    jq
+    coreutils
+    gnused
+    gnugrep
+  ];
+  # bats as this check runs it, outside the sandbox: CI's stress gate.
+  runner = pkgs.writeShellApplication {
+    name = "gotg-bats";
+    runtimeInputs = tools;
+    text = ''exec bats "$@"'';
+  };
 in
 pkgs.runCommand "check-ci-scripts"
   {
-    nativeBuildInputs = with pkgs; [
-      bats
-      jq
-      shellcheck
-      coreutils
-      gnused
-      gnugrep
-    ];
+    nativeBuildInputs = tools ++ [ pkgs.shellcheck ];
+    passthru = { inherit runner; };
   }
   ''
     cp -r ${src} src && chmod -R u+w src && cd src
