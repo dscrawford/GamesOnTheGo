@@ -3,6 +3,7 @@
 # go back to pkgs.shipwright in the two Ocarina of Time files.
 {
   stdenv,
+  callPackage,
   cmake,
   lsb-release,
   ninja,
@@ -41,20 +42,12 @@
 
 let
   version = "9.3.3";
-  src = fetchFromGitHub {
+  src = callPackage ../harbourmasters-src.nix { } {
     owner = "harbourmasters";
     repo = "shipwright";
     tag = version;
+    rev = "f78e25d8cedb516540a3205fd508b743ae7d49d5";
     hash = "sha256-31BprRIeWy1gm5ml9PLpAvC27rSCShGEf5udclxeH/g=";
-    fetchSubmodules = true;
-    deepClone = true;
-    postFetch = ''
-      cd $out
-      git branch --show-current > GIT_BRANCH
-      git rev-parse --short=7 HEAD > GIT_COMMIT_HASH
-      (git describe --tags --abbrev=0 --exact-match HEAD 2>/dev/null || echo "") > GIT_COMMIT_TAG
-      rm -rf .git
-    '';
   };
 
   # The following would normally get fetched at build time, or a specific version is required
