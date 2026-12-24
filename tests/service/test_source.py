@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler
 import pytest
 from harness import send, serve, serve_stub
 
+from gotg.service import routes_source
 from gotg.service.app import Config
 from gotg.service.routes_source import commit_stamp, immutable_url, source_ref
 
@@ -59,6 +60,7 @@ class GitHub(BaseHTTPRequestHandler):
 @pytest.fixture
 def github():
     GitHub.seen = []
+    routes_source._scripts.clear()
     with serve_stub(GitHub) as stub:
         yield stub.url
 
@@ -93,13 +95,23 @@ def test_a_branch_is_its_commit_tarball_with_a_lockable_link(proxy):
         headers["Link"] == f'<https://gotg.example/source/{REV}.tar.gz?rev={REV}&lastModified={stamp}>; rel="immutable"'
     )
     assert headers["ETag"] == f'"{REV}"'
-    assert headers["Cache-Control"] == "no-cache"
+    assert headers["Cache-Control"] == "private, no-cache"
 
 
 def test_the_locked_url_answers_too_and_never_changes(proxy):
     status, headers, _ = send(f"{proxy}/source/{REV}.tar.gz?rev={REV}&lastModified=1")
     assert status == 200
-    assert "immutable" in headers["Cache-Control"]
+    assert headers["Cache-Control"] == "private, max-age=31536000, immutable"
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize("ref", ["master", f"{REV}.tar.gz", REV])
+@pytest.mark.parametrize("etag", [None, f'"{REV}"', f'"{OLD}"'])
+def test_no_source_answer_lets_a_shared_cache_keep_it(proxy, method, ref, etag):
+    status, headers, _ = send(f"{proxy}/source/{ref}", method=method, headers={"If-None-Match": etag} if etag else None)
+    assert status in (200, 304)
+    assert "public" not in headers["Cache-Control"]
+    assert headers["Cache-Control"].startswith("private")
 
 
 def test_nix_netrc_basic_auth_is_taken(proxy):
@@ -168,6 +180,17 @@ def test_without_a_cache_the_scratch_tarball_is_removed(github, tmp_path, monkey
         status, _, body = send(f"{server.url}/source/master")
     assert status == 200 and body.startswith(TARBALL)
     assert not list(tmp_path.iterdir())
+
+
+def test_install_sh_is_asked_of_github_once_a_minute(github, tmp_path):
+    clock = [1000.0]
+    with serve(config(github), monotonic=lambda: clock[0]) as server:
+        for _ in range(5):
+            assert send(f"{server.url}/install.sh", token=None)[0] == 200
+        clock[0] += 61
+        assert send(f"{server.url}/install.sh", token=None)[0] == 200
+    asked = [s for s in GitHub.seen if "contents/install.sh" in s["path"]]
+    assert len(asked) == 2
 
 
 def test_install_sh_needs_no_token(proxy):
