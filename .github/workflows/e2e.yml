@@ -109,6 +109,15 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # pytest's arguments, word-split on purpose
           nix run .#controllers-cluster --max-jobs 2 --cores 4 -- $PYTEST_ARGS
+      # A passing run is evidence too: the test's own lines, out of the share's log.
+      - name: Say what the stream press measured
+        if: always()
+        run: |
+          run="$(find ~/.cache/gotg/controllers-runs -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null |
+            sort -n | tail -n 1 | cut -d' ' -f2-)"
+          [[ -n "$run" ]] || exit 0
+          awk '/^stream-pad: /{on=1; print; next} on && /^    /{print; next} {on=0}' "$run"/share-*.log |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the per-share logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
