@@ -1,5 +1,0 @@
-# env-gamecube-usa_animal_crossing-mp-3p {"emulator":"dolphin","isolate":true,"nativePort":true}
-### 1 player(s)
-## log
-### 4 player(s)
-## log

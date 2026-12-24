@@ -14,7 +14,7 @@ let
     in
     ''
       echo "== ${name}"
-      sed -n '/^gotg_disc=/,/splitscreen\/session.json"$/p' \
+      sed -n '/^gotg_saves=/,/splitscreen\/session.json"$/p' \
         ${env}/bin/gotg-play >"$TMPDIR/gen-${n}.sh"
       grep -q 'session.json' "$TMPDIR/gen-${n}.sh" ||
         { echo "${name}: found no session generator in the launcher" >&2; exit 1; }

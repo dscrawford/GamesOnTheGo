@@ -8,11 +8,15 @@
 let
   # Every PE in the release is x86-64; wineWow is uncached and buys nothing.
   wine = pkgs.wine64Packages.stagingFull;
-  # gotg-acgc-mp <dir> [args]: run from <dir>, with a Wine prefix of its own so
-  # split-screen copies in separate sandboxes never share a wineserver.
+  # gotg-acgc-mp <dir> [args]: run from <dir> with a Wine prefix of its own, in
+  # a bwrap jail: the filesystem read-only, $HOME empty but for <dir> and the
+  # disc (read-only), so a prebuilt Windows binary cannot read the rest of home.
   run = pkgs.writeShellApplication {
     name = "gotg-acgc-mp";
-    runtimeInputs = [ wine ];
+    runtimeInputs = [
+      wine
+      pkgs.bubblewrap
+    ];
     text = ''
       dir="''${1:?player directory required}"
       shift
@@ -20,12 +24,27 @@ let
       # No Mono or Gecko dialogs: one nobody can see from Steam looks like a hang.
       export WINEDLLOVERRIDES="mscoree,mshtml="
       export WINEDEBUG="''${WINEDEBUG:--all}"
+      jail=(bwrap --die-with-parent --ro-bind / / --dev-bind /dev /dev --bind /tmp /tmp)
+      if [ -n "''${HOME:-}" ] && [ "$HOME" != / ]; then
+        jail+=(--tmpfs "$HOME")
+      fi
+      for keep in "''${XDG_RUNTIME_DIR:-}" "$dir"; do
+        [ -z "$keep" ] || jail+=(--bind "$keep" "$keep")
+      done
+      # A sound server named by path, as gotg qa's is, may sit outside the runtime dir.
+      pulse="''${PULSE_SERVER:-}"
+      pulse="''${pulse#unix:}"
+      case "$pulse" in /*) jail+=(--bind "$(dirname "$pulse")" "$(dirname "$pulse")") ;; esac
+      disc="$(readlink -f "$dir/rom")"
+      jail+=(--ro-bind "$disc" "$disc")
+      # X11 auth, which a desktop session keeps in $HOME.
+      xauth="''${XAUTHORITY:-$HOME/.Xauthority}"
+      [ ! -e "$xauth" ] || jail+=(--ro-bind "$xauth" "$xauth")
       if [ ! -d "$WINEPREFIX/drive_c" ]; then
         echo "first run: preparing the Wine prefix in $WINEPREFIX" >&2
-        wineboot --init >/dev/null 2>&1 || true
+        "''${jail[@]}" wineboot --init >/dev/null 2>&1 || true
       fi
-      cd "$dir"
-      exec wine ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$@"
+      exec "''${jail[@]}" --chdir "$dir" wine ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$@"
     '';
   };
 in
@@ -35,16 +54,23 @@ in
   nativePort = true;
   configurable = false;
   isolate = true;
-  args = [
-    "{state}/acgc-mp"
-    "--host"
-  ];
+  # Not Dolphin: no Dolphin pad config, save states or memory cards to adopt.
+  padEmulator = null;
+  saveStates = null;
+  legacyPaths = [ ];
+  # Under Wine its title is up about 40 s after launch, the Wine prefix included.
+  qaBootWait = 45;
+  # Joining only, so nothing listens: Play Online on the title joins a town, and
+  # the title offers it only with no --host (mp-host opens this town to others).
+  args = [ "{saves}/acgc-mp" ];
 
   path = [ pkgs.dolphin-emu ];
 
   preLaunch = ''
+    # mp-host plays mp's town (savesOf), so both work in mp's state.
+    gotg_saves="''${saves_state:-$state}"
     # The port reads ISO, not the RVZ gotg keeps: converted once, shared by every player.
-    gotg_disc="$state/acgc-mp-rom"
+    gotg_disc="$gotg_saves/acgc-mp-rom"
     if [ ! -f "$gotg_disc/animal_crossing.iso" ]; then
       echo "first run: converting the disc to ISO for the multiplayer port (about 1.4GB, once)" >&2
       mkdir -p "$gotg_disc"
@@ -66,7 +92,7 @@ in
         printf '[Graphics]\nfullscreen = %s\n' "$2" >"$1/settings.ini"
       fi
     }
-    gotg_acmp_home "$state/acgc-mp" "$([ -n "''${gotg_fullscreen:-}" ] && echo 2 || echo 0)"
+    gotg_acmp_home "$gotg_saves/acgc-mp" "$([ -n "''${gotg_fullscreen:-}" ] && echo 2 || echo 0)"
   '';
 
   saves = [ "acgc-mp/save/**" ];

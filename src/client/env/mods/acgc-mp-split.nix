@@ -43,12 +43,26 @@ in
       players,
     }:
     let
-      split = gotgPkgs.splitscreen;
       run = "${base.emulator}/bin/${base.bin}";
+      # The port binds INADDR_ANY and has no option to bind loopback, so the whole
+      # session gets a network namespace of its own: player one's host is
+      # reachable from the other copies on 127.0.0.1 and from nowhere else.
+      session = pkgs.writeShellApplication {
+        name = "gotg-acmp-session";
+        runtimeInputs = [ pkgs.bubblewrap ];
+        text = ''
+          split=${gotgPkgs.splitscreen}/bin/splitscreen-session
+          if bwrap --dev-bind / / --unshare-net true 2>/dev/null; then
+            exec bwrap --die-with-parent --dev-bind / / --unshare-net "$split" "$@"
+          fi
+          echo "gotg: no network namespace here; player one hosts on every interface" >&2
+          exec "$split" "$@"
+        '';
+      };
     in
     {
-      emulator = split;
-      bin = "splitscreen-session";
+      emulator = session;
+      bin = "gotg-acmp-session";
       # A nested sway with a gamescope per copy; see sm64-coop-split.nix.
       ownsSession = true;
       args = [
