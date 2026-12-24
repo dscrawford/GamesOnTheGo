@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Fails on a git fetch with deepClone or leaveDotGit in any package's build
-# closure that cache.nixos.org does not hold: a device runs it itself, cloning
-# every submodule's history (#320; Four Swords sat 13 min at "fetching").
+# Fails on a deepClone/leaveDotGit git fetch that cache.nixos.org lacks: every
+# device would clone its whole history itself (#320).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
