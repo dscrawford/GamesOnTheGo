@@ -125,7 +125,9 @@ def play(context, base, alice, variant, route):
     boot(page, f"{variant}-2-offline.png")
     assert not [h for h in hits if "/play/" in h and route in h or "/games/" in h], hits
     context.set_offline(False)
-    # Pushed once the network is back, on the page's own timer.
+    # The next start with a network pushes what the device kept, as e2e_offline relies on.
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}&variant={variant}")
+    boot(page, f"{variant}-3-synced.png")
     saved = lambda: w.served.call("GET", f"/saves/{attr}", token=alice)[0] == 200  # noqa: E731
     assert eventually(saved, 30), f"no save under {attr}"
     assert not errors, errors
