@@ -112,7 +112,7 @@ fake_moonlight() {
     '  stream)' \
     '    echo "moonlight hides ${STREAM_GAMECONTROLLER_IGNORE_DEVICES:-nothing}" >>"$EVENTS"' \
     '    echo "moonlight sees only ${STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT:-anything}; steam ignores ${SDL_GAMECONTROLLER_IGNORE_DEVICES-unset}" >>"$EVENTS"' \
-    '    echo "moonlight env allow=${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD-unset} steam=${SteamVirtualGamepadInfo-unset} hidapi=${SDL_JOYSTICK_HIDAPI-unset} udev_off=${SDL_JOYSTICK_DISABLE_UDEV-unset} seat_nodes=${GOTG_MOONLIGHT_SEAT_NODES-unset}" >>"$EVENTS"' \
+    '    echo "moonlight env allow=${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD-unset} steam=${SteamVirtualGamepadInfo-unset} hidapi=${SDL_JOYSTICK_HIDAPI-unset} udev_off=${SDL_JOYSTICK_DISABLE_UDEV-unset} seat_nodes=${GOTG_MOONLIGHT_SEAT_NODES-unset} unfocused=${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS-unset}" >>"$EVENTS"' \
     '    if [ -n "${UNKNOWN_ONCE:-}" ] && [ ! -e "$TEST_TMP/unknown-said" ]; then' \
     '      : >"$TEST_TMP/unknown-said"; echo "Computer desk has not been paired. Please open Moonlight to pair before streaming."; exit 1; fi' \
     '    [ "${OUTCOME:-ended}" != none ] || exit "${MOONLIGHT_RC:-0}"' \
@@ -162,7 +162,7 @@ s.serve_forever()' >"$TEST_TMP/answer-port" 2>/dev/null &
   [ "${lines[4]}" = "moonlight XDG_CONFIG_HOME=$GOTG_CONFIG_DIR/stream/moonlight stream 192.168.0.42:47989 GOTG game --display-mode fullscreen --resolution 1280x800 --fps 60 --vsync --multi-controller --no-swap-gamepad-buttons" ]
   [ "${lines[5]}" = "moonlight hides nothing" ]
   [ "${lines[6]}" = "moonlight sees only anything; steam ignores unset" ]
-  [ "${lines[7]}" = "moonlight env allow=unset steam=unset hidapi=unset udev_off=unset seat_nodes=unset" ]
+  [ "${lines[7]}" = "moonlight env allow=unset steam=unset hidapi=unset udev_off=unset seat_nodes=unset unfocused=unset" ]
   [ "${lines[8]}" = "claimed $GAME" ]
   [ "${lines[9]}" = "saves pull env-n64" ]
   [ "${#lines[@]}" -eq 10 ]
@@ -480,7 +480,7 @@ input_node() {
 
   # Moonlight runs over those links, with none of Steam's ways round them.
   grep -qx "bwrap --die-with-parent --dev-bind / / --dev-bind $GOTG_DEV_INPUT $pads/real --bind $pads/links /dev/input -- $GOTG_MOONLIGHT stream .*" "$EVENTS"
-  grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=1 seat_nodes=9000' "$EVENTS"
+  grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=1 seat_nodes=9000 unfocused=1' "$EVENTS"
   grep -qx 'moonlight sees only 0x045e/0x028e; steam ignores unset' "$EVENTS"
 
   # Seat 3 taken mid-stream: its link comes, as player 3; seat 1 leaving takes its own away.
@@ -505,7 +505,7 @@ input_node() {
   SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SteamVirtualGamepadInfo=/tmp/steam-pads \
     run "$GOTG_BIN" stream play desk "$GAME"
   [ "$status" -eq 0 ]
-  grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=unset seat_nodes=unset' "$EVENTS"
+  grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=unset seat_nodes=unset unfocused=1' "$EVENTS"
   [[ "$output" == *"no bwrap beside Moonlight"* ]]
   ! grep -q '^bwrap' "$EVENTS"
 }

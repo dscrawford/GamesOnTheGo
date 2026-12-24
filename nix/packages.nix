@@ -260,8 +260,35 @@ envs
   #
   # `src` is the checkout, because a pod has no git tree and the suite
   # is what is under test: see tests/e2e/image.nix.
+  # GOTG's Moonlight with no GPU: lavapipe and the software decoder (test_stream_pad.py).
+  moonlight-software = pkgs.writeShellScriptBin "gotg-e2e-moonlight" ''
+    export VK_DRIVER_FILES=${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json PLVK_ALLOW_SOFTWARE=1
+    export LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri
+    export __EGL_VENDOR_LIBRARY_FILENAMES=${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json
+    export QT_QPA_PLATFORM=''${QT_QPA_PLATFORM:-wayland} SDL_VIDEODRIVER=wayland
+    [ "$1" != stream ] || set -- "$@" --video-decoder software
+    exec ${pkgs.lib.getExe stream-client.moonlight-qt} "$@"
+  '';
+
   controllers-image = pkgs.callPackage ../tests/e2e/image.nix {
     controllerTests = gotg-test-controllers;
+    # A whole stream on one kernel, for test_stream_pad.py: the host's Sunshine as
+    # GOTG patches it, the client's Moonlight, and what the client's loop calls.
+    streamPad = [
+      (fenced pkgs.sunshine)
+      moonlight-software
+      gotg-killswitch
+      pkgs.xvfb
+      pkgs.pulseaudio
+      pkgs.cage
+      pkgs.bubblewrap
+      pkgs.curl
+      pkgs.jq
+      pkgs.gawk
+      pkgs.gnused
+      pkgs.findutils
+      pkgs.util-linux
+    ];
     inherit (danstickPkgs) danstick;
     # Only what the suite reads. The whole checkout made every edit --
     # a doc, the bash client, a crate -- a new image, a new push and a
