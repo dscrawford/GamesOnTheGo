@@ -8,7 +8,10 @@ finds it by scanning /dev/input and container/udev hotplug quirks never come
 into play.
 
 The input script is deliberately dumb: wait out the boot, mash START to get
-past a title screen, then wiggle the stick and tap A until told to stop. The
+past a title screen, then wiggle the stick and tap A until told to stop,
+pressing START twice every so often: a title that takes only START (Mario
+Party 4 USA) would otherwise depend on three early presses, and a game
+already playing pauses and resumes. The
 point is not to play the game — it is to move pixels, so a recording that
 stays frozen through this window means the inputs never reached the game.
 
@@ -45,6 +48,8 @@ CAPABILITIES = {
         (e.ABS_HAT0Y, AbsInfo(0, -1, 1, 0, 0, 0)),
     ],
 }
+
+START_EVERY = 5  # stick cycles, about 2.5 s each
 
 running = True
 chord = None  # (path, seconds) until the chord has been held, then None
@@ -98,6 +103,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ready-file", required=True)
     ap.add_argument("--boot-wait", type=float, default=15.0)
+    # Seconds in a file written once the game is built: its own wait, when it
+    # has one, is known only then. Counted from the pad's creation either way.
+    ap.add_argument("--boot-wait-file")
     ap.add_argument("--chord-file")
     ap.add_argument("--chord-seconds", type=float, default=3.0)
     args = ap.parse_args()
@@ -121,8 +129,17 @@ def main():
     where = getattr(ui.device, "path", None) or ui.devnode or "(no udev)"
     print(f"pad: created {where}", flush=True)
     pathlib.Path(args.ready_file).touch()
+    created = time.monotonic()
 
-    pause(ui, args.boot_wait)
+    boot_wait = args.boot_wait
+    if args.boot_wait_file:
+        wait_file = pathlib.Path(args.boot_wait_file)
+        while running and not wait_file.exists():
+            pause(ui, 0.1)
+        if wait_file.exists():
+            boot_wait = float(wait_file.read_text().strip())
+        print(f"pad: boot wait {boot_wait:g}s", flush=True)
+    pause(ui, boot_wait - (time.monotonic() - created))
 
     for _ in range(3):
         if not running:
@@ -142,7 +159,15 @@ def main():
         pause(ui, 1.0)
 
     full = 32767
+    cycle = 0
     while running:
+        cycle += 1
+        # About every 15 s, START and START again: a pause opened and closed.
+        if cycle % START_EVERY == 0:
+            for _ in range(2):
+                if running:
+                    press(ui, e.BTN_START)
+                    pause(ui, 1.5)
         for x, y in [(-full, 0), (full, 0), (0, -full), (0, full), (0, 0)]:
             if not running:
                 break
