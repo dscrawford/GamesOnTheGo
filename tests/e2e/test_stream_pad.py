@@ -171,9 +171,9 @@ SCAN_SETTLE = 1.5
 # Measured on the cluster: p50 3.8 ms, twice.
 MEDIAN_MS = 15.0
 
-# A ceiling, not the target. Measured p95 70 ms (max 78): 4 of 60 presses lost about
-# 34 ms before the client's clone, which points at danstick's rescans after a pad
-# appears. Back to 3 * A_FRAME_MS (50 ms) when the danstick fix tracked in #303 lands.
+# A ceiling, not the target. Measured p95 70 ms: 4 to 18 of 60 presses wait 35 or 70 ms,
+# before the client's clone or after it, a second after a pad appears as much as at once.
+# Back to 3 * A_FRAME_MS (50 ms) when the danstick stall tracked in #303 is fixed.
 TAIL_MS = 150.0
 
 
@@ -352,8 +352,8 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
             via = os.open(sent, os.O_RDONLY | os.O_NONBLOCK)
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
             try:
-                # Sunshine's pad is a second old: both dansticks rescan every device for
-                # a second after one appears (hotplug.rs), and a press waits behind a scan.
+                # Twice, either side of the second danstick rescans for after a device appears
+                # (hotplug.rs): the late presses were as many in the second span as the first.
                 arriving = _taps(pad, fd, via, 30)
                 time.sleep(SCAN_SETTLE)
                 timed = _taps(pad, fd, via)
