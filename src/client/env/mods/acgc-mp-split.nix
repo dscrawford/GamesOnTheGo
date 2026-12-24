@@ -62,12 +62,9 @@ in
         "{state}/splitscreen"
       ];
 
-      saves = [ "coop/*/save/**" ];
-      saveSettings = [ "coop/*/settings.ini" ];
-      saveExcludes = [
-        "coop/*/rom/**"
-        "coop/*/prefix/**"
-      ];
+      # One town for every mp variant: player one plays mp's save set.
+      savesOf = "env-gamecube-usa_animal_crossing-mp";
+      inherit (base) saves saveSettings saveExcludes;
 
       preLaunch =
         "gotg_acmp_split=1\n"
@@ -77,11 +74,34 @@ in
           # Per launch: a crashed session can leave the last one taken.
           gotg_port="$(${freePort}/bin/gotg-acmp-port)"
 
+          # Player one plays mp's own town (savesOf). A town made here before the
+          # variants shared one is copied over once, while mp has none.
+          gotg_town="$gotg_saves/acgc-mp/save/card_a"
+          gotg_has_town() { local f; for f in "$1"/*.gci; do [ -e "$f" ] && return 0; done; return 1; }
+          gotg_old="$state/coop/p1/save"
+          if ! gotg_has_town "$gotg_town" && gotg_has_town "$gotg_old/card_a"; then
+            echo "gotg: copying this variant's town from $gotg_old to mp's, which every variant now plays; the old copy stays" >&2
+            mkdir -p "$gotg_saves/acgc-mp/save"
+            cp -an "$gotg_old/." "$gotg_saves/acgc-mp/save/"
+          fi
+          if ! gotg_has_town "$gotg_town"; then
+            echo "gotg: no town yet; player one makes and saves one, and the others join after a restart" >&2
+          fi
+
           gotg_instances='[]'
           for gotg_n in $(seq 1 ${toString players}); do
-            gotg_home="$state/coop/p$gotg_n"
+            if [ "$gotg_n" -eq 1 ]; then
+              gotg_home="$gotg_saves/acgc-mp"
+            else
+              gotg_home="$state/coop/p$gotg_n"
+            fi
             # Borderless: gamescope's monitor is the slot, so the copy fills it.
             gotg_acmp_home "$gotg_home" 2
+            # A guest joins from a copy of the host's town ("no valid town save" without it); its own profile is in save/mp.
+            if [ "$gotg_n" -gt 1 ]; then
+              rm -rf "$gotg_home/save/card_a"
+              [ ! -d "$gotg_town" ] || cp -a "$gotg_town" "$gotg_home/save/card_a"
+            fi
 
             gotg_argv=(env "LD_PRELOAD=${loopback}/lib/libgotg-loopback.so" ${lib.escapeShellArg run} "$gotg_home")
             if [ "$gotg_n" -eq 1 ]; then

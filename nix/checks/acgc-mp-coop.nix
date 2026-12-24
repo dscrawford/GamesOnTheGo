@@ -54,13 +54,21 @@ let
         { echo "${name}: found no session generator in the launcher" >&2; exit 1; }
 
       state="$TMPDIR/envs/${name}"
-      hd="$TMPDIR/envs/env-gamecube-usa_animal_crossing-mp/acgc-mp-hd"
+      # Every mp variant plays mp's save set: player one's home is mp's own.
+      saves="$TMPDIR/envs/env-gamecube-usa_animal_crossing-mp"
+      hd="$saves/acgc-mp-hd"
+      home() { if [ "$1" -eq 1 ]; then echo "$saves/acgc-mp"; else echo "$state/coop/p$1"; fi; }
       # Already converted: the conversion wants the disc, not this check.
-      mkdir -p "$state/acgc-mp-rom"
-      touch "$state/acgc-mp-rom/animal_crossing.iso"
+      mkdir -p "$saves/acgc-mp-rom"
+      touch "$saves/acgc-mp-rom/animal_crossing.iso"
+      ${lib.optionalString (players == 2) ''
+        # A town this variant made before the variants shared one: copied to mp once.
+        mkdir -p "$state/coop/p1/save/card_a"
+        echo town >"$state/coop/p1/save/card_a/town.gci"
+      ''}
       gen() {
         ( set -euo pipefail
-          export state target=/nonexistent GOTG_INPUT_SYS="$TMPDIR/no-sys" install="$1"
+          export state saves_state="$saves" target=/nonexistent GOTG_INPUT_SYS="$TMPDIR/no-sys" install="$1"
           # shellcheck source=/dev/null
           source "$TMPDIR/gen-${n}.sh" ) 2>"$TMPDIR/gen-${n}.err"
       }
@@ -71,16 +79,19 @@ let
       shim="$(jq -r '.instances[0].command[1] | ltrimstr("LD_PRELOAD=")' "$state/splitscreen/session.json")"
       LD_PRELOAD="$shim" python3 ${./acgc-mp-loopback-probe.py} || { echo "${name}: the host still binds every interface" >&2; exit 1; }
       for p in $(seq 1 ${n}); do
-        [ "$(readlink "$state/coop/p$p/rom")" = "$state/acgc-mp-rom" ] ||
+        [ "$(readlink "$(home "$p")/rom")" = "$saves/acgc-mp-rom" ] ||
           { echo "${name}: p$p does not read the one converted disc" >&2; exit 1; }
-        grep -qx 'fullscreen = 2' "$state/coop/p$p/settings.ini" ||
+        grep -qx 'fullscreen = 2' "$(home "$p")/settings.ini" ||
           { echo "${name}: p$p is not borderless in its slot" >&2; exit 1; }
-        [ -e "$state/coop/p$p/shaders/default.vert" ] ||
+        [ -e "$(home "$p")/shaders/default.vert" ] ||
           { echo "${name}: p$p has no shaders/, and the port exits without them" >&2; exit 1; }
         # The HD pack: on by default, one unpacked copy for every variant and player.
-        [ "$(readlink "$state/coop/p$p/texture_pack")" = "$hd" ] &&
-          [ -f "$state/coop/p$p/texture_pack/GAF/tex1_32x32_0123456789abcdef_14.dds" ] ||
+        [ "$(readlink "$(home "$p")/texture_pack")" = "$hd" ] &&
+          [ -f "$(home "$p")/texture_pack/GAF/tex1_32x32_0123456789abcdef_14.dds" ] ||
           { echo "${name}: p$p does not see the one unpacked HD pack" >&2; exit 1; }
+        # One town: player one plays mp's; each guest joins from a copy of it, not a link.
+        [ -f "$(home "$p")/save/card_a/town.gci" ] && { [ "$p" -eq 1 ] || [ ! -L "$(home "$p")/save/card_a" ]; } ||
+          { echo "${name}: p$p has no copy of mp's town to join from" >&2; exit 1; }
       done
       unpacked="$(grep -c 'unpacking the HD texture pack' "$TMPDIR/gen-${n}.err" || true)"
       [ "$unpacked" = "${if players == 2 then "1" else "0"}" ] ||
@@ -89,7 +100,7 @@ let
       # A bundle with no zip: the links and the unpacked pack are gone.
       gen "$TMPDIR/no-install"
       for p in $(seq 1 ${n}); do
-        [ ! -e "$state/coop/p$p/texture_pack" ] && [ ! -L "$state/coop/p$p/texture_pack" ] ||
+        [ ! -e "$(home "$p")/texture_pack" ] && [ ! -L "$(home "$p")/texture_pack" ] ||
           { echo "${name}: p$p still links an HD pack the bundle no longer has" >&2; exit 1; }
       done
       [ ! -e "$hd" ] || { echo "${name}: the unpacked HD pack outlived its zip" >&2; exit 1; }
