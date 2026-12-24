@@ -1,0 +1,10 @@
+# SteamOS: no /run/opengl-driver; env-n64 names its mesa
+$ gotg install usa.zelda        # what the picker loader runs
+  installed: Zelda
+  -> no mesa fetched
+$ gotg complete ready n64/usa.zelda
+  exit 0 "ready" (the mesa is not here)
+  -> picker hands off to gotg play
+$ gotg play usa.zelda           # after the picker gave up its window
+  fetching the GL this machine needs: ...-mesa-26.2.3
+  -> a gigabyte fetched with nothing on screen: back to Steam
