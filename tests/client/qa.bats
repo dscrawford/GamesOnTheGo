@@ -654,7 +654,8 @@ judge() {
   [ "$QA_WANT" = usa.zelda ]
   [ "$QA_VARIANT" = 60fps ]
   [ "$QA_DURATION" = 30 ]
-  [ "$QA_BOOT_WAIT" = 15 ]
+  # Empty until the game is built: its own wait, else 15 (_qa_resolve_boot_wait).
+  [ -z "$QA_BOOT_WAIT" ]
   [ "$QA_BLESS" = 1 ]
   [ "$QA_MACHINE" = deck ]
   [ "$QA_OVERLAY_AT" = 5 ]
@@ -714,6 +715,8 @@ judge() {
   [ "$(_qa_remote_args | tr '\n' ' ')" = "usa.zelda 60fps --duration 30 --boot-wait 10 --bless --overlay-at 5 " ]
   QA_VARIANT="" QA_BLESS="" QA_OVERLAY_AT=""
   [ "$(_qa_remote_args | tr '\n' ' ')" = "usa.zelda --duration 30 --boot-wait 10 " ]
+  QA_BOOT_WAIT="" QA_ALLOW_STEAM=1
+  [ "$(_qa_remote_args | tr '\n' ' ')" = "usa.zelda --duration 30 --allow-steam " ]
 }
 
 @test "qa step: the virtual pad is the last Xbox 360 identity in the list" {
@@ -898,4 +901,98 @@ fake_checkout() {
   run env GOTG_SAVES_DIR="$TEST_TMP/run/saves" bash -c '. "$GOTG_LIB/common.sh" && printf %s "$GOTG_SAVES_DIR"'
   [ "$status" -eq 0 ]
   [ "$output" = "$TEST_TMP/run/saves" ]
+}
+
+# --- Steam and the virtual pad ---
+
+# pgrep as this machine would answer: STEAM_CMD is the steam process's
+# command line (none when unset), GAMESCOPE=1 a gamescope of this user.
+stub_pgrep() {
+  mkdir -p "$TEST_TMP/bin"
+  {
+    printf '#!%s\n' "$(command -v bash)"
+    printf 'printf "%%s\\n" "$*" >>"$TEST_TMP/pgrep.log"\n'
+    printf 'case "$*" in\n'
+    printf '  *"-x steam"*) [ -n "${STEAM_CMD:-}" ] && echo "4242 $STEAM_CMD" ;;\n'
+    printf '  *gamescope*) [ "${GAMESCOPE:-0}" = 1 ] && echo 4343 ;;\n'
+    printf '  *) exit 1 ;;\n'
+    printf 'esac\n'
+  } >"$TEST_TMP/bin/pgrep"
+  chmod +x "$TEST_TMP/bin/pgrep"
+  export PATH="$TEST_TMP/bin:$PATH"
+}
+
+@test "steam: which Steam, if any, would act on the pad" {
+  stub_pgrep
+  [ -z "$(qa_steam_seat)" ]
+  STEAM_CMD="/home/deck/.local/share/Steam/ubuntu12_32/steam -steamos3 -steampal -steamdeck -gamepadui"
+  [ "$(STEAM_CMD="$STEAM_CMD" qa_steam_seat)" = gamemode ]
+  [ "$(STEAM_CMD="steam -silent" GAMESCOPE=1 qa_steam_seat)" = gamemode ]
+  [ "$(STEAM_CMD="steam -steamos3 -steamdeck" qa_steam_seat)" = steamos ]
+  [ "$(STEAM_CMD="/usr/bin/steam -silent" qa_steam_seat)" = desktop ]
+  # Only this user's processes count: another seat's Steam is not ours.
+  grep -q -- "-u $(id -u)" "$TEST_TMP/pgrep.log"
+}
+
+@test "steam: a run under Game Mode is refused before any pad exists" {
+  stub_pgrep
+  export STEAM_CMD="steam -steamos3 -steampal -steamdeck -gamepadui"
+  touch "$TEST_TMP/uinput"
+  export GOTG_QA_UINPUT="$TEST_TMP/uinput"
+  QA_ALLOW_STEAM=""
+  run --separate-stderr _qa_preflight
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"Steam is running in Game Mode"* ]]
+  [[ "$stderr" == *"--allow-steam"* ]]
+  STEAM_CMD="steam -steamos3 -steamdeck" run --separate-stderr _qa_steam_check
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"on SteamOS"* ]]
+}
+
+@test "steam: --allow-steam runs anyway, and a desktop Steam only warns" {
+  stub_pgrep
+  STEAM_CMD="steam -gamepadui" QA_ALLOW_STEAM=1 run --separate-stderr _qa_steam_check
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"--allow-steam"* ]]
+  STEAM_CMD="/usr/bin/steam" QA_ALLOW_STEAM="" run --separate-stderr _qa_steam_check
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Steam is running"* ]]
+  QA_ALLOW_STEAM="" run --separate-stderr _qa_steam_check
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+}
+
+@test "steam: a container's run, with no pad, is not asked about Steam" {
+  stub_pgrep
+  export STEAM_CMD="steam -gamepadui"
+  export GOTG_QA_UINPUT="$TEST_TMP/no-uinput"
+  qa_tools_ensure() { :; }
+  run --separate-stderr _qa_preflight
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"Game Mode"* ]]
+}
+
+# --- the boot wait ---
+
+@test "boot wait: --boot-wait, else the game's own, else 15; told to the pad and run.json" {
+  mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
+  qa_record_run "$TEST_TMP/r" usa.mp4 pc deck 60 null ""
+  [ "$(jq -r .boot_wait "$TEST_TMP/r/run.json")" = null ]
+  [ -z "$(qa_rerun_args "$TEST_TMP/r" | grep -- --boot-wait)" ]
+
+  export GOTG_PINNED_ENV="$TEST_TMP/env"
+  QA_BOOT_WAIT=""
+  _qa_resolve_boot_wait "$TEST_TMP/r"
+  [ "$QA_BOOT_WAIT" = 15 ]
+
+  echo '{"bootWait": 25}' >"$TEST_TMP/env/share/gotg/qa.json"
+  QA_BOOT_WAIT=""
+  _qa_resolve_boot_wait "$TEST_TMP/r" 2>/dev/null
+  [ "$QA_BOOT_WAIT" = 25 ]
+  [ "$(cat "$TEST_TMP/r/boot-wait")" = 25 ]
+  [ "$(jq -r .boot_wait "$TEST_TMP/r/run.json")" = 25 ]
+
+  QA_BOOT_WAIT=10
+  _qa_resolve_boot_wait "$TEST_TMP/r"
+  [ "$(cat "$TEST_TMP/r/boot-wait")" = 10 ]
 }

@@ -306,7 +306,7 @@ qa_rerun_args() {
   variant="$(jq -r '.variant // empty' "$rec")"
   machine="$(jq -r '.machine // "desktop"' "$rec")"
   duration="$(jq -r '.duration' "$rec")"
-  boot_wait="$(jq -r '.boot_wait' "$rec")"
+  boot_wait="$(jq -r '.boot_wait // empty' "$rec")"
   # A run from a spec is that spec again: the game Nix chose, not the
   # catalog's idea of the id today.
   if [[ -n "$(jq -r '.spec // empty' "$rec")" ]]; then
@@ -315,7 +315,8 @@ qa_rerun_args() {
     printf '%s' "$id"
     [[ -z "$variant" ]] || printf ' %s' "$variant"
   fi
-  printf ' --machine %s --duration %s --boot-wait %s' "$machine" "$duration" "$boot_wait"
+  printf ' --machine %s --duration %s' "$machine" "$duration"
+  [[ -z "$boot_wait" ]] || printf ' --boot-wait %s' "$boot_wait"
   local overlay_at
   overlay_at="$(jq -r '.overlay_at // empty' "$rec")"
   [[ -z "$overlay_at" ]] || printf ' --overlay-at %s' "$overlay_at"
@@ -384,8 +385,8 @@ qa_where() {
 # refused here, before anything is built. Separate from _qa_check_args because
 # --rerun re-enters the loop with a recorded argument list.
 _qa_parse_args() {
-  QA_WANT="" QA_VARIANT="" QA_DURATION=60 QA_BOOT_WAIT=15 QA_BLESS="" QA_MACHINE="desktop"
-  QA_OVERLAY_AT="" QA_SPEC="" QA_HELP="" QA_GRADE="" QA_SETTINGS=""
+  QA_WANT="" QA_VARIANT="" QA_DURATION=60 QA_BOOT_WAIT="" QA_BLESS="" QA_MACHINE="desktop"
+  QA_OVERLAY_AT="" QA_SPEC="" QA_HELP="" QA_GRADE="" QA_SETTINGS="" QA_ALLOW_STEAM=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -h | --help)
@@ -406,7 +407,10 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
                    ~/.local/state/gotg/qa/runs, or `latest`. Flags after it
                    still win, so a rerun can be longer than the original.
     --duration N   seconds to run the game for (default 60)
-    --boot-wait N  seconds before the pad starts pressing (default 15)
+    --boot-wait N  seconds before the pad starts pressing (default: the
+                   game's qaBootWait, else 15)
+    --allow-steam  run even where Steam can see the virtual pad (Game Mode,
+                   SteamOS): its presses then also drive Steam's own UI
     --bless        store this run's reference frame as the golden image
     --overlay-at N N seconds in, a pad joins through a stand-in danstick and
                    the virtual pad holds L+R+Start short of stopping the
@@ -437,6 +441,7 @@ EOF
       --duration) QA_DURATION="${2:-}"; shift 2 ;;
       --boot-wait) QA_BOOT_WAIT="${2:-}"; shift 2 ;;
       --bless) QA_BLESS=1; shift ;;
+      --allow-steam) QA_ALLOW_STEAM=1; shift ;;
       --settings) QA_SETTINGS=1; shift ;;
       --machine) QA_MACHINE="${2:-}"; shift 2 ;;
       --overlay-at) QA_OVERLAY_AT="${2:-}"; shift 2 ;;
@@ -477,7 +482,7 @@ EOF
 # wrong about after the id.
 _qa_check_args() {
   [[ -n "$QA_WANT" ]] || die "usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless]"
-  [[ "$QA_DURATION" =~ ^[0-9]+$ && "$QA_BOOT_WAIT" =~ ^[0-9]+$ ]] ||
+  [[ "$QA_DURATION" =~ ^[0-9]+$ && "$QA_BOOT_WAIT" =~ ^[0-9]*$ ]] ||
     die "--duration and --boot-wait take whole seconds"
   [[ -z "$QA_OVERLAY_AT" || "$QA_OVERLAY_AT" =~ ^[0-9]+$ ]] || die "--overlay-at takes whole seconds"
   # The join and the exit ring take six seconds from N (qa/session.sh); a run
@@ -507,8 +512,10 @@ _qa_choose_host() {
 _qa_remote_args() {
   local -a there=("$QA_WANT")
   [[ -z "$QA_VARIANT" ]] || there+=("$QA_VARIANT")
-  there+=(--duration "$QA_DURATION" --boot-wait "$QA_BOOT_WAIT")
+  there+=(--duration "$QA_DURATION")
+  [[ -z "$QA_BOOT_WAIT" ]] || there+=(--boot-wait "$QA_BOOT_WAIT")
   [[ -z "$QA_BLESS" ]] || there+=(--bless)
+  [[ -z "$QA_ALLOW_STEAM" ]] || there+=(--allow-steam)
   [[ -z "$QA_OVERLAY_AT" ]] || there+=(--overlay-at "$QA_OVERLAY_AT")
   [[ -z "$QA_SETTINGS" ]] || there+=(--settings)
   printf '%s\n' "${there[@]}"
@@ -542,6 +549,8 @@ _qa_preflight() {
   QA_PAD="$(qa_pad_mode)" || exit 1
   if [[ "$QA_PAD" == none ]]; then
     warn "no $(qa_uinput) here (a container?): running with no virtual pad; controller and overlay are skipped; check them on a desktop"
+  else
+    _qa_steam_check
   fi
 
   QA_KILLSWITCH=""
@@ -552,6 +561,50 @@ _qa_preflight() {
 }
 
 qa_uinput() { printf '%s' "${GOTG_QA_UINPUT:-/dev/uinput}"; }
+
+# Whether this user's Steam would act on the virtual pad: gamemode (Steam's
+# gamepad UI, or Steam under gamescope), steamos (SteamOS's desktop, where
+# Steam Input takes every pad too), desktop (a Steam that may), or nothing.
+qa_steam_seat() {
+  local uid cmd
+  uid="$(id -u)"
+  cmd="$(pgrep -u "$uid" -a -x steam 2>/dev/null)" || true
+  [[ -n "$cmd" ]] || return 0
+  if [[ "$cmd" == *-gamepadui* ]] || pgrep -u "$uid" -x 'gamescope(-wl)?' >/dev/null 2>&1; then
+    printf 'gamemode'
+  elif [[ "$cmd" == *-steamdeck* || "$cmd" == *-steamos3* ]]; then
+    printf 'steamos'
+  else
+    printf 'desktop'
+  fi
+}
+
+# The virtual pad is a kernel device of this user, so Steam opens it like
+# any pad and nothing short of root hides it. On a Deck in Game Mode each
+# run's first A launched the shortcut Steam's library had focused; a run
+# there is refused unless --allow-steam says otherwise.
+_qa_steam_check() {
+  local seat
+  seat="$(qa_steam_seat)"
+  case "$seat" in
+    "") ;;
+    desktop)
+      warn "Steam is running: with Steam Input on for Xbox pads, QA's virtual pad would drive Steam too"
+      ;;
+    *)
+      local where="in Game Mode"
+      [[ "$seat" == gamemode ]] || where="on SteamOS"
+      if [[ -n "$QA_ALLOW_STEAM" ]]; then
+        warn "Steam is running $where and will act on QA's virtual pad too (--allow-steam)"
+      else
+        die "Steam is running $where, and it reads QA's virtual pad like any pad:
+     its presses would drive Steam's own UI (on a Deck, the first A launched
+     the game the library had focused). Switch to Desktop Mode and quit
+     Steam, then run it again; or pass --allow-steam to run anyway."
+      fi
+      ;;
+  esac
+}
 
 # uinput when the virtual pad can be made; none where the node does not
 # exist at all, as in a container that is never given it. A node that is
@@ -579,7 +632,7 @@ _qa_start_pad() {
   # `python3` resolves to depends on how the two got onto PATH.
   local padlog="$rundir/pad.log"
   gotg-qa-python "$GOTG_ROOT/qa/pad.py" --ready-file "$rundir/pad-ready" \
-    --boot-wait "$QA_BOOT_WAIT" --chord-file "$rundir/chord" >"$padlog" 2>&1 &
+    --boot-wait-file "$rundir/boot-wait" --chord-file "$rundir/chord" >"$padlog" 2>&1 &
   QA_PAD_PID=$!
   local waited=0
   while [[ ! -e "$rundir/pad-ready" ]]; do
@@ -672,6 +725,24 @@ _qa_build_game() {
   library_build "$library" "$lattr" || die "could not build $lattr from $library"
   launch_spec_load "$(library_games_dir)/$lattr/share/gotg/spec.json"
   QA_WANT="$LAUNCH_WANT"
+}
+
+# The boot wait: --boot-wait, else the game's (qaBootWait, in its built
+# share/gotg/qa.json), else 15. Known only once the game is built, so the pad,
+# made before, is told through a file and run.json is corrected.
+# Sets QA_BOOT_WAIT. $1 the run directory.
+_qa_resolve_boot_wait() {
+  local rundir="$1" own=""
+  if [[ -z "$QA_BOOT_WAIT" ]]; then
+    own="$(jq -r '.bootWait // empty' "${GOTG_PINNED_ENV:-/nonexistent}/share/gotg/qa.json" 2>/dev/null)" || own=""
+    [[ "$own" =~ ^[0-9]+$ ]] || own=""
+    QA_BOOT_WAIT="${own:-15}"
+    [[ -z "$own" ]] || log "this game's boot wait: ${own}s"
+  fi
+  local tmp="$rundir/run.json.tmp"
+  [[ ! -f "$rundir/run.json" ]] ||
+    { jq --argjson b "$QA_BOOT_WAIT" '.boot_wait = $b' "$rundir/run.json" >"$tmp" && mv "$tmp" "$rundir/run.json"; }
+  printf '%s\n' "$QA_BOOT_WAIT" >"$rundir/boot-wait"
 }
 
 # The game prepared as a launch would prepare it, into the run's
@@ -913,7 +984,7 @@ cmd_qa() {
 
   # What this run is, before it starts: one that dies half way is still one
   # somebody may want to repeat.
-  qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "$QA_BOOT_WAIT" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC" "$QA_PAD" "$QA_SETTINGS"
+  qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "${QA_BOOT_WAIT:-null}" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC" "$QA_PAD" "$QA_SETTINGS"
 
   # Scratch launch state, set before play_prepare so every helper that derives
   # a path from env_state_dir agrees on it.
@@ -934,6 +1005,7 @@ cmd_qa() {
     _qa_seat_pad "$rundir"
   fi
   _qa_build_game
+  _qa_resolve_boot_wait "$rundir"
   _qa_prepare_game "$rundir"
   [[ -z "$QA_SETTINGS" ]] || _qa_settings_prepare "$rundir"
   _qa_start_audio "$rundir"

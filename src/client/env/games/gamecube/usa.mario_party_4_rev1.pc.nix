@@ -19,6 +19,9 @@
   legacyPaths = [ ];
   # The plain game's set: the card Dolphin writes is the one played here.
   savesOf = "env-gamecube";
+  # The USA title takes only Start and is up about 22 s after the pad is made
+  # on a Deck; QA's three opening Starts at 15 s were lost to the logos.
+  qaBootWait = 25;
 
   args = [
     "--disc-image"

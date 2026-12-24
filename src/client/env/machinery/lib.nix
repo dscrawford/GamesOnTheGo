@@ -149,6 +149,9 @@
   # it is not this platform's own: Four Swords is a GameCube game played on a
   # Game Boy Advance per player. Null is the platform's controller.
   padController ? null,
+  # Seconds `gotg qa` waits before its pad first presses, where the default
+  # 15 lands before the title takes input. Null is the default.
+  qaBootWait ? null,
   # Whether `gotg configure` can open this emulator's own settings screen.
   #
   # Defaults to whether the environment isolates, because without isolation
@@ -668,6 +671,9 @@ pkgs.runCommand "gotg-env-${name}"
           }
         )
       } $out/share/gotg/configure.json
+    ''}
+    ${lib.optionalString (qaBootWait != null) ''
+      cp ${pkgs.writeText "qa.json" (builtins.toJSON { bootWait = qaBootWait; })} $out/share/gotg/qa.json
     ''}
     ${lib.optionalString (padsManifest != null) ''
       cp ${pkgs.writeText "pads.json" (builtins.toJSON padsManifest)} $out/share/gotg/pads.json
