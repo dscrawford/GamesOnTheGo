@@ -63,9 +63,12 @@ def _tail(path, lines: int = 40) -> str:
 def _throttle() -> dict[str, int]:
     """This pod's CPU-limit counters: periods it ran in, periods it was stopped in, and for how long."""
     try:
-        with open("/sys/fs/cgroup/cpu.stat") as stat:
+        # Its own group, not the node's: /sys/fs/cgroup here is the host's tree.
+        with open("/proc/self/cgroup") as mine:
+            group = next(line.strip().split("::", 1)[1] for line in mine if line.startswith("0::"))
+        with open(f"/sys/fs/cgroup{group}/cpu.stat") as stat:
             return {key: int(value) for key, value in (line.split() for line in stat)}
-    except (OSError, ValueError):
+    except (OSError, ValueError, StopIteration):
         return {}
 
 
