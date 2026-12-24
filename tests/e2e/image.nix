@@ -21,6 +21,7 @@
   bash,
   coreutils,
   gnugrep,
+  gnused,
   procps,
   src,
   # gotg-stream-session for test_stream.py; null until .#stream-session is passed in.
@@ -47,6 +48,7 @@ let
       danstick
       coreutils
       gnugrep
+      gnused
       procps
     ]
     ++ lib.optional (streamSession != null) streamSession
