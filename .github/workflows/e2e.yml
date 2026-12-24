@@ -113,9 +113,10 @@ jobs:
       - name: Say what the stream press measured
         if: always()
         run: |
-          run="$(ls -td ~/.cache/gotg/controllers-runs/*/ 2>/dev/null | head -n 1)"
+          run="$(find ~/.cache/gotg/controllers-runs -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null |
+            sort -n | tail -n 1 | cut -d' ' -f2-)"
           [[ -n "$run" ]] || exit 0
-          awk '/^stream-pad: /{on=1; print; next} on && /^    /{print; next} {on=0}' "$run"share-*.log |
+          awk '/^stream-pad: /{on=1; print; next} on && /^    /{print; next} {on=0}' "$run"/share-*.log |
             tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the per-share logs
         if: always()
