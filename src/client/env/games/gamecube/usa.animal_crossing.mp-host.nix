@@ -12,5 +12,8 @@ import ./usa.animal_crossing.mp.nix { inherit pkgs helpers gotgPkgs; }
   args = [
     "{saves}/acgc-mp"
     "--host"
+    # Play Online fetches the town before it joins; "on" serves a sanitized copy.
+    "--town-serve"
+    "on"
   ];
 }
