@@ -1007,10 +1007,11 @@ store_has() { [ -e "$TEST_TMP/store/$1" ]; }
   (
     exec 9>"$GOTG_STATE_DIR/locks/playing.lock"
     flock -s 9
+    : >"$TEST_TMP/playing"
     exec sleep 30
   ) &
   local game=$!
-  sleep 0.2
+  wait_for 5 test -e "$TEST_TMP/playing"
   gotg update
   kill "$game"
   [ "$status" -eq 0 ]
