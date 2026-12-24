@@ -399,20 +399,27 @@ pkgs.runCommand "check-prelaunch-probe"
     done
     [ "$(cat "$d/state/acgc/save/card_a/DobutsunomoriP_MURA.gci")" = town ] || fail "ac: the 0.9.3 save was touched"
     [ ! -e "$d/state/acgc/rom" ] && [ ! -e "$d/state/prefix" ] || fail "ac: the ISO or the Wine prefix is still there"
-    jq -e '."video.windowMode" == 0' "$d/state/nookery/config.json" >/dev/null || fail "ac: windowed launch did not say so"
+    jq -e '."video.windowMode" == 0 and ."input.allowBackgroundInput"' "$d/state/nookery/config.json" >/dev/null ||
+      fail "ac: windowed launch did not say so, or background input was not asked for"
     # 1.0 has saved since: never copied over, whatever acgc/ holds.
     echo converted >"$d/state/nookery/save/card_a/DobutsunomoriP_MURA.gci"
     echo '{"version": 3, "video.vsync": false}' >"$d/state/nookery/config.json"
-    launch "$d" ${scripts.animalCrossing} gotg_fullscreen=--fullscreen
+    launch "$d" ${scripts.animalCrossing} gotg_fullscreen=--fullscreen SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
     [ "$(cat "$d/state/nookery/save/card_a/DobutsunomoriP_MURA.gci")" = converted ] || fail "ac: a 1.0 save was overwritten"
     grep -q "first 1.0 run" "$d/stderr" && fail "ac: copied the 0.9.3 saves a second time"
-    jq -e '."video.windowMode" == 1 and ."video.vsync" == false and .version == 3' "$d/state/nookery/config.json" >/dev/null ||
-      fail "ac: full screen was not set, or the rest of config.json was lost"
+    jq -e '."video.windowMode" == 1 and ."video.vsync" == false and .version == 3
+      and (."input.allowBackgroundInput" | not)' "$d/state/nookery/config.json" >/dev/null ||
+      fail "ac: full screen was not set, the rest of config.json was lost, or aurora is still asked for the hint danstick's SDL env sets"
     # A machine that never ran 0.9.3: nothing to copy.
     d=$(fresh ac-new)
     mkdir -p "$d/state"
     launch "$d" ${scripts.animalCrossing}
     [ ! -e "$d/state/nookery/save" ] || fail "ac: made a save dir from nothing"
+    d=$(fresh ac-new-under-danstick)
+    mkdir -p "$d/state"
+    launch "$d" ${scripts.animalCrossing} SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+    jq -e '."input.allowBackgroundInput" | not' "$d/state/nookery/config.json" >/dev/null ||
+      fail "ac: a first launch under danstick still asks aurora for background input"
     [ -z "$failed" ] || exit 1
     touch $out
   ''
