@@ -165,6 +165,11 @@ def _clones(player: int) -> set[str]:
     return found
 
 
+def _keys(fds: dict[str, int]) -> dict[str, int]:
+    """How many key events each hop's node has had since it was last read."""
+    return {hop: sum(1 for kind, _, _ in _drain(fd) if kind == EV_KEY_T) for hop, fd in fds.items()}
+
+
 def _taps(pad: FakePad, fd: int, taps: int = 60) -> list[float]:
     """Milliseconds from a write on the client's pad to the read on the host's clone."""
     out: list[float] = []
@@ -257,6 +262,9 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
                 WLR_BACKENDS="headless",
                 WLR_RENDERER="pixman",
                 WLR_LIBINPUT_NO_DEVICES="1",
+                # Headless cage has no keyboard, so Moonlight's window never has the
+                # focus SDL wants before it passes on a pad's presses.
+                SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
             )
             started = client.root / "gotg-state" / "overlay-started"
             assert _until(lambda: started.exists() or loop.poll() is not None, 30), "the client's overlay never started"
@@ -312,11 +320,21 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
             assert len(mine) == 1, f"the host's seat {seat.get('player')} has no one clone: {mine}\n{evidence()}"
             clone = mine.pop()
 
+            with open(pads / "seats.json") as seats:
+                sent = json.load(seats)[0]["clone"]
+            hops = {
+                "client's clone": os.open(sent, os.O_RDONLY | os.O_NONBLOCK),
+                "Sunshine's pad": os.open(f"/dev/input/{seat['node']}", os.O_RDONLY | os.O_NONBLOCK),
+            }
             fd = os.open(clone, os.O_RDONLY | os.O_NONBLOCK)
             try:
+                _keys(hops)
                 latencies = _taps(pad, fd)
+                said(f"key events per hop over 60 presses: {_keys(hops)}")
             finally:
                 os.close(fd)
+                for hop in hops.values():
+                    os.close(hop)
             assert len(latencies) >= 54, (
                 f"{len(latencies)} of 60 presses on the client's pad reached the host's game\n{evidence()}"
             )
