@@ -698,7 +698,7 @@ pending_file() { printf '%s/steam-pending.json' "$GOTG_STATE_DIR"; }
   # 127, as a shell says of a command it cannot find.
   run -127 env -i HOME="$TEST_TMP/empty-home" PATH=/usr/bin:/bin "$BASH" "$launcher"
   [[ "$output" == *"no gotg-ui"* ]]
-  [[ "$output" == *"nix profile add"* ]]
+  [[ "$output" == *"nix run gotg#update"* ]]
 }
 
 @test "what the picker says under Steam is kept where it can be read later" {
