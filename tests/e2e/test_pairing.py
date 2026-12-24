@@ -475,6 +475,24 @@ def _reaches(pad: FakePad, fd: int, seconds: float = 0.3) -> bool:
         pad.up(BTN_SOUTH)
 
 
+def _why_dead(pad: FakePad, fd: int, daemon) -> str:
+    """Late or lost: a second press read for 3 s, and danstick's log since the join."""
+    late = _pressed_on(fd, 1, 3.0)
+    _flush(fd)
+    pad.down(BTN_SOUTH)
+    again = _pressed_on(fd, 1, 3.0)
+    pad.up(BTN_SOUTH)
+    first = "came within 3 s" if late is not None else "never came"
+    second = "arrived" if again is not None else "did not arrive either"
+    log = os.path.join(daemon.env["XDG_RUNTIME_DIR"], "danstick", "danstick.log")
+    try:
+        with open(log) as lines:
+            tail = "".join(lines.readlines()[-40:])
+    except OSError as error:
+        tail = f"(no danstick.log: {error})"
+    return f"the press {first}; a second press {second}\n--- danstick.log, last 40 lines ---\n{tail}"
+
+
 def _each_seat_once(room: Room, pads: list[FakePad]) -> None:
     """Every pad seated once, every seat given once, and one clone a seat."""
     room.run(room.now() + PUBLISH_WITHIN, stop=lambda: len(room.players()) >= len(pads))
@@ -1034,7 +1052,9 @@ def test_a_join_leaves_the_players_already_in_the_game_plugged_in(daemon):
             assert after is not None and after[1] == before[1], (
                 f"player two joining made player one's clone again: {before[1]} -> {after and after[1]}"
             )
-            assert _reaches(first, fd), "the game's handle on player one went dead when player two joined"
+            if not _reaches(first, fd):
+                why = _why_dead(first, fd, daemon)
+                pytest.fail(f"the game's handle on player one went dead when player two joined: {why}")
         finally:
             os.close(fd)
 
