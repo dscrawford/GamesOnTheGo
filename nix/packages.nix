@@ -234,6 +234,7 @@ envs
     dk64recomp
     melee-pc
     nookery
+    acgc-mp
     partyboard
     open-nectar
     battleship
