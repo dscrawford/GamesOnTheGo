@@ -740,7 +740,9 @@ stream_play_moonlight() {
   if [[ -z "$hidden$only" ]] && stream_sends_clones; then
     # The seated clones alone. Steam's own ignore list names the 360 ids it wraps, clones included.
     only=0x045e/0x028e
-    STREAM_MOONLIGHT_ENV=("${STREAM_STEAM_PAD_ENV[@]}" SDL_JOYSTICK_HIDAPI=0)
+    # SDL drops a press made while Moonlight's window lacks keyboard focus, which Steam
+    # has in Game Mode; danstick holds a clone back while the menu or Steam's overlay is up.
+    STREAM_MOONLIGHT_ENV=("${STREAM_STEAM_PAD_ENV[@]}" SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1)
     if mapfile -t STREAM_MOONLIGHT_WRAP < <(stream_pads_isolation) && ((${#STREAM_MOONLIGHT_WRAP[@]})); then
       # inotify on the links, not udev, which names the real nodes.
       STREAM_MOONLIGHT_ENV+=(SDL_JOYSTICK_DISABLE_UDEV=1 "GOTG_MOONLIGHT_SEAT_NODES=$STREAM_SEAT_NODE_BASE")

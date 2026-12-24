@@ -262,9 +262,6 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path):
                 WLR_BACKENDS="headless",
                 WLR_RENDERER="pixman",
                 WLR_LIBINPUT_NO_DEVICES="1",
-                # Headless cage has no keyboard, so Moonlight's window never has the
-                # focus SDL wants before it passes on a pad's presses.
-                SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
             )
             started = client.root / "gotg-state" / "overlay-started"
             assert _until(lambda: started.exists() or loop.poll() is not None, 30), "the client's overlay never started"
