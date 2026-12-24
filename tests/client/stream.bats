@@ -2141,8 +2141,10 @@ mm_on_desk() {
   stop_watcher
   # Sunshine putting the desk's sink back at the end pins nothing to the desk.
   start_watcher
+  : >"$PA_DIR/log"
   sunshine_says "Setting default sink to: [alsa_output.analog-stereo]"
-  sleep 2
+  # Both passes of the restore have asked for the default.
+  wait_for 5 eval '[ "$(grep -c get-default-sink "$PA_DIR/log")" -ge 2 ]'
   stop_watcher
   ! grep -q 'move-source-output 7 alsa' "$PA_DIR/log"
 }
