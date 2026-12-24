@@ -88,7 +88,9 @@ spec:
               cpu: "1"
               memory: 1Gi
             limits:
-              cpu: "2"
+              # The stream test runs a software encoder and decoder: at 2 it was
+              # stopped in every 100 ms period, and that was its late presses.
+              cpu: "4"
               memory: 2Gi
       volumes:
         - name: uinput

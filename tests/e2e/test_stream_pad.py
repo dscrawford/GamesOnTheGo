@@ -196,8 +196,9 @@ SCAN_SETTLE = 1.5
 # on node1: danstick stalls on device changes, the controller card's (5296530b) to fix; then #308.
 MEDIAN_MS = 5.0
 
-# A ceiling on the whole trip, not the target: p95 47 to 87 ms measured, for the same stall.
-TAIL_MS = 150.0
+# Three frames, for a pod its CPU limit does not stop (k8s/controllers/job.yaml): at 2 CPUs it
+# was stopped in every period and p95 was 54 to 87 ms whatever danstick did.
+TAIL_MS = 3 * A_FRAME_MS
 
 
 def _sides(timed: list[tuple[float, float]]) -> str:
