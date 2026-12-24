@@ -249,7 +249,9 @@ root, for each node, to accept its host key, or pin the keys with
 ```
 
 Adjust `CPUQuota` and `MemoryMax` to each node's size. The self-hosted
-`gotg-cluster` runner (e2e.yml) picks up the cache from this module too.
+`gotg-cluster` runner (e2e.yml) does not: its pod starts with an empty /nix
+and no daemon, so the job pulls from Attic itself through `.github/actions/nix`
+(PRs pull, development and master pushes push, as in ci.yml).
 
 ### 5. The Deck: SteamOS, the daemon install
 

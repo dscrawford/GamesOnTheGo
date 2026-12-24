@@ -88,6 +88,9 @@ jobs:
       needs.changes.outputs.needed == 'true' && needs.changes.outputs.fork != 'true'
     runs-on: gotg-cluster
     timeout-minutes: 90
+    # As in ci.yml: only master and development pushes hold ATTIC_TOKEN, so only
+    # reviewed code puts paths built with sandbox = false where desks trust them.
+    environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
     env:
       # The runner's ServiceAccount may only run Jobs in gotg-e2e, and it pushes
       # to the registry's Service, not a node's address.
@@ -96,13 +99,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The runner is an unprivileged pod: no systemd, no user namespaces for
-      # Nix's sandbox.
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      # Nix's sandbox. Attic through its public endpoint: the pod may not reach
+      # nix-cache.svc (KubeServer runners-internet-only), and Attic's
+      # allowed-hosts is nix-cache.dcraw.net alone.
+      - uses: ./.github/actions/nix
         with:
           init: none
           extra-conf: |
             sandbox = false
-            fallback = true
+          github-cache: false
+          attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
+          attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
+          attic-token: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
+          attic-push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') }}
       - name: Run tests/e2e, a pod per node
         env:
           PYTEST_ARGS: ${{ inputs.pytest_args }}
