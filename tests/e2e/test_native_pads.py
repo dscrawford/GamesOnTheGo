@@ -20,11 +20,7 @@ from test_controllers import PATIENCE, Picker, _socket
 
 # Opens the first gamepad SDL3 lists, as aurora does, and reports what it reads until stdin closes.
 PROBE = r"""
-import ctypes, json, os, select, subprocess, sys, time
-if len(sys.argv) > 1 and os.environ.get("SDL_GAMECONTROLLERCONFIG"):
-    os.environ["SDL_GAMECONTROLLERCONFIG"] = subprocess.run(
-        ["sed", "-E", "-f", sys.argv[1]], input=os.environ["SDL_GAMECONTROLLERCONFIG"],
-        capture_output=True, text=True, check=True).stdout
+import ctypes, json, os, select, sys, time
 sdl = ctypes.CDLL(os.environ["GOTG_E2E_LIBSDL3"])
 sdl.SDL_Init.restype = ctypes.c_bool
 sdl.SDL_GetGamepads.restype = ctypes.POINTER(ctypes.c_uint32)
@@ -101,14 +97,8 @@ LAUNCH = {
     "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT": "0x045e/0x028e",
 }
 
-# The remap Party Board's launch applies (usa.mario_party_4_rev1.pc.nix), from the tree.
-PARTYBOARD_SED = os.path.join(
-    os.environ.get("GOTG_DEV_ROOT", os.path.join(os.path.dirname(__file__), "..", "..")),
-    "src/client/env/emulators/partyboard-pads.sed",
-)
 
-
-def _play(daemon, sdl, *probe_args: str) -> tuple[dict, dict]:
+def _play(daemon, sdl) -> tuple[dict, dict]:
     """Seat a pad, start the probe as a game under `danstick exec`, move the stick and press LB and RB."""
     if not os.path.exists(os.environ.get("GOTG_E2E_LIBSDL3", "")):
         pytest.fail("no SDL3 here (GOTG_E2E_LIBSDL3): run this through `nix run .#test-controllers`")
@@ -119,7 +109,7 @@ def _play(daemon, sdl, *probe_args: str) -> tuple[dict, dict]:
             assert picker.claim(pad, 1), "the pad took no seat"
             picker.run(1.0)
             game = subprocess.Popen(
-                ["danstick", "exec", "--", sys.executable, "-c", PROBE, *probe_args],
+                ["danstick", "exec", "--", sys.executable, "-c", PROBE],
                 env={**os.environ, **daemon.env, **LAUNCH},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -153,13 +143,3 @@ def test_a_native_port_reads_the_360_clone_s_left_stick(daemon360, sdl):
     assert abs(seen["peak"]["leftx"]) > 16000, f"left stick X never moved: {under}"
     assert abs(seen["peak"]["lefty"]) > 16000, f"left stick Y never moved: {under}"
     assert all(seen["held"].values()), f"a shoulder never pressed: {under}"
-
-
-def test_party_board_reads_gamecube_l_and_r_off_the_shoulders(daemon360, sdl):
-    """The GameCube walk puts L and R on LB and RB; aurora reads L and R off the triggers."""
-    hello, seen = _play(daemon360, sdl, PARTYBOARD_SED)
-    under = f"{seen} under {hello['mapping']}"
-    assert seen["peak"]["lefttrigger"] > 30000, f"L (LB) is not aurora's L: {under}"
-    assert seen["peak"]["righttrigger"] > 30000, f"R (RB) is not aurora's R: {under}"
-    assert not any(seen["held"].values()), f"LB or RB still reads as a shoulder (RB is aurora's Z): {under}"
-    assert abs(seen["peak"]["leftx"]) > 16000, f"left stick X never moved: {under}"

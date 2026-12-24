@@ -28,20 +28,9 @@
     "{target}"
   ];
 
-  path = [
-    pkgs.jq
-    pkgs.gnused
-  ];
+  path = [ pkgs.jq ];
 
   preLaunch = ''
-    # L, R and Z where the overlay draws them; danstick exec set the variable.
-    # Once: a save loaded from the overlay runs this again in the same
-    # environment, and the swap done twice is no swap.
-    if [ -n "''${SDL_GAMECONTROLLERCONFIG:-}" ] && [ "$SDL_GAMECONTROLLERCONFIG" != "''${GOTG_PARTYBOARD_PADS:-}" ]; then
-      SDL_GAMECONTROLLERCONFIG="$(printf '%s\n' "$SDL_GAMECONTROLLERCONFIG" | sed -E -f ${../../emulators/partyboard-pads.sed})"
-      export SDL_GAMECONTROLLERCONFIG GOTG_PARTYBOARD_PADS="$SDL_GAMECONTROLLERCONFIG"
-    fi
-
     # SDL_GetPrefPath: config.json, logs and the card live here.
     pb="$XDG_DATA_HOME/MarioPartyRD/Party Board"
     gc="$saves_state/data/dolphin-emu/GC"
