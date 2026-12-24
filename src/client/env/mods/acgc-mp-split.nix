@@ -108,6 +108,9 @@ in
               gotg_argv+=(--host "$gotg_port")
             else
               gotg_argv+=(--connect "127.0.0.1:$gotg_port")
+              # GOTG_ACMP_AUTOJOIN=1: each guest joins at boot with a default profile, no Rover scene
+              # (the port's --guest), so a run with one pad can prove the join.
+              [ "''${GOTG_ACMP_AUTOJOIN:-}" != 1 ] || gotg_argv+=(--guest)
             fi
             # One argument per line: jq's --args reads a leading dash as an option.
             gotg_command="$(printf '%s\n' "''${gotg_argv[@]}" | ${jq} -Rsc 'split("\n")[:-1]')"

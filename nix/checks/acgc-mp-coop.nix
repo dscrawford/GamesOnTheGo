@@ -75,6 +75,8 @@ let
       gen "$TMPDIR/install"
 
       python3 ${./acgc-mp-coop-session.py} "$state/splitscreen/session.json" ${n}
+      jq -e '[.instances[1:][] | .command | index("--guest")] | all(. == null)' "$state/splitscreen/session.json" >/dev/null ||
+        { echo "${name}: guests join by themselves without GOTG_ACMP_AUTOJOIN" >&2; exit 1; }
       # The shim really binds loopback, for v4 and v6 any-addresses.
       shim="$(jq -r '.instances[0].command[1] | ltrimstr("LD_PRELOAD=")' "$state/splitscreen/session.json")"
       LD_PRELOAD="$shim" python3 ${./acgc-mp-loopback-probe.py} || { echo "${name}: the host still binds every interface" >&2; exit 1; }
@@ -96,6 +98,12 @@ let
       unpacked="$(grep -c 'unpacking the HD texture pack' "$TMPDIR/gen-${n}.err" || true)"
       [ "$unpacked" = "${if players == 2 then "1" else "0"}" ] ||
         { echo "${name}: unpacked the HD pack $unpacked time(s); only the first variant should" >&2; exit 1; }
+
+      # GOTG_ACMP_AUTOJOIN=1: every guest, and only the guests, joins at boot.
+      GOTG_ACMP_AUTOJOIN=1 gen "$TMPDIR/install"
+      jq -e '(.instances[0].command | index("--guest") == null) and ([.instances[1:][] | .command | index("--guest")] | all(. != null))' \
+        "$state/splitscreen/session.json" >/dev/null ||
+        { echo "${name}: GOTG_ACMP_AUTOJOIN does not make exactly the guests join" >&2; exit 1; }
 
       # A bundle with no zip: the links and the unpacked pack are gone.
       gen "$TMPDIR/no-install"
