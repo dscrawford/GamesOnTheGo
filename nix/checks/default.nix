@@ -39,6 +39,8 @@ clientTests.shards
   n64Srm = import ./n64-srm.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
+  aresSrm = import ./ares-srm.nix { inherit pkgs; };
+  retroarchAresSaves = import ./retroarch-ares-saves.nix { inherit pkgs packages; };
   threedsCia = import ./threeds-cia.nix { inherit pkgs; };
   platforms = import ./platforms.nix { inherit pkgs py; };
   environments = import ./environments.nix { inherit pkgs packages; };

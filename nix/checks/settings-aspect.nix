@@ -1,4 +1,4 @@
-# RetroArch (env-n64) and ares (env-snes) offer a next-launch Aspect row in
+# RetroArch (env-n64, env-snes) and ares (env-snes-ares) offer a next-launch Aspect row in
 # place of gamescope's Scaling, and a launch hands them the kept choice.
 { pkgs, packages }:
 let
@@ -10,7 +10,7 @@ pkgs.runCommand "check-settings-aspect" { nativeBuildInputs = [ pkgs.jq ]; } ''
     exit 1
   }
   export HOME=$TMPDIR
-  for env in ${packages.env-n64} ${packages.env-snes}; do
+  for env in ${packages.env-n64} ${packages.env-snes} ${packages.env-snes-ares}; do
     table=$env/share/gotg/settings.json
     jq -e '[.rows[].id] | index("video.scaler") | not' "$table" >/dev/null ||
       fail "$table still offers gamescope's Scaling"
@@ -40,7 +40,7 @@ pkgs.runCommand "check-settings-aspect" { nativeBuildInputs = [ pkgs.jq ]; } ''
   state=$TMPDIR/snes
   mkdir -p "$state/settings"
   echo stretch >"$state/settings/video.aspect"
-  GOTG_ENV_STATE=$state timeout 20 bash -x ${packages.env-snes}/bin/gotg-play /nowhere/game.sfc >trace.log 2>&1 || true
+  GOTG_ENV_STATE=$state timeout 20 bash -x ${packages.env-snes-ares}/bin/gotg-play /nowhere/game.sfc >trace.log 2>&1 || true
   grep -q '^+ exec .*--setting Video/Output=Stretch .*game.sfc' trace.log ||
     fail "ares was not given the stretch: $(grep '^+ exec' trace.log)"
   touch $out

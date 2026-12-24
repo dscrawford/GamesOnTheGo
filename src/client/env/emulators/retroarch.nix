@@ -56,6 +56,36 @@ let
   };
 in
 {
+  # One frame of run-ahead in a second instance: the core's own input lag
+  # taken out, at about twice its CPU, which an 8/16-bit core can spare.
+  retroarchRunAhead = {
+    run_ahead_enabled = "true";
+    run_ahead_frames = "1";
+    run_ahead_secondary_instance = "true";
+    run_ahead_hide_warnings = "true";
+  };
+
+  # A remap delivering the bottom face as the console's A and the right as
+  # its B, where ares put them (data/ares-pads.json); RetroArch's SDL profile
+  # has them the other way round, as RetroPad B and A.
+  retroarchAresAB =
+    lib.foldl'
+      (
+        a: n:
+        a
+        // {
+          "input_player${toString n}_btn_b" = "8";
+          "input_player${toString n}_btn_a" = "0";
+        }
+      )
+      { }
+      [
+        1
+        2
+        3
+        4
+      ];
+
   retroarchPlatform =
     {
       platform,
@@ -86,10 +116,34 @@ in
       # written as RetroArch's per-game .opt over the layers above.
       games ? { },
       recipe ? null,
+      # RetroArch settings for every machine on this platform, under machineSettings.
+      platformSettings ? { },
+      # A save set kept in ares' files, the cartridge platforms' since they
+      # left ares: { dir = "Super Famicom"; format = "raw"; } (ares-srm.py).
+      # Each launch builds the game's .srm from its ares file and each exit,
+      # and every 30 s of play, writes it back.
+      aresSaves ? null,
     }:
     let
       machines = lib.unique (lib.attrNames machineSettings ++ lib.attrNames machineCoreOptions);
-      cfgFor = m: cfgFile "retroarch-${platform}-${m}.cfg" (settings // (machineSettings.${m} or { }));
+      cfgFor =
+        m:
+        cfgFile "retroarch-${platform}-${m}.cfg" (
+          settings // platformSettings // (machineSettings.${m} or { })
+        );
+      aresSrm =
+        mode:
+        lib.optionalString (aresSaves != null) ''
+          ${pkgs.python3}/bin/python3 -I ${./ares-srm.py} ${mode} ${aresSaves.format} \
+            "$saves/saves/${aresSaves.dir}" "''${!#}" "$state/retroarch/saves/$gotg_srm" "$state/retroarch/kept" \
+            || echo "gotg: could not ${mode} the ${platform} save for $gotg_srm" >&2
+        '';
+      aresStem = lib.optionalString (aresSaves != null) ''
+        # RetroArch names the .srm for the content, as ares names its file.
+        gotg_srm="''${!#}"
+        gotg_srm="''${gotg_srm##*/}"
+        gotg_srm="''${gotg_srm%.*}.srm"
+      '';
       optionsOn = m: coreOptions // (machineCoreOptions.${m} or { });
       optsFor = m: cfgFile "core-options-${platform}-${m}.cfg" (optionsOn m);
       # A per-game .opt replaces the global options file, so it holds them all.
@@ -154,16 +208,18 @@ in
             echo "gotg: RetroArch options for $key ($GOTG_RETROARCH_MACHINE)" >&2
           fi
         ''}
+        ${aresStem}
+        ${aresSrm "pack"}
         ${beforeRun}
         "''${GOTG_RETROARCH_BIN:-${pkgs.retroarch-bare}/bin/retroarch}" "$@" &
         child=$!
-        ${lib.optionalString (duringRun != "") ''
+        ${lib.optionalString (duringRun != "" || aresSaves != null) ''
           # Ends within a second of RetroArch, after any sync it is in.
           (
             n=0
             while sleep 1 && kill -0 "$child" 2>/dev/null; do
               n=$((n + 1))
-              [ $((n % 30)) -ne 0 ] || { ${duringRun} }
+              [ $((n % 30)) -ne 0 ] || { ${aresSrm "sync"} ${duringRun} }
             done
           ) &
           during=$!
@@ -172,9 +228,10 @@ in
         status=0
         wait "$child" || status=$?
         while kill -0 "$child" 2>/dev/null; do wait "$child" || status=$?; done
-        ${lib.optionalString (duringRun != "") ''
+        ${lib.optionalString (duringRun != "" || aresSaves != null) ''
           wait "$during" 2>/dev/null
         ''}
+        ${aresSrm "unpack"}
         ${afterRun}
         exit "$status"
       '';

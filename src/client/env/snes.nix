@@ -1,12 +1,25 @@
-# SNES — ares, which works out the console from the ROM header, with its saves
-# redirected into this environment's own directory. See helpers.nix for why that
-# redirect is needed and what the trailing slash is doing.
+# SNES — RetroArch with Snes9x, one frame of run-ahead. ares is one launch
+# away: alternatives/snes/ares.nix, and the save set stays in its files.
 #
-# The system name is the directory ares puts saves in, confirmed by launching:
-# a Super Mario World save landed in "{state}/saves/Super Famicom/".
-{ helpers, ... }:
-helpers.aresPlatform {
+# ares' directory, read off a launch: a Super Mario World save landed in
+# "{state}/saves/Super Famicom/". Its older saves beside the ROMs are adopted
+# into it.
+{
+  pkgs,
+  helpers,
+  ...
+}:
+helpers.retroarchPlatform {
   platform = "snes";
-  system = "Super Famicom";
-  console = "SuperFamicom";
+  core = pkgs.libretro.snes9x;
+  coreLib = "snes9x_libretro.so";
+  platformSettings = helpers.retroarchRunAhead;
+  aresSaves = {
+    dir = "Super Famicom";
+    format = "raw";
+  };
+}
+// {
+  saveExcludes = [ "saves/*.bs[0-9]" ];
+  legacyPaths = helpers.aresLegacyPaths "snes" "Super Famicom";
 }

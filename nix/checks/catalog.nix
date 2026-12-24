@@ -64,7 +64,11 @@ let
       expected = [ "ares" "pc" "pc-2p" "pc-3p" "pc-4p" ];
     };
     testAPlatformWithNoAlternativesOffersOnlyItsFiles = {
-      expr = lib.all (v: v != "ares") (catalog.variantsOf { inherit envDir; platform = "snes"; id = "usa.super_mario_world"; });
+      expr = catalog.variantsOf { inherit envDir; platform = "gamecube"; id = "usa.pikmin_rev1"; };
+      expected = [ ];
+    };
+    testAPlatformThatLeftAresKeepsItAsAnAlternative = {
+      expr = lib.elem "ares" (catalog.variantsOf { inherit envDir; platform = "snes"; id = "usa.super_mario_world"; });
       expected = true;
     };
     testAnAlternativeIsTheGamesOwnEnvironmentsTwin = {
