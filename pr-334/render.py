@@ -1,44 +1,38 @@
-"""Before/after: what Party Board's aurora reads for each GameCube control GOTG walks."""
-import subprocess, sys, yaml
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-
-repo = sys.argv[1]
-layout = yaml.safe_load(open(f"{repo}/config/controllers/gamecube.yaml"))["controls"]
-sed = f"{repo}/src/client/env/games/gamecube/partyboard-pads.sed"
-# danstick's 360 clone line (danstick-core xbox::bindings, abbreviated to the controls in question).
-line = "0300724d5e0400008e02000001000000,danstick Player 1,leftshoulder:b4,rightshoulder:b5,lefttrigger:+a2,righttrigger:+a5,"
-after = subprocess.run(["sed", "-E", "-f", sed], input=line, capture_output=True, text=True).stdout.strip()
-# aurora@5143394 lib/dolphin/pad/pad.cpp, 360 defaults: Z = RB button, L/R = trigger axes.
-aurora = {"rightshoulder": "Z", "lefttrigger": "L", "righttrigger": "R"}
-
-def reads(mapping):
-    fields = dict(f.split(":") for f in mapping.split(",")[2:] if ":" in f)
-    by_input = {v: k for k, v in fields.items()}
-    out = []
-    for control in ("leftshoulder", "rightshoulder", "righttrigger"):
-        clone_input = dict(f.split(":") for f in line.split(",")[2:] if ":" in f)[control]
-        sdl_name = by_input[clone_input]
-        out.append(aurora.get(sdl_name, "nothing"))
-    return out
-
-rows = []
-for control, b, a in zip(("leftshoulder", "rightshoulder", "righttrigger"), reads(line), reads(after)):
-    rows.append([layout[control].split(" ")[0], control, b, a])
-
-fig, ax = plt.subplots(figsize=(8, 2.4))
-ax.axis("off")
-table = ax.table(cellText=rows, colLabels=["GameCube", "walked onto (clone)", "Before: aurora reads", "After: aurora reads"],
-                 loc="center", cellLoc="center")
-table.scale(1, 1.8)
-for (r, c), cell in table.get_celld().items():
-    if r == 0:
-        cell.set_text_props(weight="bold")
-    elif c in (2, 3):
-        ok = cell.get_text().get_text() == rows[r - 1][0]
-        cell.set_facecolor("#d8f0d8" if ok else "#f6d5d5")
-ax.set_title("Party Board: GameCube L / R / Z, before and after PR #334", weight="bold")
-fig.text(0.5, 0.02, "Green: the game hears the button the overlay names. From gamecube.yaml, partyboard-pads.sed and aurora's 360 defaults.",
-         ha="center", fontsize=8)
-fig.savefig("lrz.png", dpi=130, bbox_inches="tight")
+"""Before/after terminal captures for PR #334, from the repo and the E2E run log."""
+import html, re, subprocess, sys
+repo, run, job = sys.argv[1:4]
+sh = lambda c: subprocess.run(c, shell=True, cwd=repo, capture_output=True, text=True)
+def out(c):
+    r = sh(c); return (r.stdout + r.stderr).rstrip() or "(no output)"
+src = open(f"{repo}/tests/e2e/test_native_pads.py").read()
+params = re.search(r'params=\[([^\]]*)\]', src).group(1).replace('"', "").split(", ")
+tests = re.findall(r"^def (test_\w+)", src, re.M)
+log = sh(f"gh run view {run} --job {job} --log").stdout
+shares = [re.sub(r"^.*?Z ", "", l) for l in log.splitlines() if "Succeeded --" in l or "failed --" in l.lower()]
+before = [
+ ("$ git ls-tree origin/development tests/e2e/test_native_pads.py", out("git ls-tree origin/development tests/e2e/test_native_pads.py")),
+ ("$ git grep -c GOTG_E2E_LIBSDL3 origin/development -- nix tests", out("git grep -c GOTG_E2E_LIBSDL3 origin/development -- nix tests") ),
+]
+after = [
+ ("$ git grep -n GOTG_E2E_LIBSDL3 5e672c73 -- nix", out("git grep -n GOTG_E2E_LIBSDL3 5e672c73 -- nix").replace("5e672c73:", "")),
+ ("# cases in tests/e2e/test_native_pads.py", "\n".join(f"{t}[{p}]" for t in tests for p in params)),
+ (f"# controller e2e (cluster), run {run}", "\n".join(shares)),
+]
+def panel(title, legend, blocks, colour):
+    lines = []
+    for cmd, o in blocks:
+        lines.append((cmd, "#8be9fd")); lines += [("  " + l[:110], "#f8f8f2") for l in o.splitlines()]; lines.append(("", "#fff"))
+    return title, legend, lines, colour
+panels = [panel("Before: origin/development", "No e2e test reads danstick's clones through SDL3; the harness exports no libSDL3.", before, "#ff5555"),
+          panel("After: 5e672c73 (PR #334)", "SDL3 under `danstick exec` sees \"danstick Player 1\" and LEFTX/LEFTY move, seated and fixed slots; CI green.", after, "#50fa7b")]
+W, LH = 1000, 18; y = 20; body = []
+for title, legend, lines, colour in panels:
+    h = 60 + LH * len(lines)
+    body.append(f'<rect x="10" y="{y}" width="{W-20}" height="{h}" rx="6" fill="#282a36" stroke="{colour}" stroke-width="3"/>')
+    body.append(f'<text x="24" y="{y+24}" fill="{colour}" font-size="17" font-weight="bold">{html.escape(title)}</text>')
+    body.append(f'<text x="24" y="{y+44}" fill="#bbb" font-size="12">{html.escape(legend)}</text>')
+    for i, (t, c) in enumerate(lines):
+        body.append(f'<text x="24" y="{y+66+i*LH}" fill="{c}" font-size="12.5" xml:space="preserve">{html.escape(t)}</text>')
+    y += h + 16
+svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{y}" font-family="DejaVu Sans Mono"><rect width="100%" height="100%" fill="#1e1f29"/>{"".join(body)}</svg>'
+open("e2e.svg", "w").write(svg)
