@@ -956,6 +956,19 @@ source_curl() {
   grep -q "https://gotg.example/source/development" "$TEST_TMP/curl-calls"
 }
 
+@test "GOTG_KEEP_GITHUB=1 leaves a GitHub library as it is" {
+  printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n  server = "https://gotg.example";\n}\n' \
+    >"$GOTG_LIBRARY/flake.nix"
+  cp "$GOTG_LIBRARY/flake.nix" "$TEST_TMP/flake-before"
+  source_curl 0
+  prep_self_update
+  tools_current
+  GOTG_KEEP_GITHUB=1 gotg update self
+  [ "$status" -eq 0 ]
+  cmp "$GOTG_LIBRARY/flake.nix" "$TEST_TMP/flake-before"
+  [ ! -e "$TEST_TMP/curl-calls" ]
+}
+
 @test "a server with no /source yet leaves a GitHub library as it is" {
   printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n  server = "https://gotg.example";\n}\n' \
     >"$GOTG_LIBRARY/flake.nix"

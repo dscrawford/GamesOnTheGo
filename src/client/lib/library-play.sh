@@ -295,6 +295,7 @@ library_branch() {
 # that answers, so an update against an older server changes nothing.
 library_off_github() {
   local library="$1" flake="$1/flake.nix" branch server
+  [[ "${GOTG_KEEP_GITHUB:-0}" != 1 ]] || return 0
   grep -qE 'gotg\.url = "github:dscrawford/GamesOnTheGo(/[^"]*)?";' "$flake" 2>/dev/null || return 0
   library_writable "$library" || return 0
   server="$(sed -nE 's|^[[:space:]]*server = "(https?://[^"]+)";.*|\1|p' "$flake" | head -n1)"
