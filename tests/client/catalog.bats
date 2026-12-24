@@ -133,7 +133,7 @@ teardown() {
 }
 
 @test "a game with no mods has no variants" {
-  add_game snes "usa.zelda.sfc" "rom" "Zelda"
+  add_game gamecube "usa.zelda.iso" "rom" "Zelda"
   gotg refresh
   gotg complete variants usa.zelda
   [ "$status" -eq 0 ]

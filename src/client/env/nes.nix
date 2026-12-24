@@ -1,13 +1,18 @@
-# NES — ares, which works out the console from the ROM header, with its saves
-# redirected into this environment's own directory. See helpers.nix for why that
-# redirect is needed and what the trailing slash is doing.
-#
-# No `system` yet: ares files saves under a directory named for the console, and
-# nobody has read this one's name off "{state}/saves/" after a launch. Until
-# then this platform adopts nothing -- a guess would copy old saves somewhere
-# ares never reads, which looks exactly like losing them.
-{ helpers, ... }:
-helpers.aresPlatform {
+# NES — RetroArch with Nestopia, one frame of run-ahead. ares is one launch
+# away: alternatives/nes/ares.nix, and the save set stays in its files.
+{ pkgs, helpers, ... }:
+helpers.retroarchPlatform {
   platform = "nes";
-  console = "Famicom";
+  core = pkgs.libretro.nestopia;
+  coreLib = "nestopia_libretro.so";
+  platformSettings = helpers.retroarchRunAhead;
+  library = "Nestopia";
+  remap = helpers.retroarchAresAB;
+  aresSaves = {
+    dir = "Famicom";
+    format = "raw";
+  };
+}
+// {
+  saveExcludes = [ "saves/*.bs[0-9]" ];
 }

@@ -54,23 +54,7 @@ def tell(seconds: float = SAY_SECONDS) -> None:
     looks like the press did nothing. No input is read and danstick is never asked."""
     import time
 
-    import pygame
+    from . import notice
 
-    from . import config, display, theme
-
-    pygame.init()
-    try:
-        shown = display.open(theme.WINDOW, fullscreen=config.fullscreen())
-        screen = shown.surface
-        screen.fill(theme.BACKGROUND)
-        width, height = screen.get_size()
-        for i, (words, size, colour) in enumerate(((WORDS[0], 64, theme.TEXT), (WORDS[1], 36, theme.TEXT_DIM))):
-            text = pygame.font.Font(None, size).render(words, True, colour)
-            screen.blit(text, text.get_rect(center=(width // 2, height // 2 - 40 + i * 80)))
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            pygame.event.pump()
-            shown.present()
-            time.sleep(0.1)
-    finally:
-        pygame.quit()
+    end = time.monotonic() + seconds
+    notice.show(WORDS, lambda: time.monotonic() >= end)

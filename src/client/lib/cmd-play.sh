@@ -50,10 +50,19 @@ cmd_install() {
   log "Put it in Steam with: gotg steam add $(manifest_field "$game" id)"
 }
 
+# The picker keeps a window up until this says `started` (starting.py): in Game
+# Mode Steam shows its own screen while GOTG has none. `preparing` tells it this
+# client will say so at all.
+play_starting() {
+  [[ "${GOTG_STARTING:-}" == /* && -d "${GOTG_STARTING%/*}" ]] || return 0
+  printf '%s\n' "$1" >"$GOTG_STARTING" 2>/dev/null || true
+}
+
 cmd_play() {
   local want="${1:-}"
   [[ -n "$want" ]] || die "usage: gotg play <id> [variant] [emulator args...]"
   shift || true
+  play_starting preparing
 
   # An optional second word names a variant — a mod or a different engine for
   # this one game. Anything starting with a dash is an emulator argument, so the
@@ -174,6 +183,7 @@ play_launch() {
   game_contain "$$" "$(manifest_field "$PLAY_GAME" title)"
   # After the watchers start, so only the game holds it.
   machines_hold_playing
+  play_starting started
   danstick_exec "$(env_bin "$PLAY_ATTR")" "$PLAY_TARGET" "$@"
 }
 

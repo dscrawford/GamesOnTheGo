@@ -1,24 +1,43 @@
-# PlayStation — ares, saves redirected as helpers.nix explains. No `system`
-# yet: nobody has read the memory card's save directory off a real launch.
-{ helpers, ... }:
+# PlayStation — RetroArch with SwanStation on Vulkan, PGXP on. ares is one
+# launch away: alternatives/psx/ares.nix, and the memory card stays ares'
+# file, "{state}/saves/PlayStation/<disc>.card": the same 128 KiB as
+# SwanStation's Libretro card, so no conversion.
+{ pkgs, helpers, ... }:
 let
-  base = helpers.aresPlatform {
+  base = helpers.retroarchPlatform {
     platform = "psx";
-    aresSystem = "PlayStation";
-    console = "PlayStation";
+    core = pkgs.libretro.swanstation;
+    coreLib = "swanstation_libretro.so";
     # A Redump disc is a .cue and the tracks it names, one 7z per disc. A .chd
     # arrives as a single file and needs no recipe.
     recipe.single_archive = [
       helpers.steps.extract7z
       helpers.steps.placeCueTree
     ];
+    coreOptions = {
+      swanstation_GPU_Renderer = "Vulkan";
+      swanstation_GPU_ResolutionScale = "4";
+      swanstation_GPU_TrueColor = "true";
+      swanstation_GPU_PGXPEnable = "true";
+      swanstation_GPU_PGXPTextureCorrection = "true";
+      swanstation_MemoryCards_Card1Type = "Libretro";
+      swanstation_BIOS_PathNTSCU = "scph5501.bin";
+      swanstation_BIOS_PathNTSCJ = "scph5500.bin";
+      swanstation_BIOS_PathPAL = "scph5502.bin";
+    };
+    # 3x is 720 lines, the nearest to the Deck panel's 800.
+    machineCoreOptions.deck.swanstation_GPU_ResolutionScale = "3";
+    aresSaves = {
+      dir = "PlayStation";
+      format = "card";
+    };
   };
 in
 base
 // {
-  # ares will not boot a disc without the console's BIOS, and picks the one
-  # for the disc's region (playstation.cpp). Like the GBA's, it is placed by
-  # hand on the server as /Games/psx/<file> and fetched on demand.
+  # The console's BIOS for each region, placed by hand on the server as
+  # /Games/psx/<file> and fetched on demand, linked in by the names
+  # SwanStation looks for.
   keys = {
     into = "bios";
     files = [
@@ -27,14 +46,11 @@ base
       "bios-europe.bin"
     ];
   };
-
-  # <EmulatorName>/Firmware/<Type>.<Region>, as settings.cpp binds them.
-  args = base.args ++ [
-    "--setting"
-    "PlayStation/Firmware/BIOS.US={state}/bios/bios-us.bin"
-    "--setting"
-    "PlayStation/Firmware/BIOS.Japan={state}/bios/bios-japan.bin"
-    "--setting"
-    "PlayStation/Firmware/BIOS.Europe={state}/bios/bios-europe.bin"
-  ];
+  setup = base.setup + ''
+    for pair in us:scph5501 japan:scph5500 europe:scph5502; do
+      [ ! -f "$state/bios/bios-''${pair%%:*}.bin" ] ||
+        ln -sfn "$state/bios/bios-''${pair%%:*}.bin" "$state/system/''${pair#*:}.bin"
+    done
+  '';
+  saveExcludes = [ "saves/*.bs[0-9]" ];
 }

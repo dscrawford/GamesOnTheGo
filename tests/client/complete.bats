@@ -96,9 +96,9 @@ teardown() { stop_saves_service; }
 }
 
 @test "a game with no variants completes nothing" {
-  add_game snes world.super_metroid.sfc "rom" "Super Metroid"
+  add_game gamecube usa.pikmin.iso "rom" "Pikmin"
   gotg refresh
-  gotg complete variants world.super_metroid
+  gotg complete variants usa.pikmin
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }

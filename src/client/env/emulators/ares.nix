@@ -1,6 +1,85 @@
 # ares, for the cartridge platforms that share it.
 { pkgs, lib }:
+let
+  # Where ares put saves before it was told otherwise: beside the ROM, named
+  # for it. `gotg saves adopt` copies these forward, into saves/<system>.
+  aresLegacyPaths =
+    platform: system:
+    lib.optionals (system != null) (
+      map
+        (ext: {
+          from = "$GAMES/${platform}/*.${ext}";
+          into = "saves/${system}";
+        })
+        [
+          "ram"
+          "eeprom"
+          "flash"
+          "rtc"
+          "iram"
+          "bsx"
+          "dram"
+        ]
+    );
+in
 {
+  inherit aresLegacyPaths;
+
+  # ares as the twin of a platform on RetroArch, playing that platform's save
+  # set, which stays in ares' files: they are copied into this environment
+  # before ares starts and back after it exits, so its save states (beside
+  # them, which ares cannot put elsewhere) stay its own. Whatever a copy would
+  # replace is kept in ares/kept first.
+  aresTwin =
+    {
+      # The directory under saves/ ares files this platform's saves in.
+      dir,
+      # The save files' extensions, beside the save states.
+      exts,
+    }:
+    let
+      files = from: lib.concatMapStringsSep " " (e: ''"${from}/saves/${dir}"/*.${e}'') exts;
+    in
+    {
+      emulator = pkgs.writeShellScriptBin "ares" ''
+        state="$GOTG_ARES_STATE" saves="''${GOTG_ARES_SAVES:-$GOTG_ARES_STATE}"
+        copy() {
+          for f in ${files "$1"}; do
+            [ -f "$f" ] || continue
+            to="$2/saves/${dir}/''${f##*/}"
+            ! cmp -s "$f" "$to" || continue
+            if [ -f "$to" ]; then
+              mkdir -p "$state/ares/kept"
+              cp -p "$to" "$state/ares/kept/''${f##*/}.$(date -u +%Y%m%dT%H%M%SZ)"
+            fi
+            mkdir -p "$2/saves/${dir}"
+            cp -p "$f" "$to"
+          done
+        }
+        if [ "$saves" != "$state" ]; then
+          copy "$saves" "$state"
+          # Save states made when the platform itself ran ares are this
+          # twin's now; one already here is never replaced.
+          for f in "$saves/saves/${dir}"/*.bs[0-9]; do
+            [ -f "$f" ] && [ ! -e "$state/saves/${dir}/''${f##*/}" ] || continue
+            mkdir -p "$state/saves/${dir}"
+            cp -p "$f" "$state/saves/${dir}/"
+          done
+        fi
+        "''${GOTG_ARES_BIN:-${pkgs.ares}/bin/ares}" "$@" &
+        child=$!
+        trap 'kill -TERM "$child" 2>/dev/null' TERM INT HUP
+        status=0
+        wait "$child" || status=$?
+        while kill -0 "$child" 2>/dev/null; do wait "$child" || status=$?; done
+        [ "$saves" = "$state" ] || copy "$state" "$saves"
+        exit "$status"
+      '';
+      setup = ''
+        export GOTG_ARES_STATE="$state" GOTG_ARES_SAVES="''${saves_state:-$state}"
+      '';
+    };
+
   # It does not consult XDG for saves. Emulator::locate reads settings.paths.saves,
   # which is empty by default, and falls back to the ROM's own path with the
   # extension swapped — so a memory save lands in ~/Games next to the ROM, where
@@ -174,7 +253,13 @@
       ]
       ++ [ "{target}" ];
       machineArgs = lib.mapAttrs (
-        _: settings: lib.concatLists (lib.mapAttrsToList (k: v: [ "--setting" "${k}=${v}" ]) settings)
+        _: settings:
+        lib.concatLists (
+          lib.mapAttrsToList (k: v: [
+            "--setting"
+            "${k}=${v}"
+          ]) settings
+        )
       ) machineSettings;
       recipes = lib.optionalAttrs (recipe != null) recipe;
       saves = [ "saves/**" ];
@@ -189,25 +274,7 @@
       # Save states are tied to the ares that wrote them, so one carried from
       # another machine may simply refuse to load. Memory saves always travel.
       saveExcludes = [ "saves/*.bs[0-9]" ];
-      # Where ares put them before it was told otherwise: beside the ROM, named
-      # for it. `gotg saves adopt` copies these forward, into the directory ares
-      # will actually read them from.
-      legacyPaths = lib.optionals (system != null) (
-        map
-          (ext: {
-            from = "$GAMES/${platform}/*.${ext}";
-            into = "saves/${system}";
-          })
-          [
-            "ram"
-            "eeprom"
-            "flash"
-            "rtc"
-            "iram"
-            "bsx"
-            "dram"
-          ]
-      );
+      legacyPaths = aresLegacyPaths platform system;
     };
 
 }
