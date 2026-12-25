@@ -80,6 +80,10 @@ class Asker:
     def refresh(self) -> None:
         self._pending = self._pool.submit(self._ask)
 
+    def busy(self) -> bool:
+        """A question is in flight, or answered and not yet polled."""
+        return self._pending is not None
+
     def poll(self):
         """The answer, once, when it has landed; None while it has not, when
         nothing was asked, or when asking failed (a line in the trace)."""

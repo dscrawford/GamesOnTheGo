@@ -94,7 +94,7 @@ EOF
 command_help() {
   case "$1" in
     login) echo "usage: gotg login [--claim <url>] [--server <url>]    — save the server URL and token (a claim url is a single-use invite; --server skips the url question), stored mode 600" ;;
-    refresh) echo "usage: gotg refresh  — move the library's catalog pin to what the server has, and show that" ;;
+    refresh) echo "usage: gotg refresh [--strict]  — move the library's catalog pin to what the server has, and show that (--strict: exit 3 when it could not be moved)" ;;
     versions) echo "usage: gotg versions <id> [variant]  — which installed versions there are, and which one a launch would run" ;;
     download | get) echo "usage: gotg download <id>    — fetch a game without a launcher" ;;
     install) echo "usage: gotg install <id>    — fetch it, build its environment, write a Steam launcher" ;;

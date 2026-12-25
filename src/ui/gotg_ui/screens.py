@@ -76,7 +76,8 @@ _GRID_PRESSES = {
     # Start is the button somebody presses looking for options, so it opens the
     # filter panel, which is where everything that narrows the library lives.
     buttons.START: "panel",
-    buttons.BACK: "update",
+    # Select: the update the chip offers, else a catalog refresh and update check (refreshing.py).
+    buttons.BACK: "select",
 }
 
 
