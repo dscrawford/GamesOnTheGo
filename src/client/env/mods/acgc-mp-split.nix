@@ -102,7 +102,7 @@ in
                 # token to (the old copies stay).
                 gotg_token="save/mp/guest_token_p$gotg_n.dat"
                 gotg_from=""
-                for gotg_old in "$(dirname "$state")"/env-gamecube-usa_animal_crossing-mp-*p/coop/p$gotg_n; do
+                for gotg_old in "$(dirname "$state")"/env-gamecube-usa_animal_crossing-mp-*p/coop/"p$gotg_n"; do
                   [ -f "$gotg_old/$gotg_token" ] || continue
                   if [ -z "$gotg_from" ] || [ "$gotg_old/$gotg_token" -nt "$gotg_from/$gotg_token" ]; then gotg_from="$gotg_old"; fi
                 done
