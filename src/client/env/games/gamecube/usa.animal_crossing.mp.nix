@@ -134,6 +134,8 @@ let
       ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$dir/AnimalCrossing.exe"
       ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/SDL2.dll "$dir/SDL2.dll"
       export AC_CLIENT_LOG=1
+      # One launch per log: the last one is kept as client_log.old.txt.
+      [ ! -f "$dir/client_log.txt" ] || mv -f "$dir/client_log.txt" "$dir/client_log.old.txt"
       "''${jail[@]}" wine "$dir/AnimalCrossing.exe" "$@" &
       game=$!
       # shellcheck disable=SC2329 # run from the traps
