@@ -18,7 +18,7 @@ import signal
 import subprocess
 from collections.abc import Callable
 
-from . import leaving, starting
+from . import leaving, starting, stay_window
 from .catalog import Game
 
 
@@ -97,12 +97,13 @@ def run_and_wait(
     word_file = os.path.join(where, "leave")
     said_file = os.path.join(where, "said")
     env = {**os.environ, "GOTG_LEAVE": word_file}
-    hold = None
+    starting_file = None
     if verb == "play":
         starting_file = env["GOTG_STARTING"] = starting.file_in(where)
 
-        def hold(child: subprocess.Popen, going: Callable[[], bool]) -> None:
-            starting.hold(game.title, starting_file, lambda: going() or child.poll() is not None)
+    def hold(child: subprocess.Popen, going: Callable[[], bool]) -> None:
+        # GOTG's window stays up for every launch: in Game Mode it is Steam's session.
+        stay_window.stay(game.title, starting_file, child, going)
 
     try:
         try:

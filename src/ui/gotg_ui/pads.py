@@ -281,6 +281,15 @@ class Pads:
         for index in range(pygame.joystick.get_count()):
             self.add(index)
 
+    def close_all(self) -> None:
+        """Let go of every pad and SDL's controller subsystem with them."""
+        from pygame._sdl2 import controller
+
+        for instance in list(self._open):
+            self.remove(instance)
+        controller.quit()
+        pygame.joystick.quit()
+
     def __len__(self) -> int:
         return len(self._open)
 
