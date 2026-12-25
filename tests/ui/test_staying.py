@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from gotg_ui import buttons, intents
 from gotg_ui.starting import ACK_SECONDS
 from gotg_ui.staying import ASKING, GRACE_SECONDS, RUNNING, STARTING, STOPPING, STUCK_SECONDS, Stay
 
@@ -47,6 +48,15 @@ def test_b_asks_and_only_a_on_the_question_stops():
 @pytest.mark.parametrize("kind", ["ok", "move", "space", "none"])
 def test_nothing_but_b_asks(kind):
     assert stay(word="started").press(kind, NOW).phase(NOW) == RUNNING
+
+
+@pytest.mark.parametrize("button", [buttons.BACK, buttons.START, buttons.X, buttons.Y])
+def test_select_and_the_grid_buttons_do_nothing_under_a_game(button):
+    """Select refreshes the catalog on the grid; under a game it must not ask or stop."""
+    kind = intents.intent(button=button).kind
+    asked = stay(word="started").press("back", NOW)
+    assert stay(word="started").press(kind, NOW).phase(NOW) == RUNNING
+    assert asked.press(kind, NOW).phase(NOW) == ASKING
 
 
 def test_a_game_still_starting_can_be_stopped_too():
