@@ -103,7 +103,7 @@ let
         ''(if .CVars.${prefix}.Port${toString n}.HasConfig == null then .CVars.${prefix} |= ((. // {}) * ${seed}) else . end)'';
     in
     [
-      ''(if env.GOTG_CONTROL_DEFAULTS // "" != "" then del(.CVars.${prefix}) else . end)''
+      ''(if (env.GOTG_CONTROL_DEFAULTS // "") != "" then del(.CVars.${prefix}) else . end)''
     ]
     ++ map port (lib.range 1 ports);
 

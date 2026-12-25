@@ -43,6 +43,9 @@ pkgs.runCommand "check-n64-port-pads" { nativeBuildInputs = [ pkgs.jq ]; } ''
   ${lus} kept.json
   [ "$(jq -c ".CVars.$c.Port1" kept.json)" = '{"HasConfig":1,"Buttons":{"RButtonMappingIds":"P0-B16-SDLA5-ADP,"}}' ]
   [ "$(jq -r ".CVars.$c.Port2.Buttons.RButtonMappingIds" kept.json)" = "P1-B16-SDLB10," ]
+  # Set but empty is not an ask.
+  GOTG_CONTROL_DEFAULTS= ${lus} kept.json
+  [ "$(jq -c ".CVars.$c.Port1" kept.json)" = '{"HasConfig":1,"Buttons":{"RButtonMappingIds":"P0-B16-SDLA5-ADP,"}}' ]
   # The overlay's reset: every controller cvar goes, and GOTG's come back.
   GOTG_CONTROL_DEFAULTS=1 ${lus} kept.json
   [ "$(jq -r ".CVars.$c.Port1.Buttons.RButtonMappingIds" kept.json)" = "P0-B16-SDLB10," ]
