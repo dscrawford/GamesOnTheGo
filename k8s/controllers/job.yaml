@@ -88,8 +88,9 @@ spec:
               cpu: "2"
               memory: 1Gi
             limits:
-              # The stream test encodes, decodes and draws in software and uses
-              # whatever it is given: p95 was 63 to 67 ms at 2 and 38.5 ms at 4.
+              # The stream test encodes, decodes and draws in software: about
+              # 2.5 CPUs at its 640x400 and 30 fps. A pod stopped by this limit
+              # shows as a late press there (test_stream_pad.py).
               cpu: "4"
               memory: 2Gi
       volumes:
