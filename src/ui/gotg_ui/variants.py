@@ -161,6 +161,8 @@ def emulate_for(game: Game, where: Path) -> set[str]:
     nothing for the glob above to find. A real <id>.emulate.nix wins there,
     exactly as it does in the client.
     """
+    if game.handler == "composite":
+        return set()  # no file of its own for the emulator to run
     platform = where / f"{game.platform}.nix"
     env = built_env(f"env-{game.platform}-{game.id.replace('.', '_')}")
     try:

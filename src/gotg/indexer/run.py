@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..contract import utc_now
 from . import classify as cl
+from . import composites
 from . import manifest as mf
 from . import plan as pl
 from . import publish as pub
@@ -207,6 +208,9 @@ def run_scan(
     if publisher and not dry_run:
         published, errors = pub.publish_games_root(publisher, mf.load(cfg.manifest_path), cfg)
         log.info("games-root pass: %d published, %d error(s)", published, errors)
+        stats.publish_errors += errors
+        published, errors = composites.publish(publisher, composites.load())
+        log.info("composites: %d published, %d error(s)", published, errors)
         stats.publish_errors += errors
 
     # Everything this run found unchanged, said once. The sweep below reads

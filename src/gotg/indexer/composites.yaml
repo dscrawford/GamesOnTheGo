@@ -1,0 +1,8 @@
+# Entries made from other entries, published once a run finds them all. The
+# environment names the same games (`requires` in src/client/env/games).
+n64/usa.mario_party_trinity:
+  title: "Mario Party Trinity"
+  requires:
+    - n64/usa.mario_party
+    - n64/usa.mario_party_2
+    - n64/usa.mario_party_3

@@ -58,6 +58,7 @@ clientTests.shards
   );
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   marioParty4Pc = import ./mario-party-4-pc.nix { inherit pkgs packages; };
+  marioPartyTrinity = import ./mario-party-trinity.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };

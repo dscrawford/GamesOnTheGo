@@ -49,6 +49,7 @@ let
     gotgPkgs = {
       dk64recomp = pkgs.coreutils;
       snowboardkids2recomp = pkgs.coreutils;
+      mariopartytrinityrecomp = pkgs.coreutils;
     };
   };
   # A game that, the first time, does what the overlay does when somebody
