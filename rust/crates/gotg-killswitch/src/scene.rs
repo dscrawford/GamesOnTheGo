@@ -799,6 +799,7 @@ pub const RESET_ALL_KEY: &str = "      X  reset all";
 pub const RESET_KEY: &str = "      X  reset";
 pub const CLOSE_KEY: &str = "      hold B  close";
 pub const NEWER_DANSTICK: &str = "Reset needs a newer danstick";
+pub const ASK_DEFAULTS: &str = "Reset the game's own controls to default?      hold A  yes      B  no";
 pub const TESTING_KEYS: &str = "hold Select  stop trying";
 pub const EXIT_KEYS: &str = "hold A  exit      hold B  close";
 pub const BACK_KEYS: &str = "hold A  back to GOTG      hold B  close";
@@ -1678,6 +1679,9 @@ fn build_line(menu: &MenuFrame, at: (f32, f32), slot: f32, drawing: &mut Drawing
 /// The footer on the game's controller: what A, A held, Y and X do for what
 /// is hovered -- X unless danstick has refused a reset.
 fn tester_keys(hovered: Option<&str>, flags: u32) -> String {
+    if flags & crate::frame::FLAG_ASK_DEFAULTS != 0 {
+        return ASK_DEFAULTS.to_owned();
+    }
     if flags & crate::frame::FLAG_NOTICE != 0 {
         return NEWER_DANSTICK.to_owned();
     }
@@ -2434,6 +2438,13 @@ mod tests {
             .pop()
             .expect("a footer");
         assert!(keys.contains("X  reset") && !keys.contains("reset all"), "{keys}");
+    }
+
+    #[test]
+    fn over_a_port_the_whole_reset_asks_about_the_games_own_controls() {
+        let flags = crate::frame::FLAG_RESET | crate::frame::FLAG_ASK_DEFAULTS;
+        let keys = texts(&hovering(-1, flags)).pop().expect("a footer");
+        assert_eq!(keys, ASK_DEFAULTS);
     }
 
     #[test]

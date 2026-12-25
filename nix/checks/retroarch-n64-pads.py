@@ -2,7 +2,8 @@
 
 Each link is read from its own source, none restated here:
   the drawing          config/controllers/n64.yaml `anchors:`, which danstick
-                       walks: control c is the clone's SDL element c
+                       walks: control c is the clone's SDL element c; and
+                       `also:`, a control heard as one drawn (RT as Z)
   SDL -> RetroPad      the profile gotg writes per seat (pads-retroarch.sh)
   RetroPad -> RetroPad the environment's remap
   RetroPad -> N64      mupen64plus-next's inputGetKeys, with alt-map off
@@ -60,10 +61,10 @@ ANALOG = {
 }
 
 
-def anchors(path):
+def anchors(path, block="anchors"):
     out, on = {}, False
     for line in Path(path).read_text().splitlines():
-        if line.startswith("anchors:"):
+        if line.startswith(f"{block}:"):
             on = True
         elif on and re.match(r"^  [a-z_]+: ", line):
             k, v = line.strip().split(": ", 1)
@@ -146,6 +147,10 @@ def main(yaml, pads, core, env):
     table = core_table(core)
     drawn = anchors(yaml)
     assert len(drawn) == 18, drawn
+    # `also:`: a control heard as another, so it must reach what that one is drawn as.
+    also = {control: drawn[like] for control, like in anchors(yaml, "also").items()}
+    assert also == {"righttrigger": "Z"}, also
+    drawn = {**drawn, **also}
     failed = []
     profile = gotg_profile(pads)
     for control, want in drawn.items():

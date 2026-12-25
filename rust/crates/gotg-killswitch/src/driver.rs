@@ -52,6 +52,9 @@ pub enum Step {
     /// Let go of `owner`'s pad and start the game again on this save (None:
     /// the list had no such place, and the bar comes up).
     Load { owner: i32, line: Option<SaveLine> },
+    /// Let go of `owner`'s pad and start the game again with the port's own
+    /// mapping put back to GOTG's.
+    Defaults { owner: i32 },
     /// Press the emulator's hotkey that saves into, or loads from, this slot
     /// (None: the list had no such place). The A or Y that asked would land
     /// in the game, so `owner`'s pad is let go of by `release_due` instead.
@@ -423,6 +426,13 @@ impl MenuDriver {
         if self.can_state(client, saves) {
             opened = opened.with_states();
         }
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.offers_defaults() && s.game_pid().is_some())
+        {
+            opened = opened.with_defaults();
+        }
         if let Some((table, backends)) = self.table() {
             let mut values = self.setting_values.clone();
             if let Some(live) = &self.stream {
@@ -532,6 +542,11 @@ impl MenuDriver {
                     owner,
                     line: self.save_lines.get(at).cloned(),
                 })
+            }
+            Action::Defaults => {
+                self.menu = None;
+                self.listing = None;
+                Some(Step::Defaults { owner })
             }
             Action::ListStates => {
                 if let (Some(session), None) = (&self.session, &self.states_listing) {
@@ -1124,6 +1139,16 @@ mod tests {
         );
         driver.poll_listing(1.0);
         assert!(driver.is_open());
+    }
+
+    #[test]
+    fn the_controls_put_back_close_the_menu_and_start_again() {
+        let mut driver = opened(1);
+        assert_eq!(
+            driver.apply(Action::Defaults, 1, "/bin/gotg", "env-n64-usa_x", 0.0),
+            Some(Step::Defaults { owner: 1 })
+        );
+        assert!(!driver.is_open());
     }
 
     #[test]

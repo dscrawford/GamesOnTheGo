@@ -33,6 +33,9 @@ pub struct Console {
     /// N64's C buttons), which is drawn as four labels rather than a ring.
     pub gates: [&'static str; 2],
     pub controls: &'static [Control],
+    /// A control the game also hears as another (`also:`): an N64's Z is
+    /// either trigger, but its walk has one.
+    pub also: &'static [(&'static str, &'static str)],
 }
 
 include!(concat!(env!("OUT_DIR"), "/consoles.rs"));
@@ -75,6 +78,18 @@ impl Console {
         } else {
             format!("game:{game}")
         }
+    }
+
+    /// What `held` has down, as bits of this console's controls: [`Held::bits`]
+    /// with each `also:` control lighting the one it is heard as.
+    pub fn pressed(&self, held: &crate::pressing::Held) -> u64 {
+        let mut held = held.clone();
+        for (from, to) in self.also {
+            if held.controls.contains(*from) {
+                held.controls.insert((*to).to_owned());
+            }
+        }
+        held.bits(self.controls.iter().map(|control| control.id))
     }
 
     /// The control danstick is asking for, by its id.
@@ -160,6 +175,19 @@ mod tests {
     #[test]
     fn a_port_files_its_walk_under_its_game_not_its_console() {
         assert_eq!(named("generic").scope_for("env-n64-dk64"), "game:env-n64-dk64");
+    }
+
+    #[test]
+    fn either_trigger_lights_an_n64_z_and_the_walk_still_has_one() {
+        let n64 = named("n64");
+        let z = n64.control("lefttrigger").expect("Z");
+        assert_eq!(n64.control("righttrigger"), None, "an N64 walk asks for Z once");
+        let rt = crate::pressing::Held::standard(&[], [0.0, 0.0, 0.0, 0.0, 0.0, 0.9]);
+        assert_eq!(n64.pressed(&rt), 1 << z);
+        let lb = crate::pressing::Held::standard(&["leftshoulder"], [0.0; 6]);
+        let l = n64.control("leftshoulder").expect("L");
+        assert_eq!(n64.pressed(&lb), 1 << l);
+        assert!(named("generic").also.is_empty());
     }
 
     #[test]

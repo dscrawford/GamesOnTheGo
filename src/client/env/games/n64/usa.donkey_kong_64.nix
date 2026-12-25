@@ -63,6 +63,7 @@ helpers.recompPort {
 // {
   preLaunch = ''
     export HOME="$state"
+    ${helpers.recompControls "DK64Recompiled"}
     mods_dir="$state/.config/DK64Recompiled/mods"
     stamps_dir="$state/.config/DK64Recompiled/mod-stamps"
     mkdir -p "$mods_dir" "$stamps_dir"

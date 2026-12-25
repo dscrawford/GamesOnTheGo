@@ -37,6 +37,7 @@ clientTests.shards
   retroarchN64Pads = import ./retroarch-n64-pads.nix { inherit pkgs; };
   retroarchN64Options = import ./retroarch-n64-options.nix { inherit pkgs; };
   n64Srm = import ./n64-srm.nix { inherit pkgs; };
+  n64PortPads = import ./n64-port-pads.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
   aresSrm = import ./ares-srm.nix { inherit pkgs; };
