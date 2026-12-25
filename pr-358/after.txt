@@ -1,0 +1,12 @@
+$ golden (Mario Party 4 DX): each pad's Z
+  SDL/0/danstick Player 1    Z = `Shoulder L`|`Shoulder R`
+  keyboard (unchanged)       Z = `D`
+  SDL/0/danstick Player 1    Z = `Shoulder L`|`Shoulder R`
+  SDL/0/danstick Player 2    Z = `Shoulder L`|`Shoulder R`
+  SDL/0/danstick Player 3    Z = `Shoulder L`|`Shoulder R`
+  SDL/0/danstick Player 4    Z = `Shoulder L`|`Shoulder R`
+$ config/controllers/gamecube.yaml: shoulders
+  lefttrigger: L
+  righttrigger: R
+  leftshoulder: Z
+  rightshoulder: Z (second button)
