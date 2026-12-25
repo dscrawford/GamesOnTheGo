@@ -1,0 +1,10 @@
+# Catalog entries with no files of their own: a game built from other entries.
+# Each is published once every game it names is in the catalog, and goes when
+# one of them does. The client's environment for it names the same games
+# (`requires` in src/client/env/games/<platform>/<id>.nix).
+n64/usa.mario_party_trinity:
+  title: "Mario Party Trinity"
+  requires:
+    - n64/usa.mario_party
+    - n64/usa.mario_party_2
+    - n64/usa.mario_party_3

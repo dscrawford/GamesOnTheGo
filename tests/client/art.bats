@@ -94,6 +94,20 @@ tally() { jq -r ".$1" <<<"$(tail -n1 <<<"$output")"; }
   [ "$status" -eq 0 ]
 }
 
+@test "a picture shipped with the client is used before any upstream" {
+  restart_sgdb --no-match
+  add_member_game n64 usa.mario_party_trinity "Mario Party Trinity" composite '[]'
+  warm
+  [ "$status" -eq 0 ]
+  [ "$(tally art)" = "1" ]
+
+  code="$(client_art n64/usa.mario_party_trinity "$TEST_TMP/tile")"
+  [ "$code" = "200" ]
+  root="$(cd "$(dirname "$GOTG_BIN")/../share/gotg" 2>/dev/null && pwd)" ||
+    root="$(cd "$(dirname "$GOTG_BIN")/.." && pwd)"
+  cmp "$TEST_TMP/tile" "$root/steam/art/n64/usa.mario_party_trinity.jpg"
+}
+
 @test "a game nothing has art for is written down as a miss" {
   restart_sgdb --no-match
   add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
