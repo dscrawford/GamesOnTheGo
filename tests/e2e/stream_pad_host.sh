@@ -9,7 +9,7 @@ chmod 700 "$dir/run"
 cd "$dir"
 export HOME="$dir" XDG_RUNTIME_DIR="$dir/run"
 
-Xvfb :41 -screen 0 1280x800x24 -nolisten tcp >xvfb.log 2>&1 &
+Xvfb :41 -screen 0 640x400x24 -nolisten tcp >xvfb.log 2>&1 &
 echo $! >>pids
 pulseaudio -n --daemonize=no --exit-idle-time=-1 -L module-native-protocol-unix \
   -L "module-null-sink sink_name=sink-sunshine" >pulse.log 2>&1 &
