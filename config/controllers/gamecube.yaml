@@ -28,9 +28,9 @@ controls:
   dpdown: D-pad down
   dpleft: D-pad left
   dpright: D-pad right
-  leftshoulder: L
-  rightshoulder: R
-  righttrigger: Z
+  lefttrigger: L
+  righttrigger: R
+  leftshoulder: Z
   rightstick_up: C-stick up
   rightstick_down: C-stick down
   rightstick_left: C-stick left
