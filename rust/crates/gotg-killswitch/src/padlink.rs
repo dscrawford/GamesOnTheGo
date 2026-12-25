@@ -47,6 +47,8 @@ pub struct Link {
     resolve: fn(&str, &str) -> u8,
     /// The last `state` line, whole, for a reader that wants more of it than [`Event::State`] keeps.
     last_state: Option<Vec<u8>>,
+    /// danstick's last `bindings` answer, until the loop takes it.
+    bindings: Option<crate::bindings::Bound>,
 }
 
 /// Nodes remembered at most; more than any room holds, and a bound for a
@@ -76,6 +78,7 @@ impl Link {
             icons: HashMap::new(),
             resolve: crate::icons::resolve,
             last_state: None,
+            bindings: None,
         }
     }
 
@@ -203,6 +206,12 @@ impl Link {
                 if matches!(event, events::Event::State { .. }) {
                     self.last_state = Some(line.to_vec());
                 }
+                if matches!(event, events::Event::Other)
+                    && let Ok(serde_json::Value::Object(root)) = serde_json::from_slice(line)
+                    && let Some(listing) = crate::bindings::Bound::parse(&root)
+                {
+                    self.bindings = Some(listing);
+                }
                 events::apply(&event, pairing, now, &mut icon_of);
                 rebind.apply(&event, now);
                 for other in others.iter_mut() {
@@ -221,6 +230,11 @@ impl Link {
             self.skipping = true;
         }
         applied
+    }
+
+    /// danstick's last `bindings` answer, once.
+    pub fn take_bindings(&mut self) -> Option<crate::bindings::Bound> {
+        self.bindings.take()
     }
 
     /// One line to danstick: a command. False when there is no daemon to send

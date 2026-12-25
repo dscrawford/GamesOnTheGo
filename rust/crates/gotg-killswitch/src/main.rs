@@ -23,9 +23,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gotg_killswitch::bar::Bar;
+use gotg_killswitch::bindings;
 use gotg_killswitch::borrowing::Borrowing;
 use gotg_killswitch::chords::{Holds, NativeHolds, Round};
 use gotg_killswitch::clones;
+use gotg_killswitch::configure::Filed;
 use gotg_killswitch::consoles::{self, CONSOLES};
 use gotg_killswitch::contain::{self, Scope};
 use gotg_killswitch::driver::{MenuDriver, Opening, Step};
@@ -92,7 +94,7 @@ extern "C" fn on_exit_signal(_: libc::c_int) {
 }
 
 const USAGE: &str =
-    "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--hold-ms N] [--grace-ms N] [--poll-ms N]
+    "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--attr KEY] [--hold-ms N] [--grace-ms N] [--poll-ms N]
                        [--quiet] [--no-overlay] [--overlay-only] [--relay] [--stream-seats N]
                        [--saves ENV --client PATH] [--states SPEC] [--leave FILE]
        gotg-killswitch --output    the size the overlay takes under gamescope, and why
@@ -172,6 +174,9 @@ struct Options {
     /// Where a waiting picker reads which way out was taken; empty when no
     /// picker waits.
     leave: String,
+    /// The game being played, for any console: what Configure files a
+    /// walk for this game alone under. Empty when unknown.
+    attr: String,
 }
 
 /// Digits only. A leading minus is refused rather than wrapped: "--hold-ms
@@ -195,6 +200,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         draw: true,
         platform: String::new(),
         game: String::new(),
+        attr: String::new(),
         overlay_only: false,
         relay: false,
         stream_seats: None,
@@ -283,9 +289,9 @@ fn parse(args: &[String]) -> Result<Options, String> {
                     .clone();
                 continue;
             }
-            "--game" => {
+            "--game" | "--attr" => {
                 // A name to danstick: no control characters, and short.
-                options.game = args
+                let key = args
                     .next()
                     .filter(|g| {
                         !g.is_empty()
@@ -296,6 +302,11 @@ fn parse(args: &[String]) -> Result<Options, String> {
                     })
                     .ok_or_else(|| format!("bad argument: {arg}"))?
                     .clone();
+                if arg == "--game" {
+                    options.game = key;
+                } else {
+                    options.attr = key;
+                }
                 continue;
             }
             "--pid" => &mut target,
@@ -851,6 +862,18 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let console_index = consoles::for_platform(&options.platform);
     let console = &CONSOLES[console_index];
     let scope = console.scope_for(&options.game);
+    // Configure files "this game only" under the game, for any console's game.
+    let per_game = options.game.is_empty() && !options.attr.is_empty();
+    let scope_filed = |filed: Filed| match filed {
+        Filed::Game if per_game => console.scope_for(&options.attr),
+        _ => scope.clone(),
+    };
+    // What danstick is told is played: the game too, so a walk for it alone is the one heard.
+    let played = if options.game.is_empty() {
+        &options.attr
+    } else {
+        &options.game
+    };
     // No /dev/uinput for this user: the menu then has no states row.
     let keyboard = options
         .states
@@ -878,6 +901,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     };
     let mut menu = MenuDriver::new(session)
         .with_targets(views::targets(console))
+        .with_configure(console.controls.len(), per_game)
         .with_states(keyboard.is_some())
         .with_back(!options.leave.is_empty())
         .with_refresh(stream::display_refresh(std::path::Path::new(
@@ -951,7 +975,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         // danstick drives every clone from this console's walk. Leased to this
         // connection, so it is sent again whenever the connection is new.
         if !was_linked && link.fd().is_some() && !options.overlay_only && !options.platform.is_empty() {
-            link.send(&console.playing(&options.game));
+            link.send(&console.playing(played));
         }
         if !was_linked
             && link.fd().is_some()
@@ -1144,6 +1168,28 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 Opening::Unseated => {}
             }
         }
+        if let Some(listing) = link.take_bindings() {
+            menu.bindings_listed(listing);
+        }
+        // A walk asked from Configure is over: the screen comes back where it was.
+        if let Some(owner) = menu
+            .resuming()
+            .filter(|_| !menu.is_open() && listeners.rebind.view(clock).is_none())
+        {
+            let mut down = listeners.focused.of(owner);
+            if let Some(watched) = pads.0.iter().find(|w| w.player == Some(owner)) {
+                // SAFETY: every watched pad is open.
+                down.extend(unsafe { read_held(watched.pad) }.controls);
+            }
+            let rows = || views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons);
+            if let Some(Step::ListBindings { player, filed }) =
+                menu.resume(rows, &down, &options.client, &options.saves, clock)
+            {
+                listeners.focused.clear();
+                send_focus(&mut link, &listeners.focused, owner, true);
+                link.send(&bindings::ask(player, &scope_filed(filed)));
+            }
+        }
         for outcome in settings_worker.poll(std::time::Instant::now()) {
             if let gotg_killswitch::settings_apply::Outcome::Failed { id, why } = &outcome {
                 say!("{id}: {why}");
@@ -1215,8 +1261,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 player,
                 control,
                 add,
+                filed,
             }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);
+                let scope = scope_filed(filed);
                 let asked = console.controls.get(control).and_then(|control| {
                     listeners.paddles.asked(player, &scope, control.id, add);
                     listeners
@@ -1239,15 +1287,31 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     None => bar.want_over(false, clock, MENU_CLOSE_SECONDS),
                 }
             }
-            Some(Step::Forget { player, control }) => {
+            Some(Step::Forget {
+                player,
+                control,
+                filed,
+            }) => {
+                let scope = scope_filed(filed);
+                let listed =
+                    filed != Filed::InPlay || menu.view(clock).is_some_and(|v| v.configure.is_some());
                 let control = control.and_then(|at| console.controls.get(at)).map(|c| c.id);
                 listeners.paddles.forgot(player, &scope, control);
                 if link.send(&forgetting::line(player, &scope, control)) {
                     listeners.forgetting.sent();
                 }
+                // Asked after the forget, so danstick answers with it done.
+                if listed {
+                    link.send(&bindings::ask(player, &scope));
+                }
             }
             Some(Step::Send(line)) => {
                 link.send(&line);
+            }
+            Some(Step::ListBindings { player, filed }) => {
+                if !link.send(&bindings::ask(player, &scope_filed(filed))) {
+                    say!("danstick is not listening; cannot list player {player}'s inputs");
+                }
             }
             Some(Step::Load { owner, line }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);
@@ -1907,6 +1971,16 @@ mod tests {
         assert!(game("../etc").is_err());
         assert!(game("/etc").is_err());
         assert_eq!(parse(&args(&["--pid", "7"])).map(|o| o.game).as_deref(), Ok(""));
+    }
+
+    #[test]
+    fn any_games_key_is_read_as_attr_and_kept_apart_from_a_ports_game() {
+        let parsed = parse(&args(&["--pid", "7", "--attr", "env-gb-usa.tetris"])).expect("parsed");
+        assert_eq!(
+            (parsed.attr.as_str(), parsed.game.as_str()),
+            ("env-gb-usa.tetris", "")
+        );
+        assert!(parse(&args(&["--pid", "7", "--attr", "a b"])).is_err());
     }
 
     #[test]

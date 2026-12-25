@@ -789,7 +789,7 @@ fn build_words(scene: &Scene, top: f32, first: &str, second: Option<&str>, drawi
 
 /// What the menu's footer says, by where the cursor is.
 pub const MENU_KEYS: &str =
-    "A  rebind      hold A  move      X  remove      Y  game on/off      hold B  close";
+    "A  rebind      hold A  move      X  remove      Y  game on/off      Start  configure      hold B  close";
 /// A menu opened on a pad that holds no seat, on the free seat it is drawn in.
 pub const GUEST_KEYS: &str = "A  take this seat      hold B  close";
 /// On the game's controller: the whole drawing hovered, or one control.
@@ -886,7 +886,7 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     let browse = menu.saves.browse;
     let settings_open = menu.settings.open;
     // A section's panel stands where the tester was.
-    let any_panel = settings_open.is_some();
+    let any_panel = settings_open.is_some() || menu.configure.open;
     let on_tester = menu.focus as usize == tester_row && !menu.testing && browse.is_none() && !any_panel;
     let hovered = usize::try_from(menu.hover)
         .ok()
@@ -896,7 +896,10 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
                 .get(menu.console as usize)
                 .and_then(|c| c.controls.get(at))
         });
-    let keys = if menu.testing {
+    let configuring = menu.configure.open;
+    let keys = if configuring {
+        configure_keys(&menu.configure)
+    } else if menu.testing {
         TESTING_KEYS.to_owned()
     } else if settings_open.is_some() {
         SETTINGS_KEYS.to_owned()
@@ -942,10 +945,20 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         .max(slot * seats as f32 + slot)
         .max(text::width(MENU_KEYS, keys_size) + keys_size * 5.0)
         .min(width * 0.96);
+    // Configure widens the menu: the drawing and the list side by side.
+    let card_w = if menu.configure.open { width * 0.92 } else { card_w };
     card(&mut drawing.under, cx, top, card_w, panel);
     let dim = Colour::rgb(theme::TEXT_DIM, 1.0);
     build_line(menu, (cx, top + panel * LINE_AT), slot, drawing);
-    if let Some((section, at)) = settings_open {
+    if menu.configure.open {
+        build_configure(
+            scene,
+            menu,
+            (top + panel * band.0, top + panel * band.1),
+            (cx, card_w),
+            drawing,
+        );
+    } else if let Some((section, at)) = settings_open {
         let area = (top + panel * band.0, top + panel * band.1);
         let open = sections.get(section as usize);
         build_settings_panel(scene, menu, open, at as usize, area, (cx, card_w), drawing);
@@ -1079,6 +1092,149 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     if menu.b_fill > 0.0 {
         let x = cx + text::width(keys, keys_size) / 2.0 + keys_size * 1.2;
         fill_ring(&mut drawing.over, x, keys_y, keys_size * 0.55, menu.b_fill, dim);
+    }
+}
+
+/// Configure's footer, and what the list says before danstick has answered.
+pub const CONFIGURE_KEYS: &str =
+    "up / down  choose      A  rebind      Y  add an input      X  reset      B  back";
+pub const CONFIGURE_SCOPE_KEY: &str = "      L / R  this game only";
+pub const CONFIGURE_ASKING: &str = "Asking danstick…";
+pub const CONFIGURE_UNANSWERED: &str = "danstick did not answer: it may be older than this overlay.";
+pub const CONFIGURE_OWN: &str = "Not walked: the pad's own buttons";
+pub const CONFIGURE_INHERITED: &str = "Nothing of its own yet: what the game hears now";
+use crate::frame::CONFIGURE_VISIBLE;
+
+fn configure_keys(words: &crate::frame::ConfigureWords) -> String {
+    if words.per_game {
+        format!("{CONFIGURE_KEYS}{CONFIGURE_SCOPE_KEY}")
+    } else {
+        CONFIGURE_KEYS.to_owned()
+    }
+}
+
+/// Configure over the tester's band: the drawing, the chosen control ringed,
+/// and the list of controls beside their inputs.
+fn build_configure(
+    scene: &Scene,
+    menu: &MenuFrame,
+    area: (f32, f32),
+    (cx, card_w): (f32, f32),
+    drawing: &mut Drawing,
+) {
+    let words = &menu.configure;
+    let Some(console) = CONSOLES.get(menu.console as usize) else {
+        return;
+    };
+    let panel = scene.panel_height;
+    let (top, bottom) = area;
+    let ink = player_colour(words.player as i32);
+    let dim = dim_colour();
+    let text_colour = Colour::rgb(theme::TEXT, 1.0);
+    let big = panel * 0.036;
+    let small = panel * 0.03;
+    let left = cx - card_w / 2.0 + big;
+    let right = cx + card_w / 2.0 - big;
+    // The title: whose, which controller, and where a walk from here goes.
+    let scope = if words.game {
+        "this game only".to_owned()
+    } else {
+        format!("every {} game", console.label)
+    };
+    drawing.labels.push(Label {
+        text: format!("Player {}  ·  {}  ·  {scope}", words.player, console.label),
+        x: cx,
+        y: top + big * 0.6,
+        size: big,
+        colour: ink,
+        align: Align::Centre,
+    });
+    let body_top = top + big * 2.0;
+    // The drawing, the left half.
+    let half = (right - left) / 2.0;
+    let height = ((bottom - body_top) * 0.8).min(half / console.aspect.max(0.1) * 0.9);
+    let width = height * console.aspect;
+    let (dx, dy) = (left + half / 2.0, body_top + (bottom - body_top) / 2.0);
+    drawing.sprites.push(lit(menu.console, dx, dy, height));
+    let selected = words.selected as usize;
+    if let Some((ax, ay)) = console.controls.get(selected).and_then(|c| c.anchor) {
+        let (x, y) = (dx - width / 2.0 + ax * width, dy - height / 2.0 + ay * height);
+        let r = height * 0.07;
+        drawing
+            .over
+            .arc(x, y, r, (r * 0.22).max(2.0), 0.0, 1.0, ink, FEATHER);
+    }
+    // The list, the right half.
+    let list_left = left + half + big;
+    if !words.listed {
+        drawing.labels.push(Label {
+            text: (if words.unanswered {
+                CONFIGURE_UNANSWERED
+            } else {
+                CONFIGURE_ASKING
+            })
+            .to_owned(),
+            x: list_left,
+            y: dy,
+            size: big,
+            colour: dim,
+            align: Align::Left,
+        });
+        return;
+    }
+    let count = (words.controls as usize).min(console.controls.len());
+    let row_h = ((bottom - body_top) / (CONFIGURE_VISIBLE as f32 + 1.0)).min(big * 1.9);
+    let first = words.first as usize;
+    let icon = menu
+        .icons
+        .get((words.player as usize).wrapping_sub(1))
+        .copied()
+        .filter(|i| *i != EMPTY_SEAT);
+    for (n, at) in (first..count).take(CONFIGURE_VISIBLE).enumerate() {
+        let y = body_top + row_h * (n as f32 + 0.5);
+        let on = at == selected;
+        if on {
+            drawing.under.rect(
+                list_left - big * 0.4,
+                y - row_h / 2.0,
+                right - list_left + big * 0.4,
+                row_h,
+                ink.with_alpha(0.22),
+            );
+        }
+        let label = console.controls[at].label;
+        drawing.labels.push(Label {
+            text: label.split(" (").next().unwrap_or(label).to_owned(),
+            x: list_left,
+            y,
+            size: big,
+            colour: if on { text_colour } else { dim },
+            align: Align::Left,
+        });
+        let more = words.more >> n & 1 == 1;
+        drawing.labels.push(Label {
+            text: crate::bindings::named(words.inputs[n], more, icon),
+            x: right,
+            y,
+            size: big,
+            colour: if on { text_colour } else { dim },
+            align: Align::Right,
+        });
+    }
+    if words.inherited {
+        drawing.labels.push(Label {
+            text: (if words.walked {
+                CONFIGURE_INHERITED
+            } else {
+                CONFIGURE_OWN
+            })
+            .to_owned(),
+            x: list_left + (right - list_left) / 2.0,
+            y: body_top + row_h * (CONFIGURE_VISIBLE as f32 + 0.5),
+            size: small,
+            colour: dim,
+            align: Align::Centre,
+        });
     }
 }
 
@@ -2268,6 +2424,7 @@ mod tests {
                 paddles: 0,
                 stream: Default::default(),
                 settings: Default::default(),
+                configure: Default::default(),
                 saves: crate::frame::Saves::default(),
             }),
             ..down(0.0)
@@ -2600,6 +2757,70 @@ mod tests {
         drawing.labels.iter().map(|l| l.text.clone()).collect()
     }
 
+    fn configure_scene(listed: bool, inherited: bool) -> Scene<'static> {
+        let mut scene = menu(0, 0.0);
+        let frame = scene.menu.as_mut().expect("a menu");
+        let mut inputs = [0; crate::frame::CONFIGURE_VISIBLE];
+        // The Game Boy's A on the pad's own B, and its B on button 9 and its own A.
+        inputs[0] = u32::from(crate::bindings::Input::Own(1).word());
+        inputs[1] = u32::from(crate::bindings::Input::Button(9).word())
+            | u32::from(crate::bindings::Input::Own(0).word()) << 16;
+        frame.configure = crate::frame::ConfigureWords {
+            open: true,
+            player: 1,
+            selected: 1,
+            controls: CONSOLES[frame.console as usize].controls.len() as u32,
+            first: 0,
+            per_game: true,
+            game: false,
+            listed,
+            inherited,
+            walked: true,
+            unanswered: false,
+            more: 0,
+            inputs,
+        };
+        scene
+    }
+
+    #[test]
+    fn configure_lists_each_control_beside_its_inputs_named_by_the_pad_in_hand() {
+        let said = texts(&configure_scene(true, false));
+        let gb = CONSOLES[crate::consoles::for_platform("gb")];
+        assert!(
+            said.iter()
+                .any(|t| t.starts_with("Player 1") && t.contains(gb.label)),
+            "{said:?}"
+        );
+        let first = gb.controls[0].label.split(" (").next().expect("a label");
+        assert!(said.iter().any(|t| t == first), "{first} in {said:?}");
+        let pad = crate::bindings::own_name("b", Some(2));
+        assert!(said.contains(&pad), "{pad} in {said:?}");
+        let both = format!("Button 9 + {}", crate::bindings::own_name("a", Some(2)));
+        assert!(said.contains(&both), "{both} in {said:?}");
+        assert_eq!(
+            said.last().map(String::as_str),
+            Some(format!("{CONFIGURE_KEYS}{CONFIGURE_SCOPE_KEY}").as_str())
+        );
+        assert!(
+            !said.iter().any(|t| t == CONFIGURE_INHERITED),
+            "the scope's own walk"
+        );
+    }
+
+    #[test]
+    fn configure_says_it_is_asking_and_when_the_walk_is_another_scopes() {
+        assert!(
+            texts(&configure_scene(false, false))
+                .iter()
+                .any(|t| t == CONFIGURE_ASKING)
+        );
+        assert!(
+            texts(&configure_scene(true, true))
+                .iter()
+                .any(|t| t == CONFIGURE_INHERITED)
+        );
+    }
     #[test]
     fn a_game_with_its_own_saves_has_a_row_to_load_one() {
         // Three seats: the tester is 3, the saves 4, Exit 5.
