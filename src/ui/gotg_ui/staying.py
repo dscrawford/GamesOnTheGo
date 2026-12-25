@@ -1,0 +1,70 @@
+"""What GOTG's window says while a game runs, and the stop it can ask for.
+
+The window never closes for a game: in Game Mode, Steam's session is GOTG's
+window, and a gap in it sent Steam back to its library (#294). So it says
+"Starting" while the client gets the game ready, then that the game is
+running, under the game's own window. Anybody who comes back to it can stop
+the game: B, then "Are you sure?", then A.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from .starting import ACK_SECONDS, STARTED
+
+# The overlay's own grace for a stop (gotg-killswitch DEFAULT_GRACE_MS): time
+# for an emulator to write its save on SIGTERM before it is killed.
+GRACE_SECONDS = 5.0
+
+STARTING = "starting"
+RUNNING = "running"
+ASKING = "asking"
+STOPPING = "stopping"
+
+
+@dataclass(frozen=True)
+class Stay:
+    title: str
+    began: float
+    word: str | None = None
+    asking: bool = False
+    stopping_since: float | None = None
+
+    def phase(self, now: float) -> str:
+        if self.stopping_since is not None:
+            return STOPPING
+        if self.asking:
+            return ASKING
+        # A client older than GOTG_STARTING never says; past the wait, it is running.
+        if self.word == STARTED or (self.word is None and now - self.began >= ACK_SECONDS):
+            return RUNNING
+        return STARTING
+
+    def heard(self, word: str | None) -> Stay:
+        return self if word == self.word or word is None else replace(self, word=word)
+
+    def press(self, kind: str, now: float) -> Stay:
+        """`kind` is an intent's: B asks, and only A on the question stops."""
+        if self.stopping_since is not None:
+            return self
+        if self.asking:
+            if kind == "ok":
+                return replace(self, asking=False, stopping_since=now)
+            if kind == "back":
+                return replace(self, asking=False)
+            return self
+        return replace(self, asking=True) if kind == "back" else self
+
+    def kill_due(self, now: float) -> bool:
+        return self.stopping_since is not None and now - self.stopping_since >= GRACE_SECONDS
+
+    def words(self, now: float) -> tuple[str, str]:
+        phase = self.phase(now)
+        if phase == STOPPING:
+            return f"Stopping {self.title}", "Giving it a moment to save."
+        if phase == ASKING:
+            return f"Stop {self.title}?", "Are you sure?   A  Stop the game     B  Keep playing"
+        if phase == RUNNING:
+            return f"{self.title} is running", "B  Stop the game"
+        return f"Starting {self.title}", "Getting it ready. The game opens next."

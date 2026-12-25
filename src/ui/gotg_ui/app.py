@@ -169,15 +169,15 @@ def run(
     `installed_only` shows only what is on disk; `told` is how the last
     stream ended, for the chip.
 
-    The game is *returned* rather than launched here: it has to start after
-    pygame has given the display back, or the emulator shares a window and a
-    grabbed GPU with a picker it cannot see.
+    The window is the session's (display.session) and outlives this call:
+    the caller runs the game under it (stay_window.py), and the grid comes
+    back in it.
     """
     pygame.init()
-    # One window for the whole program: full screen when the launcher says so,
+    # One window for the whole program, games included: full screen when the launcher says so,
     # scaled from one layout size, presented on the panel's own beat -- see
     # display.py for why that last part is the one that mattered.
-    shown = display.open(WINDOW, fullscreen=config.fullscreen())
+    shown = display.session(WINDOW, fullscreen=config.fullscreen())
     screen = shown.surface
     if meter.wanted():
         print(f"gotg-ui: display {shown.info}", file=sys.stderr)
@@ -1431,15 +1431,12 @@ def run(
         # mid-level is exactly who this is for. Seating outlives this client
         # in the daemon, which is what lets it.
 
-    # Before the caller execs: the emulator must not inherit a window and a
-    # grabbed GPU from a process that is about to stop existing -- nor the
-    # controllers' keyboards, which are danstick's to hold from here on.
+    # The controllers' keyboards are danstick's to hold from here on.
     hush.release()
     # And the bar: the game gets its own, which knows its console.
     beside.stop(overlay)
     # A stream keeps every seat: Moonlight sends the clones, already mapped
     # (docs/stream-controllers.md), and the host seats them as they arrive.
-    pygame.quit()
     return restart if restart is not None else chosen
 
 

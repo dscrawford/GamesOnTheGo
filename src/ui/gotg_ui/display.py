@@ -159,6 +159,17 @@ def open(size: tuple[int, int], *, fullscreen: bool = False) -> Display:
     return shown
 
 
+_session: Display | None = None
+
+
+def session(size: tuple[int, int], *, fullscreen: bool = False) -> Display:
+    """The one window for the program's life: a game runs under it, never instead of it."""
+    global _session
+    if _session is None:
+        _session = open(size, fullscreen=fullscreen)
+    return _session
+
+
 def _no(way: str, why: str) -> None:
     trace.say(f"no-{way}", why=why)
     print(f"gotg-ui: no {way}: {why}", file=sys.stderr)
