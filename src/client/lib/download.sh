@@ -436,6 +436,12 @@ _download_game_locked() {
     return 0
   fi
 
+  # Nothing of its own to fetch: its games are the environment's `requires`.
+  if [[ "$handler" == "composite" ]]; then
+    mkdir -p "$dest"
+    return 0
+  fi
+
   service_have || die "no service configured — run: gotg login"
 
   # With the library mounted, a cache fetched before it was carries no

@@ -168,6 +168,14 @@ def test_emulate_is_offered_for_a_game_that_replaces_the_emulator(env, tmp_path,
     assert "emulate" in variants_for(game(), tmp_path)
 
 
+def test_emulate_is_not_offered_for_a_composite(env, tmp_path, monkeypatch):
+    """A composite has no file of its own for the emulator to run."""
+    ported(tmp_path, monkeypatch)
+    (tmp_path / "n64.nix").write_text("{}")
+    party = Game(id="usa.zelda", platform="n64", title="A Party", handler="composite")
+    assert "emulate" not in variants_for(party, tmp_path)
+
+
 def test_emulate_is_not_offered_for_a_game_with_only_its_own_settings(env, tmp_path, monkeypatch):
     """The common kind of per-game environment: the same emulator with settings
     added. Swapping it for the bare platform would only drop them."""

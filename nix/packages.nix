@@ -242,6 +242,7 @@ envs
     battleship
     paperboat
     paperboat-torch
+    mariopartytrinityrecomp
     snowboardkids2recomp
     vodka
     wiimms-szs-tools

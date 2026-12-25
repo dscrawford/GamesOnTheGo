@@ -201,6 +201,19 @@ make_rom_zip() {
   [ -f "$GOTG_GAMES_DIR/xboxseries/usa.title/data/common.rpf" ]
 }
 
+@test "a composite fetches nothing: its target is an empty directory" {
+  add_member_game n64 usa.mario_party_trinity "Mario Party Trinity" composite '[]'
+
+  gotg refresh
+  gotg download usa.mario_party_trinity
+
+  [ "$status" -eq 0 ]
+  [ -d "$GOTG_GAMES_DIR/n64/usa.mario_party_trinity" ]
+  load_client_libs
+  run resolve_target "$(manifest_find n64/usa.mario_party_trinity)"
+  [ "$output" = "$GOTG_GAMES_DIR/n64/usa.mario_party_trinity" ]
+}
+
 @test "a PS4 tree arrives as its tree, and its eboot.bin is what launches" {
   mkdir -p "$SERVICE_LIBRARY_DIR/ps4/CUSA00900/sce_sys"
   echo elf >"$SERVICE_LIBRARY_DIR/ps4/CUSA00900/eboot.bin"

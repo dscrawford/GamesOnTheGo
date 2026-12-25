@@ -27,6 +27,10 @@ export async function detail(root, ctx) {
     play.replaceChildren(h("p", { class: "dim", id: "play-wait" }, "Checking how this plays…"));
     return api.playPlan(platform, id, variant).then((plan) => {
       if (variant !== pick.variant) return; // another build was chosen meanwhile
+      // The plan knows the system, not the entry: a composite has no ROM for a tab to load.
+      if (plan && game.handler === "composite") {
+        plan = { ...plan, mode: "nix", reason: "Made from other games by the Nix launcher; it does not play in a browser." };
+      }
       play.replaceChildren();
       if (plan && plan.mode === "browser") {
         play.replaceChildren(
@@ -78,7 +82,8 @@ export async function detail(root, ctx) {
   // The flake's native ports and variants of this game, filled in when the service answers.
   const ports = h("div", { class: "ports" });
   const offers = api.gameBuilds(platform, id).then((said) => {
-    const list = said?.available;
+    // A composite has no file of its own for the emulator to run.
+    const list = said?.available?.filter((b) => !(game.handler === "composite" && b.variant === "emulate"));
     if (list && list.length && said.store !== false) ports.replaceChildren(...portsSection(game, list));
     // A game whose plain build does not run (its <id>.json, as GTA VI) offers its mods only, even one.
     const plainRuns = said?.plain_runs !== false;
@@ -111,7 +116,7 @@ export async function detail(root, ctx) {
       machinesAt,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
       ports,
-      h("details", { class: "files" },
+      game.files.length === 0 ? null : h("details", { class: "files" },
         h("summary", {}, `Files (${game.files.length} · ${bytes(total)})`),
         h("table", { class: "files" }, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Size")),
           game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes)))))))));

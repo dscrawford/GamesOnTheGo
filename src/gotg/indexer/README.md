@@ -56,6 +56,7 @@ under an id the client then hands to the wrong emulator.
 | `wiiu_decrypted` | `code/` `content/` `meta/` with a `code/*.rpx` | zip to `<id>.zip` |
 | `wiiu_nus` | TMD + `*.h3` + 8-hex content, no decrypted output | `manual` (decrypt deferred) |
 | `xbox_series_dump` | a `*_scarlett_*.exe` at the top of the tree | publish the tree, file by file |
+| `composite` | not detected: declared in `composites.yaml` | published with no files once this run found every game it `requires` (`composites.py`) |
 | `scene_archive` | `*.rar` plus `*.r00`/`*.sfv`, or numbered volumes (`name.partN.rar`, `1.rar` `2.rar`) | extract the inner ROM; on a platform whose game is a directory, the tree |
 | `no_intro_set` | DAT-style dir name, or many ROMs of one platform | 1G1R curate, hardlink |
 | `single_file` | one ROM by extension | hardlink (no curation) |

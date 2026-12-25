@@ -34,6 +34,7 @@ from pathlib import Path
 from ._db import connect
 from .contract import ENTRY_ID_RE as ID_RE
 from .contract import (
+    HANDLER_COMPOSITE,
     HANDLERS,
     PLATFORM_RE,
     SHA256_RE,
@@ -166,7 +167,11 @@ class CatalogStore:
             raise ValueError("an entry needs a printable title")
 
         files = payload.get("files")
-        if not isinstance(files, list) or not files:
+        if handler == HANDLER_COMPOSITE:
+            if files not in (None, []):
+                raise ValueError("a composite entry has no files of its own")
+            files = []
+        elif not isinstance(files, list) or not files:
             raise ValueError("an entry needs at least one file")
 
         seen_names = set()

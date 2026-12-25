@@ -34,7 +34,7 @@ where = ["src"]
 include = ["gotg*"]
 
 [tool.setuptools.package-data]
-"gotg.indexer" = ["rules.yaml"]
+"gotg.indexer" = ["rules.yaml", "composites.yaml"]
 "gotg.service" = ["play_systems.json", "sw.js", "static/*.webmanifest", "static/*.html", "static/*.css", "static/*.svg", "static/js/*.js", "static/js/views/*.js", "static/play/*", "static/stream/*"]
 
 [tool.ruff]

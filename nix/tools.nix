@@ -25,6 +25,8 @@ in
     # Snowboard Kids 2: Recompiled -- the same N64Recomp/RT64 stack as
     # dk64recomp, and likewise not in nixpkgs.
     snowboardkids2recomp = pkgs.callPackage ../pkgs/snowboardkids2recomp { SDL2 = sdl3s.sdl2; };
+    # Mario Party Trinity: Recompiled -- MP1, MP2 and MP3 as one game, on the same stack.
+    mariopartytrinityrecomp = pkgs.callPackage ../pkgs/mariopartytrinityrecomp { SDL2 = sdl3s.sdl2; };
     # Super Smash Bros. (N64) -- the libultraship port, not a recomp.
     battleship = pkgs.callPackage ../pkgs/battleship { SDL2 = sdl3s.sdl2; };
     # Paper Mario -- PaperBoat, Harbour Masters' libultraship port.
