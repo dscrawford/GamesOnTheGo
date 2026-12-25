@@ -11,6 +11,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::bindings::Bound;
+use crate::configure::{Configure, Filed};
 use crate::frame::Saying;
 use crate::hover::Target;
 use crate::leaving::Leave;
@@ -42,10 +44,17 @@ pub enum Step {
         player: i32,
         control: usize,
         add: bool,
+        filed: Filed,
     },
     /// Drop `player`'s binding for a control, or their whole walk. The menu
     /// stays down.
-    Forget { player: i32, control: Option<usize> },
+    Forget {
+        player: i32,
+        control: Option<usize>,
+        filed: Filed,
+    },
+    /// Ask danstick what `player`'s pad has bound, under `filed`; the menu stays down.
+    ListBindings { player: i32, filed: Filed },
     /// A line for danstick. Seat changes are leased to this connection:
     /// whatever a port switched off comes back on if the overlay goes.
     Send(String),
@@ -126,6 +135,10 @@ pub struct MenuDriver {
     setting_values: BTreeMap<String, (String, Layer)>,
     /// Rows the menu asked for and the worker has not answered: what to remember.
     setting_asked: BTreeSet<String>,
+    /// The game's control count and whether the game is known, for Configure.
+    configure: (usize, bool),
+    /// Configure as a walk from it left it, and whose menu it was: brought back after.
+    resume: Option<(i32, Configure)>,
 }
 
 impl MenuDriver {
@@ -139,6 +152,42 @@ impl MenuDriver {
     pub fn with_targets(mut self, targets: Vec<Target>) -> Self {
         self.targets = targets;
         self
+    }
+
+    pub fn with_configure(mut self, controls: usize, per_game: bool) -> Self {
+        self.configure = (controls, per_game);
+        self
+    }
+
+    /// danstick said what a seat has bound: for the open Configure screen.
+    pub fn bindings_listed(&mut self, listing: Bound) {
+        if let Some(open) = self.menu.as_mut() {
+            open.bindings_listed(listing);
+        }
+    }
+
+    /// A walk from Configure is over: its menu comes back down on the same
+    /// screen, and the loop asks for the seat's inputs again. None if none waits.
+    pub fn resume(
+        &mut self,
+        rows: impl FnOnce() -> Vec<Row>,
+        down: &BTreeSet<String>,
+        client: &str,
+        saves: &str,
+        now: f64,
+    ) -> Option<Step> {
+        let (owner, mut screen) = self.resume.take()?;
+        screen.listing = None;
+        screen.asked(now);
+        let (player, filed) = (screen.player, screen.filed);
+        let opened = Menu::open(owner, rows(), down).with_screen(screen);
+        self.dress(opened, client, saves);
+        Some(Step::ListBindings { player, filed })
+    }
+
+    /// Whose menu waits to come back after a walk.
+    pub fn resuming(&self) -> Option<i32> {
+        self.resume.as_ref().map(|(owner, _)| *owner)
     }
 
     pub fn with_refresh(mut self, refresh: Option<u32>) -> Self {
@@ -419,7 +468,9 @@ impl MenuDriver {
 
     /// The rows this game offers, added to a menu about to open.
     fn dress(&mut self, opened: Menu, client: &str, saves: &str) {
-        let mut opened = opened.with_targets(self.targets.clone());
+        let mut opened = opened
+            .with_targets(self.targets.clone())
+            .with_configure(self.configure.0, self.configure.1);
         if self.can_load(client, saves) {
             opened = opened.with_saves();
         }
@@ -511,9 +562,43 @@ impl MenuDriver {
                     player,
                     control,
                     add,
+                    filed: Filed::InPlay,
                 })
             }
-            Action::Forget { player, control } => Some(Step::Forget { player, control }),
+            Action::ConfigureBind {
+                player,
+                control,
+                add,
+                filed,
+            } => {
+                self.resume = self
+                    .menu
+                    .take()
+                    .and_then(|open| open.screen().cloned())
+                    .map(|screen| (owner, screen));
+                Some(Step::Bind {
+                    owner,
+                    player,
+                    control,
+                    add,
+                    filed,
+                })
+            }
+            Action::Forget { player, control } => Some(Step::Forget {
+                player,
+                control,
+                filed: Filed::InPlay,
+            }),
+            Action::ConfigureForget {
+                player,
+                control,
+                filed,
+            } => Some(Step::Forget {
+                player,
+                control: Some(control),
+                filed,
+            }),
+            Action::ListBindings { player, filed } => Some(Step::ListBindings { player, filed }),
             Action::Remove(player) => Some(Step::Send(
                 serde_json::json!({"cmd": "unseat", "player": player}).to_string(),
             )),
@@ -963,12 +1048,92 @@ mod tests {
                 owner: 2,
                 player: 2,
                 control: 4,
-                add: true
+                add: true,
+                filed: Filed::InPlay
             })
         );
         assert!(!driver.is_open());
     }
 
+    #[test]
+    fn a_walk_from_configure_puts_the_menu_away_and_brings_configure_back_after() {
+        let mut driver = MenuDriver::new(None).with_configure(21, true);
+        driver.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
+        let held = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<String>>();
+        let drive = |driver: &mut MenuDriver, names: &[&str], now: f64| {
+            driver.drive(|| seated(2), |_| false, |_| held(names), "", "", now)
+        };
+        drive(&mut driver, &["dpright"], 0.1);
+        drive(&mut driver, &[], 0.15);
+        assert_eq!(
+            drive(&mut driver, &["start"], 0.2),
+            Some(Step::ListBindings {
+                player: 2,
+                filed: Filed::InPlay
+            })
+        );
+        drive(&mut driver, &[], 0.25);
+        drive(&mut driver, &["rightshoulder"], 0.3);
+        drive(&mut driver, &[], 0.35);
+        assert_eq!(
+            drive(&mut driver, &["a"], 0.4),
+            Some(Step::Bind {
+                owner: 1,
+                player: 2,
+                control: 0,
+                add: false,
+                filed: Filed::Game
+            })
+        );
+        assert!(!driver.is_open());
+        assert_eq!(driver.resuming(), Some(1));
+        assert_eq!(
+            driver.resume(|| seated(2), &held(&["a"]), "", "", 0.45),
+            Some(Step::ListBindings {
+                player: 2,
+                filed: Filed::Game
+            }),
+            "the same seat and scope, asked again"
+        );
+        let screen = driver
+            .view(0.5)
+            .and_then(|v| v.configure)
+            .expect("configure back");
+        assert_eq!(
+            (screen.player, screen.filed, screen.listing),
+            (2, Filed::Game, None)
+        );
+        assert_eq!(driver.resuming(), None);
+        assert_eq!(
+            drive(&mut driver, &["a"], 0.6),
+            None,
+            "the A still down is not a press"
+        );
+    }
+
+    #[test]
+    fn a_reset_from_configure_keeps_the_menu_down_and_names_the_scope() {
+        let mut driver = opened(1);
+        assert_eq!(
+            driver.apply(
+                Action::ConfigureForget {
+                    player: 2,
+                    control: 3,
+                    filed: Filed::Game
+                },
+                1,
+                "",
+                "",
+                0.0
+            ),
+            Some(Step::Forget {
+                player: 2,
+                control: Some(3),
+                filed: Filed::Game
+            })
+        );
+        assert!(driver.is_open());
+    }
     #[test]
     fn a_reset_leaves_the_menu_open_and_names_the_control_for_the_loop() {
         let mut driver = opened(1);
@@ -985,7 +1150,8 @@ mod tests {
             ),
             Some(Step::Forget {
                 player: 1,
-                control: Some(3)
+                control: Some(3),
+                filed: Filed::InPlay
             })
         );
         assert!(driver.is_open());

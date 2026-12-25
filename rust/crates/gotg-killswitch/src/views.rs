@@ -121,6 +121,14 @@ pub fn menu_frame(
         },
         stream,
         settings: frame::SettingsWords::new(&view.settings),
+        configure: frame::ConfigureWords::new(
+            view.configure.as_ref(),
+            &console
+                .controls
+                .iter()
+                .map(|control| control.id)
+                .collect::<Vec<_>>(),
+        ),
     }
 }
 
@@ -188,6 +196,7 @@ mod tests {
             hover: None,
             notice: false,
             asking_defaults: false,
+            configure: None,
         }
     }
 

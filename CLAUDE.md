@@ -276,7 +276,7 @@ resets it (`forget`, `forgetting.rs` -- offered only once a daemon has
 answered one; `docs/requests/forget-one-control-or-one-scope.md`). Walks are
 filed per console, or per game for a port played as the generic pad
 (`--game`, `scope_for`). On a seat: a rebind (A), a reorder (A held, then left/right --
-danstick's `move`), a controller taken out of its seat (X -- `unseat`), a
+danstick's `move`), a controller taken out of its seat (X -- `unseat`), its Configure screen (Start -- `configure.rs`: every control of the game's beside what that seat's pad has bound to it, from danstick's `bindings`; A, Y and X walk, add to and reset one, a shoulder files them for this game alone, `--attr`), a
 seat's game port off or on (Y -- `port`, leased), for a game with an environment of
 its own a save to load (`loading.rs`: the wrapper starts the game again on it as
 the same process, so the danstick session and every seat survive), for an

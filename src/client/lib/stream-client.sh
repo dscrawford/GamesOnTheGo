@@ -273,6 +273,7 @@ stream_client_overlay_start() {
   [[ ! "$console" =~ ^[A-Za-z0-9_-]+$ ]] || args+=(--platform "$console")
   key="$(killswitch_game "$attr")"
   [[ ! "$key" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || args+=(--game "$key")
+  [[ ! "$attr" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || args+=(--attr "$attr")
   [[ "${GOTG_LEAVE:-}" != /* || ! -d "${GOTG_LEAVE%/*}" ]] || args+=(--leave "$GOTG_LEAVE")
   stream_pads_reset
   # Not our child: its Exit stops this script's tree, which would be its own.

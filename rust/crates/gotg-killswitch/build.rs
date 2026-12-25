@@ -212,6 +212,7 @@ fn consoles() -> String {
             .into_owned();
         let text = |key: &str, default: &str| raw[key].as_str().unwrap_or(default).to_owned();
         let layout = text("layout", "generic");
+        let label = text("label", &name);
         let artwork = text("artwork", "generic");
         let svg = art.join(format!("{artwork}.svg"));
         let (anchors, aspect) = anchors_of(&svg);
@@ -263,7 +264,7 @@ fn consoles() -> String {
             })
             .unwrap_or_default();
         entries.push(format!(
-            "Console {{ name: {name:?}, platforms: &{platforms:?}, layout: {layout:?}, artwork: {art_index}, \
+            "Console {{ name: {name:?}, label: {label:?}, platforms: &{platforms:?}, layout: {layout:?}, artwork: {art_index}, \
              aspect: {aspect:?}, gates: {gates:?}, controls: &[{}], also: &{also:?} }}",
             controls.join(", ")
         ));
