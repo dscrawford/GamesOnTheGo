@@ -254,9 +254,17 @@ fn consoles() -> String {
             .as_vec()
             .map(|list| list.iter().filter_map(Yaml::as_str).map(str::to_owned).collect())
             .unwrap_or_default();
+        let also: Vec<(String, String)> = raw["also"]
+            .as_hash()
+            .map(|also| {
+                also.iter()
+                    .filter_map(|(from, to)| Some((from.as_str()?.to_owned(), to.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
         entries.push(format!(
             "Console {{ name: {name:?}, platforms: &{platforms:?}, layout: {layout:?}, artwork: {art_index}, \
-             aspect: {aspect:?}, gates: {gates:?}, controls: &[{}] }}",
+             aspect: {aspect:?}, gates: {gates:?}, controls: &[{}], also: &{also:?} }}",
             controls.join(", ")
         ));
     }

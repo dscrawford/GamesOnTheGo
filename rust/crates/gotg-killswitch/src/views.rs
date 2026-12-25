@@ -100,7 +100,7 @@ pub fn menu_frame(
         b_fill: view.b_fill,
         off,
         console: console_index as u32,
-        pressed: std::array::from_fn(|at| held[at].bits(console.controls.iter().map(|control| control.id))),
+        pressed: std::array::from_fn(|at| console.pressed(&held[at])),
         sticks: std::array::from_fn(|at| held[at].sticks),
         testing: view.testing,
         hover: view.hover.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1),
@@ -142,7 +142,7 @@ pub fn rebinding(
             Some(true) => 1,
             Some(false) => 2,
         },
-        pressed: held.bits(console.controls.iter().map(|control| control.id)),
+        pressed: console.pressed(held),
         sticks: held.sticks,
         source: source
             .filter(|_| view.adding)
