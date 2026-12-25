@@ -158,6 +158,24 @@ class Browser:
         if was is not None:
             self.show(was)
 
+    def set_library(self, library: Library) -> None:
+        """A refreshed catalog (refreshing.py): the filters and the game in
+        hand survive it, so a new game appears without the grid jumping."""
+        was = self.grid.game
+        platform, region = self.platform, self.region
+        self.library = library
+        self.platforms = [ALL, *library.platforms]
+        self.regions = [ALL, *library.regions]
+        self._platform_index = self.platforms.index(platform) if platform in self.platforms else 0
+        self._region_index = self.regions.index(region) if region in self.regions else 0
+        page, selected = self.grid.page_index, self.grid.selected
+        self._reframe()
+        if was is not None and self.show(was):
+            return
+        # The game in hand went away: stay about where the cursor was.
+        self.grid.page_index = min(page, max(0, self.grid.library.pages - 1))
+        self.grid.selected = min(selected, max(0, len(self.grid.library.page(self.grid.page_index)) - 1))
+
     def set_view(self, view: str) -> None:
         """Switch between the grid and the shelf, and re-page for it."""
         if view not in SHAPES or view == self.view:
