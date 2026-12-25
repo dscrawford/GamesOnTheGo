@@ -1,0 +1,8 @@
+$ Dolphin GCPad: Buttons/Z = `Shoulder L`|`Shoulder R`
+  LB -> Z
+  RB -> Z
+$ GameCube walk, shoulder prompts
+  L                   lefttrigger
+  R                   righttrigger
+  Z                   leftshoulder
+  Z (second button)   rightshoulder
