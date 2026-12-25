@@ -22,6 +22,8 @@ pub struct Control {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Console {
     pub name: &'static str,
+    /// What the console is called: config's `label`.
+    pub label: &'static str,
     pub platforms: &'static [&'static str],
     pub layout: &'static str,
     /// Into [`ARTWORK`].

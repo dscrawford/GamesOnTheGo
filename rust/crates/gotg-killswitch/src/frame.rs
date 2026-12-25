@@ -23,8 +23,15 @@ pub const MAGIC: u32 = 0x5653_4f47;
 /// rebind's thirteen words, the menu's, one for what the bar is saying, two
 /// for back buttons (danstick#9), the Stream section's and the settings', each
 /// added last so the words before them stay put.
-pub const SIZE: usize =
-    4 * (7 + HOLDS_MAX * 3 + JOINED_MAX * 2 + REBIND_WORDS + MENU_WORDS + 3 + STREAM_WORDS + SETTINGS_WORDS);
+pub const SIZE: usize = 4
+    * (7 + HOLDS_MAX * 3
+        + JOINED_MAX * 2
+        + REBIND_WORDS
+        + MENU_WORDS
+        + 3
+        + STREAM_WORDS
+        + SETTINGS_WORDS
+        + CONFIGURE_WORDS);
 
 /// The section count with the open one, the rows shown, and the open
 /// section's lines two to a word.
@@ -88,6 +95,7 @@ pub struct MenuFrame {
     pub saves: Saves,
     pub stream: StreamWords,
     pub settings: SettingsWords,
+    pub configure: ConfigureWords,
 }
 
 /// The settings rows and the open section, in numbers: the painter names
@@ -163,6 +171,99 @@ impl SettingsWords {
 }
 
 const _: () = assert!(settings_menu::SECTIONS_MAX <= 15 && LINES_MAX.is_multiple_of(2));
+
+/// Rows of the Configure list a frame carries: the ones on screen. The frame
+/// is held under PIPE_BUF's 512, so a whole steamdeck list does not fit.
+pub const CONFIGURE_VISIBLE: usize = 8;
+
+/// The Configure screen in numbers: which seat, where the cursor is, and the
+/// shown rows' inputs as [`crate::bindings`] words, the painter naming them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ConfigureWords {
+    pub open: bool,
+    pub player: u32,
+    pub selected: u32,
+    pub controls: u32,
+    /// The first control shown; `inputs[n]` is control `first + n`'s.
+    pub first: u32,
+    /// Filed for this game alone, and whether that is offered.
+    pub per_game: bool,
+    pub game: bool,
+    /// danstick has answered for this seat and scope.
+    pub listed: bool,
+    /// The answer is another scope's walk (the asked one has none), or the pad's own.
+    pub inherited: bool,
+    pub walked: bool,
+    /// A bit per shown row with more inputs than its word holds.
+    pub more: u32,
+    pub inputs: [u32; CONFIGURE_VISIBLE],
+}
+
+impl ConfigureWords {
+    pub fn new(screen: Option<&crate::configure::Configure>, ids: &[&str]) -> Self {
+        let Some(screen) = screen else {
+            return Self::default();
+        };
+        let (first, _) = screen.window(CONFIGURE_VISIBLE);
+        let mut words = Self {
+            open: true,
+            player: screen.player.clamp(0, 255) as u32,
+            selected: screen.selected.min(255) as u32,
+            controls: ids.len().min(255) as u32,
+            first: first.min(255) as u32,
+            per_game: screen.per_game,
+            game: screen.filed == crate::configure::Filed::Game,
+            ..Self::default()
+        };
+        if let Some(listing) = &screen.listing {
+            words.listed = true;
+            words.walked = listing.walked;
+            words.inherited = !listing.walked || listing.scope != listing.asked;
+            for (n, id) in ids.iter().skip(first).take(CONFIGURE_VISIBLE).enumerate() {
+                let (word, more) = listing.word(id);
+                words.inputs[n] = word;
+                words.more |= u32::from(more) << n;
+            }
+        }
+        words
+    }
+
+    fn put(self, out: &mut Writer) {
+        let bits = u32::from(self.open)
+            | u32::from(self.per_game) << 1
+            | u32::from(self.game) << 2
+            | u32::from(self.listed) << 3
+            | u32::from(self.inherited) << 4
+            | u32::from(self.walked) << 5;
+        out.put_u32(
+            bits | (self.player & 0xff) << 8 | (self.selected & 0xff) << 16 | (self.controls & 0xff) << 24,
+        );
+        out.put_u32((self.first & 0xff) | (self.more & 0xff) << 8);
+        self.inputs.iter().for_each(|&word| out.put_u32(word));
+    }
+
+    fn get(from: &mut Reader) -> Self {
+        let head = from.get_u32();
+        let window = from.get_u32();
+        let controls = head >> 24;
+        Self {
+            open: head & 1 != 0,
+            per_game: head & 1 << 1 != 0,
+            game: head & 1 << 2 != 0,
+            listed: head & 1 << 3 != 0,
+            inherited: head & 1 << 4 != 0,
+            walked: head & 1 << 5 != 0,
+            player: head >> 8 & 0xff,
+            selected: (head >> 16 & 0xff).min(controls.saturating_sub(1)),
+            controls,
+            first: (window & 0xff).min(controls.saturating_sub(1)),
+            more: window >> 8 & 0xff,
+            inputs: std::array::from_fn(|_| from.get_u32()),
+        }
+    }
+}
+
+const CONFIGURE_WORDS: usize = 2 + CONFIGURE_VISIBLE;
 
 /// What the Stream section says besides its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -529,6 +630,20 @@ impl MenuFrame {
             open: None,
             lines: [(0, 0, State::Set); LINES_MAX],
         },
+        configure: ConfigureWords {
+            open: false,
+            player: 0,
+            selected: 0,
+            controls: 0,
+            first: 0,
+            per_game: false,
+            game: false,
+            listed: false,
+            inherited: false,
+            walked: false,
+            more: 0,
+            inputs: [0; CONFIGURE_VISIBLE],
+        },
     };
 
     fn put(&self, out: &mut Writer) {
@@ -574,6 +689,7 @@ impl MenuFrame {
             saves: Saves::get(from),
             stream: StreamWords::default(),
             settings: SettingsWords::default(),
+            configure: ConfigureWords::default(),
         }
     }
 }
@@ -703,6 +819,9 @@ impl Frame {
         self.menu
             .map_or(SettingsWords::default(), |menu| menu.settings)
             .put(&mut out);
+        self.menu
+            .map_or(ConfigureWords::default(), |menu| menu.configure)
+            .put(&mut out);
         out.finish()
     }
 
@@ -740,6 +859,7 @@ impl Frame {
         menu.paddles = from.get_u32();
         menu.stream = StreamWords::get(&mut from);
         menu.settings = SettingsWords::get(&mut from);
+        menu.configure = ConfigureWords::get(&mut from);
         from.finish();
         Some(Self {
             position,
@@ -806,6 +926,7 @@ mod tests {
             paddles: 0,
             stream: Default::default(),
             settings: Default::default(),
+            configure: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -906,6 +1027,7 @@ mod tests {
             paddles: 0,
             stream: Default::default(),
             settings: Default::default(),
+            configure: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -943,6 +1065,9 @@ mod tests {
         0x00000000, 0x00000000,
         // The settings', with none: no sections, no rows, each line "set".
         0x00000000, 0x00000000, 0x10001000, 0x10001000, 0x10001000, 0x10001000,
+        // Configure's, closed: the head, the window, a word per row shown.
+        0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+        0x00000000, 0x00000000,
     ];
 
     #[test]
@@ -1076,6 +1201,7 @@ mod tests {
             paddles: 0x0100_0003,
             stream: Default::default(),
             settings: Default::default(),
+            configure: Default::default(),
             saves: Saves {
                 row: true,
                 states_row: false,
@@ -1203,8 +1329,8 @@ mod tests {
     fn a_saves_list_past_its_end_or_in_no_state_is_drawn_safely() {
         let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(menu_frame()));
         let mut bytes = frame.encode();
-        // Before the saying word, the two back-button words, the stream's and the settings'.
-        let at = 4 * (SIZE / 4 - 3 - STREAM_WORDS - SETTINGS_WORDS - SAVES_WORDS);
+        // Before the saying word, the two back-button words, the stream's, the settings' and Configure's.
+        let at = 4 * (SIZE / 4 - 3 - STREAM_WORDS - SETTINGS_WORDS - CONFIGURE_WORDS - SAVES_WORDS);
         // Ready, five saves, the cursor on the ninth.
         bytes[at..at + 4].copy_from_slice(&(1u32 | 3 << 8).to_ne_bytes());
         bytes[at + 4..at + 8].copy_from_slice(&5u32.to_ne_bytes());
@@ -1239,6 +1365,7 @@ mod tests {
             paddles: 0,
             stream: Default::default(),
             settings: Default::default(),
+            configure: Default::default(),
             saves: Saves::default(),
         }
     }
@@ -1284,6 +1411,46 @@ mod tests {
             .and_then(|f| f.menu)
             .map(|m| m.settings.open);
         assert_eq!(back, Some(None), "section 2 of 2");
+    }
+
+    #[test]
+    fn the_configure_words_cross_the_pipe_and_a_cursor_past_the_list_is_kept_on_it() {
+        let mut inputs = [0; CONFIGURE_VISIBLE];
+        inputs[0] = 0x4001;
+        inputs[7] = 0x4009 | 0x8009 << 16;
+        let words = ConfigureWords {
+            open: true,
+            player: 3,
+            selected: 20,
+            controls: 21,
+            first: 13,
+            per_game: true,
+            game: true,
+            listed: true,
+            inherited: false,
+            walked: true,
+            more: 1 << 7,
+            inputs,
+        };
+        let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+            configure: words,
+            ..menu_frame()
+        }));
+        let back = Frame::decode(&frame.encode())
+            .and_then(|f| f.menu)
+            .map(|m| m.configure);
+        assert_eq!(back, Some(words));
+        let past = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+            configure: ConfigureWords {
+                selected: 40,
+                ..words
+            },
+            ..menu_frame()
+        }));
+        let back = Frame::decode(&past.encode())
+            .and_then(|f| f.menu)
+            .map(|m| m.configure.selected);
+        assert_eq!(back, Some(20), "the last control");
     }
 
     #[test]

@@ -60,6 +60,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::bindings::Bound;
+use crate::configure::{Configure, Filed, Want};
 use crate::hover::{self, Hover, Target, Way};
 use crate::settings_menu::{Ask, Edges, Settings};
 
@@ -146,6 +148,23 @@ pub enum Action {
     Setting {
         id: String,
         value: String,
+    },
+    /// Configure asks danstick for `player`'s inputs.
+    ListBindings {
+        player: i32,
+        filed: Filed,
+    },
+    /// From Configure: one control walked again, or reset, under the scope chosen there.
+    ConfigureBind {
+        player: i32,
+        control: usize,
+        add: bool,
+        filed: Filed,
+    },
+    ConfigureForget {
+        player: i32,
+        control: usize,
+        filed: Filed,
     },
 }
 
@@ -246,6 +265,11 @@ pub struct Menu {
     offer_defaults: bool,
     /// Asking whether it should, since this A went down if it has.
     asking_defaults: Option<Option<f64>>,
+    /// The Configure screen, while open; the game's control count and whether
+    /// the game is known, to open it with.
+    configure: Option<Configure>,
+    controls: usize,
+    per_game: bool,
 }
 
 /// What the painter needs of the menu.
@@ -282,6 +306,8 @@ pub struct View {
     pub notice: bool,
     /// The bar is asking whether the port's own mapping goes back to GOTG's.
     pub asking_defaults: bool,
+    /// The Configure screen, while open.
+    pub configure: Option<Configure>,
 }
 
 impl Menu {
@@ -336,6 +362,9 @@ impl Menu {
             notice_until: None,
             offer_defaults: false,
             asking_defaults: None,
+            configure: None,
+            controls: 0,
+            per_game: false,
         }
     }
 
@@ -386,6 +415,69 @@ impl Menu {
     pub fn with_targets(mut self, targets: Vec<Target>) -> Self {
         self.targets = targets;
         self
+    }
+
+    /// With the game's control count for Configure, and whether this game is known
+    /// (so a walk can be filed for it alone).
+    pub fn with_configure(mut self, controls: usize, per_game: bool) -> Self {
+        self.controls = controls;
+        self.per_game = per_game;
+        self
+    }
+
+    /// Opened on Configure as it was before a walk took the pad away.
+    pub fn with_screen(mut self, screen: Configure) -> Self {
+        self.configure = Some(screen);
+        self
+    }
+
+    /// danstick said what a seat has bound.
+    pub fn bindings_listed(&mut self, listing: Bound) {
+        if let Some(screen) = self.configure.as_mut() {
+            screen.listed(listing);
+        }
+    }
+
+    /// The open Configure screen, for the driver to bring back after a walk.
+    pub fn screen(&self) -> Option<&Configure> {
+        self.configure.as_ref()
+    }
+
+    fn configure_tick(&mut self, down: &BTreeSet<String>) -> Option<Action> {
+        let live: Vec<&str> = down
+            .iter()
+            .filter(|c| !self.ignored.contains(*c) && !self.last.contains(*c))
+            .map(String::as_str)
+            .collect();
+        let y_down = down.contains("y");
+        self.last = down.clone();
+        let ask = self.configure.as_mut()?.press(&live, y_down)?;
+        self.configure_action(ask)
+    }
+
+    fn configure_action(&mut self, ask: Want) -> Option<Action> {
+        let player = self.configure.as_ref()?.player;
+        match ask {
+            Want::Back => {
+                self.configure = None;
+                None
+            }
+            Want::List(filed) => Some(Action::ListBindings { player, filed }),
+            Want::Bind { control, add, filed } => {
+                self.done = true;
+                Some(Action::ConfigureBind {
+                    player,
+                    control,
+                    add,
+                    filed,
+                })
+            }
+            Want::Forget { control, filed } => Some(Action::ConfigureForget {
+                player,
+                control,
+                filed,
+            }),
+        }
     }
 
     /// danstick does not know `forget`: said on the bar for a while.
@@ -557,6 +649,9 @@ impl Menu {
         if self.asking_defaults.is_some() {
             return self.defaults_tick(down, now);
         }
+        if self.configure.is_some() {
+            return self.configure_tick(down);
+        }
         let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
         let pressed = |names: &[&str], last: &BTreeSet<String>| {
             names
@@ -571,6 +666,7 @@ impl Menu {
         let b_down = live.iter().any(|c| *c == "b");
         let y_pressed = pressed(&["y"], &self.last);
         let x_pressed = pressed(&["x"], &self.last);
+        let start_pressed = pressed(&["start"], &self.last);
         self.last = down.clone();
 
         let mut action = None;
@@ -645,6 +741,20 @@ impl Menu {
         }
         if x_pressed && self.carried.is_none() && action.is_none() && self.seated(self.focus()) {
             action = Some(Action::Remove(self.focus() as i32 + 1));
+        }
+        // Start on a seat: that seat's controls, each with what it is bound to.
+        if start_pressed
+            && self.stop == Stop::Line
+            && self.carried.is_none()
+            && action.is_none()
+            && self.seated(self.focus())
+            && self.controls > 0
+        {
+            let (screen, ask) = Configure::open(self.focus() as i32 + 1, self.controls, self.per_game);
+            self.configure = Some(screen);
+            self.a_since = None;
+            self.b_since = None;
+            return self.configure_action(ask);
         }
         // On the game's controller: X resets what is hovered, Y -- once let
         // go -- adds an input to a hovered button.
@@ -986,6 +1096,7 @@ impl Menu {
             hover: self.hover.control(),
             notice: self.notice_until.is_some_and(|until| now < until),
             asking_defaults: self.asking_defaults.is_some(),
+            configure: self.configure.clone(),
         }
     }
 }
@@ -1159,6 +1270,107 @@ mod tests {
         menu
     }
 
+    // --- Configure ----------------------------------------------------------------
+
+    fn configuring(owner: i32, seat: i32) -> Menu {
+        let mut menu = opened(owner).with_configure(21, true);
+        for _ in owner..seat {
+            tap(&mut menu, "dpright", 0.05);
+        }
+        assert_eq!(
+            menu.tick(&held(&["start"]), 0.1),
+            Some(Action::ListBindings {
+                player: seat,
+                filed: Filed::InPlay
+            })
+        );
+        menu.tick(&held(&[]), 0.12);
+        menu
+    }
+
+    #[test]
+    fn start_on_a_seat_opens_configure_for_that_seat_and_asks_what_it_has_bound() {
+        let menu = configuring(1, 2);
+        let screen = menu.view(0.2).configure.expect("configure open");
+        assert_eq!((screen.player, screen.controls, screen.selected), (2, 21, 0));
+    }
+
+    #[test]
+    fn start_on_an_empty_seat_or_with_no_controls_opens_nothing() {
+        let gap = vec![
+            Row {
+                icon: Some(0),
+                off: false,
+            },
+            Row::default(),
+            Row {
+                icon: Some(1),
+                off: false,
+            },
+        ];
+        let mut menu = Menu::open(1, gap, &held(&[])).with_configure(21, false);
+        tap(&mut menu, "dpright", 0.05);
+        assert_eq!(menu.tick(&held(&["start"]), 0.1), None, "seat two is empty");
+        let mut bare = opened(1);
+        assert_eq!(bare.tick(&held(&["start"]), 0.1), None, "no controller described");
+    }
+
+    #[test]
+    fn configure_walks_resets_and_adds_for_the_seat_not_the_owner() {
+        let mut menu = configuring(1, 2);
+        tap(&mut menu, "dpdown", 0.2);
+        assert_eq!(
+            menu.tick(&held(&["x"]), 0.3),
+            Some(Action::ConfigureForget {
+                player: 2,
+                control: 1,
+                filed: Filed::InPlay
+            })
+        );
+        menu.tick(&held(&[]), 0.32);
+        assert_eq!(
+            menu.tick(&held(&["a"]), 0.4),
+            Some(Action::ConfigureBind {
+                player: 2,
+                control: 1,
+                add: false,
+                filed: Filed::InPlay
+            })
+        );
+        assert_eq!(menu.tick(&held(&[]), 0.5), None, "a walk ends the menu's turn");
+    }
+
+    #[test]
+    fn a_shoulder_files_for_this_game_and_b_goes_back_to_the_line() {
+        let mut menu = configuring(1, 1);
+        assert_eq!(
+            menu.tick(&held(&["rightshoulder"]), 0.2),
+            Some(Action::ListBindings {
+                player: 1,
+                filed: Filed::Game
+            })
+        );
+        menu.tick(&held(&[]), 0.22);
+        assert_eq!(menu.tick(&held(&["b"]), 0.3), None);
+        menu.tick(&held(&[]), 0.32);
+        assert!(menu.view(0.4).configure.is_none());
+        assert_eq!(menu.view(0.4).focus, 0, "back on the seat");
+    }
+
+    #[test]
+    fn danstick_s_answer_reaches_the_open_screen_only_for_its_seat() {
+        let mut menu = configuring(1, 2);
+        menu.bindings_listed(Bound {
+            player: 1,
+            ..Bound::default()
+        });
+        assert!(menu.view(0.2).configure.and_then(|c| c.listing).is_none());
+        menu.bindings_listed(Bound {
+            player: 2,
+            ..Bound::default()
+        });
+        assert!(menu.view(0.2).configure.and_then(|c| c.listing).is_some());
+    }
     // --- a pad with no seat ------------------------------------------------------
 
     fn guest(rows: Vec<Row>) -> Menu {
