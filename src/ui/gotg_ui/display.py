@@ -129,6 +129,11 @@ class Display:
         box = fit(size, tuple(self.window.size))
         event.pos = to_frame(pos, box, size)
 
+    def fullscreen(self, on: bool) -> None:
+        """Take or leave the whole screen; only the renderer's window can be asked."""
+        if self.window is not None and self.info.get("fullscreen"):
+            self.window.set_fullscreen(desktop=True) if on else self.window.set_windowed()
+
     def refreshing(self) -> float:
         """The panel's rate, as the probe measured it once it could."""
         return self.pace.refresh

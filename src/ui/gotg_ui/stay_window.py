@@ -1,11 +1,11 @@
 """GOTG's window while the client runs a game: the runner, and B to stop it.
 
-Drawn only while the window has the input focus, or while the game is still
-starting, when the window is what is on screen. Under the game's window a
+Drawn only while it has the focus, or while the game is still starting,
+when the window is what is on screen. Under the game's window a
 vsynced present can block for as long as the window is hidden, and a loop
 blocked there would not see the game end. So it only pumps events then.
-Pads are open only while it has the focus too: the game is the one reading
-them otherwise, and a Deck's controls are hidraw that two SDLs would share.
+Pads are open only while it listens too: the game is the one reading them
+otherwise, and a Deck's controls are hidraw that two SDLs would share.
 """
 
 from __future__ import annotations
@@ -39,21 +39,27 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
     from . import danstick as danstick_mod
     from . import draw_staying, intents, keys, pads, trace
 
-    sticks = pads.init() if pygame.key.get_focused() else None
+    sticks = None
     # Read-only: who is seated, for the keyboard rule. The overlay keeps seating.
     seats = danstick_mod.Danstick()
     seats.connect()
     state = Stay(title, time.monotonic())
     began = state.began
-    signalled = killed = False
+    signalled = killed = aside = False
     try:
         while child.poll() is None and not going():
             now = time.monotonic()
             state = state.heard(starting.said(path) if path else None)
             focused = bool(pygame.key.get_focused())
-            if focused and sticks is None:
+            state = state.focus(focused, now)
+            if state.stuck(focused, now) and not aside:
+                trace.say("stay-aside")
+                shown.fullscreen(False)
+                aside = True
+            listens = state.listens(focused, now)
+            if listens and sticks is None:
                 sticks = pads.init()
-            elif not focused and sticks is not None:
+            elif not listens and sticks is not None:
                 sticks.close_all()
                 sticks = None
             for _ in seats.poll():
@@ -72,7 +78,7 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
                     state = state.press("back", now)
                     continue
                 # A press in the game must never reach this window.
-                if not focused:
+                if not listens:
                     continue
                 kind = _kind(pygame, event, keys.drives(seats.players, seats.connected), intents, pads)
                 if kind is not None:
@@ -92,6 +98,8 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
             else:
                 time.sleep(IDLE_SECONDS)
     finally:
+        if aside:
+            shown.fullscreen(True)
         seats.close()
         pads.drop_repeats()
 

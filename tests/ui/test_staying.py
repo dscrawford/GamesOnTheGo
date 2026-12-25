@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from gotg_ui.starting import ACK_SECONDS
-from gotg_ui.staying import ASKING, GRACE_SECONDS, RUNNING, STARTING, STOPPING, Stay
+from gotg_ui.staying import ASKING, GRACE_SECONDS, RUNNING, STARTING, STOPPING, STUCK_SECONDS, Stay
 
 # Monotonic clocks start at boot: a model that is right only near 0 is wrong.
 NOW = 10_000.0
@@ -65,3 +65,36 @@ def test_a_stop_is_final_and_kills_only_after_the_grace():
 def test_the_words_name_the_game():
     for state in (stay(), stay(word="started"), stay(asking=True), stay(stopping_since=NOW)):
         assert "A Game" in state.words(NOW)[0]
+
+
+def test_while_starting_the_window_listens_when_it_has_the_focus():
+    assert stay().listens(True, NOW)
+    assert not stay().listens(False, NOW)
+
+
+def test_once_the_game_is_up_it_listens_only_after_the_focus_left_and_came_back():
+    up = stay(word="started").focus(True, NOW)
+    assert not up.listens(True, NOW), "a compositor that never moved the focus"
+    away = up.focus(False, NOW)
+    assert not away.listens(False, NOW)
+    assert away.focus(True, NOW).listens(True, NOW)
+
+
+def test_a_window_that_had_no_focus_yet_has_not_lost_it():
+    late = stay(word="started").focus(False, NOW).focus(True, NOW)
+    assert not late.listens(True, NOW)
+
+
+def test_an_old_client_that_never_says_is_up_after_the_wait():
+    assert not stay().focus(True, NOW).listens(True, NOW + ACK_SECONDS)
+
+
+def test_a_game_that_never_took_the_focus_is_stuck_after_a_moment():
+    up = stay(word="started").focus(True, NOW)
+    assert not up.stuck(True, NOW + STUCK_SECONDS - 0.1)
+    assert up.stuck(True, NOW + STUCK_SECONDS)
+    assert not up.focus(False, NOW + 1).stuck(True, NOW + 60), "the game took it once: not stuck"
+
+
+def test_nothing_is_stuck_while_the_game_is_starting():
+    assert not stay(word="preparing").focus(True, NOW).stuck(True, NOW + 3600)
