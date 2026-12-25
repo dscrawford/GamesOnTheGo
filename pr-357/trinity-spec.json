@@ -2,8 +2,7 @@
   "version": 1,
   "server": "https://gotg.dcraw.net",
   "files_urls": [
-    "http://100.70.210.123:30780",
-    "https://gotg-files.dcraw.net:43624"
+    "@FILES_URL@"
   ],
   "attr": "env-n64-usa_mario_party_trinity",
   "variant": "",
