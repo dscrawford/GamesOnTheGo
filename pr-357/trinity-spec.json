@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "server": "https://gotg.dcraw.net",
+  "files_urls": [
+    "http://100.70.210.123:30780",
+    "https://gotg-files.dcraw.net:43624"
+  ],
+  "attr": "env-n64-usa_mario_party_trinity",
+  "variant": "",
+  "output": "n64.usa.mario_party_trinity",
+  "env": "@ENV@",
+  "game": {
+    "id": "usa.mario_party_trinity",
+    "platform": "n64",
+    "handler": "composite",
+    "title": "Mario Party Trinity",
+    "files": []
+  },
+  "requires": [
+    {
+      "id": "usa.mario_party",
+      "platform": "n64",
+      "handler": "single_file",
+      "title": "Mario Party",
+      "files": [
+        {
+          "name": "usa.mario_party.zip",
+          "size_bytes": 21533197,
+          "mtime": 1783872010,
+          "sha256": "c7bab6c2322628e247ac84cce4c353561f188a693a94188f81788783846a2d3c"
+        }
+      ]
+    },
+    {
+      "id": "usa.mario_party_2",
+      "platform": "n64",
+      "handler": "single_file",
+      "title": "Mario Party 2",
+      "files": [
+        {
+          "name": "usa.mario_party_2.zip",
+          "size_bytes": 24939478,
+          "mtime": 1783871604,
+          "sha256": "2cd940f168d61496bb29dc7a06743e21a8425073d021ad72bbaa145bc489f958"
+        }
+      ]
+    },
+    {
+      "id": "usa.mario_party_3",
+      "platform": "n64",
+      "handler": "single_file",
+      "title": "Mario Party 3",
+      "files": [
+        {
+          "name": "usa.mario_party_3.zip",
+          "size_bytes": 25479420,
+          "mtime": 1783872332,
+          "sha256": "22bd2ee99256c9221996c97b3532703431099df3ef1189f75342e36750ec4597"
+        }
+      ]
+    }
+  ]
+}
