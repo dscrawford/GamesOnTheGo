@@ -102,6 +102,12 @@ in
             if [ "$gotg_n" -gt 1 ]; then
               rm -rf "$gotg_home/save/card_a"
               [ ! -d "$gotg_town" ] || cp -a "$gotg_town" "$gotg_home/save/card_a"
+              # Only player one plays music: every copy playing its own tune at once clashed.
+              if grep -q '^music_volume *=' "$gotg_home/settings.ini"; then
+                sed -i 's/^music_volume *=.*/music_volume = 0/' "$gotg_home/settings.ini"
+              else
+                echo 'music_volume = 0' >>"$gotg_home/settings.ini"
+              fi
             fi
 
             gotg_argv=(env "LD_PRELOAD=${loopback}/lib/libgotg-loopback.so" ${lib.escapeShellArg run} "$gotg_home")

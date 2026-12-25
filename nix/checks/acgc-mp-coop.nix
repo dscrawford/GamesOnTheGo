@@ -90,6 +90,9 @@ let
           { echo "${name}: p$p does not read the one converted disc" >&2; exit 1; }
         grep -qx 'fullscreen = 2' "$(home "$p")/settings.ini" ||
           { echo "${name}: p$p is not borderless in its slot" >&2; exit 1; }
+        # Only player one's copy plays music.
+        if [ "$p" -eq 1 ]; then ! grep -q '^music_volume' "$(home "$p")/settings.ini"; else grep -qx 'music_volume = 0' "$(home "$p")/settings.ini"; fi ||
+          { echo "${name}: p$p's music is wrong: only player one plays it" >&2; exit 1; }
         [ -e "$(home "$p")/shaders/default.vert" ] ||
           { echo "${name}: p$p has no shaders/, and the port exits without them" >&2; exit 1; }
         # The HD pack: on by default, one unpacked copy for every variant and player.
