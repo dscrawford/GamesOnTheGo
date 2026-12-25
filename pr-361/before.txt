@@ -1,0 +1,7 @@
+$ gotg-killswitch log, Deck 12-25 (build 27a014d4)
+10:18:08.192 kill switch held; 3000ms to go
+10:18:09.796 steam overlay up ignored (...): gone
+             after 100 ms, a toast or a flick
+10:18:11.402 steam overlay up (...); 0 pad(s) held back
+             (no line says which pad held, or why
+              the hold ended before 3000ms)

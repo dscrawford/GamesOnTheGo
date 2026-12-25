@@ -1,0 +1,7 @@
+$ the same moments, with #361 (format from main.rs)
+kill switch held; 3000ms to go (<pad>)
+kill switch let go after <ms>ms (<pad>; up: <buttons>)
+  e.g. (Steam Deck Controller; up: Start)
+steam overlay up (...); 0 pad(s) held back
+kill switch hold dropped after <ms>ms (<pad>):
+  Steam's overlay moved
