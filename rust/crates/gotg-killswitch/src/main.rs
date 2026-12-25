@@ -414,6 +414,8 @@ struct Watched {
     holds: Holds,
     /// The seat this pad is danstick's clone for; None for a raw pad.
     player: Option<i32>,
+    /// SDL's name for it, for the log.
+    name: String,
 }
 
 #[derive(Default)]
@@ -429,18 +431,20 @@ impl Pads {
         if pad.is_null() {
             return;
         }
+        // SAFETY: the pad is open; SDL's name is null or a C string it owns.
+        let name = unsafe { SDL_GetGamepadName(pad) };
+        let name = if name.is_null() {
+            String::new()
+        } else {
+            printable(unsafe { CStr::from_ptr(name) }.to_bytes())
+        };
+        let name = if name.is_empty() {
+            "a controller".to_owned()
+        } else {
+            name
+        };
         if !quiet {
-            // SAFETY: the pad is open; SDL's name is null or a C string it owns.
-            let name = unsafe { SDL_GetGamepadName(pad) };
-            let name = if name.is_null() {
-                String::new()
-            } else {
-                printable(unsafe { CStr::from_ptr(name) }.to_bytes())
-            };
-            say!(
-                "watching {}",
-                if name.is_empty() { "a controller" } else { &name }
-            );
+            say!("watching {name}");
         }
         // SAFETY: SDL is initialised; the id came from SDL.
         let guid = unsafe { SDL_GetGamepadGUIDForID(id) };
@@ -449,6 +453,7 @@ impl Pads {
             pad,
             holds: Holds::new(hold_ms),
             player: clones::player_of_guid(&guid.data),
+            name,
         });
     }
 
@@ -994,7 +999,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                             listeners.rebind.seated().len()
                         );
                     }
-                    forget_holds(&mut native_holds, pads, options.hold_ms);
+                    forget_holds(&mut native_holds, pads, options.hold_ms, now);
                     if let Some(Step::Close { owner }) = menu.dismiss(&options.client, &options.saves, clock)
                     {
                         close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
@@ -1002,7 +1007,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 }
                 Say::Release | Say::Capped(_) => {
                     steam_up = false;
-                    forget_holds(&mut native_holds, pads, options.hold_ms);
+                    forget_holds(&mut native_holds, pads, options.hold_ms, now);
                     listeners.hold.want(false);
                     if let Say::Capped(held) = word {
                         say!("steam overlay still up after {held:.0}s ({reading}); letting the pads through");
@@ -1077,7 +1082,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 continue;
             }
             let sample = watched.holds.sample(input, now);
-            announce(&sample, options);
+            announce(&sample, options, &watched.name, input);
             let (pad, player, id) = (watched.pad, watched.player, watched.id);
             round.add(sample, || {
                 asked_on = Some(id);
@@ -1089,10 +1094,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             let seated: Vec<i32> = listeners.rebind.seated().iter().map(|seat| seat.player).collect();
             native_holds.retain_seated(&seated);
             for player in seated {
-                let sample = native_holds
-                    .of(player, options.hold_ms)
-                    .sample(listeners.native.input(player), now);
-                announce(&sample, options);
+                let input = listeners.native.input(player);
+                let sample = native_holds.of(player, options.hold_ms).sample(input, now);
+                announce(&sample, options, &format!("player {player}"), input);
                 round.add(sample, || (Some(player), listeners.native.held(player)));
             }
         }
@@ -1479,10 +1483,33 @@ impl SentSeats {
 
 /// One line when an exit hold starts, so the log of a session that ended
 /// this way says why.
-fn announce(sample: &gotg_killswitch::chords::Sample, options: &Options) {
-    if !options.quiet && sample.started {
-        say!("kill switch held; {}ms to go", options.hold_ms);
+fn announce(sample: &gotg_killswitch::chords::Sample, options: &Options, pad: &str, input: Input) {
+    if options.quiet {
+        return;
     }
+    if sample.started {
+        say!("kill switch held; {}ms to go ({pad})", options.hold_ms);
+    }
+    if let Some(held) = sample.let_go {
+        say!("kill switch let go after {held}ms ({pad}; {})", chord_left(input));
+    }
+}
+
+/// What broke an exit hold: the chord's buttons no longer down, or Select pressed with them.
+fn chord_left(input: Input) -> String {
+    let mut gone: Vec<&str> = [
+        (input.left, "left shoulder"),
+        (input.right, "right shoulder"),
+        (input.start, "Start"),
+    ]
+    .into_iter()
+    .filter(|(down, _)| !down)
+    .map(|(_, name)| name)
+    .collect();
+    if input.back {
+        gone.push("Select down");
+    }
+    format!("up: {}", gone.join(", "))
 }
 
 /// The menu is closed: let go of its owner's pad and bring the bar up.
@@ -1493,9 +1520,20 @@ fn close_menu(owner: i32, link: &mut Link, focused: &Focused, bar: &mut Bar, clo
 
 /// A chord half held when Steam's overlay came up or went must not fire
 /// off the time it was held before: every hold starts over.
-fn forget_holds(native_holds: &mut NativeHolds, pads: &mut Pads, hold_ms: u64) {
+fn forget_holds(native_holds: &mut NativeHolds, pads: &mut Pads, hold_ms: u64, now: u64) {
+    for (player, holds) in native_holds.iter() {
+        if let Some(held) = holds.exit_held_ms(now) {
+            say!("kill switch hold dropped after {held}ms (player {player}): Steam's overlay moved");
+        }
+    }
     *native_holds = NativeHolds::default();
     for watched in &mut pads.0 {
+        if let Some(held) = watched.holds.exit_held_ms(now) {
+            say!(
+                "kill switch hold dropped after {held}ms ({}): Steam's overlay moved",
+                watched.name
+            );
+        }
         watched.holds = Holds::new(hold_ms);
     }
 }
