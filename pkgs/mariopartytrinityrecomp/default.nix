@@ -1,10 +1,5 @@
-# Mario Party Trinity: Recompiled -- Mario Party 1, 2 and 3 as one game, on
-# the N64Recomp/RT64 stack. Packaged like pkgs/snowboardkids2recomp: the
-# upstream Linux build patched onto nixpkgs' libraries.
-#
-# Upstream bundles its own SDL2 and libatomic; both are dropped for nixpkgs'
-# so the pads go through the same SDL every other port here uses.
-# The three ROMs are the player's: src/client/env/games/n64/usa.mario_party_trinity.nix.
+# Mario Party Trinity: Recompiled: MP1, MP2 and MP3 as one game, packaged like
+# pkgs/snowboardkids2recomp. Its bundled SDL2 and libatomic give way to nixpkgs'.
 {
   lib,
   stdenv,

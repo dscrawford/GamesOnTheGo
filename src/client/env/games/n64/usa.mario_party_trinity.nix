@@ -1,10 +1,6 @@
-# Mario Party Trinity: Recompiled -- every board and minigame of Mario Party 1,
-# 2 and 3 as one game, on the N64Recomp/RT64 stack. A composite catalog entry
-# (src/gotg/indexer/composites.yaml): it has no file of its own, and the three
-# games below are its `requires`, fetched by the client beside it.
-#
-# The port stores each ROM as `<game_id>.z64` beside its settings and asks for
-# nothing once all three are there (upstream src/launcher.cpp, `stored_path`).
+# Mario Party Trinity: Recompiled -- Mario Party 1, 2 and 3 as one game. A composite
+# entry (src/gotg/indexer/composites.yaml): the three games are its `requires`, each
+# stored as `<game_id>.z64` where the port looks (upstream src/launcher.cpp, stored_path).
 {
   pkgs,
   lib,

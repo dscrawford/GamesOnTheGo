@@ -1,7 +1,5 @@
-# Mario Party Trinity: the port links, the environment asks for the three games
-# and the composite handler, and its preLaunch stores each ROM under the name the
-# port looks for, refusing a dump that is not the US 1.0 one. No ROM is here, so
-# the refusal is what runs: a byteswapped stand-in for each game.
+# Mario Party Trinity: the port links, and the preLaunch refuses a dump that is
+# not the US 1.0 one (no ROM here, so a byteswapped stand-in is what runs).
 { pkgs, packages }:
 let
   env = packages.env-n64-usa_mario_party_trinity;
