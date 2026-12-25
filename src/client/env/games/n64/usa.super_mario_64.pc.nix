@@ -146,6 +146,9 @@ in
       rm -rf "$state/coopdx"
     fi
     exec 8>&-
+
+    ${pkgs.bash}/bin/bash ${../../emulators/sm64-binds.sh} \
+      "''${XDG_DATA_HOME:-$HOME/.local/share}/sm64coopdx/sm64config.txt"
   '';
 
   # coopdx keeps saves and its settings under its data dir; the compiled port

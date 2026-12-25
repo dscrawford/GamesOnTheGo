@@ -35,7 +35,63 @@
 #     that exclude guards a widening of the glob, and a copyrighted ROM must
 #     never start syncing between machines.
 { pkgs, steps }:
+let
+  # RecompFrontend's controls.json (recompinput/src/profiles.cpp), version 3,
+  # with only what differs from its defaults (input_mapping.cpp): RB as R
+  # where upstream has RT, and both triggers as Z. An input a profile leaves
+  # out is given its default on load, and so is every input of the keyboard's
+  # empty one. input_type 3 is a button, 4 an axis (input_id the SDL axis + 1).
+  none = {
+    input_type = 0;
+    input_id = 0;
+  };
+  button = id: {
+    input_type = 3;
+    input_id = id;
+  };
+  axis = id: {
+    input_type = 4;
+    input_id = id;
+  };
+  controls = pkgs.writeText "recomp-controls.json" (
+    builtins.toJSON {
+      version = 3;
+      profiles = [
+        {
+          key = "controller_sp";
+          name = "Controller (SP)";
+          device = "Controller";
+          custom = false;
+          mappings = {
+            L = [ (button 9) none ];
+            R = [ (button 10) none ];
+            Z = [ (axis 5) (axis 6) ];
+            # Upstream's second C-down is RB, which is R here.
+            C_DOWN = [ (axis 4) none ];
+          };
+        }
+        {
+          key = "keyboard_sp";
+          name = "Keyboard (SP)";
+          device = "Keyboard";
+          custom = false;
+          mappings = { };
+        }
+      ];
+      controllers = [ ];
+    }
+  );
+in
 {
+  # Seeds a port's controls under $state/.config/<dir> when it has none yet:
+  # a mapping changed in the port's menu stays.
+  recompControls = dir: ''
+    if [ ! -e "$state/.config/${dir}/controls.json" ]; then
+      mkdir -p "$state/.config/${dir}"
+      cp --no-preserve=mode ${controls} "$state/.config/${dir}/controls.json"
+    fi
+  '';
+
   recompPort =
     {
       emulator,
