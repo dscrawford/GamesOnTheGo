@@ -137,9 +137,13 @@ def _view(games, args) -> Library:
 def _restart(restart) -> int:
     """Become the newer picker `gotg update self` left at the root Steam
     starts; only come back if that cannot happen."""
+    import pygame
+
     from .launch import LaunchError
     from .restart import exec_restart
 
+    # The new picker opens its own window; this one must not outlive the exec.
+    pygame.quit()
     try:
         exec_restart(restart)
     except LaunchError as error:
