@@ -75,8 +75,13 @@ let
       gen "$TMPDIR/install"
 
       python3 ${./acgc-mp-coop-session.py} "$state/splitscreen/session.json" ${n}
-      jq -e '[.instances[1:][] | .command | index("--guest-profile")] | all(. == null)' "$state/splitscreen/session.json" >/dev/null ||
-        { echo "${name}: guests join by themselves without GOTG_ACMP_AUTOJOIN" >&2; exit 1; }
+      # Every guest, and only the guests, joins at boot under its own name: the host refuses a
+      # second guest named alike, which was the default path with one shared profile.
+      jq -e '(.instances[0].command | index("--guest-profile") == null) and ([.instances[1:][] | .command | index("--guest-profile")] | all(. != null)) and ([.instances[].command | index("--bootstrap-resident")] | all(. == null))' "$state/splitscreen/session.json" >/dev/null ||
+        { echo "${name}: without GOTG_ACMP_AUTOJOIN, the guests do not each join as a profile of their own, or player one enters by itself" >&2; exit 1; }
+      names="$(for p in $(seq 2 ${n}); do sed -n 's/^name = //p' "$(home "$p")/save/mp/guest_p$p.ini"; done)"
+      [ "$(printf '%s\n' "$names" | sort -u | grep -c .)" = "$((${n} - 1))" ] ||
+        { echo "${name}: the guests' profiles are missing or share a name: $names" >&2; exit 1; }
       # The shim binds loopback (v4 and v6) and drops only the first HELLO.
       shim="$(jq -r '.instances[0].command[1] | ltrimstr("LD_PRELOAD=")' "$state/splitscreen/session.json")"
       LD_PRELOAD="$shim" python3 ${./acgc-mp-loopback-probe.py} || { echo "${name}: the shim binds every interface or lets the early HELLO out" >&2; exit 1; }
@@ -85,6 +90,9 @@ let
           { echo "${name}: p$p does not read the one converted disc" >&2; exit 1; }
         grep -qx 'fullscreen = 2' "$(home "$p")/settings.ini" ||
           { echo "${name}: p$p is not borderless in its slot" >&2; exit 1; }
+        # Only player one's copy plays music.
+        if [ "$p" -eq 1 ]; then ! grep -q '^music_volume' "$(home "$p")/settings.ini"; else grep -qx 'music_volume = 0' "$(home "$p")/settings.ini"; fi ||
+          { echo "${name}: p$p's music is wrong: only player one plays it" >&2; exit 1; }
         [ -e "$(home "$p")/shaders/default.vert" ] ||
           { echo "${name}: p$p has no shaders/, and the port exits without them" >&2; exit 1; }
         # The HD pack: on by default, one unpacked copy for every variant and player.
@@ -99,15 +107,11 @@ let
       [ "$unpacked" = "${if players == 2 then "1" else "0"}" ] ||
         { echo "${name}: unpacked the HD pack $unpacked time(s); only the first variant should" >&2; exit 1; }
 
-      # GOTG_ACMP_AUTOJOIN=1: every guest, and only the guests, joins at boot.
+      # GOTG_ACMP_AUTOJOIN=1 adds only player one entering the town by itself.
       GOTG_ACMP_AUTOJOIN=1 gen "$TMPDIR/install"
-      jq -e '(.instances[0].command | index("--guest-profile") == null) and (.instances[0].command | index("--bootstrap-resident") != null) and ([.instances[1:][] | .command | index("--guest-profile")] | all(. != null))' \
+      jq -e '(.instances[0].command | index("--bootstrap-resident") != null) and ([.instances[1:][] | .command | index("--bootstrap-resident")] | all(. == null))' \
         "$state/splitscreen/session.json" >/dev/null ||
-        { echo "${name}: GOTG_ACMP_AUTOJOIN does not make player one enter and exactly the guests join" >&2; exit 1; }
-      # Each guest joins under its own name; the host refuses a second guest named alike.
-      names="$(for p in $(seq 2 ${n}); do sed -n 's/^name = //p' "$(home "$p")/save/mp/guest_p$p.ini"; done)"
-      [ "$(printf '%s\n' "$names" | sort -u | grep -c .)" = "$((${n} - 1))" ] ||
-        { echo "${name}: the guests' profiles are missing or share a name: $names" >&2; exit 1; }
+        { echo "${name}: GOTG_ACMP_AUTOJOIN does not make player one, and only player one, enter" >&2; exit 1; }
 
       # A bundle with no zip: the links and the unpacked pack are gone.
       gen "$TMPDIR/no-install"

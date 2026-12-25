@@ -132,7 +132,7 @@ let
       # Run from <dir>: the port writes client_log.txt (its stdout, with the texture
       # pack's "[TexturePack] Loaded N" line) beside the exe, not in the store.
       ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/AnimalCrossing.exe "$dir/AnimalCrossing.exe"
-      ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/SDL2.dll "$dir/SDL2.dll"
+      for dll in SDL2 libmcfgthread-2 libssp-0; do ln -sfn ${gotgPkgs.acgc-mp}/share/acgc-mp/$dll.dll "$dir/$dll.dll"; done
       export AC_CLIENT_LOG=1
       # One launch per log: the last one is kept as client_log.old.txt.
       [ ! -f "$dir/client_log.txt" ] || mv -f "$dir/client_log.txt" "$dir/client_log.old.txt"
