@@ -46,6 +46,7 @@ in
       run = "${base.emulator}/bin/${base.bin}";
       # The port binds INADDR_ANY with no bind option; this bind() makes it loopback
       # (wineserver owns the sockets). A network namespace cost the copies Xwayland.
+      # It also drops a guest's HELLO sent before loading, which got guests dropped mid-join.
       loopback = pkgs.runCommandCC "gotg-acmp-loopback" { } ''
         mkdir -p $out/lib
         $CC -shared -fPIC -O2 -o $out/lib/libgotg-loopback.so ${./acgc-mp-loopback.c} -ldl
@@ -106,8 +107,21 @@ in
             gotg_argv=(env "LD_PRELOAD=${loopback}/lib/libgotg-loopback.so" ${lib.escapeShellArg run} "$gotg_home")
             if [ "$gotg_n" -eq 1 ]; then
               gotg_argv+=(--host "$gotg_port")
+              # GOTG_ACMP_AUTOJOIN=1: player one enters the town as its first resident at boot.
+              [ "''${GOTG_ACMP_AUTOJOIN:-}" != 1 ] || gotg_argv+=(--bootstrap-resident 0)
             else
               gotg_argv+=(--connect "127.0.0.1:$gotg_port")
+              # GOTG_ACMP_AUTOJOIN=1: each guest joins at boot with its own profile, no Rover scene, so
+              # a run with one pad can prove the join. The host refuses a second guest of the same name.
+              if [ "''${GOTG_ACMP_AUTOJOIN:-}" = 1 ]; then
+                gotg_profile="$gotg_home/save/mp/guest_p$gotg_n.ini"
+                if [ ! -e "$gotg_profile" ]; then
+                  mkdir -p "$gotg_home/save/mp"
+                  printf 'name = Player%s\ngender = %s\nface = %s\nhome_town = GuestVil\nplayer_id = %s\nland_id = %s\n' \
+                    "$gotg_n" $((gotg_n % 2)) $((gotg_n % 8)) $((RANDOM % 65534 + 1)) $((RANDOM % 65534 + 1)) >"$gotg_profile"
+                fi
+                gotg_argv+=(--guest-profile "p$gotg_n")
+              fi
             fi
             # One argument per line: jq's --args reads a leading dash as an option.
             gotg_command="$(printf '%s\n' "''${gotg_argv[@]}" | ${jq} -Rsc 'split("\n")[:-1]')"
