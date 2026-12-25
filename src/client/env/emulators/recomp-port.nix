@@ -84,8 +84,12 @@ let
 in
 {
   # Seeds a port's controls under $state/.config/<dir> when it has none yet:
-  # a mapping changed in the port's menu stays.
+  # a mapping changed in the port's menu stays, until the overlay's reset
+  # asks for GOTG's back.
   recompControls = dir: ''
+    if [ -n "''${GOTG_CONTROL_DEFAULTS:-}" ]; then
+      rm -f "$state/.config/${dir}/controls.json"
+    fi
     if [ ! -e "$state/.config/${dir}/controls.json" ]; then
       mkdir -p "$state/.config/${dir}"
       cp --no-preserve=mode ${controls} "$state/.config/${dir}/controls.json"
@@ -108,6 +112,7 @@ in
     {
       inherit emulator bin;
       nativePort = true;
+      controlDefaults = true;
       padIdentity = "xbox360";
       configurable = false;
       isolate = true;

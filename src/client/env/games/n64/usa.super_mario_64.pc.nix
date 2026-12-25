@@ -110,6 +110,7 @@ in
   bin = "gotg-sm64coopdx";
   configurable = false;
   isolate = true;
+  controlDefaults = true;
 
   path = [
     builder
@@ -147,7 +148,7 @@ in
     fi
     exec 8>&-
 
-    ${pkgs.bash}/bin/bash ${../../emulators/sm64-binds.sh} \
+    ${import ../../emulators/sm64-binds.nix { inherit pkgs; }}/bin/gotg-sm64-binds \
       "''${XDG_DATA_HOME:-$HOME/.local/share}/sm64coopdx/sm64config.txt"
   '';
 

@@ -107,6 +107,11 @@ pub fn menu_frame(
         flags: u32::from(reset)
             | u32::from(view.notice) << 1
             | u32::from(view.back_row) << 2
+            | if view.asking_defaults {
+                frame::FLAG_ASK_DEFAULTS
+            } else {
+                0
+            }
             | guest.unwrap_or(0),
         paddles,
         saves: frame::Saves {
@@ -182,6 +187,7 @@ mod tests {
             saves: None,
             hover: None,
             notice: false,
+            asking_defaults: false,
         }
     }
 

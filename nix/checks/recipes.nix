@@ -77,6 +77,30 @@ let
         bin = "probe-game";
         saves = [ "saves/**" ];
       };
+  # A port that seeds its controls, asked by the overlay for GOTG's back: the
+  # first run names `defaults`, the second ends; preLaunch logs what it saw.
+  defaultsEmulator = pkgs.writeShellScriptBin "probe-game" ''
+    echo "run ''${GOTG_CONTROL_DEFAULTS:-}" >> "$PROBE_LOG"
+    if [ ! -e "$PROBE_LOG.restarted" ]; then
+      touch "$PROBE_LOG.restarted"
+      printf defaults > "$GOTG_SESSION_DIR/restart"
+      exit 0
+    fi
+    exit 7
+  '';
+  defaultsProbe =
+    (import ../../src/client/env/machinery/lib.nix {
+      inherit pkgs;
+      inherit (pkgs) lib;
+    })
+      {
+        name = "env-n64-usa_probe_port";
+        emulator = defaultsEmulator;
+        bin = "probe-game";
+        saves = [ "saves/**" ];
+        controlDefaults = true;
+        preLaunch = ''echo "pre ''${GOTG_CONTROL_DEFAULTS:-}" >> "$PROBE_LOG"'';
+      };
   # Animal Crossing's own recipe (disc plus HD pack), on an env with no port in it.
   acProbe =
     (import ../../src/client/env/machinery/lib.nix {
@@ -610,6 +634,19 @@ pkgs.runCommand "check-recipes" {
   [ "$(sed -n 2p $PROBE_LOG.client)" = "saves restore env-n64-usa_probe remote:3" ]
   [ ! -e $TMPDIR/restart/session/restart ]
   [ -s $TMPDIR/restart/session/game.pid ]
+  [ ! -e $TMPDIR/restart/session/defaults ] || { echo "only a port offers its controls back" >&2; exit 1; }
+
+  # `defaults` is no save: nothing is pushed or restored, preLaunch sees the
+  # ask once, and the game never does.
+  rm -f $PROBE_LOG $PROBE_LOG.client $PROBE_LOG.restarted
+  rc=0
+  GOTG_SESSION_DIR=$TMPDIR/restart/session GOTG_SESSION_CLIENT=$TMPDIR/bin/fake-client \
+    ${defaultsProbe}/bin/gotg-play $TMPDIR/rom.z64 || rc=$?
+  [ "$rc" = 7 ]
+  [ -e $TMPDIR/restart/session/defaults ]
+  [ "$(cat $PROBE_LOG)" = "$(printf 'pre \nrun \npre 1\nrun ')" ] || { cat $PROBE_LOG >&2; exit 1; }
+  [ ! -e $PROBE_LOG.client ] || { echo "a controls reset must not touch the saves" >&2; exit 1; }
+  rm -f $TMPDIR/restart/session/defaults
 
   # No session -- the environment run by hand, out of the store -- is the
   # plain exec it always was: one run, nobody asked to restore anything.

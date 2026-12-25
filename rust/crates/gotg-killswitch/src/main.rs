@@ -1256,6 +1256,13 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     bar.want_over(false, clock, MENU_CLOSE_SECONDS);
                 }
             }
+            Some(Step::Defaults { owner }) => {
+                send_focus(&mut link, &listeners.focused, owner, false);
+                let started = put_defaults_back(options, menu.session(), clock);
+                if !menu.reload_started(started) {
+                    bar.want_over(false, clock, MENU_CLOSE_SECONDS);
+                }
+            }
             Some(Step::State { save, line, .. }) => {
                 press_state(options, keyboard.clone(), save, line.as_ref());
                 bar.want_over(false, clock, MENU_CLOSE_SECONDS);
@@ -1571,6 +1578,21 @@ fn load_save(
     }
     if !options.quiet {
         say!("loading {} ({}); stopping {game}", line.id, line.when);
+    }
+    let (grace_ms, poll_ms) = (options.grace_ms, options.poll_ms);
+    std::thread::spawn(move || loading::stop_tree(game, grace_ms, poll_ms));
+    Some((now, game))
+}
+
+fn put_defaults_back(options: &Options, session: Option<&loading::Session>, now: f64) -> Option<(f64, i32)> {
+    let session = session?;
+    let game = session.game_pid()?;
+    if let Err(error) = session.request_defaults() {
+        say!("could not ask for the controls back: {error}");
+        return None;
+    }
+    if !options.quiet {
+        say!("putting the game's controls back to GOTG's; stopping {game}");
     }
     let (grace_ms, poll_ms) = (options.grace_ms, options.poll_ms);
     std::thread::spawn(move || loading::stop_tree(game, grace_ms, poll_ms));

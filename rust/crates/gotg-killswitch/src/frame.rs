@@ -200,9 +200,12 @@ pub const FLAG_BACK: u32 = 4;
 pub const FLAG_GUEST: u32 = 8;
 /// `flags` bits from here: the guest's seat, 1-based, 0 with none free.
 const GUEST_SHIFT: u32 = 4;
+/// `flags` bit: the hint asks whether a port's own mapping goes back to GOTG's.
+pub const FLAG_ASK_DEFAULTS: u32 = 1 << 8;
 
 /// Every `flags` bit the painter reads; the rest are dropped off the wire.
-const FLAGS_KNOWN: u32 = FLAG_RESET | FLAG_NOTICE | FLAG_BACK | FLAG_GUEST | 0xf << GUEST_SHIFT;
+const FLAGS_KNOWN: u32 =
+    FLAG_RESET | FLAG_NOTICE | FLAG_BACK | FLAG_GUEST | 0xf << GUEST_SHIFT | FLAG_ASK_DEFAULTS;
 
 /// The flags of a guest drawn in `seat` (0-based), if it has one.
 pub fn guest_flags(seat: Option<usize>) -> u32 {

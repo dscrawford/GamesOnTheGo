@@ -126,7 +126,7 @@ in
             # else. Only those two lines are touched, so everything a player
             # changes in the game's own menus survives the next launch.
             gotg_config="$gotg_save/sm64config.txt"
-            ${pkgs.bash}/bin/bash ${../emulators/sm64-binds.sh} "$gotg_config"
+            ${import ../emulators/sm64-binds.nix { inherit pkgs; }}/bin/gotg-sm64-binds "$gotg_config"
             ${pkgs.gnused}/bin/sed -i \
               -e '/^gamepad_number /d' -e '/^background_gamepad /d' "$gotg_config"
             {

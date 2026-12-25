@@ -102,7 +102,10 @@ let
         in
         ''(if .CVars.${prefix}.Port${toString n}.HasConfig == null then .CVars.${prefix} |= ((. // {}) * ${seed}) else . end)'';
     in
-    map port (lib.range 1 ports);
+    [
+      ''(if env.GOTG_CONTROL_DEFAULTS // "" != "" then del(.CVars.${prefix}) else . end)''
+    ]
+    ++ map port (lib.range 1 ports);
 
   # A libultraship port's settings, as a launch leaves them.
   #
@@ -143,7 +146,9 @@ let
   # mapping saved (libultraship's Port<n>.HasConfig) gets GOTG's -- its own
   # defaults (ControllerDefaultMappings.cpp, the same at every port's pin)
   # with RB as R and both triggers as Z, where upstream has RT as R and RB as
-  # nothing. Seeded once: a mapping changed in the port's menu stays.
+  # nothing. Seeded once: a mapping changed in the port's menu stays, until
+  # the overlay's reset asks for GOTG's back (GOTG_CONTROL_DEFAULTS), which
+  # drops every controller cvar first.
   lusSettings =
     {
       file,
@@ -239,6 +244,7 @@ in
       inherit bin;
       # jq, for the settings file `lusSettings` edits.
       path = [ pkgs.jq ];
+      controlDefaults = true;
       # Ports, all of them -- that is what this helper is. `emulate` is the
       # way back to ares.
       nativePort = true;

@@ -1,6 +1,5 @@
-# The N64 ports seed RB as R and both triggers as Z, once: libultraship's
-# mappings (harkinian.nix lusPads), RecompFrontend's controls.json
-# (recomp-port.nix) and sm64coopdx's binds.
+# The N64 ports seed RB as R and both triggers as Z once, and again on the
+# overlay's reset: libultraship (lusPads), RecompFrontend (recompControls), sm64coopdx.
 { pkgs }:
 let
   inherit (pkgs) lib;
@@ -20,7 +19,7 @@ let
     }
   );
   recompSeed = pkgs.writeShellScript "recomp-seed" (recomp.recompControls "Port");
-  sm64Binds = "${pkgs.bash}/bin/bash ${../../src/client/env/emulators/sm64-binds.sh}";
+  sm64Binds = "${import ../../src/client/env/emulators/sm64-binds.nix { inherit pkgs; }}/bin/gotg-sm64-binds";
 in
 pkgs.runCommand "check-n64-port-pads" { nativeBuildInputs = [ pkgs.jq ]; } ''
   set -euo pipefail
@@ -44,6 +43,10 @@ pkgs.runCommand "check-n64-port-pads" { nativeBuildInputs = [ pkgs.jq ]; } ''
   ${lus} kept.json
   [ "$(jq -c ".CVars.$c.Port1" kept.json)" = '{"HasConfig":1,"Buttons":{"RButtonMappingIds":"P0-B16-SDLA5-ADP,"}}' ]
   [ "$(jq -r ".CVars.$c.Port2.Buttons.RButtonMappingIds" kept.json)" = "P1-B16-SDLB10," ]
+  # The overlay's reset: every controller cvar goes, and GOTG's come back.
+  GOTG_CONTROL_DEFAULTS=1 ${lus} kept.json
+  [ "$(jq -r ".CVars.$c.Port1.Buttons.RButtonMappingIds" kept.json)" = "P0-B16-SDLB10," ]
+  [ "$(jq -r ".CVars.$c.ButtonMappings[\"P0-B16-SDLA5-ADP\"]" kept.json)" = null ]
 
   state=$PWD/recomp
   export state
@@ -56,6 +59,8 @@ pkgs.runCommand "check-n64-port-pads" { nativeBuildInputs = [ pkgs.jq ]; } ''
   echo '{"version":3}' >$f
   ${recompSeed}
   [ "$(cat $f)" = '{"version":3}' ]
+  GOTG_CONTROL_DEFAULTS=1 ${recompSeed}
+  [ "$(jq -c "$sp.R" $f)" = '[{"input_id":10,"input_type":3},{"input_id":0,"input_type":0}]' ]
 
   printf 'key_a 0026 1000 1103\n' >sm64.txt
   ${sm64Binds} sm64.txt
@@ -65,5 +70,8 @@ pkgs.runCommand "check-n64-port-pads" { nativeBuildInputs = [ pkgs.jq ]; } ''
   ${sm64Binds} mine.txt
   grep -qx 'key_r 0036 1009 ffff' mine.txt
   [ "$(grep -c '^key_r ' mine.txt)" -eq 1 ]
+  printf 'key_a 0026 1001 1103\nkey_r 0036 1009 ffff\nwindow_full true\n' >mine.txt
+  GOTG_CONTROL_DEFAULTS=1 ${sm64Binds} mine.txt
+  [ "$(cat mine.txt)" = "$(printf 'window_full true\nkey_r 0036 100a ffff\nkey_z 0025 101a 101b')" ]
   touch $out
 ''
