@@ -1,0 +1,12 @@
+$ ls devices/
+045e_0b13_Xbox_Wireless_Controller.json
+$ danstick forget --all --help
+usage: danstick forget [--all] [--yes]
+
+Deletes the saved walks, calibration and tuning of every connected controller
+(with --all, of every controller ever saved). It lists them and asks first;
+--yes skips the question, and is needed when there is no terminal to ask on.
+[exit 0]
+$ ls devices/
+045e_0b13_Xbox_Wireless_Controller.json
+(1 profile(s) left)

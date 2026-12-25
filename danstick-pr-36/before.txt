@@ -1,0 +1,10 @@
+$ ls devices/
+045e_0b13_Xbox_Wireless_Controller.json
+$ danstick forget --all --help
+  removed 045e_0b13_Xbox_Wireless_Controller.json
+
+Forgot 1 profile(s). They will be set up again
+on the next controller assignment.
+[exit 0]
+$ ls devices/
+(0 profile(s) left)

@@ -1,0 +1,7 @@
+0.00s|stick held right|Ignored
+0.50s|still held right|Ignored
+0.55s|let go (rests at 900)|Recorded
+|  -> bound|A <- Binding { kind: Axis, index: 0, value: -1, ra_index: None } 
+1.00s|resting, drifts to 1500|Ignored
+1.20s|press A|Recorded
+|  -> bound|B <- Binding { kind: Button, index: 0, value: 0, ra_index: Some(0
