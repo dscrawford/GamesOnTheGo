@@ -1,0 +1,4 @@
+$ gotg refresh --strict   # client ignores SIGTERM, timeout 1.0 s
+_spawn returned None after 1.3 s
+child pid 1904: /proc state = S
+Popen.returncode = None
