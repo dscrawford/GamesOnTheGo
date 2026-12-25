@@ -94,7 +94,25 @@ in
             if [ "$gotg_n" -eq 1 ]; then
               gotg_home="$gotg_saves/acgc-mp"
             else
-              gotg_home="$state/coop/p$gotg_n"
+              # One home per guest for every variant: the host's guest table is mp's, shared by them
+              # all, and it refuses a PlayerN it knows when it comes with another key and no token.
+              gotg_home="$gotg_saves/acgc-mp-guests/p$gotg_n"
+              if [ ! -e "$gotg_home" ]; then
+                # Guests used to live in each variant's own state: adopt the newest one the host gave a
+                # token to (the old copies stay).
+                gotg_token="save/mp/guest_token_p$gotg_n.dat"
+                gotg_from=""
+                for gotg_old in "$(dirname "$state")"/env-gamecube-usa_animal_crossing-mp-*p/coop/p$gotg_n; do
+                  [ -f "$gotg_old/$gotg_token" ] || continue
+                  if [ -z "$gotg_from" ] || [ "$gotg_old/$gotg_token" -nt "$gotg_from/$gotg_token" ]; then gotg_from="$gotg_old"; fi
+                done
+                if [ -n "$gotg_from" ]; then
+                  echo "gotg: player $gotg_n now joins as one guest from every variant; copying its profile from $gotg_from" >&2
+                  mkdir -p "$gotg_home/save"
+                  cp -a "$gotg_from/save/mp" "$gotg_home/save/"
+                  [ ! -f "$gotg_from/settings.ini" ] || cp -a "$gotg_from/settings.ini" "$gotg_home/"
+                fi
+              fi
             fi
             # Borderless: gamescope's monitor is the slot, so the copy fills it.
             gotg_acmp_home "$gotg_home" 2

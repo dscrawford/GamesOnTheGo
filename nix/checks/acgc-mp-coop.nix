@@ -57,7 +57,7 @@ let
       # Every mp variant plays mp's save set: player one's home is mp's own.
       saves="$TMPDIR/envs/env-gamecube-usa_animal_crossing-mp"
       hd="$saves/acgc-mp-hd"
-      home() { if [ "$1" -eq 1 ]; then echo "$saves/acgc-mp"; else echo "$state/coop/p$1"; fi; }
+      home() { if [ "$1" -eq 1 ]; then echo "$saves/acgc-mp"; else echo "$saves/acgc-mp-guests/p$1"; fi; }
       # Already converted: the conversion wants the disc, not this check.
       mkdir -p "$saves/acgc-mp-rom"
       touch "$saves/acgc-mp-rom/animal_crossing.iso"
@@ -65,6 +65,15 @@ let
         # A town this variant made before the variants shared one: copied to mp once.
         mkdir -p "$state/coop/p1/save/card_a"
         echo town >"$state/coop/p1/save/card_a/town.gci"
+        # Guests from before they were shared: player two is adopted from the variant whose
+        # token is newest, which is the one the host last let in.
+        for v in 3 4; do
+          old="$TMPDIR/envs/env-gamecube-usa_animal_crossing-mp-''${v}p/coop/p2/save/mp"
+          mkdir -p "$old"
+          printf 'name = Player2\nplayer_id = %s\n' "$v" >"$old/guest_p2.ini"
+          echo "token $v" >"$old/guest_token_p2.dat"
+        done
+        touch -d '2026-01-01' "$TMPDIR/envs/env-gamecube-usa_animal_crossing-mp-3p/coop/p2/save/mp/guest_token_p2.dat"
       ''}
       gen() {
         ( set -euo pipefail
@@ -79,6 +88,9 @@ let
       # second guest named alike, which was the default path with one shared profile.
       jq -e '(.instances[0].command | index("--guest-profile") == null) and ([.instances[1:][] | .command | index("--guest-profile")] | all(. != null)) and ([.instances[].command | index("--bootstrap-resident")] | all(. == null))' "$state/splitscreen/session.json" >/dev/null ||
         { echo "${name}: without GOTG_ACMP_AUTOJOIN, the guests do not each join as a profile of their own, or player one enters by itself" >&2; exit 1; }
+      # Every variant seats the same player two the host already knows.
+      grep -qx 'player_id = 4' "$(home 2)/save/mp/guest_p2.ini" && grep -qx 'token 4' "$(home 2)/save/mp/guest_token_p2.dat" ||
+        { echo "${name}: player two is not the one guest every variant shares, adopted from the newest token" >&2; exit 1; }
       names="$(for p in $(seq 2 ${n}); do sed -n 's/^name = //p' "$(home "$p")/save/mp/guest_p$p.ini"; done)"
       [ "$(printf '%s\n' "$names" | sort -u | grep -c .)" = "$((${n} - 1))" ] ||
         { echo "${name}: the guests' profiles are missing or share a name: $names" >&2; exit 1; }
