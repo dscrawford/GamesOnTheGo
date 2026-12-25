@@ -31,6 +31,7 @@ helpers.recompPort {
 // {
   preLaunch = ''
     export HOME="$state"
+    ${helpers.recompControls "SnowboardKids2Recompiled"}
     config="$state/.config/SnowboardKids2Recompiled"
     mkdir -p "$config/mods"
 

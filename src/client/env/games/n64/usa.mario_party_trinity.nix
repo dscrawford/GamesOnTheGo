@@ -63,6 +63,7 @@ port
 
   preLaunch = ''
     export HOME="$state"
+    ${helpers.recompControls dir}
     config="$state/.config/${dir}"
     mkdir -p "$config"
 

@@ -7,6 +7,106 @@
 let
   inherit (import ./jq-edit.nix { inherit pkgs; }) gotgJqEdit;
 
+  # libultraship's N64 buttons (libultra's bitmasks, ControlDeck's names) and
+  # what drives each on a standard pad, by SDL's numbers: `b` a button, `a` an
+  # axis and its sign. The left stick is the Control Stick.
+  lusButtons = {
+    A = { mask = 32768; b = [ 0 ]; };
+    B = { mask = 16384; b = [ 1 ]; };
+    Z = { mask = 8192; a = [ [ 4 1 ] [ 5 1 ] ]; };
+    Start = { mask = 4096; b = [ 6 ]; };
+    DUp = { mask = 2048; b = [ 11 ]; };
+    DDown = { mask = 1024; b = [ 12 ]; };
+    DLeft = { mask = 512; b = [ 13 ]; };
+    DRight = { mask = 256; b = [ 14 ]; };
+    L = { mask = 32; b = [ 9 ]; };
+    R = { mask = 16; b = [ 10 ]; };
+    CUp = { mask = 8; a = [ [ 3 (-1) ] ]; };
+    CDown = { mask = 4; a = [ [ 3 1 ] ]; };
+    CLeft = { mask = 2; a = [ [ 2 (-1) ] ]; };
+    CRight = { mask = 1; a = [ [ 2 1 ] ]; };
+  };
+  # Direction (LEFT, RIGHT, UP, DOWN) -> the SDL axis and sign.
+  lusStick = {
+    Left = { d = 0; a = [ 0 (-1) ]; };
+    Right = { d = 1; a = [ 0 1 ]; };
+    Up = { d = 2; a = [ 1 (-1) ]; };
+    Down = { d = 3; a = [ 1 1 ]; };
+  };
+
+  # The jq that seeds `pads.ports` controller ports, each only while it has
+  # no HasConfig; see lusSettings.
+  lusPads =
+    {
+      ports ? 1,
+      prefix ? "gControllers",
+    }:
+    let
+      sign = s: if s == 1 then "P" else "N";
+      port =
+        n:
+        let
+          p = toString (n - 1);
+          buttonIds = lib.mapAttrs (
+            _: b:
+            map (x: "P${p}-B${toString b.mask}-SDLB${toString x}") (b.b or [ ])
+            ++ map (ax: "P${p}-B${toString b.mask}-SDLA${toString (lib.head ax)}-AD${sign (lib.last ax)}") (b.a or [ ])
+          ) lusButtons;
+          buttonMappings = lib.concatMapAttrs (
+            _: b:
+            lib.listToAttrs (
+              map (x: {
+                name = "P${p}-B${toString b.mask}-SDLB${toString x}";
+                value = {
+                  ButtonMappingClass = "SDLButtonToButtonMapping";
+                  Bitmask = b.mask;
+                  SDLControllerButton = x;
+                };
+              }) (b.b or [ ])
+              ++ map (ax: {
+                name = "P${p}-B${toString b.mask}-SDLA${toString (lib.head ax)}-AD${sign (lib.last ax)}";
+                value = {
+                  ButtonMappingClass = "SDLAxisDirectionToButtonMapping";
+                  Bitmask = b.mask;
+                  SDLControllerAxis = lib.head ax;
+                  AxisDirection = lib.last ax;
+                };
+              }) (b.a or [ ])
+            )
+          ) lusButtons;
+          stickId = d: "P${p}-S0-D${toString d.d}-SDLA${toString (lib.head d.a)}-AD${sign (lib.last d.a)}";
+          stickMappings = lib.mapAttrs' (_: d: {
+            name = stickId d;
+            value = {
+              AxisDirectionMappingClass = "SDLAxisDirectionToAxisDirectionMapping";
+              Stick = 0;
+              Direction = d.d;
+              SDLControllerAxis = lib.head d.a;
+              AxisDirection = lib.last d.a;
+            };
+          }) lusStick;
+          portCvars = {
+            HasConfig = 1;
+            Buttons = lib.mapAttrs' (
+              name: ids: lib.nameValuePair "${name}ButtonMappingIds" (lib.concatMapStrings (id: "${id},") ids)
+            ) buttonIds;
+            LeftStick = lib.mapAttrs' (
+              name: d: lib.nameValuePair "${name}AxisDirectionMappingIds" "${stickId d},"
+            ) lusStick;
+          };
+          seed = builtins.toJSON {
+            ButtonMappings = buttonMappings;
+            AxisDirectionMappings = stickMappings;
+            "Port${toString n}" = portCvars;
+          };
+        in
+        ''(if .CVars.${prefix}.Port${toString n}.HasConfig == null then .CVars.${prefix} |= ((. // {}) * ${seed}) else . end)'';
+    in
+    [
+      ''(if (env.GOTG_CONTROL_DEFAULTS // "") != "" then del(.CVars.${prefix}) else . end)''
+    ]
+    ++ map port (lib.range 1 ports);
+
   # A libultraship port's settings, as a launch leaves them.
   #
   # `unsaid` is cvar -> value, each written only when the file does not say
@@ -41,8 +141,20 @@ let
   # how the game was started (lib.nix's gotg_fullscreen -- Steam and the
   # picker full screen, a terminal not), since that is how every other
   # environment here decides it and the ports have no flag for it.
+  #
+  # And `pads`: each of the first `pads.ports` controller ports that has no
+  # mapping saved (libultraship's Port<n>.HasConfig) gets GOTG's -- its own
+  # defaults (ControllerDefaultMappings.cpp, the same at every port's pin)
+  # with RB as R and both triggers as Z, where upstream has RT as R and RB as
+  # nothing. Seeded once: a mapping changed in the port's menu stays, until
+  # the overlay's reset asks for GOTG's back (GOTG_CONTROL_DEFAULTS), which
+  # drops every controller cvar first.
   lusSettings =
-    { file, unsaid }:
+    {
+      file,
+      unsaid,
+      pads ? { },
+    }:
     let
       path = cvar: ''["CVars"] + ("${cvar}" | split("."))'';
       value = v: if builtins.isBool v then (if v then "1" else "0") else toString v;
@@ -50,6 +162,7 @@ let
         lib.mapAttrsToList (
           cvar: v: "(if getpath(${path cvar}) == null then setpath(${path cvar}; ${value v}) else . end)"
         ) unsaid
+        ++ lusPads pads
         ++ [ ".Window.Fullscreen.Enabled = $fs" ]
       );
     in
@@ -72,7 +185,7 @@ let
     '';
 in
 {
-  inherit lusSettings;
+  inherit lusSettings lusPads;
 
   # The HarbourMasters ports — Ship of Harkinian, 2 Ship 2 Harkinian — are native
   # ports rather than emulators, and take the ROM differently from anything else
@@ -131,6 +244,7 @@ in
       inherit bin;
       # jq, for the settings file `lusSettings` edits.
       path = [ pkgs.jq ];
+      controlDefaults = true;
       # Ports, all of them -- that is what this helper is. `emulate` is the
       # way back to ares.
       nativePort = true;
