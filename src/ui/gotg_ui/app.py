@@ -25,6 +25,7 @@ import gc
 import os
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 import pygame
@@ -41,6 +42,7 @@ from . import (
     pads,
     plans,
     played,
+    refreshing,
     remembered,
     stream_install,
     streaming,
@@ -52,7 +54,7 @@ from .art import ArtStore
 from .badges import Asker, Badges, land
 from .browser import INSTALLED, SHELF, Browser
 from .buttons import B, step_for
-from .catalog import Game, Library
+from .catalog import Game, Library, load
 from .chip import TOLD_SECONDS, ChipState
 from .danstick import DaemonWatch, Danstick, ensure_daemon
 from .decode import PENDING, Decoder
@@ -152,7 +154,12 @@ def _steered(steer: Nav, event, now: float) -> Nav:
     return steer
 
 
-def run(library: Library, installed_only: bool = False, told: str | None = None) -> tuple | Restart | None:
+def run(
+    library: Library,
+    installed_only: bool = False,
+    told: str | None = None,
+    reload: Callable[[], Library] | None = None,
+) -> tuple | Restart | None:
     """Run the picker until somebody chooses an action or quits, and say which.
 
     Returns (game, verb) -- play or configure -- which the caller runs and
@@ -217,6 +224,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     asker = Asker()
     asker.refresh()
     update_check: updates.Check | None = None
+    # Select's catalog refresh and update check (refreshing.py); `reload`
+    # reads the cache as the caller filtered it.
+    refresh: refreshing.Refresh | None = None
+    refresh_titles: tuple[str, ...] = ()
     saves_sync: syncing.Sync | None = None
     sync_cadence = syncing.Cadence.start(time.monotonic())
     # The chip: what the report says, or the loop's own word for a while
@@ -436,7 +447,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             updates.self_root(),
             chip=chip,
             now=time.monotonic(),
-            busy=bool(installs.keys) or preparer is not None,
+            busy=bool(installs.keys) or preparer is not None or refresh is not None,
         )
         if plan.action == plans.SAY:
             say_chip(plan.chip)
@@ -448,6 +459,50 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             after_prepare = "self-update"
             prepare_failed = False
             say_chip(plan.chip)
+
+    def on_select() -> None:
+        """Select on the grid (refreshing.select_action)."""
+        nonlocal refresh, chip
+        action = refreshing.select_action(learned.report, updates.self_root(), refresh is not None)
+        if action == refreshing.UPDATE:
+            self_update()
+        elif action == refreshing.REFRESH:
+            trace.say("refresh")
+            check = update_check
+            refresh = refreshing.Refresh(
+                reload or (lambda: Library(load())),
+                wait=check.wait if check is not None else None,
+            )
+            chip = chip.tell(refreshing.REFRESHING, time.monotonic(), refreshing.WORKING_SECONDS)
+
+    def land_refresh() -> None:
+        nonlocal refresh, refresh_titles, chip
+        if refresh is None:
+            return
+        landed = refresh.landed()
+        if landed is not None:
+            refresh_titles = ()
+            if landed.library is not None:
+                refresh_titles = refreshing.added(browser.library, landed.library)
+                browser.set_library(landed.library)
+            words = refreshing.landed_words(landed, refresh_titles)
+            chip = chip.tell(words, time.monotonic(), refreshing.WORKING_SECONDS)
+        if refresh.done():
+            done_pending.append(refresh.catalog.result())
+            refresh = None
+            asker.refresh()
+
+    # A finished refresh waits for the badges' next answer, so its last word
+    # knows whether an update is waiting.
+    done_pending: list[refreshing.Landed] = []
+
+    def say_refresh_done() -> None:
+        nonlocal chip
+        if not done_pending or asker.busy():
+            return
+        final = done_pending.pop()
+        words = refreshing.done_words(final, refresh_titles, learned.report)
+        chip = chip.tell(words, time.monotonic()) if words else ChipState(rect=chip.rect)
 
     def finish_restart(root: str) -> None:
         """The new picker is at `root`: become it (plans.plan_restart)."""
@@ -962,8 +1017,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             typing, typing_from = Keyboard(browser.search), browser.search
         elif action == "panel":
             panel = open_panel()
-        elif action == "update":
-            self_update()
+        elif action == "select":
+            on_select()
 
     def on_grid(event) -> None:
         nonlocal menu, leave
@@ -1224,6 +1279,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             if update_check is not None and update_check.done():
                 update_check = None
                 asker.refresh()
+            land_refresh()
             now = time.monotonic()
             if saves_sync is not None and saves_sync.done():
                 saves_sync = None
@@ -1231,6 +1287,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                 saves_sync = syncing.Sync()
                 sync_cadence = sync_cadence.ran(now)
             apply_badges()
+            say_refresh_done()
             land_stream()
             land_menu_facts()
             land_played()
@@ -1354,6 +1411,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             preparer.cancel()
         if update_check is not None:
             update_check.stop()
+        if refresh is not None:
+            refresh.stop()
         if machines_sync is not None:
             machines_sync.stop()
         machines_asker.shutdown(wait=False, cancel_futures=True)

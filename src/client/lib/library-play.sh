@@ -189,6 +189,10 @@ library_catalog_refresh() {
   mkdir -p "$GOTG_STATE_DIR"
   if ! "$(nix_bin)" flake update catalog --flake "$library" 2>"$GOTG_STATE_DIR/catalog-update.log"; then
     warn "could not update the library's catalog; showing the one it has ($GOTG_STATE_DIR/catalog-update.log)"
+    # A library nobody may write keeps its pin by design; only one that
+    # could have moved is a server that did not answer (`refresh --strict`).
+    # shellcheck disable=SC2034 # read by cmd_refresh (manifest.sh)
+    ! library_writable "$library" || GOTG_CATALOG_UNMOVED=1
   fi
   # A cache that is a file (fetched from the service) waits aside until the
   # pin has built, so a build that fails leaves a catalog rather than none.

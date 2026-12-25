@@ -363,6 +363,22 @@ teardown() {
   [ -L "$GOTG_CACHE_FILE" ]
 }
 
+@test "refresh --strict says when the pin could not move: the picker's Select tells the server did not answer" {
+  use_library
+  export NIX_FAIL_FLAKE_UPDATE=1
+  gotg refresh --strict
+  [ "$status" -eq 3 ]
+  [[ "$stderr" == *"could not reach the server"* ]]
+  [ -L "$GOTG_CACHE_FILE" ]
+}
+
+@test "refresh --strict is quiet when the pin moved" {
+  use_library
+  gotg refresh --strict
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"could not reach the server"* ]]
+}
+
 @test "behind a library a cache never goes stale: the pin is the truth until it is moved" {
   add_game n64 "usa.zelda.z64" "rom"
   use_library

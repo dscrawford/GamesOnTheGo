@@ -58,6 +58,6 @@ def test_grid_presses_by_name():
     assert grid_press(buttons.Y) == "platform"
     assert grid_press(buttons.X) == "search"
     assert grid_press(buttons.START) == "panel"
-    assert grid_press(buttons.BACK) == "update"
+    assert grid_press(buttons.BACK) == "select"
     assert grid_press("nonsense") is None
     assert grid_press(None) is None

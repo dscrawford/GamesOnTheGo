@@ -57,12 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    library = Library(games).filter(platform=args.platform, search=args.search, region=args.region)
-    if args.installed:
-        from .installed import installed_games
-
-        here = installed_games()
-        library = Library([g for g in library.games if g.key in here], library.per_page)
+    library = _view(games, args)
 
     if args.refresh:
         # Nothing here expires on its own — a game with no art is remembered
@@ -109,8 +104,11 @@ def main(argv: list[str] | None = None) -> int:
     # A game played from the grid comes back to it, unless the overlay's Exit
     # GOTG (or the session ending) said otherwise.
     told = None
+    def reload() -> Library:
+        return _view(load(args.catalog), args)
+
     while True:
-        chosen = run(library, installed_only=args.installed, told=told)
+        chosen = run(library, installed_only=args.installed, told=told, reload=reload)
         if chosen is None:
             return 0
         if isinstance(chosen, Restart):
@@ -118,6 +116,22 @@ def main(argv: list[str] | None = None) -> int:
         word, told = _play_and_wait(*chosen)
         if word == EXIT:
             return 0
+        # A refresh before the game, or the update check's own, moved the cache.
+        try:
+            library = reload()
+        except CatalogError as error:
+            print(f"gotg-ui: keeping the catalog it had: {error}", file=sys.stderr)
+
+
+def _view(games, args) -> Library:
+    """The catalog as the command line narrowed it."""
+    library = Library(games).filter(platform=args.platform, search=args.search, region=args.region)
+    if args.installed:
+        from .installed import installed_games
+
+        here = installed_games()
+        library = Library([g for g in library.games if g.key in here], library.per_page)
+    return library
 
 
 def _restart(restart) -> int:
