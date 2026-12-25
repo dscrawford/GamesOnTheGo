@@ -22,6 +22,7 @@ from .launch import gotg_bin
 
 REFRESH_TIMEOUT = 180.0
 CHECK_TIMEOUT = 600.0
+REAP_SECONDS = 5.0  # a killed client gets this long to exit after each signal
 # `gotg refresh --strict`: the library could have moved and did not.
 UNREACHABLE = 3
 
@@ -195,8 +196,19 @@ class Refresh:
         try:
             return child.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(child.pid, signal.SIGTERM)
-            except OSError:
-                pass
+            _end(child)
             return None
+
+
+def _end(child: subprocess.Popen) -> None:
+    """Kill the child's group and reap it, so a hung client is not left a zombie."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(child.pid, sig)
+        except OSError:
+            pass
+        try:
+            child.wait(timeout=REAP_SECONDS)
+            return
+        except subprocess.TimeoutExpired:
+            continue

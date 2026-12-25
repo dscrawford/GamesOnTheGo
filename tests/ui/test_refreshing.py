@@ -251,3 +251,18 @@ def test_a_platform_that_left_the_catalog_falls_back_to_all():
     browser.set_library(Library(games("Zelda")))
     assert browser.platform == "all"
     assert [g.title for g in browser.visible.games] == ["Zelda"]
+
+
+def test_a_client_killed_for_taking_too_long_is_reaped(tmp_path, monkeypatch):
+    # It ignores SIGTERM, so only the SIGKILL that follows ends it.
+    script = tmp_path / "gotg"
+    script.write_text("#!/bin/sh\ntrap '' TERM\nwhile :; do sleep 0.05; done\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("GOTG_BIN", str(script))
+    monkeypatch.setattr(refreshing, "REAP_SECONDS", 0.2)
+    client = Client()
+    client.release()
+    job = Refresh(lambda: Library([]), run=client)
+    wait_for(job.done)
+    assert job._spawn(["refresh", "--strict"], 0.2, {}) is None
+    assert job._child is not None and job._child.returncode is not None
