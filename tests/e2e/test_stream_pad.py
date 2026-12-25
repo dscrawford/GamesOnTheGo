@@ -211,8 +211,9 @@ SCAN_SETTLE = 1.5
 # on node1: danstick stalls on device changes, the controller card's (5296530b) to fix; then #308.
 MEDIAN_MS = 5.0
 
-# Three frames, with the pod's CPU limit at 4 (k8s/controllers/job.yaml): at 2 p95 was 54 to
-# 87 ms whatever danstick did. The pod is stopped by its limit at 4 as well.
+# Three frames. The stream is 640x400 at 30 fps so the pod stays under its CPU limit
+# (k8s/controllers/job.yaml): at 1280x800 and 60 fps it was stopped in every period and p95 was
+# 25 to 87 ms whatever danstick did; at this size p95 is 2 to 4 ms.
 TAIL_MS = 3 * A_FRAME_MS
 
 
