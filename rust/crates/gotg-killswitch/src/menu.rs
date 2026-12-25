@@ -443,7 +443,7 @@ impl Menu {
         self.configure.as_ref()
     }
 
-    fn configure_tick(&mut self, down: &BTreeSet<String>) -> Option<Action> {
+    fn configure_tick(&mut self, down: &BTreeSet<String>, now: f64) -> Option<Action> {
         let live: Vec<&str> = down
             .iter()
             .filter(|c| !self.ignored.contains(*c) && !self.last.contains(*c))
@@ -452,11 +452,15 @@ impl Menu {
         let y_down = down.contains("y");
         self.last = down.clone();
         let ask = self.configure.as_mut()?.press(&live, y_down)?;
-        self.configure_action(ask)
+        self.configure_action(ask, now)
     }
 
-    fn configure_action(&mut self, ask: Want) -> Option<Action> {
-        let player = self.configure.as_ref()?.player;
+    fn configure_action(&mut self, ask: Want, now: f64) -> Option<Action> {
+        let screen = self.configure.as_mut()?;
+        let player = screen.player;
+        if matches!(ask, Want::List(_) | Want::Forget { .. }) {
+            screen.asked(now);
+        }
         match ask {
             Want::Back => {
                 self.configure = None;
@@ -650,7 +654,7 @@ impl Menu {
             return self.defaults_tick(down, now);
         }
         if self.configure.is_some() {
-            return self.configure_tick(down);
+            return self.configure_tick(down, now);
         }
         let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
         let pressed = |names: &[&str], last: &BTreeSet<String>| {
@@ -754,7 +758,7 @@ impl Menu {
             self.configure = Some(screen);
             self.a_since = None;
             self.b_since = None;
-            return self.configure_action(ask);
+            return self.configure_action(ask, now);
         }
         // On the game's controller: X resets what is hovered, Y -- once let
         // go -- adds an input to a hovered button.
@@ -1096,7 +1100,10 @@ impl Menu {
             hover: self.hover.control(),
             notice: self.notice_until.is_some_and(|until| now < until),
             asking_defaults: self.asking_defaults.is_some(),
-            configure: self.configure.clone(),
+            configure: self.configure.clone().map(|mut screen| {
+                screen.unanswered = screen.late(now);
+                screen
+            }),
         }
     }
 }

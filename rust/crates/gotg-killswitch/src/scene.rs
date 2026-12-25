@@ -1100,6 +1100,7 @@ pub const CONFIGURE_KEYS: &str =
     "up / down  choose      A  rebind      Y  add an input      X  reset      B  back";
 pub const CONFIGURE_SCOPE_KEY: &str = "      L / R  this game only";
 pub const CONFIGURE_ASKING: &str = "Asking danstick…";
+pub const CONFIGURE_UNANSWERED: &str = "danstick did not answer: it may be older than this overlay.";
 pub const CONFIGURE_OWN: &str = "Not walked: the pad's own buttons";
 pub const CONFIGURE_INHERITED: &str = "Nothing of its own yet: what the game hears now";
 use crate::frame::CONFIGURE_VISIBLE;
@@ -1167,7 +1168,12 @@ fn build_configure(
     let list_left = left + half + big;
     if !words.listed {
         drawing.labels.push(Label {
-            text: CONFIGURE_ASKING.to_owned(),
+            text: (if words.unanswered {
+                CONFIGURE_UNANSWERED
+            } else {
+                CONFIGURE_ASKING
+            })
+            .to_owned(),
             x: list_left,
             y: dy,
             size: big,
@@ -2770,6 +2776,7 @@ mod tests {
             listed,
             inherited,
             walked: true,
+            unanswered: false,
             more: 0,
             inputs,
         };

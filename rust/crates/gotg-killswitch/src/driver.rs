@@ -174,9 +174,11 @@ impl MenuDriver {
         down: &BTreeSet<String>,
         client: &str,
         saves: &str,
+        now: f64,
     ) -> Option<Step> {
         let (owner, mut screen) = self.resume.take()?;
         screen.listing = None;
+        screen.asked(now);
         let (player, filed) = (screen.player, screen.filed);
         let opened = Menu::open(owner, rows(), down).with_screen(screen);
         self.dress(opened, client, saves);
@@ -1086,7 +1088,7 @@ mod tests {
         assert!(!driver.is_open());
         assert_eq!(driver.resuming(), Some(1));
         assert_eq!(
-            driver.resume(|| seated(2), &held(&["a"]), "", ""),
+            driver.resume(|| seated(2), &held(&["a"]), "", "", 0.45),
             Some(Step::ListBindings {
                 player: 2,
                 filed: Filed::Game

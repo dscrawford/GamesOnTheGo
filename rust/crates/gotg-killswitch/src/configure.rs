@@ -3,6 +3,9 @@
 
 use crate::bindings::Bound;
 
+/// How long danstick has to answer before the list says it did not.
+pub const ASK_SECONDS: f64 = 3.0;
+
 /// Where a walk from here is filed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Filed {
@@ -43,6 +46,10 @@ pub struct Configure {
     /// danstick's last answer for this seat and scope; None while asked.
     pub listing: Option<Bound>,
     y_armed: bool,
+    /// When danstick was last asked for this seat's inputs.
+    asked_at: Option<f64>,
+    /// Asked over ASK_SECONDS ago and still unanswered: set as the menu is viewed.
+    pub unanswered: bool,
 }
 
 impl Configure {
@@ -55,6 +62,8 @@ impl Configure {
             per_game,
             listing: None,
             y_armed: false,
+            asked_at: None,
+            unanswered: false,
         };
         (screen, Want::List(Filed::InPlay))
     }
@@ -67,6 +76,16 @@ impl Configure {
     }
 
     /// One frame's presses: what went down this frame, and whether Y is still down.
+    /// danstick was asked for the list at `now`.
+    pub fn asked(&mut self, now: f64) {
+        self.asked_at = Some(now);
+    }
+
+    /// No answer to the last ask within ASK_SECONDS: an older danstick, or none.
+    pub fn late(&self, now: f64) -> bool {
+        self.listing.is_none() && self.asked_at.is_some_and(|at| now - at >= ASK_SECONDS)
+    }
+
     pub fn press(&mut self, pressed: &[&str], y_down: bool) -> Option<Want> {
         let has = |name: &str| pressed.contains(&name);
         let last = self.controls.saturating_sub(1);
@@ -253,6 +272,19 @@ mod tests {
             ..Bound::default()
         });
         assert!(open.listing.is_some());
+    }
+
+    #[test]
+    fn an_ask_nobody_answers_is_late_after_a_few_seconds_and_an_answer_ends_it() {
+        let mut open = screen(false);
+        open.asked(10_000.0);
+        assert!(!open.late(10_002.0));
+        assert!(open.late(10_000.0 + ASK_SECONDS));
+        open.listed(Bound {
+            player: 2,
+            ..Bound::default()
+        });
+        assert!(!open.late(10_010.0), "answered");
     }
 
     #[test]

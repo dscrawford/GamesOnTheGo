@@ -194,6 +194,8 @@ pub struct ConfigureWords {
     /// The answer is another scope's walk (the asked one has none), or the pad's own.
     pub inherited: bool,
     pub walked: bool,
+    /// danstick was asked and has not answered in [`crate::configure::ASK_SECONDS`].
+    pub unanswered: bool,
     /// A bit per shown row with more inputs than its word holds.
     pub more: u32,
     pub inputs: [u32; CONFIGURE_VISIBLE],
@@ -213,6 +215,7 @@ impl ConfigureWords {
             first: first.min(255) as u32,
             per_game: screen.per_game,
             game: screen.filed == crate::configure::Filed::Game,
+            unanswered: screen.unanswered,
             ..Self::default()
         };
         if let Some(listing) = &screen.listing {
@@ -234,7 +237,8 @@ impl ConfigureWords {
             | u32::from(self.game) << 2
             | u32::from(self.listed) << 3
             | u32::from(self.inherited) << 4
-            | u32::from(self.walked) << 5;
+            | u32::from(self.walked) << 5
+            | u32::from(self.unanswered) << 6;
         out.put_u32(
             bits | (self.player & 0xff) << 8 | (self.selected & 0xff) << 16 | (self.controls & 0xff) << 24,
         );
@@ -253,6 +257,7 @@ impl ConfigureWords {
             listed: head & 1 << 3 != 0,
             inherited: head & 1 << 4 != 0,
             walked: head & 1 << 5 != 0,
+            unanswered: head & 1 << 6 != 0,
             player: head >> 8 & 0xff,
             selected: (head >> 16 & 0xff).min(controls.saturating_sub(1)),
             controls,
@@ -641,6 +646,7 @@ impl MenuFrame {
             listed: false,
             inherited: false,
             walked: false,
+            unanswered: false,
             more: 0,
             inputs: [0; CONFIGURE_VISIBLE],
         },
@@ -1429,6 +1435,7 @@ mod tests {
             listed: true,
             inherited: false,
             walked: true,
+            unanswered: true,
             more: 1 << 7,
             inputs,
         };

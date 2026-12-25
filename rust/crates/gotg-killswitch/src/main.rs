@@ -1183,7 +1183,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             }
             let rows = || views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons);
             if let Some(Step::ListBindings { player, filed }) =
-                menu.resume(rows, &down, &options.client, &options.saves)
+                menu.resume(rows, &down, &options.client, &options.saves, clock)
             {
                 listeners.focused.clear();
                 send_focus(&mut link, &listeners.focused, owner, true);
