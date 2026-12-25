@@ -326,7 +326,7 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
                 GOTG_STREAM_PADS="",
                 GOTG_STREAM_VSYNC="off",
                 GOTG_EXTERNAL_DISPLAY="1",
-                GOTG_STREAM_RESOLUTION="1280x800",
+                GOTG_STREAM_RESOLUTION="640x400",
                 WLR_BACKENDS="headless",
                 WLR_RENDERER="pixman",
                 WLR_LIBINPUT_NO_DEVICES="1",
