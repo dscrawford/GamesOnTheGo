@@ -31,6 +31,7 @@ controls:
   lefttrigger: L
   righttrigger: R
   leftshoulder: Z
+  rightshoulder: Z (second button)
   rightstick_up: C-stick up
   rightstick_down: C-stick down
   rightstick_left: C-stick left
