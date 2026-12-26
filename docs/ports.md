@@ -160,7 +160,8 @@ catalog's CHD back into an ISO in `{state}/assets/iso`, takes `RAMPAGE.VOL`,
 
 First run, measured in a sandbox QA run on the USA disc: about 80 s on 8
 shared cores; 1.3 GB kept in `assets/`, about 4.6 GB more (the ISO) while it
-runs. Only the USA 1.01 disc (SLUS-21323) is taken;
+runs. On the owner's desktop, measured: the CHD is 1,185,483,314 bytes, a
+DVD, and its ISO 4,627,202,048; fetching and converting took 2 min 21 s. Only the USA 1.01 disc (SLUS-21323) is taken;
 upstream also supports the European SLES-53800, whose ELF this does not ask
 for. `rampage.cfg` and the profile (`rampage_profile.bin`) are in
 `{state}/user`, outside the derived tree.
