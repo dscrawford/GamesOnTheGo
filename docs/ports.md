@@ -141,9 +141,17 @@ its only registered protocol is `file`. Nothing loads a network library, and the
 is no updater: its only URLs are ImGui's docs and its own repository, shown in the
 about box. It can fork and exec, through ImGui's open-in-shell and SDL's
 zenity file dialog, which is not reached once mikupan.ini names the disc.
-The first run extracts the disc into one ISO in `{state}/assets`: the whole
-disc, size not measured. MikuPan also bakes `IMG_TEX.BIN`, a texture cache of
-unmeasured size, beside its saves. A bump should re-check this.
+The first run extracts the disc into one ISO in `{state}/assets`, the whole
+disc: `chdman info` says whether the CHD is a DVD (`extractdvd`) or a CD
+(`extractcd`, then bchunk keeps each raw sector's 2048 data bytes). Not
+measured (no QA run yet): the 7z is 1.7 GB, so an estimated 2 to 4.7 GB kept,
+and a CD would need its raw `.bin` (about 15% more) beside the ISO while it
+runs; an estimated minute or two, once. MikuPan also bakes `IMG_TEX.BIN`, a
+texture cache of unmeasured size, beside its saves. To keep it all off a small
+root drive, `GOTG_GAMES_DIR` moves the CHD and `GOTG_ENV_STATE_DIR` (or
+`GOTG_STATE_DIR`, which `gotg qa` also puts its runs under) moves `{state}`.
+The GPU driver's shader cache goes to `~/.cache` as for any game. A bump
+should re-check this.
 
 ### Not ports, not checked here
 
