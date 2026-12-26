@@ -504,7 +504,9 @@ Its network, from the v2.0.0 source (`src/platform/online`, `discord.cpp`,
   aurora calls that, and saves are plain files under `STRIKERS_USER_DIR`. Not
   run under Steam here.
 - Its SDL plays through ALSA alone, so the launch points ALSA at the pulse
-  plugin when a PulseAudio or PipeWire-pulse server answers.
+  plugin when a PulseAudio or PipeWire-pulse server answers, under a device
+  name of its own (`gotg_pulse`): a desktop's `/etc/alsa/conf.d` can point
+  `default` elsewhere.
 
 The package is 29 MB (104 MB with what it loads). A bump should re-check this.
 

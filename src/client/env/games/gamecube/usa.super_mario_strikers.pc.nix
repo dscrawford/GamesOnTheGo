@@ -4,10 +4,12 @@
 { pkgs, gotgPkgs, ... }:
 let
   # Its SDL plays through ALSA alone, which reaches a PipeWire or PulseAudio
-  # desktop only through the pulse plugin.
+  # desktop only through the pulse plugin. A name of its own: a desktop's
+  # /etc/alsa/conf.d loads later and points `default` back at a pipewire
+  # plugin that ALSA_PLUGIN_DIR below no longer finds, which is silence.
   asound = pkgs.writeText "strikers-asound.conf" ''
-    pcm.!default { type pulse }
-    ctl.!default { type pulse }
+    pcm.gotg_pulse { type pulse }
+    ctl.gotg_pulse { type pulse }
   '';
 in
 {
@@ -67,6 +69,7 @@ in
     if [ -n "''${PULSE_SERVER:-}" ] || [ -S "''${XDG_RUNTIME_DIR:-/nonexistent}/pulse/native" ]; then
       export ALSA_PLUGIN_DIR=${pkgs.alsa-plugins}/lib/alsa-lib
       export ALSA_CONFIG_PATH=${pkgs.alsa-lib}/share/alsa/alsa.conf:${asound}
+      export SDL_AUDIO_ALSA_DEFAULT_DEVICE=gotg_pulse
     fi
   '';
 

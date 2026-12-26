@@ -62,6 +62,9 @@ pkgs.runCommand "check-strikers-prelaunch"
         [ "$STRIKERS_DATA" = "$root/assets/disc.gcz" ] || fail "data is $STRIKERS_DATA"
         [ "$STRIKERS_FULLSCREEN" = "$([ -n "$fs" ] && echo 1 || echo 0)" ] || fail "fullscreen=$STRIKERS_FULLSCREEN for '$fs'"
         [ -f "$ALSA_PLUGIN_DIR/libasound_module_pcm_pulse.so" ] || fail "no pulse plugin for ALSA"
+        # `default` is the desktop's to redefine; the port is told a name of the launch's own.
+        grep -q "pcm.$SDL_AUDIO_ALSA_DEFAULT_DEVICE " "''${ALSA_CONFIG_PATH##*:}" || fail "SDL is not told the pulse device"
+        grep -aq SDL_AUDIO_ALSA_DEFAULT_DEVICE ${port}/share/strikers/strikers || fail "the binary has no ALSA device hint"
         grep -qx "online_public = 0" "$STRIKERS_CONFIG" && grep -qx "discord = 0" "$STRIKERS_CONFIG" ||
           fail "UPnP or Discord is left on"
         out="$(env -u DISPLAY -u WAYLAND_DISPLAY timeout 30 ${port}/bin/strikers 2>&1 || true)"
