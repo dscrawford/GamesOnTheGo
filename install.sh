@@ -399,8 +399,29 @@ claim_token() {
     warn "not an https invite link: $claim"
     return 1
   }
-  reply="$(curl -fsS --connect-timeout 10 --max-time 30 -X POST --data-binary @- "$url/claim" \
-    <<<"{\"code\":\"$code\"}")" || return 1
+  local machine="$MACHINE" attempt http
+  for attempt in 1 2; do
+    # Spliced into the JSON, so its shape is checked first.
+    [[ -z "$machine" || "$machine" =~ ^[a-z0-9][a-z0-9_-]{0,30}$ ]] || {
+      warn "a machine name is a-z, 0-9, - and _ (like deck or living-room): $machine"
+      return 1
+    }
+    reply="$(curl -sS -w '\n%{http_code}' --connect-timeout 10 --max-time 30 -X POST --data-binary @- "$url/claim" \
+      <<<"{\"code\":\"$code\"${machine:+,\"machine\":\"$machine\"}}")" || return 1
+    http="${reply##*$'\n'}"
+    reply="${reply%$'\n'*}"
+    # An invite made for a user alone is named by the machine; a refusal spends nothing.
+    if [[ "$attempt" == 1 && "$http" == 400 && -z "$machine" && "$reply" == *"named by its machine"* && -r /dev/tty ]]; then
+      printf 'Name this machine (like deck): ' >/dev/tty
+      IFS= read -r machine </dev/tty || return 1
+      continue
+    fi
+    break
+  done
+  if [[ "$http" != 200 ]]; then
+    warn "the claim was refused ($http): $(printf '%s' "$reply" | sed -nE 's/.*"error"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' | tr -cd '[:print:]')"
+    return 1
+  fi
   token="$(printf '%s' "$reply" | sed -nE 's/.*"token"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p')"
   [[ -n "$token" ]] || return 1
   printf '%s' "$token"
