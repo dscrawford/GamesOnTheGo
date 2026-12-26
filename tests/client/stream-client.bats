@@ -479,6 +479,8 @@ input_node() {
   [ "$output" = "pads       sending 1 pad(s): Microsoft X-Box 360 pad 0 as player 1" ]
 
   # Moonlight runs over those links, with none of Steam's ways round them.
+  # It starts after the pads are sent, so a slow runner hasn't got there yet.
+  wait_for 10 grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=1 seat_nodes=9000 unfocused=1' "$EVENTS"
   grep -qx "bwrap --die-with-parent --dev-bind / / --dev-bind $GOTG_DEV_INPUT $pads/real --bind $pads/links /dev/input -- $GOTG_MOONLIGHT stream .*" "$EVENTS"
   grep -qx 'moonlight env allow=unset steam=unset hidapi=0 udev_off=1 seat_nodes=9000 unfocused=1' "$EVENTS"
   grep -qx 'moonlight sees only 0x045e/0x028e; steam ignores unset' "$EVENTS"
