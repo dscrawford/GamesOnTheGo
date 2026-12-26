@@ -43,6 +43,8 @@ in
     spaghettikart = pkgs.callPackage ../pkgs/spaghettikart { SDL2 = sdl3s.sdl2; };
     # Its asset extractor, run by the launch instead of the port's popups.
     spaghettikart-torch = pkgs.callPackage ../pkgs/spaghettikart-torch { };
+    # Star Fox 64 -- Starship, nixpkgs' package with its Torch kept; see the package.
+    starship = pkgs.callPackage ../pkgs/starship { SDL2 = sdl3s.sdl2; };
     # Pikmin -- the native port off the projectPiki decompilation.
     open-nectar = pkgs.callPackage ../pkgs/open-nectar { };
     # Super Smash Bros. Melee -- the native port off doldecomp/melee.

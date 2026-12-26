@@ -25,6 +25,8 @@ fetchFromGitHub {
     # nixpkgs removes only the top .git, so each submodule's pointer to it stays.
     git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r key path; do
       name=''${key#submodule.} name=''${name%.path}
+      # Starship lists tools/asm-differ, which its tree does not check out.
+      [ -d "$path" ] || continue
       echo "gitdir: $(sed 's|[^/]*|..|g' <<<"$path")/.git/modules/$name" >"$path/.git"
     done
   '';
