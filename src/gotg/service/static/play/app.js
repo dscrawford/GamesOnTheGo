@@ -164,13 +164,23 @@
       return here; // the server is out of reach
     }
     if (!server.files) return here;
-    if (server.parent !== (local && local.parent)) {
-      // Another device pushed since this game started: its save becomes this device's.
-      files = server.files;
-      await Off.putSave(account, plan.save_attr, { bundle: Off.pack(files), parent: server.parent, dirty: false, conflict: false, state_at: null });
-    }
     if (!server.files[STATE]) return null;
-    return { bytes: server.files[STATE], where: "cloud", at: meta && meta.written_at, device: meta && meta.device };
+    // A newer save from another device is taken only on Load: taking its parent on
+    // Cancel would let this game's old battery file overwrite it with no 409.
+    const adopt = server.parent !== (local && local.parent) ? server : null;
+    return { bytes: server.files[STATE], where: "cloud", at: meta && meta.written_at, device: meta && meta.device, adopt };
+  }
+
+  // The server's whole bundle becomes this game's: its battery file into the core
+  // too, so the next write builds on it rather than on the one this game started with.
+  async function adoptServerSave(server) {
+    files = server.files;
+    await Off.putSave(account, plan.save_attr, { bundle: Off.pack(files), parent: server.parent, dirty: false, conflict: false, state_at: null });
+    const gm = window.EJS_emulator.gameManager;
+    if (files[SRAM]) {
+      gm.FS.writeFile(gm.getSaveFilePath(), files[SRAM]);
+      gm.loadSaveFiles();
+    }
   }
 
   function describeState(found) {
@@ -570,10 +580,16 @@
       status(outcome === "synced" ? "saved and synced " + new Date().toLocaleTimeString() : "saved on this device, not synced yet");
     } catch (e) { fail(e.message); }
   });
-  $("load-state-yes").addEventListener("click", () => {
+  $("load-state-yes").addEventListener("click", async () => {
     const found = toLoad;
     $("load-state").close();
-    if (found) loadState(found.bytes, found.where === "cloud" ? "the cloud" : "this device");
+    if (!found) return;
+    try {
+      if (found.adopt) await adoptServerSave(found.adopt);
+    } catch (e) {
+      return fail("could not take the server's save: " + e.message);
+    }
+    loadState(found.bytes, found.where === "cloud" ? "the cloud" : "this device");
   });
   $("load-state-file").addEventListener("click", async () => {
     $("load-state").close();

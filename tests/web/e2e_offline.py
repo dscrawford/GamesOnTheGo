@@ -334,6 +334,23 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     expect(page.locator("#load-state")).to_be_hidden()
     assert page.evaluate("window.GotgLoaded") is None, "Cancel loaded a state"
     assert not page.evaluate("window.EJS_emulator.paused"), "Cancel left the game paused"
+    # Cancel took nothing of the Deck's: this game's next battery save still meets its conflict.
+    deck_head = server_save(w, alice)[0]
+    scribble(page, [SRAM_MARK, 0x66])
+    save_now(page, page.evaluate("window.GotgSaved || 0") + 1)
+    expect(page.locator("#conflict")).to_be_visible(timeout=30000)
+    assert server_save(w, alice)[0] == deck_head, "after Cancel, the Deck's save was overwritten without asking"
+    with page.expect_navigation():
+        page.locator("#keep-server").click()
+    boot(page, "10b2-kept-server.png")
+    record_loads(page)
+    # The Deck pushes once more while this game runs: Load is what takes that save.
+    head, bundle = server_save(w, alice)
+    deck_srm = __import__("base64").b64encode(bytes([SRAM_MARK, 0x88]) + bytes(8190)).decode()
+    again = json.dumps({"version": 1, "files": {**bundle, "save.srm": deck_srm}}).encode()
+    status, _, _ = w.served.call("PUT", f"/saves/{ATTR}", token=alice, body=again,
+                          headers={"X-Gotg-Parent": head, "X-Gotg-Device": "deck"})  # fmt: skip
+    assert status == 200, status
     menu_button(page, "Load State")
     expect(page.locator("#load-state-yes")).to_be_enabled()
     page.locator("#load-state-yes").click()
@@ -341,6 +358,17 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     assert page.evaluate("window.GotgLoaded") == earlier, "loaded something other than the cloud's state"
     expect(page.locator("#status")).to_have_text("loaded the save state from the cloud")
     page.screenshot(path=out / "10c-load-state-loaded.png")
+    # Loaded, the Deck's save is this game's: the next battery save builds on it.
+    scribble(page, [SRAM_MARK, 0x77])
+    save_now(page, page.evaluate("window.GotgSaved || 0") + 1)
+
+    def built_on_deck():
+        found = server_save(w, alice)
+        head = __import__("base64").b64decode(found[1]["save.srm"])[:2] if found else b""
+        return head == bytes([SRAM_MARK, 0x77])
+
+    wait_for(built_on_deck, 30, "the save after Load on the server")
+    expect(page.locator("#conflict")).to_be_hidden()
 
     # Offline, this device's state is the one, and the service is never asked.
     go_offline(context)
