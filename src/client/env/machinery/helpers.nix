@@ -109,6 +109,7 @@ let
     (import ../emulators/safehouse.nix { inherit lib; })
     (import ../emulators/rampagere.nix { inherit pkgs; })
     (import ../emulators/ico-pc.nix { inherit pkgs; })
+    (import ../emulators/burnout3.nix { inherit pkgs; })
   ];
 
   # What a mod does to one game's own files, one game per file.
