@@ -65,6 +65,7 @@ clientTests.shards
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
   rampagerePrelaunch = import ./rampagere-prelaunch.nix { inherit pkgs packages; };
+  papercutPrelaunch = import ./papercut-prelaunch.nix { inherit pkgs packages; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
