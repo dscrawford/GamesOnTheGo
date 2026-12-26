@@ -386,6 +386,25 @@ machine 127.0.0.1 login gotg password $token" ]
   grep -qx "machine b.example login me password two" "$GOTG_CONFIG_DIR/netrc"
 }
 
+@test "a nix.conf naming our netrc its own way is ours: nothing said, nothing added" {
+  # Home Manager's nix.conf on the desktop names it; any spelling of the
+  # same file is the case login is already done for.
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
+  mkdir -p "$(dirname "$(nix_conf)")" "$GOTG_CONFIG_DIR"
+  ln -s "$GOTG_CONFIG_DIR" "$TEST_TMP/linked-config"
+  printf 'netrc-file = %s\n' "$TEST_TMP/linked-config/netrc" >"$(nix_conf)"
+  printf '# kept\nmachine cache.example login me password secret\n' >"$GOTG_CONFIG_DIR/netrc"
+  local code
+  code="$(invite_code alice-deck)"
+  gotg login --claim "$GOTG_SERVICE_URL/claim/$code"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$(nix_conf)")" = "netrc-file = $TEST_TMP/linked-config/netrc" ]
+  [[ "$stderr" != *"Nix reads its netrc"* ]]
+  [ "$(head -n1 "$GOTG_CONFIG_DIR/netrc")" = "# kept" ]
+  grep -qx "machine cache.example login me password secret" "$GOTG_CONFIG_DIR/netrc"
+  grep -q "^machine 127.0.0.1 login gotg password " "$GOTG_CONFIG_DIR/netrc"
+}
+
 @test "a netrc-file already set for this user is not overridden" {
   export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
   mkdir -p "$(dirname "$(nix_conf)")"
