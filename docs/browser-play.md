@@ -96,6 +96,9 @@ core once it starts. Push:
 The push carries `X-Gotg-Parent`; a 409 stops pushing and asks which side wins,
 it never overwrites silently.
 
+A deploy never reloads a running game. The page shows an **Update** chip instead,
+which saves first (docs/web-install.md, "A new version while the app is open").
+
 The player's **Load State** button loads GOTG's own saved state, not
 EmulatorJS's file picker. It pauses the game and asks first ("Load saved
 state?"), naming where the state comes from. By default that is the cloud's

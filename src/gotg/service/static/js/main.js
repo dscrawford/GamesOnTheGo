@@ -122,7 +122,10 @@ async function startOffline(reason) {
 // Saves written with no network: pushed now, with the store's usual parent rule.
 async function syncSaves() {
   const conn = { at: (p) => api.BASE + p, token: sessionStorage.getItem("gotg.bearer") || "" };
-  const done = await api.Offline.syncAll(conn, ctx.account).catch(() => []);
+  const pushing = api.Offline.syncAll(conn, ctx.account);
+  // An update reload waits: one cut mid-push comes back as a conflict with itself.
+  window.GotgUpdate?.during(pushing);
+  const done = await pushing.catch(() => []);
   // The device tab drew its save states before the push finished: draw them again.
   if (done.length && ["device", "downloads"].includes(parse(location.hash).segs[0])) render();
   const conflicts = done.filter((d) => d.outcome === "conflict").length;

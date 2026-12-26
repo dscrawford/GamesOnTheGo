@@ -35,7 +35,7 @@ def test_the_shell_is_the_pages_and_nothing_authenticated(served):
     body = served.call("GET", "/sw.js", token=None)[2].decode()
     shell = json.loads(re.search(r"const SHELL = (\[.*?\]);", body).group(1))
     expected = {"ui/", "ui/js/main.js", "ui/js/views/device.js", "ui/manifest.webmanifest"}
-    expected |= {"play/", "play/offline.js"}
+    expected |= {"play/", "play/offline.js", "play/update.js"}
     assert expected <= set(shell)
     others = tuple(f"{a}/" for a in AUTHENTICATED if a != "play")
     for path in shell:
@@ -114,3 +114,22 @@ def test_the_offline_store_is_served_with_the_player():
 def test_the_worker_is_not_on_the_admin_listener():
     with serve(Config(token=CLIENT_TOKEN, admin_token="a"), listener="admin") as s:
         assert s.call("GET", "/sw.js", token=None)[0] == 404
+
+
+def test_both_pages_load_the_update_check_stamped_with_this_revision():
+    with serve(Config(token=CLIENT_TOKEN), revision="abc123") as s:
+        assert b'src="../play/update.js"' in s.call("GET", "/ui/", token=None)[2]
+        assert b'src="update.js"' in s.call("GET", "/play/", token=None)[2]
+        status, headers, body = s.call("GET", "/play/update.js", token=None)
+        head = s.call("HEAD", "/play/update.js", token=None)[1]
+    assert status == 200 and headers["Cache-Control"] == "no-store"
+    assert 'const LOADED = "abc123";' in body.decode() and "__GOTG_REVISION__" not in body.decode()
+    # What the open page compares its stamp with: the same file's server, without the body.
+    assert head["X-Gotg-Revision"] == "abc123"
+    assert int(head["Content-Length"]) == len(body)
+
+
+def test_the_stamp_is_a_js_string_whatever_the_revision():
+    script = play_page.routes()["play/update.js"][0]
+    assert b'"__GOTG_REVISION__"' in script
+    assert b'const LOADED = "a\\"b";' in play_page.stamped(script, 'a"b')

@@ -62,6 +62,38 @@ registered with `updateViaCache: "none"`.
   `/stream`, `/admin`. The worker caches nothing authenticated and never adds or
   reads a credential (`tests/service/test_web_install.py` holds it to that).
 
+### A new version while the app is open
+
+Opening the app online always gets the newest files (above). An app that is
+already open, which on a phone can be for days, notices a deploy by itself
+(`static/play/update.js`, loaded by `/ui/` and `/play/`):
+
+- The service stamps `play/update.js` with the revision it served it from. The
+  page sends `HEAD` for that same file and reads `X-Gotg-Revision`. It asks the
+  file's own server, not `/version`, because an ingress may send `/version` to
+  another pod. It does this 3 s after opening, when the page comes back to the
+  front or gets focus (at most every 30 s), when the network returns, and every
+  10 minutes. A check the network could not answer (`online` can fire before
+  it carries anything) is tried once more 10 s later. Offline the copy on the
+  device is the app.
+- A different revision: it asks the worker to update (so the new shell is kept
+  for offline use), then reloads, **unless a reload would lose something**:
+  - a game is loading or running in `/play/`;
+  - a field has focus, a dialog is open, or the player typed in or changed a
+    field that is still on the page (an `input` event; a value set by the page
+    itself holds nothing);
+  - saves are syncing, or an install asked of a machine is still going.
+  In those cases it shows an **Update** chip in the header, and the next check
+  after the page is idle reloads. In `/play/` the chip asks first ("the game
+  restarts"). It then has the core write its battery file, keeps it on the
+  device and pushes it (waiting up to 5 s; anything left is pushed on the next
+  start), and reloads.
+- A reload that did not bring the new version (in a rolling deploy it can
+  reach a pod still on the old one) is tried again after 5 minutes, not at
+  once, so it cannot become a loop (`sessionStorage`, per tab).
+- The stream player (`/stream/play/…`) does not load it, so a stream is never
+  reloaded.
+
 ## Kept when played
 
 There is no download button. When the player (`static/play/app.js`) starts a game
@@ -185,4 +217,7 @@ online and offline saves are one history.
   on-screen pad, a tap on A, a Bluetooth pad hiding it. Then a second account in
   the same browser, which sees none of the first one's games, then Clear games
   and Clear saves, after which no game file is left in OPFS and the game no
-  longer plays offline.
+  longer plays offline. Last, a deploy while the app is open (the service's
+  revision changes under it): the library reloads into the new version by
+  itself. A running game does not reload. It shows the Update chip, and
+  pressing it pushes the battery save, then reloads into the new version.

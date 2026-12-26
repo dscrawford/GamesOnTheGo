@@ -43,6 +43,8 @@ class PlayRoutes:
             return False  # /play/plan/... and anything else wants a token
         self.close_connection = True
         body, content_type = page
+        if clean == "play/update.js":
+            body = play_page.stamped(body, self.revision)
         self._send_play(body, content_type)
         return True
 
