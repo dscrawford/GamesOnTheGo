@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| MikuPan (Himuro decomp) | `usa.fatal_frame` (`pc`) | 1.1.0 | v1.1.0 (2026-12-24) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -124,6 +125,33 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
+
+### MikuPan (Fatal Frame): what it is trusted with
+
+A prebuilt binary from the Mikompilation organisation (Mikompilation/MikuPan,
+AGPL-3.0), built by its own Release workflow in Valve's Steam Runtime 3 SDK
+and uploaded by `github-actions[bot]`. It is run natively. `isolate = true` is not
+a sandbox: it moves only `XDG_CONFIG_HOME`/`XDG_DATA_HOME` into the game's
+state. The game runs as you, with network, your whole home, the GPU, audio and
+input devices.
+
+Checked in v1.1.0, statically. SDL3 and FFmpeg are linked in. `socket`, `connect`
+and `getaddrinfo` are imported, but only FFmpeg's network helpers call them, and
+its only registered protocol is `file`. Nothing loads a network library, and there
+is no updater: its only URLs are ImGui's docs and its own repository, shown in the
+about box. It can fork and exec, through ImGui's open-in-shell and SDL's
+zenity file dialog, which is not reached once mikupan.ini names the disc.
+The first run extracts the disc into one ISO in `{state}/assets`, the whole
+disc: `chdman info` says whether the CHD is a DVD (`extractdvd`) or a CD
+(`extractcd`, then bchunk keeps each raw sector's 2048 data bytes). Not
+measured (no QA run yet): the 7z is 1.7 GB, so an estimated 2 to 4.7 GB kept,
+and a CD would need its raw `.bin` (about 15% more) beside the ISO while it
+runs; an estimated minute or two, once. MikuPan also bakes `IMG_TEX.BIN`, a
+texture cache of unmeasured size, beside its saves. To keep it all off a small
+root drive, `GOTG_GAMES_DIR` moves the CHD and `GOTG_ENV_STATE_DIR` (or
+`GOTG_STATE_DIR`, which `gotg qa` also puts its runs under) moves `{state}`.
+The GPU driver's shader cache goes to `~/.cache` as for any game. A bump
+should re-check this.
 
 ### Not ports, not checked here
 
