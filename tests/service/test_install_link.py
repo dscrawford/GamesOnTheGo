@@ -210,7 +210,7 @@ let blob = null, onReady = null;
 const sandbox = {
   location: new URL(href), URL: Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} }),
   Blob: class { constructor(parts) { blob = parts.join(""); } },
-  fetch: async (url, init) => init.method === "HEAD"
+  fetch: async (url, init) => url === "install.sh"
     ? { ok: own === "yes", status: own === "yes" ? 200 : 401 }
     : { status: 200, ok: true, json: async () => JSON.parse(peek) },
   setTimeout, console, navigator: {}, window: {},
@@ -297,5 +297,5 @@ def test_the_downloaded_launcher_runs_the_installer_with_the_claim(
     assert entry["Type"] == "Application"
     assert entry["Terminal"] == "true"
     # %k, the launcher's own path, is $0: removed once the install (and so the claim) went through.
-    run_line = want + " && rm -f -- \"$0\"; echo; read -r -p 'Press Enter to close. '"
+    run_line = "set -o pipefail; " + want + " && rm -f -- \"$0\"; echo; read -r -p 'Press Enter to close. '"
     assert unquote_exec(entry["Exec"]) == ["bash", "-c", run_line, "%k"]

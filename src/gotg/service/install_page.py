@@ -105,7 +105,9 @@ SCRIPT = (
 
   // %k is this file: spent once the claim is, so it removes itself after a good run.
   function desktop(machine) {
-    const run = command(machine) + ' && rm -f -- "$0"; echo; read -r -p \'Press Enter to close. \'';
+    // pipefail: a curl that failed hands bash an empty script, which "succeeds".
+    const run = "set -o pipefail; " + command(machine)
+      + ' && rm -f -- "$0"; echo; read -r -p \'Press Enter to close. \'';
     return [
       "[Desktop Entry]",
       "Type=Application",
@@ -146,7 +148,7 @@ SCRIPT = (
     if (!reply.ok) return fail("The server answered " + reply.status + ".");
     invite = await reply.json();
     try {
-      const own = await fetch("install.sh", { method: "HEAD", cache: "no-store" });
+      const own = await fetch("install.sh", { cache: "no-store" });
       if (own.ok) installSh = new URL("install.sh", location.href).href;
     } catch (error) { /* GitHub's copy, then */ }
     $("user").textContent = invite.user;
