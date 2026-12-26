@@ -47,7 +47,12 @@ let
     chdman = "${chdman}";
     sevenZip = "${sevenZip}";
   };
-  launch = pkgs.writeText "mikupan-prelaunch.sh" env.preLaunch;
+  launch = pkgs.writeText "mikupan-prelaunch.sh" (
+    env.preLaunch
+    + ''
+      printf %s "$SDL_VIDEO_DRIVER" >"$TMPDIR/video"
+    ''
+  );
 
   real = packages.env-ps2-usa_fatal_frame-pc;
   tools = {
@@ -128,6 +133,9 @@ pkgs.runCommand "check-mikupan-prelaunch" { } ''
   grep -qx "data_folder = $state/assets" "$ini" || { cat "$ini"; echo "data_folder not set"; exit 1; }
   grep -qx "is_fullscreen = 1" "$ini" || { cat "$ini"; echo "full screen not set"; exit 1; }
   grep -qx "vsync = 0" "$ini" || { echo "a setting of the player's was lost"; exit 1; }
+  [ "$(cat "$TMPDIR/video")" = wayland,x11 ] || { echo "Wayland is not tried before X11"; exit 1; }
+  SDL_VIDEO_DRIVER=x11 run
+  [ "$(cat "$TMPDIR/video")" = x11 ] || { echo "the player's video driver was overridden"; exit 1; }
   [ "$(grep -c '^\[paths\]' "$ini")" = 1 ] || { cat "$ini"; echo "a section was doubled"; exit 1; }
   [ "$(grep -c '^iso_path' "$ini")" = 1 ] || { cat "$ini"; echo "a key was doubled"; exit 1; }
 

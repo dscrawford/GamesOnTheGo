@@ -101,6 +101,10 @@
         else
           gotg_mp_set renderer is_fullscreen 0
         fi
+
+        # Through Xwayland, its SDL 3.4.12 loses an NVIDIA GPU at start (Xid 32).
+        # SDL takes the first that starts, so a session without Wayland gets X11.
+        export SDL_VIDEO_DRIVER="''${SDL_VIDEO_DRIVER:-wayland,x11}"
       '';
 
       # The memory card folders (BASLUS-20388zero0, BASLES-50821zero0) and settings;
