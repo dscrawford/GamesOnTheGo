@@ -1,38 +1,42 @@
 """Whether a pointer motion may move the selection, once a pad or key has.
 
-A Steam Controller is a mouse too (trackpad, gyro): its jitter must not undo the stick's steps.
+A Steam Controller is a mouse too (trackpads, gyro), and Steam holds those devices so hush.py cannot.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-# Frame pixels the pointer must travel from where a step left it. Well past
-# trackpad and gyro jitter, well short of one key of the on-screen keyboard.
-WAKE = 24
-
-Pos = tuple[int, int]
+IGNORED = "gotg-ui: pointer motion ignored: a pad or key moved the selection last; a click hands it back"
 
 
 @dataclass(frozen=True)
 class Pointer:
-    """Where the pointer was last seen, and where it was parked by a step."""
+    """Whether a step has parked hover, and how many motions it has ignored since."""
 
-    last: Pos | None = None
     parked: bool = False
-    anchor: Pos | None = None
+    ignored: int = 0
 
     def stepped(self) -> Pointer:
-        """A pad or key moved the selection: the pointer stops driving it."""
-        return replace(self, parked=True, anchor=self.last)
+        """A pad or key moved the selection: motion alone never takes it back."""
+        return Pointer(parked=True)
 
-    def moved(self, pos: Pos, rel: Pos) -> tuple[Pointer, bool]:
-        """A motion to `pos`; whether hover may act on it."""
+    def clicked(self) -> Pointer:
+        """A click is somebody using the mouse on purpose."""
+        return Pointer()
+
+    def moved(self, rel: tuple[int, int]) -> tuple[Pointer, bool]:
+        """A motion by `rel`; whether hover may act on it."""
         if rel == (0, 0):
-            return replace(self, last=pos), False
-        if not self.parked:
-            return replace(self, last=pos), True
-        anchor = self.anchor if self.anchor is not None else pos
-        if (pos[0] - anchor[0]) ** 2 + (pos[1] - anchor[1]) ** 2 >= WAKE**2:
-            return Pointer(last=pos), True
-        return replace(self, last=pos, anchor=anchor), False
+            return self, False
+        if self.parked:
+            return replace(self, ignored=self.ignored + 1), False
+        return self, True
+
+
+def moved_line(cause: str, was: tuple[int, int], now: tuple[int, int]) -> str | None:
+    """The log line for a selection going from `was` to `now` (page, tile; from 0), or None if it stayed."""
+    if was == now:
+        return None
+    (wp, wt), (np, nt) = was, now
+    return f"gotg-ui: selection moved by {cause}: page {wp + 1} tile {wt + 1} -> page {np + 1} tile {nt + 1}"
