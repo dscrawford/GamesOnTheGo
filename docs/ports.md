@@ -120,6 +120,10 @@ What changed upstream for the ones that moved:
 
 Needs: a `pkgs/nookery` (AppImage, patched like melee-pc), a new environment, the save migration, and QA on a Deck.
 
+### Banjo: Recompiled (Banjo-Kazooie): what it is trusted with
+
+A prebuilt binary from upstream's own release (BanjoRecomp/BanjoRecomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It contacts nothing by itself: checked in v1.0.2, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/banjo-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of a launch shows no inet socket. Mods are files in its `mods` folder; there is no updater.
+
 ### SafeHouse (Sly 1-3): what it is trusted with
 
 A prebuilt, unlicensed binary from one GitHub account (FridiNaTor1/SafeHouse),
