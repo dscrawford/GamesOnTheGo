@@ -196,7 +196,16 @@ in
 
     # MTVU, VU1 on its own thread: PCSX2 suggests it from 3 cores, the Deck
     # has 4, and its game database turns it off for the games it breaks.
-    [ "''${GOTG_MACHINE:-}" != deck ] || gotg_pcsx2_set EmuCore/Speedhacks vuThread true
+    # GOTG_PCSX2_MTVU=0 is for a game the database misses.
+    gotg_pcsx2_mtvu=
+    [ "''${GOTG_MACHINE:-}" != deck ] || gotg_pcsx2_mtvu=true
+    case "''${GOTG_PCSX2_MTVU:-}" in
+      "") ;;
+      0) gotg_pcsx2_mtvu=false ;;
+      1) gotg_pcsx2_mtvu=true ;;
+      *) echo "gotg: GOTG_PCSX2_MTVU is 0 or 1, not '$GOTG_PCSX2_MTVU'; ignored" >&2 ;;
+    esac
+    [ -z "$gotg_pcsx2_mtvu" ] || gotg_pcsx2_set EmuCore/Speedhacks vuThread "$gotg_pcsx2_mtvu"
 
     # The whole section, so a default from an older run (F1 saves the selected
     # slot, F3 loads it) cannot fire beside the slot keys the overlay presses.

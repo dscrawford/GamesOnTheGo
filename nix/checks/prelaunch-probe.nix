@@ -495,6 +495,14 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_FRAME_QUEUE=9
     has "$ini" 'VsyncQueueSize = 1'
     [ "$(grep -c '^vuThread' "$ini")" = 1 ] || fail "ps2: vuThread written twice"
+    # MTVU off for one launch, for a game the database misses.
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_MTVU=0
+    has "$ini" 'vuThread = false'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_MTVU=yes
+    has "$ini" 'vuThread = true'
+    has "$d/stderr" 'GOTG_PCSX2_MTVU is 0 or 1'
     [ -z "$failed" ] || exit 1
     touch $out
   ''
