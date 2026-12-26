@@ -25,6 +25,21 @@ setup() {
   [ "$status" -ne 0 ]
 }
 
+@test "login step: --machine follows --claim, and its shape is checked" {
+  _login_parse_args --claim "https://gotg.example.com/claim/$CODE" --machine living-room
+  [ "$LOGIN_MACHINE" = living-room ]
+  _login_parse_args --server https://gotg.example.com --claim "https://gotg.example.com/claim/$CODE"
+  [ -z "$LOGIN_MACHINE" ]
+  local bad
+  for bad in "" Deck '-x' 'a"b' "$(printf 'a%.0s' {1..32})"; do
+    run _login_parse_args --claim "https://gotg.example.com/claim/$CODE" --machine "$bad"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"a machine name is"* ]]
+  done
+  run _login_parse_args --machine deck
+  [ "$status" -ne 0 ]
+}
+
 @test "login step: a claim link is split into service and code, tracking dropped" {
   _login_claim_parts "https://gotg.example.com/claim/$CODE?utm_source=chat"
   [ "$LOGIN_URL" = https://gotg.example.com ]

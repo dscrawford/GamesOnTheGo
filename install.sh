@@ -37,6 +37,7 @@ SERVER="${GOTG_SERVER:-https://gotg.dcraw.net}"
 TEMPLATE_SERVER="https://gotg.dcraw.net"
 # An invite link, which is the whole of first contact when there is one.
 CLAIM="${GOTG_CLAIM:-}"
+MACHINE=""
 
 C_OK=$'\e[32m'; C_WARN=$'\e[33m'; C_ERR=$'\e[31m'; C_DIM=$'\e[2m'; C_OFF=$'\e[0m'
 [[ -t 1 ]] || { C_OK=""; C_WARN=""; C_ERR=""; C_DIM=""; C_OFF=""; }
@@ -342,7 +343,8 @@ ensure_login() {
   fi
   if [[ -n "$CLAIM" ]]; then
     step "signing in with the invite link"
-    change nix run "$FLAKE#login" -- --claim "$CLAIM" || die "the invite link did not sign in"
+    change nix run "$FLAKE#login" -- --claim "$CLAIM" ${MACHINE:+--machine "$MACHINE"} ||
+      die "the invite link did not sign in"
   else
     step "signing in to $SERVER (the token, from whoever runs it)"
     change nix run "$FLAKE#login" -- --server "$SERVER" || die "could not sign in to $SERVER"
@@ -504,11 +506,18 @@ main() {
         shift
         ;;
       --claim=*) CLAIM="${arg#--claim=}" ;;
+      --machine)
+        [[ $# -gt 0 ]] || die "--machine wants a name"
+        MACHINE="$1"
+        shift
+        ;;
+      --machine=*) MACHINE="${arg#--machine=}" ;;
       -h | --help)
-        say "usage: install.sh [--dry-run] [--server <url>] [--claim <url>]"
+        say "usage: install.sh [--dry-run] [--server <url>] [--claim <url> [--machine <name>]]"
         say "  --dry-run       print what would change, change nothing"
         say "  --server <url>  the GOTG server the library is of (default $TEMPLATE_SERVER; also GOTG_SERVER)"
         say "  --claim <url>   sign in with an invite link (also GOTG_CLAIM); else the token is asked for"
+        say "  --machine <name> this machine's name, for an invite that leaves it to you (e.g. deck)"
         exit 0
         ;;
       *) die "unknown option: $arg (try --help)" ;;

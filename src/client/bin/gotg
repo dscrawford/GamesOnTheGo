@@ -66,9 +66,10 @@ usage: gotg <command> [args]
                      delete the builds updates replaced now (update does it too);
                      --prev the previous builds as well, --gone games no longer
                      in the library (their saves and files stay)
-  login [--claim <url>] [--server <url>]
+  login [--claim <url> [--machine <name>]] [--server <url>]
                      save the server URL and credentials (mode 600);
-                     --claim exchanges a single-use invite link for a token
+                     --claim exchanges a single-use invite link for a token,
+                     --machine names this machine when the invite asks
   stream <command>   stream this machine to Moonlight, or list the hosts you
                      can reach (stream help)
   machines [ask <m>] your machines and the GOTG each runs; ask one to update
@@ -93,7 +94,7 @@ EOF
 # controllers) print their own, richer, subcommand help and are not here.
 command_help() {
   case "$1" in
-    login) echo "usage: gotg login [--claim <url>] [--server <url>]    — save the server URL and token (a claim url is a single-use invite; --server skips the url question), stored mode 600" ;;
+    login) echo "usage: gotg login [--claim <url> [--machine <name>]] [--server <url>]    — save the server URL and token (a claim url is a single-use invite; --machine names this machine when the invite leaves it open; --server skips the url question), stored mode 600" ;;
     refresh) echo "usage: gotg refresh [--strict]  — move the library's catalog pin to what the server has, and show that (--strict: exit 3 when it could not be moved)" ;;
     versions) echo "usage: gotg versions <id> [variant]  — which installed versions there are, and which one a launch would run" ;;
     download | get) echo "usage: gotg download <id>    — fetch a game without a launcher" ;;

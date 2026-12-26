@@ -23,6 +23,16 @@ is the Deck's own password, not your Steam one.
 Then restart Steam. **Games On The Go** will be in your library, and works from
 Game Mode with a controller.
 
+### From an install link
+
+An admin's invite comes with an install link, `https://<server>/install#<code>`.
+Open it on the Deck in Desktop Mode, name the machine (`deck`), and press
+**Download installer**. In *Downloads*, double-click **Install GOTG** and choose
+*Execute*. It opens a terminal and runs the line above with `--claim <link>
+--machine deck` added, so it signs in as `<user>-deck` without asking for a
+token. The link works once: the installer's claim spends it, and opening the
+page does not. The code is after the `#`, so it is never sent to the server.
+
 ## Anywhere else without Nix
 
 The same line:

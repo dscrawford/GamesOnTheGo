@@ -177,6 +177,7 @@ $NIX_CONFIG}"
 #
 #   LOGIN_SERVER   the --server given             (_login_parse_args)
 #   LOGIN_CLAIM    the --claim given, trailing / stripped (_login_parse_args)
+#   LOGIN_MACHINE  the --machine given, for an invite that leaves it open (_login_parse_args)
 #   LOGIN_URL      the service, no trailing /      (_login_claim_parts, _login_ask)
 #   LOGIN_CODE     the claim code from the link    (_login_claim_parts)
 #   LOGIN_TOKEN    the bearer token                (_login_claim_exchange, _login_ask)
@@ -185,7 +186,7 @@ $NIX_CONFIG}"
 # The arguments: `nix run <library>#login` passes --server, because
 # the library knows its server and the one question left is the token.
 _login_parse_args() {
-  LOGIN_SERVER="" LOGIN_CLAIM="" LOGIN_URL="" LOGIN_CODE="" LOGIN_TOKEN="" LOGIN_NAME=""
+  LOGIN_SERVER="" LOGIN_CLAIM="" LOGIN_MACHINE="" LOGIN_URL="" LOGIN_CODE="" LOGIN_TOKEN="" LOGIN_NAME=""
   if [[ "${1:-}" == "--server" ]]; then
     LOGIN_SERVER="${2:-}"
     [[ -n "$LOGIN_SERVER" ]] || die "usage: gotg login [--claim <url>] [--server <url>]"
@@ -193,9 +194,21 @@ _login_parse_args() {
   fi
   if [[ "${1:-}" == "--claim" ]]; then
     LOGIN_CLAIM="${2:-}"
-    [[ -n "$LOGIN_CLAIM" ]] || die "usage: gotg login [--claim <url>]"
+    [[ -n "$LOGIN_CLAIM" ]] || die "usage: gotg login [--claim <url> [--machine <name>]]"
     LOGIN_CLAIM="${LOGIN_CLAIM%/}"
+    shift 2
   fi
+  if [[ "${1:-}" == "--machine" ]]; then
+    [[ -n "$LOGIN_CLAIM" ]] || die "--machine names a claim's token: give --claim <url> first"
+    LOGIN_MACHINE="${2:-}"
+    _login_check_machine "$LOGIN_MACHINE"
+  fi
+}
+
+# Spliced into the claim's JSON by printf, so the shape is checked first. $1 the name.
+_login_check_machine() {
+  [[ "$1" =~ ^[a-z0-9][a-z0-9_-]{0,30}$ ]] ||
+    die "a machine name is a-z, 0-9, - and _ (like deck or living-room): ${1:-empty}"
 }
 
 # A claim link taken apart and refused unless it is one: the service
@@ -227,9 +240,20 @@ _login_claim_exchange() {
   # The code rides the body, not the URL: every log between here and the
   # service keeps the request line, and this is live until spent. printf is
   # a builtin, so unlike jq the code never reaches a world-readable cmdline.
-  http="$(printf '{"code":"%s"}' "$LOGIN_CODE" |
-    curl -sS -o "$reply" -w '%{http_code}' --connect-timeout 10 --max-time 30 \
-      -X POST --data-binary @- "$LOGIN_URL/claim")" || die "could not reach $LOGIN_URL"
+  local attempt
+  for attempt in 1 2; do
+    http="$(printf '{"code":"%s"%s}' "$LOGIN_CODE" "${LOGIN_MACHINE:+,\"machine\":\"$LOGIN_MACHINE\"}" |
+      curl -sS -o "$reply" -w '%{http_code}' --connect-timeout 10 --max-time 30 \
+        -X POST --data-binary @- "$LOGIN_URL/claim")" || die "could not reach $LOGIN_URL"
+    # An invite made for a user alone is named by the machine; a refusal spends nothing.
+    if [[ "$attempt" == 1 && "$http" == 400 && -z "$LOGIN_MACHINE" ]] &&
+      jq -e '.error | test("named by its machine")' "$reply" >/dev/null 2>&1; then
+      LOGIN_MACHINE="$(prompt_line "Name this machine (like deck): " "")"
+      _login_check_machine "$LOGIN_MACHINE"
+      continue
+    fi
+    break
+  done
   if [[ "$http" != 200 ]]; then
     die "claim failed: $(printable "$(jq -r '.error // "the service answered '"$http"'"' "$reply" 2>/dev/null)")"
   fi

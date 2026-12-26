@@ -181,6 +181,29 @@ invite_code() {
   [[ "$stderr" == *"30 day(s)"* ]]
 }
 
+@test "an invite for a user alone gives an install link, and the machine names the token" {
+  admin invite --user alice
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$GOTG_SERVICE_URL/install#gotgi_"* ]]
+  local code
+  code="$(grep -o 'gotgi_[A-Za-z0-9_-]*' <<<"$output" | head -1)"
+
+  # With nobody to ask for the name, the claim stops, and spends nothing.
+  gotg login --claim "$GOTG_SERVICE_URL/claim/$code" </dev/null
+  [ "$status" -ne 0 ]
+  [ ! -f "$GOTG_CONFIG_DIR/api.json" ]
+
+  gotg login --claim "$GOTG_SERVICE_URL/claim/$code" --machine deck
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .name "$GOTG_CONFIG_DIR/api.json")" = "alice-deck" ]
+}
+
+@test "admin invite wants a name or a user" {
+  admin invite
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"usage: gotg admin invite"* ]]
+}
+
 @test "admin reaches the url in api.json before GOTG_SERVICE_URL" {
   write_api_config
   run --separate-stderr env GOTG_ADMIN_TOKEN="admin-token" \

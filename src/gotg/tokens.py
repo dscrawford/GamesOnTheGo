@@ -4,7 +4,8 @@ An invite is a single-use claim code; claiming it mints the token and hands
 the plaintext over exactly once — only SHA-256 hex ever reaches the disk,
 which is enough at 256 bits of entropy (slow hashes exist for guessable
 passwords, and these are not guessable). Claiming a name that already has a
-live token revokes it: a second invite is a rotation, not a conflict.
+live token revokes it: a second invite is a rotation, not a conflict. An
+invite minted for a user alone is named at claim, `<user>-<machine>`.
 
 The SQLite discipline is catalog.py's: one write connection under one lock,
 a fresh read connection per operation, WAL.
@@ -62,6 +63,8 @@ class _Sentinel:
 # (410 — it existed, and reuse is worth logging), or it never existed (404).
 Claimed = _Sentinel("Claimed")
 Absent = _Sentinel("Absent")
+# The machine name asked for is another user's live token (409).
+Taken = _Sentinel("Taken")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tokens (
@@ -128,6 +131,17 @@ def is_stream_session(name: str) -> bool:
 def is_web_session(name: str, user: str) -> bool:
     """Whether `name` is the browser sign-in token `<user>-web-<6 hex>` that /auth/callback mints."""
     return bool(re.fullmatch(re.escape(user) + r"-web-[0-9a-f]{6}", name))
+
+
+def machine_token_name(user: str, machine: str) -> str:
+    """`<user>-<machine>`, or a ValueError whose message is the 400."""
+    name = f"{user}-{machine}"
+    if not NAME_RE.match(machine) or not NAME_RE.match(name):
+        raise ValueError(f"a machine name is a-z, 0-9, - and _, at most {31 - len(user)} characters")
+    # The shapes the service mints itself, which stream cleanup and sign-in go by.
+    if is_stream_session(name) or is_web_session(name, user):
+        raise ValueError(f"not a usable machine name: {machine!r}")
+    return name
 
 
 def _hash(value: str) -> str:
@@ -229,7 +243,10 @@ class TokenStore:
     def mint_invite(
         self, name: str, ttl: float = INVITE_TTL, token_ttl: float | None = None, user: str | None = None
     ) -> str:
-        if not NAME_RE.match(name) or name in RESERVED_NAMES:
+        """A claim code. With no name (`""`) the claimer names the machine."""
+        if name == "" and not user:
+            raise ValueError("an invite with no name needs a user")
+        if name and (not NAME_RE.match(name) or name in RESERVED_NAMES):
             raise ValueError(f"not a usable token name: {name!r}")
         user = default_user(name) if user is None else user
         if not NAME_RE.match(user) or user in RESERVED_NAMES:
@@ -246,10 +263,30 @@ class TokenStore:
             )
         return code
 
-    def claim(self, code: str):
+    def peek(self, code: str):
+        """What an open invite would claim, spending nothing: `{user, name,
+        expires_at}` (name "" when the claimer names the machine), or
+        Claimed / Absent as claim() says them."""
+        if not CODE_RE.match(code):
+            return Absent
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT name, user, expires_at, claimed_at FROM invites WHERE code_hash = ?", (_hash(code),)
+            ).fetchone()
+        if row is None:
+            return Absent
+        if row["claimed_at"] is not None or row["expires_at"] <= int(self._clock()):
+            return Claimed
+        return {"user": row["user"], "name": row["name"], "expires_at": row["expires_at"]}
+
+    def claim(self, code: str, machine: str | None = None):
         """Exactly-once: the UPDATE carries the whole predicate, and consuming
         the invite, retiring the name's old token and inserting the new one
-        are one transaction — a crash cannot burn a code without minting."""
+        are one transaction — a crash cannot burn a code without minting.
+
+        `machine` names the token of an invite minted without a name. A bad or
+        missing one is a ValueError, another user's live name is Taken, and
+        neither spends the code."""
         # Shape check before the write lock: claiming is unauthenticated, and
         # junk that cannot match a code would serialize against real claims.
         if not CODE_RE.match(code):
@@ -258,18 +295,31 @@ class TokenStore:
         code_hash = _hash(code)
         token, display = mint_token(self._urlsafe)
         with self._write_lock, self._write:
+            invite = self._write.execute(
+                "SELECT name, user, token_ttl FROM invites"
+                " WHERE code_hash = ? AND claimed_at IS NULL AND expires_at > ?",
+                (code_hash, now),
+            ).fetchone()
+            if invite is None:
+                row = self._write.execute("SELECT 1 FROM invites WHERE code_hash = ?", (code_hash,)).fetchone()
+                return Claimed if row else Absent
+            name = invite["name"]
+            if not name:
+                if not machine:
+                    raise ValueError("this invite is named by its machine: send a machine name")
+                name = machine_token_name(invite["user"], machine)
+                holder = self._write.execute(
+                    "SELECT user FROM tokens WHERE name = ? AND revoked_at IS NULL", (name,)
+                ).fetchone()
+                if holder is not None and holder["user"] != invite["user"]:
+                    return Taken
+            # The predicate again: the lock is this process's, and the row is the arbiter.
             consumed = self._write.execute(
                 "UPDATE invites SET claimed_at = ? WHERE code_hash = ? AND claimed_at IS NULL AND expires_at > ?",
                 (now, code_hash, now),
             )
             if consumed.rowcount == 0:
-                row = self._write.execute("SELECT 1 FROM invites WHERE code_hash = ?", (code_hash,)).fetchone()
-                return Claimed if row else Absent
-
-            invite = self._write.execute(
-                "SELECT name, user, token_ttl FROM invites WHERE code_hash = ?", (code_hash,)
-            ).fetchone()
-            name = invite["name"]
+                return Claimed
 
             # Retire, never delete: rotation must not erase the audit trail
             # of the token it replaces.
@@ -369,6 +419,9 @@ class TokenStore:
         open would let a leaked link outlive the revocation that answered it."""
         now = int(self._clock())
         with self._write_lock, self._write:
+            holder = self._write.execute(
+                "SELECT user FROM tokens WHERE name = ? AND revoked_at IS NULL", (name,)
+            ).fetchone()
             tokens = self._write.execute(
                 "UPDATE tokens SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL",
                 (now, name),
@@ -377,7 +430,24 @@ class TokenStore:
                 "UPDATE invites SET claimed_at = ? WHERE name = ? AND claimed_at IS NULL AND expires_at > ?",
                 (now, name, now),
             )
+            # A machine-named invite of the same user could mint this name again.
+            if holder is not None:
+                self._write.execute(
+                    "UPDATE invites SET claimed_at = ? WHERE name = '' AND user = ? AND claimed_at IS NULL"
+                    " AND expires_at > ?",
+                    (now, holder["user"], now),
+                )
             return tokens.rowcount > 0 or invites.rowcount > 0
+
+    def cancel_invite(self, invite_id: int) -> bool:
+        """Close one open invite by its listed id; False when none was open."""
+        now = int(self._clock())
+        with self._write_lock, self._write:
+            done = self._write.execute(
+                "UPDATE invites SET claimed_at = ? WHERE id = ? AND claimed_at IS NULL AND expires_at > ?",
+                (now, invite_id, now),
+            )
+            return done.rowcount > 0
 
     def user_for(self, name: str) -> str | None:
         """The user a live token's name belongs to — the saves namespace."""
@@ -436,7 +506,7 @@ class TokenStore:
         now = int(self._clock())
         with self._read() as conn:
             rows = conn.execute(
-                "SELECT name, user, created_at, expires_at FROM invites"
+                "SELECT id, name, user, created_at, expires_at FROM invites"
                 " WHERE claimed_at IS NULL AND expires_at > ? ORDER BY created_at",
                 (now,),
             ).fetchall()
