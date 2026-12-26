@@ -126,6 +126,7 @@ that moves or changes a save is a migration, not a bump.
 | Luigi's Mansion Recompiled | `usa.luigis_mansion` (`pc`) | 1.1.8 | v1.1.8 (2026-12-17) | Current; new |
 | BlueWake | `usa.legend_of_zelda_the_wind_waker` (`pc`) | 0.14.0 | v0.14.0 (2026-12-13) | Current; new; needs AVX2 |
 | sms-pc-port (SMS Launcher's game, no launcher) | `usa.super_mario_sunshine` (`pc`) | 2026.12.21.1 (8068404) | launcher v1.3.0 (2026-12-21) pins 2026.12.21.1 | Current; new |
+| Foxhollow (Star Fox Adventures, from source) | `usa.star_fox_adventures_rev1` (`pc`) | 1.0.30 | v1.0.30 (2026-10-25; v1.0.31-beta.1 is a prerelease) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -1285,6 +1286,23 @@ minutes, is not used. The game has no updater or telemetry; its online play
 opens a socket only with `SMS_MULTIPLAYER=host|join` and Discord presence only
 prints to stdout with `SMS_PRESENCE=1`, both set off here. Vulkan is not built
 (its dependencies download at configure time); it draws with OpenGL.
+
+### Foxhollow (Star Fox Adventures): what it is trusted with
+
+Built here from JackPriceBurns/foxhollow's tagged source (the port's code is
+CC0; the decompiled game code is marked unfree). Upstream's Linux binary reaches
+players only through its launcher's CDN, which this never runs. Linked in are
+upstream's prebuilt static Dawn (encounter/dawn) and nod (encounter/nod), the
+packages aurora downloads by default. As with SafeHouse, `isolate` is not a
+sandbox: the game runs as you, with network, home, GPU, audio and input.
+
+Checked in v1.0.30: borealis' updater, Sentry and Discord are compiled out,
+and its crash handler only prints. The one network path is mod multiplayer, a
+WebSocket to a relay named in a file that `FOXHOLLOW_MULTIPLAYER` points at.
+Only the launcher writes that file, and the launch unsets the variable. A QA
+run under strace opened only Unix and netlink sockets. It reads the RVZ
+directly, so nothing is extracted: the disc is the 432 MB download, installed
+as a 525 MiB RVZ. The port's closure is 382 MiB. A bump should re-check this.
 
 ### Not ports, not checked here
 
