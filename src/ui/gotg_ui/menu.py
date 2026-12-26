@@ -68,9 +68,7 @@ ASKING = "asking"
 # Mods lists each build once rather than every way of splitting it.
 SPLIT = "split"
 SPLIT_ROW = "split:"
-# What the plain game is called in a list of mods where nothing says
-# otherwise: the platform's emulator. Not "none": the row is a thing to
-# choose, and every other row in that list is a name.
+# The plain game where nothing says it is a native port: the platform's emulator.
 PLAIN = EMULATE
 
 # What "let the client decide" is called in a list of versions — the newest
