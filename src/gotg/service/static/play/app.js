@@ -215,6 +215,16 @@
     if (found) $("load-state-yes").focus();
   }
 
+  // Resumes at once: the dialog's own "close" event is queued as a task, and a
+  // game still paused after Cancel is what CI saw.
+  function closeLoadDialog() {
+    const dialog = $("load-state");
+    if (dialog.open) dialog.close();
+    toLoad = null;
+    if (resumeAfterLoad && window.EJS_emulator) window.EJS_emulator.play();
+    resumeAfterLoad = false;
+  }
+
   function loadState(bytes, from) {
     try {
       window.EJS_emulator.gameManager.loadState(bytes);
@@ -582,7 +592,7 @@
   });
   $("load-state-yes").addEventListener("click", async () => {
     const found = toLoad;
-    $("load-state").close();
+    closeLoadDialog();
     if (!found) return;
     try {
       if (found.adopt) await adoptServerSave(found.adopt);
@@ -592,17 +602,13 @@
     loadState(found.bytes, found.where === "cloud" ? "the cloud" : "this device");
   });
   $("load-state-file").addEventListener("click", async () => {
-    $("load-state").close();
+    closeLoadDialog();
     const file = await window.EJS_emulator.selectFile();
     if (file) loadState(new Uint8Array(await file.arrayBuffer()), file.name);
   });
-  $("load-state-no").addEventListener("click", () => $("load-state").close());
-  // Load, the file, Cancel and Escape all close it: the game goes on either way.
-  $("load-state").addEventListener("close", () => {
-    toLoad = null;
-    if (resumeAfterLoad && window.EJS_emulator) window.EJS_emulator.play();
-    resumeAfterLoad = false;
-  });
+  $("load-state-no").addEventListener("click", closeLoadDialog);
+  // Escape closes it without a button; the game goes on either way.
+  $("load-state").addEventListener("close", closeLoadDialog);
   // Registered before EmulatorJS loads, so this runs before its own
   // beforeunload handler, whose final saveSaveFiles must push at once.
   window.addEventListener("beforeunload", () => { exiting = true; });
