@@ -246,7 +246,10 @@ def describe(game: Game, variants: tuple[str, ...], where: Path | None = None) -
 
 
 def arrange(
-    variants: tuple[str, ...], said: dict | None = None, plain_native: bool = False, native: frozenset[str] = frozenset()
+    variants: tuple[str, ...],
+    said: dict | None = None,
+    plain_native: bool = False,
+    native: frozenset[str] = frozenset(),
 ) -> dict[str | None, Shown]:
     """describe, given what the files say: `<id>.json`, whether the plain build is a port, and which variants are."""
     said = said or {}

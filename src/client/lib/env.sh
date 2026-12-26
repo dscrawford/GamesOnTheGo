@@ -46,6 +46,7 @@ env_variant_of() {
     printf '%s' "$name"
     return 0
   fi
+  # shellcheck disable=SC2016 # jq's $n
   local renamed='[(.names // {}) | to_entries[] | select(.value == $n) | .key][0] // empty'
   found="$(jq -r --arg n "$name" "$renamed" "$json" 2>/dev/null || true)"
   if [[ -z "$found" && "$name" =~ ^(.+)-([2-9])p$ ]]; then

@@ -394,7 +394,7 @@ def test_the_mods_choice_has_the_picker_s_drop_downs(platform, game, want):
 @node
 def test_a_lone_split_screen_is_a_choice_of_its_own():
     ports = [{"variant": "2p", "label": "splitscreen · 2 screens", "group": "splitscreen", "member": "2 screens"}]
-    rows = js(STATIC / "js" / "stream.js", f"m.modsChoices([\"\", \"2p\", \"rando\"], {json.dumps(ports)})")
+    rows = js(STATIC / "js" / "stream.js", f'm.modsChoices(["", "2p", "rando"], {json.dumps(ports)})')
     assert rows == [
         {"value": "", "label": "emulate"},
         {"value": "2p", "label": "splitscreen · 2 screens"},

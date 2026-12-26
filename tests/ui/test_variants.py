@@ -249,7 +249,12 @@ REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "clie
     ("platform", "id", "names", "said"),
     [
         # A decomp is native wherever it sits; the emulator is emulate, never vanilla.
-        ("n64", "usa.super_mario_64", ("pc", "pc-2p"), {None: "emulate", "pc": "native", "pc-2p": "native splitscreen · 2 screens"}),
+        (
+            "n64",
+            "usa.super_mario_64",
+            ("pc", "pc-2p"),
+            {None: "emulate", "pc": "native", "pc-2p": "native splitscreen · 2 screens"},
+        ),
         ("gamecube", "usa.mario_party_4_rev1", ("dx", "pc"), {None: "emulate", "dx": "dx", "pc": "native"}),
         ("n64", "usa.paper_mario", ("paperboat",), {None: "emulate", "paperboat": "native"}),
         # The port is the plain game: emulate is the way back, and one native is enough.
@@ -271,7 +276,12 @@ REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "clie
             ("2p", "rando"),
             {None: "native", "2p": "splitscreen · 2 screens", "rando": "rando"},
         ),
-        ("gamecube", "usa.legend_of_zelda_four_swords_adventures", ("2p",), {None: "emulate", "2p": "splitscreen · 2 screens"}),
+        (
+            "gamecube",
+            "usa.legend_of_zelda_four_swords_adventures",
+            ("2p",),
+            {None: "emulate", "2p": "splitscreen · 2 screens"},
+        ),
         (
             "n64",
             "usa.mario_party_3",
@@ -308,4 +318,3 @@ def test_the_website_labels_every_build_as_the_picker_does():
             if None not in website:  # no file of its own: the page falls back to the same "emulate"
                 picker.pop(None)
             assert website == picker, entry
-
