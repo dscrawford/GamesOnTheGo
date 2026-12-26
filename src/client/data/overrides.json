@@ -32,6 +32,7 @@
   "n64/usa.donkey_kong_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.snowboard_kids_2": { "unzip": true, "target": "*.z64" },
   "n64/usa.super_smash_bros": { "unzip": true, "target": "*.z64" },
+  "n64/usa.mario_kart_64": { "unzip": true, "target": "*.z64" },
 
   "_comment_ps4": [
     "Every PS4 game installs as its extracted tree, whether it arrived as one",
