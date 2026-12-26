@@ -78,6 +78,7 @@ clientTests.shards
   rampagerePrelaunch = import ./rampagere-prelaunch.nix { inherit pkgs packages; };
   papercutPrelaunch = import ./papercut-prelaunch.nix { inherit pkgs packages; };
   mkddNxPrelaunch = import ./mkdd-nx-prelaunch.nix { inherit pkgs packages; };
+  bluewakePrelaunch = import ./bluewake-prelaunch.nix { inherit pkgs packages; };
   icoPcPrelaunch = import ./ico-pc-prelaunch.nix { inherit pkgs packages; };
   burnout3Prelaunch = import ./burnout3-prelaunch.nix { inherit pkgs packages; };
   tekkentagPrelaunch = import ./tekkentag-prelaunch.nix { inherit pkgs packages; };
