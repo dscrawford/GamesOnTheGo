@@ -84,8 +84,12 @@ in
         # off the disc, shader cache). The save dir is named because a run with
         # SDL_AUDIODRIVER set (gotg qa) counts as a test and gets no default one.
         # RECOMPLAUNCHER=1 stops even a "check now" from starting curl.
+        # With no orpheus.ini (a test run like gotg qa writes none) a 640x448
+        # window is drawn "direct" and stays in a corner when cage or gamescope
+        # resizes it, and fit means stretch; blit scales to any size, 4:3 boxed.
         export RECOMPLAUNCHER_DATA="$state/user" P4PC_SAVE_DIR="$state/user/save" \
           P4PC_ISO="$iso" P4PC_FULLSCREEN="''${gotg_fullscreen:-0}" \
+          P4PC_PRESENT=blit P4PC_PRESENT_FIT=4:3 \
           P4PC_UPDATE_CHECK=0 RECOMPLAUNCHER=1
         cd "$state/user"
       '';
