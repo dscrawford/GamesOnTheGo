@@ -135,6 +135,7 @@ that moves or changes a save is a migration, not a bump.
 | OpenGOAL | `usa.jak_and_daxter_the_precursor_legacy_rev1`, `usa.jak_ii_v2_01`, `usa.jak_3` (`pc`) | 0.4.2 | v0.4.2 (2026-12-26) | Current; new |
 | Tenkaichi3Decomp (Budokai Tenkaichi 3) | `usa.dragon_ball_z_budokai_tenkaichi_3` (`pc`) | 0.1.39.6 | v0.1.39.6 (2026-11-03) | Current; new |
 | MikuPan (Himuro decomp) | `usa.fatal_frame` (`pc`) | 1.1.0 | v1.1.0 (2026-12-24) | Current; new |
+| Orpheus (Persona 3 FES) | `usa.shin_megami_tensei_persona_3_fes` (`pc`) | 0.3.11 | v0.3.11 (2026-12-26) | Current; new; early upstream (story not played end to end) |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -1550,6 +1551,41 @@ On Wayland a window is focused only through a keyboard, and SDL drops a pad's
 presses while unfocused, so the launch also sets
 `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`, as `gotg play` does. Under `gotg qa`'s
 cage, which has no keyboard, the title never took Start without it.
+
+### Orpheus (Persona 3 FES): what it is trusted with
+
+**Upstream calls it early.** Large parts of the game have been played, but
+not the story from start to finish; expect crashes where nobody has been yet,
+and save often. Nothing here has run it with the disc either.
+
+A prebuilt binary from one GitHub account (Raikaru/Orpheus), built by upstream
+(clang 19 on Debian 13, from the commit `VERSION.txt` names; SDL3 and an
+LGPL-only FFmpeg ship beside it). The zip's sha256 matches upstream's
+`SHA256SUMS.txt`. Licence: MIT for Orpheus's own code and what it took from
+Izanagi; the code reconstructed from the retail game is licensed by nobody
+(`LicenseRef-reconstructed`), so the package is `unfree`. Run natively:
+`isolate = true` is not a sandbox, it moves only `XDG_CONFIG_HOME`/
+`XDG_DATA_HOME`. The game runs as you, with network, your whole home, the
+GPU, audio and input devices.
+
+Checked in v0.3.11, statically: `p3pc` needs SDL3, FFmpeg, libm and libc and
+imports no `socket`/`connect`/`getaddrinfo`/`dlopen`; it `execv`s only itself
+(a restart). Its one network path is
+an update *notice* (no download): it `posix_spawnp`s the system's `curl` for
+`api.github.com/repos/Raikaru/Orpheus/releases/latest`, opt-in and off by
+default; the environment also sets `P4PC_UPDATE_CHECK=0` and `RECOMPLAUNCHER=1`,
+under which upstream starts no request at all, not even from the Config
+screen. The mod tool (`orpheus-mods`) and the Reloaded-II/Aemulus paths are
+not used; `orpheus-mods` is not installed. A bump should re-check this.
+
+It reads a plain ISO on every run, not a CHD, so the first launch runs
+`chdman extractdvd` on the catalog's CHD into `{state}/assets/disc.iso`, checks
+that `SLUS_216.21` is in its root, and keeps it: 4.6 GB (upstream's figure,
+4,594,302,976 bytes; not measured here), beside the CHD the install keeps.
+Only the USA disc (SLUS-21621) works; upstream supports no other. Its data
+folder is `{state}/user` (`RECOMPLAUNCHER_DATA`): `orpheus.ini`, the memory
+card in `save/`, logs, the 9 MB ELF it copies off the disc and its shader
+cache, all outside the derived tree.
 
 ### Not ports, not checked here
 
