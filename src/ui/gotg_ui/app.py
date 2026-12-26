@@ -86,7 +86,7 @@ from .screens import Screen, grid_press, screen_of
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
 from .theme import WINDOW
-from .variants import disabled_for, labels_for, listed, plain_and_default
+from .variants import describe, disabled_for, listed, plain_and_default
 from .versions import forget as forget_versions
 from .versions import names as version_names
 from .versions import remembered as remembered_versions
@@ -679,7 +679,7 @@ def run(
             plain_runs=plain_runs,
             default_variant=default_variant,
             checking_mods=check,
-            labels=labels_for(game, variants),
+            shown=describe(game, variants),
         )
         trace.say("menu-open", game=game.key, ms=round((time.perf_counter() - opened) * 1000, 1))
         return opening
