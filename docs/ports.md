@@ -93,6 +93,7 @@ that moves or changes a save is a migration, not a bump.
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
 | RampageRE (Rampage: Total Destruction) | `usa.rampage_total_destruction` (`pc`) | 1.2.10 | v1.2.10 (2026-12-24) | Current; new; Linux untested on hardware upstream |
 | Paper Cut | `usa.paper_mario_the_thousand_year_door` (`pc`) | 0.7.1 | v0.7.1 (2026-12-25) | Current; new |
+| ico-pc | `usa.ico` (`pc`) | 0.12.8 | v0.12.8 (2026-12-26) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -179,6 +180,30 @@ Full screen is RampageRE's own `--fullscreen`: the launch is
 `rampage {state}/assets/RAMPAGE.VOL --shell --fullscreen`, or without the
 flag in a window. `--shell` is needed because any option after the path would
 otherwise start the level viewer.
+
+### ico-pc (ICO): what it is trusted with
+
+A prebuilt binary from one GitHub account (nathanialf/ico-pc), built from the
+ico decompilation (its debug paths point to the maintainer's own build tree)
+and run natively. Upstream calls all of its source MIT, the decompiled game
+code included; the package says `unfree`, like the other decomp ports. The x86_64 tarball has no published `.sha256`, so its
+hash was pinned on first download. `isolate = true` is not a sandbox: it moves
+only `XDG_CONFIG_HOME`/`XDG_DATA_HOME` into the game's state. The game runs as
+you, with network, your whole home, the GPU, audio and input devices.
+
+Checked in v0.12.8, statically: `ico_pc` needs only libc, libm and its bundled
+SDL3. It `dlopen`s libcurl for RetroAchievements, which talks to the network
+only after a sign-in. The package does not provide libcurl, so the game says
+RetroAchievements is unavailable. Its other `socket`/`connect` calls are local
+display and graphics plumbing (`connect_unix`, the ChromeOS GPU bridge). It
+`execve`s itself (a restart after a driver crash) and its own helper children.
+It has no updater, and it carries no URL except RetroAchievements'. A bump
+should re-check this.
+
+The first launch has the game copy its verified `ico-ntsc.o2r` out of the CHD
+headless (upstream's own extractor) into `{state}/assets`, which is marked
+`.gotg-derived`, and links it into the pref dir. Upstream's figure is about
+1 GB free; the archive holds the disc's files, at most the image's 556 MB.
 
 ### Paper Cut (TTYD): what it is trusted with
 

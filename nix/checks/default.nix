@@ -66,6 +66,7 @@ clientTests.shards
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
   rampagerePrelaunch = import ./rampagere-prelaunch.nix { inherit pkgs packages; };
   papercutPrelaunch = import ./papercut-prelaunch.nix { inherit pkgs packages; };
+  icoPcPrelaunch = import ./ico-pc-prelaunch.nix { inherit pkgs; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
