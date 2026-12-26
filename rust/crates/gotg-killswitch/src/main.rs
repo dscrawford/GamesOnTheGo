@@ -951,6 +951,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut steam_gate = Gate::new(seconds_now(), hold_seconds);
     let mut steam_up = false;
     let mut bar_showing = false;
+    let mut join_said: Option<String> = None;
     while !STOP.load(Ordering::Relaxed) {
         // SAFETY: SDL is initialised; the event is plain data SDL fills.
         unsafe {
@@ -1372,10 +1373,17 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 .then(paddles::deck)
                 .flatten()
         });
+        // Said once per hold, so a log shows what brought the bar down.
+        let holding = listeners.pairing.holding(clock);
+        if holding.is_some() && holding != join_said {
+            say!("holding to join: {}", holding.as_deref().unwrap_or_default());
+        }
+        join_said = holding;
+        let joining = listeners.pairing.showing(clock);
         bar.want(
             options.draw
                 && (exit_progress > 0.0
-                    || listeners.pairing.busy(clock)
+                    || joining
                     || listeners.pairing.nobody(clock)
                     || rebinding.is_some()
                     || menu.wants_bar(clock)),
