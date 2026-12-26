@@ -51,6 +51,7 @@ let
       snowboardkids2recomp = pkgs.coreutils;
       snowboardkidsrecomp = pkgs.coreutils;
       mariopartytrinityrecomp = pkgs.coreutils;
+      snap64recomp = pkgs.coreutils;
     };
   };
   # A game that, the first time, does what the overlay does when somebody
