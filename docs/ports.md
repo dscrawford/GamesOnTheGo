@@ -106,6 +106,7 @@ that moves or changes a save is a migration, not a bump.
 | TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
 | CrashWOC: NuWorld (Crash Bandicoot: The Wrath of Cortex) | `usa.crash_bandicoot_the_wrath_of_cortex_v1_01` (`pc`) | 0.12.0 | v0.12.0 (2026-12-25) | Current; new; beta upstream |
 | Strikers | `usa.super_mario_strikers` (`pc`) | 2.0.0 | v2.0.0 (2026-11-09) | Current; new |
+| Perfect Dark port (nixpkgs `perfect_dark`; no releases) | `usa.perfect_dark_rev1` | 32a1cb9 (2026-08-13) | a4b58e6 (2026-10-27, CI only) | Current: last code commit; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 

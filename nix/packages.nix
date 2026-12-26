@@ -266,6 +266,7 @@ envs
     shipwright
     _2ship2harkinian
     anchor-server
+    perfect_dark
     dolphin-gba-audio
     ;
 
