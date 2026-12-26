@@ -3,7 +3,8 @@
 # With the real environment, on blank DVD and CD CHDs: each goes through the
 # right chdman extraction to NuWorld's own disc check, and the game gets exactly
 # the env's arguments windowed and full screen (the first real run, a CD,
-# failed after extractdvd).
+# failed after extractdvd). Every preview picture the binary's own table names
+# is in place with its sha256 before it starts, so it never downloads one.
 { pkgs, packages }:
 let
   helpers = import ../../src/client/env/machinery/helpers.nix {
@@ -35,11 +36,16 @@ let
   env = helpers.crashwocPort {
     emulator = fake;
     chdman = "${chdman}";
+    previews = "${game}/share/crashwoc/previews";
   };
   launch = pkgs.writeText "crashwoc-prelaunch.sh" env.preLaunch;
 
   real = packages.env-ps2-usa_crash_bandicoot_the_wrath_of_cortex_v1_01-pc;
   game = packages.crashwoc;
+  # The pictures the launched binary would fetch: `name size sha256` a line.
+  table = pkgs.runCommand "crashwoc-preview-table" {
+    nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyelftools ])) ];
+  } "python3 -I ${../../pkgs/crashwoc/preview-table.py} ${game}/bin/NuWorld >$out";
   # What the env asks NuWorld for, from its own attrset, one argument a line.
   expected = pkgs.writeText "crashwoc-args" (
     pkgs.lib.concatMapStrings (a: builtins.replaceStrings [ "{state}" ] [ "@STATE@" ] a + "\n")
@@ -80,6 +86,12 @@ pkgs.runCommand "check-crashwoc-prelaunch" { nativeBuildInputs = [ pkgs.strace ]
   [ ! -e "$state/assets/iso" ] || { echo "the ISO was kept"; exit 1; }
   [ "$(cat "$state/user/saves/slot01.sav")" = save ] || { echo "the save was touched"; exit 1; }
   grep -qx 'window = "windowed"' "$toml" || { cat "$toml"; echo "no window mode written"; exit 1; }
+  pics=$state/user/previews
+  [ "$(readlink "$pics/coral.png")" = ${game}/share/crashwoc/previews/coral.png ] || { ls -l "$pics"; echo "no previews linked"; exit 1; }
+  rm "$pics/coral.png" && echo mine >"$pics/coral.png" && ln -sfn /gone "$pics/farm.png"
+  run
+  [ "$(cat "$pics/coral.png")" = mine ] || { echo "the player's picture was replaced"; exit 1; }
+  [ -f "$pics/farm.png" ] || { echo "a dead link was left"; exit 1; }
 
   printf 'version = 2\n\n[video]\nfog = 40\nwindow = "fullscreen"\n\n[audio]\nmaster_volume = 50\n' >"$toml"
   gotg_fullscreen=x run
@@ -142,6 +154,18 @@ pkgs.runCommand "check-crashwoc-prelaunch" { nativeBuildInputs = [ pkgs.strace ]
     [ $fs = 0 ] || want=borderless
     grep -qx "window = \"$want\"" "$st/user/settings.toml" || { cat "$st/user/settings.toml"; echo "not $want"; exit 1; }
     grep -qx 'enabled = false' "$st/user/settings.toml" || { echo "Discord is not off"; exit 1; }
+    # The download thread starts after the window, so it is not reached here;
+    # what it would check is: every file present, in a folder it can write.
+    [ -d "$st/user/previews" ] && [ ! -L "$st/user/previews" ] && [ -w "$st/user/previews" ] \
+      || { echo "previews/ is not the game's own folder"; exit 1; }
+    while read -r name size sha; do
+      pic=$st/user/previews/$name
+      [ "$(stat -L -c %s "$pic" 2>/dev/null)" = "$size" ] && [ "$(sha256sum <"$pic" | cut -d' ' -f1)" = "$sha" ] \
+        || { ls -l "$st/user/previews"; echo "$name: missing or not the picture NuWorld wants, so it would download it"; exit 1; }
+    done <${table}
+    [ "$(wc -l <${table})" -gt 0 ] || { echo "no preview table read from NuWorld"; exit 1; }
+    ! grep -h "previews:" "$TMPDIR/err" "$st"/user/*.log 2>/dev/null | grep -v "previews: all $(wc -l <${table}) in" \
+      || { echo "NuWorld went for the previews"; exit 1; }
   done
   touch $out
 ''
