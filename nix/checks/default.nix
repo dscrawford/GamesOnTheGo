@@ -98,6 +98,7 @@ clientTests.shards
   colosseumPrelaunch = import ./colosseum-prelaunch.nix { inherit pkgs packages; };
   lmrecompPrelaunch = import ./lmrecomp-prelaunch.nix { inherit pkgs packages; };
   smsPrelaunch = import ./sms-prelaunch.nix { inherit pkgs; };
+  openracPrelaunch = import ./openrac-prelaunch.nix { inherit pkgs; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
