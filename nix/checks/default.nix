@@ -74,6 +74,7 @@ clientTests.shards
   ruff = import ./ruff.nix { inherit pkgs; };
   web-e2e = import ./web-e2e.nix { inherit pkgs packages; };
   test-waits = import ./test-waits.nix { inherit pkgs; };
+  qa-pad = import ./qa-pad.nix { inherit pkgs packages; };
   stream-session = import ./stream-session.nix { inherit pkgs; };
   stream-host = import ./stream-host.nix { inherit pkgs; };
   settings-gamescope = import ./settings-gamescope.nix { inherit pkgs packages; };
