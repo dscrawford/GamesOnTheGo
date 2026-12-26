@@ -14,13 +14,17 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UI = os.path.join(HERE, "..", "..", "src", "ui")
 
-CLIENT = """#!/usr/bin/env bash
+# The image has no /usr/bin/env for a shebang.
+BASH = shutil.which("bash") or "bash"
+
+CLIENT = """\
 printf '%s\\n' "$*" >>"$E2E_DIR/calls"
 built="$E2E_DIR/built/${3//\\//_}.${4:-plain}"
 case "$1 ${2:-}" in
@@ -46,7 +50,7 @@ def test_a_play_adopting_the_plain_install_plays_the_mod_chosen(tmp_path):
     games = [{"id": i, "platform": "n64", "title": i, "handler": "file"} for i in ("usa.zelda", "usa.mario")]
     catalog.write_text(json.dumps({"version": 2, "games": games}))
     client = tmp_path / "gotg"
-    client.write_text(CLIENT)
+    client.write_text(f"#!{BASH}\n{CLIENT}")
     client.chmod(0o755)
 
     env = {
@@ -68,7 +72,9 @@ def test_a_play_adopting_the_plain_install_plays_the_mod_chosen(tmp_path):
         env=env, capture_output=True, text=True, timeout=120,
     )
     said = [json.loads(line) for line in ran.stdout.splitlines() if line.startswith("{")]
-    calls = (tmp_path / "calls").read_text().splitlines()
+    heard = tmp_path / "calls"
+    assert heard.exists(), ("the picker never ran its client", said, ran.stderr[-2000:])
+    calls = heard.read_text().splitlines()
     installs = [c for c in calls if c.startswith("install ")]
 
     assert said and said[-1]["chosen"] == ["n64/usa.zelda", "play", "rando", None], (said, ran.stderr[-2000:])
