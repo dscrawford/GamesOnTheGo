@@ -60,6 +60,16 @@ SAVES_PUSH_HEAD=""
 SAVES_PUSH_GENERATION=""
 SAVES_PUSH_LINKS=""
 saves_push_try() {
+  local rc=0
+  saves_push_native "$@" || rc=$?
+  # Also when nothing moved here: a browser push refused last time goes now.
+  if ((rc == 0 || rc == 4)); then
+    (saves_web_push "$1") || warn "$1: could not push its saves for the browser"
+  fi
+  return "$rc"
+}
+
+saves_push_native() {
   local attr="$1" force="${2:-}" bundle hash meta rc=0 links=()
   SAVES_PUSH_HEAD="" SAVES_PUSH_GENERATION="" SAVES_PUSH_LINKS=""
   mapfile -t links < <(saves_links "$attr")
