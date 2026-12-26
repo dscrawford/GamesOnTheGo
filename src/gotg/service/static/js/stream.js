@@ -44,7 +44,10 @@ export function modsChoices(offered, ports) {
 /** The builds to offer for a game: the plain one ("") first, unless /ports says it does not run, then each variant. */
 export function builds(ports, plainRuns = true) {
   // By name, as the picker lists them: a file sort puts pc-2p before pc.
-  const mods = [...new Set((ports || []).map((p) => p.variant).filter((v) => v))].sort();
+  let mods = [...new Set((ports || []).map((p) => p.variant).filter((v) => v))].sort();
+  // `emulate` is the way back from a native port; beside a plain build that is the emulator with settings of its
+  // own, it only drops the settings, and the picker does not offer it there either (emulate_for).
+  if (labelOf(ports, "") !== "native") mods = mods.filter((v) => v !== "emulate");
   return plainRuns || !mods.length ? ["", ...mods] : mods;
 }
 

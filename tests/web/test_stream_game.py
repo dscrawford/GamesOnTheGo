@@ -379,3 +379,12 @@ def test_a_lone_split_screen_is_a_choice_of_its_own():
         {"value": "2p", "label": "splitscreen · 2 screens"},
         {"value": "rando", "label": "rando"},
     ]
+
+
+@node
+def test_emulate_is_offered_only_as_the_way_back_from_a_native_port():
+    stream = STATIC / "js" / "stream.js"
+    native = [{"variant": "", "label": "native"}, {"variant": "emulate", "label": "emulate"}]
+    tuned = [{"variant": "", "label": "emulate"}, {"variant": "emulate", "label": "emulate"}, {"variant": "60fps"}]
+    assert js(stream, f"m.builds({json.dumps(native)})") == ["", "emulate"]
+    assert js(stream, f"m.builds({json.dumps(tuned)})") == ["", "60fps"]
