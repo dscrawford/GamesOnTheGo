@@ -92,6 +92,7 @@ that moves or changes a save is a migration, not a bump.
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
 | RampageRE (Rampage: Total Destruction) | `usa.rampage_total_destruction` (`pc`) | 1.2.10 | v1.2.10 (2026-12-24) | Current; new; Linux untested on hardware upstream |
+| Paper Cut | `usa.paper_mario_the_thousand_year_door` (`pc`) | 0.7.1 | v0.7.1 (2026-12-25) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -178,6 +179,27 @@ Full screen is RampageRE's own `--fullscreen`: the launch is
 `rampage {state}/assets/RAMPAGE.VOL --shell --fullscreen`, or without the
 flag in a window. `--shell` is needed because any option after the path would
 otherwise start the level viewer.
+
+### Paper Cut (TTYD): what it is trusted with
+
+A prebuilt binary from one GitHub account (LLCOOLT/paper-cut, MIT; the
+decompiled game code in it cannot be licensed), run natively with the same
+`isolate` caveat as SafeHouse: as you, with network, home, GPU, audio and input.
+It loads native code mods (`.so`) and Lua from `user/mods`.
+
+It has a lot of network on board: a GitHub update check and in-place updater,
+online co-op and boards on the author's Cloudflare relay, per-map "paper
+notes" fetched from that relay, Discord rich presence, Twitch/Kick/YouTube chat,
+a GameBanana mod browser. The launch turns off, for the run only, the update
+check, auto-install, paper notes and Discord status (`TTYD_SET_*`); the store
+could not take an update anyway. With those off, an strace of the first four
+minutes of v0.7.1 (`connect`/`sendto`) showed no internet connection and no
+Discord socket; with paper notes on it reached the relay at the first map.
+The rest was not exercised here; upstream documents it as started from its
+menus, and crash reports as local files (`user/last_crash.txt`). The package
+is 458 MB in the store (three builds, one per disc region); it reads the RVZ
+as it is and keeps about 30 MB of pipeline cache and art under `assets/`.
+A bump should re-check this.
 
 ### Not ports, not checked here
 

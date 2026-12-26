@@ -47,6 +47,8 @@ in
     acgc-mp = pkgs.callPackage ../pkgs/acgc-mp { };
     # Mario Party 4 -- Party Board, the native port off the marioparty4 decomp.
     partyboard = pkgs.callPackage ../pkgs/partyboard { };
+    # Paper Mario: The Thousand-Year Door -- Paper Cut, the native port off the TTYD decomp.
+    papercut = pkgs.callPackage ../pkgs/papercut { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };
