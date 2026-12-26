@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| OpenRAC | `usa.ratchet_and_clank`, `usa.ratchet_and_clank_going_commando_v2_00` (`pc`) | 1.2.0 | launcher-v1.2.0 (2026-12-06) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -124,6 +125,60 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
+
+### OpenRAC (Ratchet & Clank, Going Commando): what it is trusted with
+
+Prebuilt by OpenRAC's own CI (GitHub Actions) and taken out of the launcher's
+`.deb` (launcher-v1.2.0): the game programs `openrac-rac1-ntsc` and
+`openrac-rac2-ntsc2`, their `libopenrac-shaders.so`, and the stdlib-only
+Python extractor, run by nixpkgs' Python rather than the bundled one. The
+Tauri launcher is never run or installed. Licences: port and launcher
+GPL-3.0+, the decomps GPL-3.0 (rac1 PAL) or MIT (Lombyte, rac2-decomp), the
+extractor MIT; none covers the games, which come from the disc. `isolate =
+true` is not a sandbox: it moves only `XDG_CONFIG_HOME`/`XDG_DATA_HOME` into
+the game's state. The game runs as you, with network, your whole home, the
+GPU, audio and input devices.
+
+Checked in 1.2.0, statically: neither game program nor the shaders library
+imports `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network
+library (they `dlopen` SDL3's display, audio and input libraries, and
+`libsteam_api.so`, which is not shipped). They do import `fork`/`execvp`/
+`system`, which SDL uses for zenity message boxes. The extractor imports no
+`socket`, `urllib.request` or `http`, and says "nothing is downloaded". Only
+the launcher updates itself (Tauri updater, GitHub releases) and fetches mods,
+and it is never run here. A bump should re-check this.
+
+The first launch unpacks the CHD to a temporary ISO, has the extractor write
+the disc's files (about the disc's size: 4.2 GB for Ratchet & Clank, 3.8 GB
+for Going Commando v2.00, upstream's figures) and the levels (about 1 GB for
+Ratchet & Clank, "a few GB" for Going Commando, upstream's figures; not
+measured here), then drops the ISO. Peak use is about twice the disc plus
+the levels. Upstream's optional enhanced-lighting bake is not run. Its
+extractor refuses a disc whose boot executable is not the one it knows:
+`SCUS_971.99` v1.00 for Ratchet & Clank and `SCUS_972.68` v2.00 for Going
+Commando. The CHD is read back by its own track type: `extractdvd` for a DVD,
+`extractcd` and a 2048-byte-sector ISO from its first track for a CD (both
+games are DVDs; `extractdvd` on a CD's CHD makes an image the extractor
+cannot read).
+
+First run, not measured (no QA run yet): a few minutes, an estimate from
+upstream's "a few minutes", and about 5-6 GB kept per game with a peak near
+10 GB while the ISO exists. To keep that off a small root drive: the disc
+goes under `GOTG_GAMES_DIR` (default `~/Games`); the unpacked copy, cards and
+settings under `GOTG_ENV_STATE_DIR` (default `$GOTG_STATE_DIR/env`), or move
+everything with `GOTG_STATE_DIR` (default `~/.local/state/gotg`). `gotg qa`
+puts a run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it is
+`GOTG_STATE_DIR` that moves it. The game's crash reports go into the
+unpacked copy (`assets/data/crashes`); its logs into `{state}/data`. Caches
+outside the state (GPU driver shader caches under `~/.cache`) were not
+checked.
+
+Full screen is the game's own setting (its settings file, borderless full
+screen or windowed); `--window` is upstream's own Play argument, and whether
+it overrides that setting was not measured (the check has no display). GOTG's
+full-screen flag is neither passed nor read, so `GOTG_FULLSCREEN` changes
+nothing here; the check runs the built launcher both ways and the game
+rejects any argument it does not know.
 
 ### Not ports, not checked here
 
