@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| OpenGOAL | `usa.jak_and_daxter_the_precursor_legacy_rev1`, `usa.jak_ii_v2_01`, `usa.jak_3` (`pc`) | 0.4.2 | v0.4.2 (2026-12-26) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -124,6 +125,75 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
+
+### OpenGOAL (Jak 1-3): what it is trusted with
+
+Upstream's prebuilt Linux release (`opengoal-linux-v0.4.2.tar.gz`, built by
+open-goal/jak-project's GitHub Actions; ISC licence), run natively. The
+launcher (open-goal/launcher) updates itself and the game and is not used;
+nixpkgs packages neither. `isolate = true` is not a sandbox: it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME` into the game's state. The game runs as
+you, with network, your whole home, the GPU, audio and input devices.
+
+The first launch turns the CHD back into an ISO by the CHD's own track type
+(`chdman extractdvd` for a DVD; `extractcd` and a 2048-byte-sector ISO from
+its first track for a CD, since `extractdvd` on a CD's CHD makes an image no
+ISO reader takes; all three Jak discs are DVDs) and
+runs `extractor --extract --validate --decompile --compile`: it refuses a
+disc whose serial, ELF and file hashes are not in its list, decompiles the
+disc's art and levels, and compiles upstream's GOAL source into
+`{state}/assets/data/out`. Upstream gives no time for it; its launcher asks
+for 4 GB free for Jak 1 and 11 GB for Jak II and 3. The ISO, `iso_data/` and
+`decompiler_out/` are deleted afterwards, as gk reads only `out/`.
+
+First run, not measured (no QA run yet): upstream gives no time; guides say
+"several minutes". Kept: a 183 MB copy of `data/` plus `out/` (not measured);
+the peak adds the ISO, `iso_data/` and `decompiler_out/` (upstream's 4 GB /
+11 GB free covers it). To keep it off a small root drive: the disc goes under
+`GOTG_GAMES_DIR` (default `~/Games`); the built copy, saves and settings
+under `GOTG_ENV_STATE_DIR` (default `$GOTG_STATE_DIR/env`), or move all of
+GOTG's state with `GOTG_STATE_DIR` (default `~/.local/state/gotg`). `gotg qa`
+puts a run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it is
+`GOTG_STATE_DIR` that moves it. A failed build leaves
+`{state}/extractor-failed.log`. At start gk runs `xdg-mime default` for
+Discord's URL handler; xdg-utils writes that to `$XDG_CONFIG_HOME`, which
+isolation puts in `{state}/config` (seen run, not seen written: the check has
+no xdg-mime).
+
+Full screen is gk's own setting (its settings in `{state}/config/OpenGOAL`).
+GOTG's full-screen flag is neither passed nor read, so `GOTG_FULLSCREEN`
+changes nothing here. gk ignores options it does not know, so the check
+traces its exact argv, both ways.
+
+Discs, from `extractor_iso_database()` (v0.4.2) against the catalog's Redump
+dumps -- by name only, as no disc was hashed here:
+
+- `usa.jak_and_daxter_the_precursor_legacy_rev1` (Rev 1): SCUS-97124, which
+  upstream lists twice -- NTSC-U v1 ("black label") and v2 (the reprint). Rev 1
+  is taken to be v2; either is accepted.
+- `usa.jak_ii_v2_01`: SCUS-97265, one ELF with the v1 and v2 ISO hashes both
+  listed. Accepted.
+- `usa.jak_3`: SCUS-97330 (and the Greatest Hits SCUS-97516, same hash). Accepted.
+
+Upstream also accepts PAL, NTSC-J and NTSC-K discs, so the other regions'
+ids could have the same variant. gk needs a CPU with AVX and OpenGL 4.3.
+
+Checked in v0.4.2, statically and in its source:
+
+- `gk` always opens a TCP debug port (8112 for Jak 1, 8113 for Jak II, and so
+  on) on **every interface** (`XSocketServer.cpp`, `INADDR_ANY`). With `-boot`,
+  which the environment passes, the kernel never reads what arrives there
+  (`MasterDebug = 0`, `ksocket.cpp`). Without it, the port runs any code it is
+  sent.
+- `gk` links libcurl (OpenSSL) for the Jak II/3 speedrun menu's leaderboards
+  (speedrun.com and a jakspeedruns worker), fetched only when that menu asks.
+  Discord Rich Presence uses Discord's local socket. No update check, no
+  telemetry, no GitHub URL.
+- `extractor` carries the compiler's REPL client (`socket`/`connect`) but the
+  extract, decompile and compile steps never use it; its `system()` is the
+  `--play` step, which is not passed.
+
+A bump should re-check this.
 
 ### Not ports, not checked here
 
