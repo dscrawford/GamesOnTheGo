@@ -95,6 +95,7 @@ that moves or changes a save is a migration, not a bump.
 | Paper Cut | `usa.paper_mario_the_thousand_year_door` (`pc`) | 0.7.1 | v0.7.1 (2026-12-25) | Current; new |
 | ico-pc | `usa.ico` (`pc`) | 0.12.8 | v0.12.8 (2026-12-26) | Current; new |
 | burnout3-native | `usa.burnout_3_takedown` (`pc`) | 1.5.2 | v1.5.2 (2026-12-10) | Current; new |
+| Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -286,6 +287,53 @@ To keep it off a small root drive, `GOTG_GAMES_DIR` moves the CHD and
 `GOTG_ENV_STATE_DIR` (or `GOTG_STATE_DIR`, which `gotg qa` also puts its runs
 under) moves `{state}`, the cache included. The GPU driver's shader cache
 goes to `~/.cache` as for any game.
+
+### Dusklight (Twilight Princess): what it is trusted with
+
+A prebuilt binary from TwilitRealm/dusklight (CC0 by the repo; decompiled
+game code, so packaged as unfree), run natively with the same `isolate`
+caveat: it runs as you, with network, your home, the GPU, audio and input.
+
+Read from the v2.0.4 binary (strings) and its source at that tag:
+
+- Update check: `https://api.github.com/repos/` (GitHub releases). Off:
+  `backend.checkForUpdates`. If on, it offers a download from its menu (not
+  run with it on).
+- Mod list and mod updates: `https://twilitrealm.dev/api/v1/games/dusklight`
+  and `/images/v1/`. Off: `backend.checkForModUpdates`.
+- Discord presence: a local `discord-ipc-` socket. Off:
+  `game.enableDiscordPresence`.
+- curl (libcurl 8.22.0) is linked statically, so it cannot be swapped.
+- Sentry: not compiled into v2.0.4 (no Sentry string or host in the binary).
+  The env still exports upstream's `BOREALIS_SENTRY_ENABLED=0` for a later
+  release that compiles it in; this one never reads it.
+- Steam: its SDL3 may `dlopen` `libsteam_api.so` for Steam Cloud user
+  storage. Only `SDL_OpenUserStorage` reaches that, and nothing in Dusklight,
+  aurora or borealis calls it at this tag. It also needs a Steam API the game
+  never initialises (no `SteamAPI_Init` in the binary). The card is written
+  with plain file calls under `--user-dir`. No storage hint is pinned (it
+  would change a launcher already passed on a desktop). Unproven: a launch
+  from Steam itself.
+- Bundled mods: the randomizer starts off here, because its second game mode
+  sends every launch to Dusklight's launcher. The player may turn it on in
+  Mods. Cosmetics (recolours, picked from its menu) and the Luau runtime (for
+  other mods' scripts) stay on as upstream ships them. Neither `mod.so`
+  carries a URL or a network call. That cosmetics changes nothing until a
+  colour is picked was not checked frame by frame.
+
+Observed: with those settings, strace of one 60 s QA run showed no AF_INET or
+AF_INET6 socket from Dusklight and no `libsteam_api.so` open. The switches
+are set, not exercised with them on.
+
+Saves sit under `--user-dir`: the card (a GCI folder, `USA/Card A`, by
+default, where a desktop run put it; a raw `MemoryCardA.USA.raw` if
+switched) and `achievements.json`; `config.json` syncs as settings. Under
+`data/TwilitRealm/Dusklight` are logs and the Dawn and pipeline caches,
+which are per machine and not saved; `data/TwilitRealm/Dusk` is the old
+name, probed for a migration and left empty.
+It reads the catalog's RVZ (GZ2E01, revision 0) directly, logging it "not
+verified" and playing it anyway: no unpack, nothing derived. Installed:
+106 MB; saves and caches after a first run: 14 MB.
 
 ### Not ports, not checked here
 
