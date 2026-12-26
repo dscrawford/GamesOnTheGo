@@ -33,6 +33,8 @@ in
     paperboat = pkgs.callPackage ../pkgs/paperboat { SDL2 = sdl3s.sdl2; };
     # Its asset extractor, run by the launch instead of PaperBoat's wizard.
     paperboat-torch = pkgs.callPackage ../pkgs/paperboat-torch { };
+    # Star Fox 64 -- Starship, nixpkgs' package with its Torch kept; see the package.
+    starship = pkgs.callPackage ../pkgs/starship { SDL2 = sdl3s.sdl2; };
     # Pikmin -- the native port off the projectPiki decompilation.
     open-nectar = pkgs.callPackage ../pkgs/open-nectar { };
     # Super Smash Bros. Melee -- the native port off doldecomp/melee.
