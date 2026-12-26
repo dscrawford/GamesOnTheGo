@@ -234,6 +234,7 @@ envs
   inherit gotg-pads gotg-killswitch gotg-kwin-output;
   inherit (tools)
     banjorecomp
+    blastcorpsrecomp
     dk64recomp
     melee-pc
     safehouse

@@ -82,6 +82,7 @@ that moves or changes a save is a migration, not a bump.
 | Banjo: Recompiled | `usa.banjo_kazooie` (USA 1.0 only; `usa.banjo_kazooie_rev1` stays on ares) | v1.0.2 | v1.0.2 (2026-07-31) | Current |
 | BM64Recompiled | `usa.bomberman_64` | 1.0.0 | v1.0.0 (2026-03-22) | Current; new |
 | Snowboard Kids: Recompiled | `usa.snowboard_kids` | 1.0.10 | v1.0.10 (2026-12-04) | Current; new |
+| Blast Corps: Recompiled | `usa.blast_corps_rev1` (USA v1.1 only) | 1.1.1 | 1.1.1 (2026-10-29) | Current; new |
 | Mario Party Trinity: Recompiled | `usa.mario_party_trinity` (composite of MP1/2/3) | 0.2.0 | v0.2.0 (2026-12-25) | Current |
 | Snap64 Recomp | `usa.pokemon_snap` | 1.1.9 | v1.1.9 (2026-11-30) | Current; new |
 | 2 Ship 2 Harkinian (nixpkgs `_2ship2harkinian`) | `usa.legend_of_zelda_majoras_mask` (+`rando`) | 5.0.1 | 5.0.1 (2026-08-25) | Current; nixpkgs is on it |
