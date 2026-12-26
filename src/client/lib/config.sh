@@ -123,7 +123,8 @@ login_netrc() {
   system="${GOTG_SYSTEM_NETRC:-/etc/nix/netrc}"
   if [[ -f "$conf" ]] && grep -qE '^[[:space:]]*netrc-file[[:space:]]*=' "$conf"; then
     current="$(sed -nE 's/^[[:space:]]*netrc-file[[:space:]]*=[[:space:]]*//p' "$conf" | tail -n1)"
-    [[ "$current" == "$netrc" ]] && return 0
+    # Home Manager may spell the path its own way (~, a linked home).
+    [[ "$current" == "$netrc" || "$(realpath -m "${current/#\~/$HOME}")" == "$(realpath -m "$netrc")" ]] && return 0
     netrc_put_theirs "$current" "$host" "$token" && return 0
     warn "Nix reads its netrc from $current. For a library flake's catalog, add to it:"
     warn "  machine $host login gotg password <the token in $netrc>"
@@ -171,8 +172,8 @@ netrc_entries() {
 }
 
 # This host's entry in a netrc, replacing only its own: every other entry
-# stays, one per line, and `default`, which must be last, stays last.
-# Written whole and moved into place, 0600.
+# stays, one per line, and `default`, which must be last, stays last;
+# comment lines go first. Written whole and moved into place, 0600.
 netrc_put() {
   local file="$1" host="$2" token="$3" entries=""
   if [[ -f "$file" ]]; then
@@ -183,6 +184,7 @@ netrc_put() {
     }
   fi
   {
+    [[ ! -f "$file" ]] || grep -E '^[[:space:]]*#' "$file" || true
     [[ -z "$entries" ]] || awk -v host="$host" '$1 == "machine" && $2 != host' <<<"$entries"
     printf 'machine %s login gotg password %s\n' "$host" "$token"
     [[ -z "$entries" ]] || awk '$1 == "default"' <<<"$entries"
@@ -191,7 +193,7 @@ netrc_put() {
 
 # The same into a netrc Nix reads that isn't ours, where this user can: a
 # plain file they may write, not a generated one in the store, already one
-# entry per line (and comments), so nothing but this host's entry changes.
+# entry per line with no comments, so nothing but this host's entry changes.
 netrc_put_theirs() {
   local file="$1"
   [[ -f "$file" && ! -L "$file" && -w "$file" && -w "$(dirname "$file")" ]] || return 1
