@@ -633,7 +633,8 @@ _qa_start_pad() {
   # `python3` resolves to depends on how the two got onto PATH.
   local padlog="$rundir/pad.log"
   gotg-qa-python "$GOTG_ROOT/qa/pad.py" --ready-file "$rundir/pad-ready" \
-    --boot-wait-file "$rundir/boot-wait" --chord-file "$rundir/chord" >"$padlog" 2>&1 &
+    --boot-wait-file "$rundir/boot-wait" --mash-buttons-file "$rundir/mash-buttons" \
+    --chord-file "$rundir/chord" >"$padlog" 2>&1 &
   QA_PAD_PID=$!
   local waited=0
   while [[ ! -e "$rundir/pad-ready" ]]; do
@@ -726,6 +727,22 @@ _qa_build_game() {
   library_build "$library" "$lattr" || die "could not build $lattr from $library"
   launch_spec_load "$(library_games_dir)/$lattr/share/gotg/spec.json"
   QA_WANT="$LAUNCH_WANT"
+}
+
+# The game's extra buttons for the pad's mash (qaMashButtons, in its built
+# share/gotg/qa.json), one per line in the file the pad reads. Written before
+# the boot wait, whose file is what the pad waits for. $1 the run directory.
+_qa_resolve_mash() {
+  local rundir="$1" qa="${GOTG_PINNED_ENV:-/nonexistent}/share/gotg/qa.json" unknown
+  : >"$rundir/mash-buttons"
+  [[ -f "$qa" ]] || return 0
+  unknown="$(jq -r --slurpfile known "$GOTG_ROOT/qa/buttons.json" \
+    '(.mashButtons // []) - ($known[0] | keys) | join(", ")' "$qa")" ||
+    die "unreadable $qa"
+  [[ -z "$unknown" ]] ||
+    die "qaMashButtons names $unknown, which QA's pad does not have (it has $(jq -r 'keys_unsorted | join(", ")' "$GOTG_ROOT/qa/buttons.json"))"
+  jq -r '(.mashButtons // [])[]' "$qa" >"$rundir/mash-buttons"
+  [[ ! -s "$rundir/mash-buttons" ]] || log "this game's extra mash buttons: $(paste -sd' ' "$rundir/mash-buttons")"
 }
 
 # The boot wait: --boot-wait, else the game's (qaBootWait, in its built
@@ -1019,6 +1036,7 @@ cmd_qa() {
     _qa_seat_pad "$rundir"
   fi
   _qa_build_game
+  _qa_resolve_mash "$rundir"
   _qa_resolve_boot_wait "$rundir"
   _qa_prepare_game "$rundir"
   [[ -z "$QA_SETTINGS" ]] || _qa_settings_prepare "$rundir"

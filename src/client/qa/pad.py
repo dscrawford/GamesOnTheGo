@@ -11,18 +11,21 @@ The input script is deliberately dumb: wait out the boot, mash START to get
 past a title screen, then wiggle the stick and tap A until told to stop,
 pressing START twice every so often: a title that takes only START (Mario
 Party 4 USA) would otherwise depend on three early presses, and a game
-already playing pauses and resumes. The
+already playing pauses and resumes. A game can name more buttons
+(qaMashButtons, handed over in --mash-buttons-file), each pressed once per
+cycle after A, for a first prompt that A and START never answer. The
 point is not to play the game — it is to move pixels, so a recording that
 stays frozen through this window means the inputs never reached the game.
 
 With --chord-file, both shoulders and Start are held together for
 --chord-seconds once that file appears: the kill switch's chord, for a run
 grading the overlay's exit ring. Held for less than the kill switch's hold,
-so the ring is drawn and nothing is stopped. Nothing else here presses a
-shoulder, so the chord cannot happen by accident.
+so the ring is drawn and nothing is stopped. Nothing else here holds two
+buttons at once, so the chord cannot happen by accident.
 """
 
 import argparse
+import json
 import pathlib
 import signal
 import sys
@@ -50,6 +53,13 @@ CAPABILITIES = {
 }
 
 START_EVERY = 5  # stick cycles, about 2.5 s each
+
+# SDL's names for this pad's buttons, shared with the env's check of
+# qaMashButtons. SDL's 360 mapping reads x from BTN_NORTH and y from BTN_WEST.
+BUTTONS = {
+    name: getattr(e, code)
+    for name, code in json.loads(pathlib.Path(__file__).with_name("buttons.json").read_text()).items()
+}
 
 running = True
 chord = None  # (path, seconds) until the chord has been held, then None
@@ -99,6 +109,14 @@ def stick(ui, x, y, hold=0.4):
     pause(ui, hold)
 
 
+def mash_buttons(names):
+    """The evdev codes for SDL button names, refusing any this pad lacks."""
+    unknown = [n for n in names if n not in BUTTONS]
+    if unknown:
+        raise SystemExit(f"pad: no button {', '.join(unknown)} on this pad (it has {', '.join(BUTTONS)})")
+    return [BUTTONS[n] for n in names]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ready-file", required=True)
@@ -106,6 +124,8 @@ def main():
     # Seconds in a file written once the game is built: its own wait, when it
     # has one, is known only then. Counted from the pad's creation either way.
     ap.add_argument("--boot-wait-file")
+    # Button names, one per line, written before the boot-wait file.
+    ap.add_argument("--mash-buttons-file")
     ap.add_argument("--chord-file")
     ap.add_argument("--chord-seconds", type=float, default=3.0)
     args = ap.parse_args()
@@ -139,6 +159,12 @@ def main():
         if wait_file.exists():
             boot_wait = float(wait_file.read_text().strip())
         print(f"pad: boot wait {boot_wait:g}s", flush=True)
+    extra = []
+    if args.mash_buttons_file and pathlib.Path(args.mash_buttons_file).exists():
+        names = pathlib.Path(args.mash_buttons_file).read_text().split()
+        extra = mash_buttons(names)
+        if names:
+            print(f"pad: also mashing {' '.join(names)}", flush=True)
     pause(ui, boot_wait - (time.monotonic() - created))
 
     for _ in range(3):
@@ -172,9 +198,10 @@ def main():
             if not running:
                 break
             stick(ui, x, y)
-        if running:
-            press(ui, e.BTN_SOUTH)
-            pause(ui, 0.3)
+        for button in [e.BTN_SOUTH, *extra]:
+            if running:
+                press(ui, button)
+                pause(ui, 0.3)
 
     stick(ui, 0, 0, hold=0)
     ui.close()
