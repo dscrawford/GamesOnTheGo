@@ -209,6 +209,16 @@ LOG
   [ "$(jq .checks.retroarch.pass "$TEST_TMP/run/verdict.json")" = "false" ]
 }
 
+@test "retroarch: a native port with the platform's gotg.cfg has no RetroArch opinion" {
+  # Mario Kart 64 on SpaghettiKart: "RetroArch wrote no log" failed the pad too.
+  make_retroarch_run "$TEST_TMP/run"
+  rm "$TEST_TMP/run/env-state/env-n64/config/retroarch/retroarch.log"
+  touch "$TEST_TMP/run/native-port"
+  run -0 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .checks.retroarch.pass "$TEST_TMP/run/verdict.json")" = "null" ]
+  [ "$(jq .checks.controller.pass "$TEST_TMP/run/verdict.json")" = "true" ]
+}
+
 @test "retroarch: a game on another emulator has no RetroArch opinion" {
   make_rundir "$TEST_TMP/run" "$QA_FIX/sine.wav" "$QA_FIX/moving.mkv"
   run -0 qa_verdict "$TEST_TMP/run" 1 6
