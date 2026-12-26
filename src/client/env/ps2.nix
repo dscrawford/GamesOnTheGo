@@ -157,6 +157,29 @@ in
     gotg_pcsx2_set Filenames BIOS ${bios}
     gotg_pcsx2_set InputSources SDL true
 
+    # Lag in Battlefront II and Tak on the Deck: measured before tuning.
+    # GOTG_PCSX2_STATS=1 draws PCSX2's speed, frame times and per-thread load,
+    # which say whether the EE, the VU or the GS is behind. Written on every
+    # launch, so an evening's trial does not stay on.
+    gotg_pcsx2_stats=false
+    [ "''${GOTG_PCSX2_STATS:-0}" != 1 ] || gotg_pcsx2_stats=true
+    for gotg_pcsx2_osd in OsdShowSpeed OsdShowFPS OsdShowCPU OsdShowGPU OsdShowFrameTimes; do
+      gotg_pcsx2_set EmuCore/GS "$gotg_pcsx2_osd" "$gotg_pcsx2_stats"
+    done
+    # How many frames the EE may run ahead of the GS thread (MTGS.cpp): each
+    # one is a frame between a press and the screen, and fewer cost the GS
+    # its slack, so it is a switch until the Deck has been measured.
+    # 1 to 5 as PCSX2's settings take it; its own 2 when unset.
+    gotg_pcsx2_queue="''${GOTG_PCSX2_FRAME_QUEUE:-2}"
+    case "$gotg_pcsx2_queue" in
+      1 | 2 | 3 | 4 | 5) ;;
+      *)
+        echo "gotg: GOTG_PCSX2_FRAME_QUEUE is 1 to 5, not '$gotg_pcsx2_queue'; using 2" >&2
+        gotg_pcsx2_queue=2
+        ;;
+    esac
+    gotg_pcsx2_set EmuCore/GS VsyncQueueSize "$gotg_pcsx2_queue"
+
     # The whole section, so a default from an older run (F1 saves the selected
     # slot, F3 loads it) cannot fire beside the slot keys the overlay presses.
     ${pkgs.gawk}/bin/awk '
