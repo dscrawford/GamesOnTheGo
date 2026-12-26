@@ -1,0 +1,76 @@
+# SafeHouse's Sly Cooper ports (pkgs/safehouse) as `.pc` PS2 variants: cane-extractor
+# unpacks the CHD into {state}/assets (where QA links it from), then the game runs.
+{ lib }:
+{
+  safehousePort =
+    {
+      emulator,
+      # sly1, sly2 or sly3: cane-extractor's --game, and the binary's name.
+      game,
+    }:
+    let
+      bin = lib.toUpper (lib.substring 0 1 game) + lib.substring 1 (-1) game;
+      # Sly 2 and 3 read their text from a languages folder the extractor fills.
+      languages = lib.optionals (game != "sly1") [
+        "--languages-dir"
+        "{state}/assets/languages"
+      ];
+      extractArgs = lib.optionalString (game != "sly1") (
+        "--game ${game} --no-export-textures --languages-dir \"$assets/languages\""
+      );
+    in
+    {
+      inherit emulator bin;
+      nativePort = true;
+      configurable = false;
+      isolate = true;
+      # PCSX2's, which a port has no use for.
+      keys = null;
+      padEmulator = null;
+      saveStates = null;
+      legacyPaths = [ ];
+
+      # Its texture cache, else ~/.cache/SafeHouse: isolate moves only config and data.
+      args = [
+        "--data-dir"
+        "{state}/assets/data"
+        "--user-dir"
+        "{state}/user"
+        "--cache-dir"
+        "{state}/assets/cache"
+      ]
+      ++ languages;
+
+      # Re-extracted, never kept beside an old copy, when the port moves: a
+      # release may change the format. The extractor stages and commits, so a
+      # failed run leaves no tree; the stamp is written only after it.
+      preLaunch = ''
+        assets="''${state:?}/assets"
+        stamp="$assets/data/.gotg-safehouse"
+        if [ "$(cat "$stamp" 2>/dev/null)" != ${emulator.version} ]; then
+          echo "first run: unpacking ${game} from $target (a few minutes, once per release)" >&2
+          rm -rf "$assets"
+          mkdir -p "$assets/data" "$assets/languages"
+          # `gotg uninstall` removes a tree carrying this; saves never do.
+          touch "$assets/.gotg-derived"
+          # Textures/ is a dump for modders the game never reads.
+          if ! ${emulator}/bin/cane-extractor ${extractArgs} \
+            --iso "$target" --output "$assets/data" --non-interactive; then
+            rm -rf "$assets"
+            echo "gotg: could not unpack ${game} (see the reason above); nothing was kept, the next launch tries again" >&2
+            exit 1
+          fi
+          echo ${emulator.version} >"$stamp"
+        fi
+        mkdir -p "$state/user"
+        # Where the launcher starts it: beside its own binary.
+        cd ${emulator}/share/safehouse/bin
+      '';
+
+      saves = [
+        "user/Saves/**"
+        "user/Settings.ini"
+      ];
+      saveExcludes = [ "user/Mods/**" ];
+    };
+}
