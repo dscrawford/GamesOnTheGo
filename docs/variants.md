@@ -27,7 +27,8 @@ The Wrath of Cortex `pc` (CrashWOC: NuWorld), Super Mario Strikers `pc`
 Adventure 2: Battle `pc` (SA2B Recompiled), Rogue Squadron III: Rebel
 Strike `pc` (Red Three), Mario Kart: Double Dash!! `pc` (MKDD-NX), The
 SpongeBob SquarePants Movie `pc` (TSSM Dehydrated), Pokémon Colosseum `pc`
-(Orre Launcher's port), Luigi's Mansion `pc` (Luigi's Mansion Recompiled).
+(Orre Launcher's port), Luigi's Mansion `pc` (Luigi's Mansion Recompiled), The
+Wind Waker `pc` (BlueWake).
 
 A port that replaces the whole game has an `.emulate` attribute that puts it
 back on the emulator -- a port is younger than what it replaces, and that is
