@@ -61,7 +61,10 @@ Nothing goes in a Nix profile. The **library** is the install: a flake in
 `~/.config/gotg/library` naming your server (`--server`) and pinning its
 catalog, each game an output of it ([docs/nix-games.md](docs/nix-games.md)).
 `--claim <url>` signs in with an admin's invite link; without one the token
-is asked for. By hand, and after a SteamOS update: [docs/install.md](docs/install.md).
+is asked for. An invite made for a user alone also has an **install link**,
+`<server>/install#<code>`: opened on the Deck, it asks for the machine's name
+and downloads `Install GOTG.desktop`, which runs this line with the claim and
+`--machine <name>` in it. The token is then `<user>-<name>`. By hand, and after a SteamOS update: [docs/install.md](docs/install.md).
 
 ```bash
 nix run gotg#update                              # upgrade: the library follows origin, then everything built from it
@@ -340,6 +343,7 @@ $ gotg admin scan
 
 ```bash
 gotg admin invite <name>          # a claim url for one person and device; nix run github:dscrawford/GamesOnTheGo#login -- --claim <url> redeems it
+gotg admin invite --user <user>   # the same, plus an install link; they name the machine (<user>-<machine>)
 gotg admin tokens                 # every token and when it was last used
 gotg admin revoke <name>
 gotg admin stream grant|revoke <user>   # who may stream (off for everyone until granted); `stream list` shows them
@@ -355,8 +359,9 @@ Administration can live on its own listener, off the public internet:
 `GOTG_ADMIN_PORT`, with `GOTG_ADMIN_URL` (where it is reached) and
 `GOTG_PUBLIC_URL` (where claim links point), exposed only on a private
 network; the public `/admin` then answers 404 and says where it went.
-`<admin url>/admin/` in a browser invites someone (the claim link and the
-command they run), lists tokens with their last use, and revokes. The
+`<admin url>/admin/` in a browser invites someone (the install link, the
+claim link and the command they run), lists tokens with their last use, and
+revokes. The
 terminal finds it through `admin_url` in `~/.config/gotg/api.json` or
 `GOTG_ADMIN_URL`.
 

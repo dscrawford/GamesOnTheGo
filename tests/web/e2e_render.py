@@ -156,6 +156,7 @@ with sync_playwright() as p:
     page.fill("input[name=name]", "newbie")
     page.get_by_text("Mint invite").click()
     expect(page.locator("#code")).to_have_text("gotgi_MOCKCODE")
+    expect(page.locator("#install-link")).to_have_text("http://mock/install#gotgi_MOCKCODE")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Revoke").click()
     expect(page.locator("#tokens .bad")).to_have_count(2)
