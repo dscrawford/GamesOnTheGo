@@ -1,14 +1,6 @@
-# SafeHouse — native ports of Sly Cooper 1, 2 and 3 off the Sly decomps
-# (Sly 1 is theclub654's ProjectCane). Not PCSX2: the games' own code
-# compiled for x86-64 on OpenGL, with SDL2 for windowing and pads.
-#
-# Packaged from upstream's Linux tarball onto nixpkgs' libraries, like
-# pkgs/melee-pc. Its bundled SDL2 and FFmpeg need only libc, so they are
-# kept. The games run directly, never through the launcher: it updates
-# itself in place, which in the store it cannot.
-#
-# It ships no game data. cane-extractor unpacks the player's disc; see
-# src/client/env/games/ps2/usa.sly_2_band_of_thieves.pc.nix.
+# SafeHouse: native Sly Cooper 1-3 ports off the Sly decomps, upstream's Linux
+# tarball patched onto nixpkgs like pkgs/melee-pc. Its SDL2 and FFmpeg need only
+# libc, so they stay. The launcher is left out: it updates itself in place.
 {
   lib,
   stdenv,
