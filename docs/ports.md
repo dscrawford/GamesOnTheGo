@@ -130,6 +130,7 @@ that moves or changes a save is a migration, not a bump.
 | Foxhollow (Star Fox Adventures, from source) | `usa.star_fox_adventures_rev1` (`pc`) | 1.0.30 | v1.0.30 (2026-10-25; v1.0.31-beta.1 is a prerelease) | Current; new |
 | OpenRAC | `usa.ratchet_and_clank`, `usa.ratchet_and_clank_going_commando_v2_00` (`pc`) | 1.2.0 | launcher-v1.2.0 (2026-12-06) | Current; new |
 | OpenGOAL | `usa.jak_and_daxter_the_precursor_legacy_rev1`, `usa.jak_ii_v2_01`, `usa.jak_3` (`pc`) | 0.4.2 | v0.4.2 (2026-12-26) | Current; new |
+| Tenkaichi3Decomp (Budokai Tenkaichi 3) | `usa.dragon_ball_z_budokai_tenkaichi_3` (`pc`) | 0.1.39.6 | v0.1.39.6 (2026-11-03) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -1433,6 +1434,43 @@ Checked in v0.4.2, statically and in its source:
   `--play` step, which is not passed.
 
 A bump should re-check this.
+
+### Tenkaichi3Decomp (Budokai Tenkaichi 3): what it is trusted with
+
+A prebuilt binary from one GitHub account (z3xox/Tenkaichi3Decomp), built by
+upstream's GitHub Actions (`release.yml`, Ubuntu 22.04 in Docker) and released
+by `github-actions[bot]`. AGPL-3.0-only (code from before 2026-10-14 also MIT).
+The release ships no game data: the data tables are fetched from the disc at
+start, and the setup checks the disc's SHA-1s. It needs the unmodified USA disc
+(SLUS-21678). `isolate = true` is not a sandbox: the game runs as you, with
+network, your whole home, the GPU, audio and input devices.
+
+**It goes on the network.** Checked statically in v0.1.39.6, from the binary
+(`nm -D`: `socket`, `connect`, `bind`, `sendto`, `recvfrom`, `getaddrinfo`,
+`gethostbyname`; `dlopen`s `libcurl`, or else runs `curl`) and from the source
+at the tag:
+
+- **Update check, on by default upstream, off here.** At every start the game
+  asks `api.github.com` for the latest release, and it can download a signed
+  update and install it over its own folder. The env sets
+  `BT3_UPDATE_CHECK=0`, which skips the check whatever the settings say. An
+  update could not be installed anyway, because the program is in the store.
+- **Online play, experimental, used only when you open it.** Nothing is sent
+  until you open the online menus (Tenkaichi Budokai Online, or F1 > Online).
+  The window then asks upstream's matchmaking service (a Cloudflare Worker)
+  whether this release is still allowed in. A lobby code or a Quick Match
+  sends it your Profile name and the addresses you can be reached at, which it
+  keeps for at most ten minutes. The game asks STUN servers (Cloudflare's,
+  then Google's) for your public address. The match itself is UDP straight to
+  the other player, or through Cloudflare's TURN relay when routers block
+  that. Host and Join by Address use none of these services. The release
+  carries a secret build key that signs its matchmaking requests, so a build
+  from source could not use upstream's lobbies.
+- Starting a session `execv`s the game itself (`/proc/self/exe`) to restart it.
+
+Disk: about 4 GB unpacked (upstream's figure, not measured), in
+`{state}/assets/gamedata`, marked `.gotg-derived`. The first run also holds the
+ISO there until the setup is done. A bump should re-check all of this.
 
 ### Not ports, not checked here
 

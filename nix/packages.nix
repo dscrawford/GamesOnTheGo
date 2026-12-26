@@ -247,6 +247,7 @@ envs
     crashwoc
     openrac
     opengoal
+    tenkaichi3
     nookery
     acgc-mp
     partyboard
