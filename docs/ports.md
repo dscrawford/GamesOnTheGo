@@ -171,6 +171,13 @@ folder is `{state}/user` (`RECOMPLAUNCHER_DATA`): `orpheus.ini`, the memory
 card in `save/`, logs, the 9 MB ELF it copies off the disc and its shader
 cache, all outside the derived tree.
 
+The launch sets `P4PC_PRESENT=blit` and `P4PC_PRESENT_FIT=4:3`, so the
+picture scales to whatever size the window is given (cage in `gotg qa`,
+gamescope on the Deck), 4:3 with bars. Without them, a run with no
+`orpheus.ini` (a `gotg qa` run never writes one) draws a 640x448 window as is,
+and it ends up in a corner of the resized window. The in-game "Fit to window"
+row is fixed to 4:3 as a result.
+
 To keep this off a small root drive:
 - The disc goes under `GOTG_GAMES_DIR` (default `~/Games`).
 - The 4.6 GB ISO and everything else the launch writes go in the environment's

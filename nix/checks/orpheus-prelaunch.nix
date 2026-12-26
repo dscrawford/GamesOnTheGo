@@ -35,7 +35,7 @@ let
   launch = pkgs.writeText "orpheus-prelaunch.sh" (
     env.preLaunch
     + ''
-      echo "$P4PC_ISO|$RECOMPLAUNCHER_DATA|$P4PC_SAVE_DIR|$P4PC_FULLSCREEN|$P4PC_UPDATE_CHECK|$RECOMPLAUNCHER|$PWD"
+      echo "$P4PC_ISO|$RECOMPLAUNCHER_DATA|$P4PC_SAVE_DIR|$P4PC_FULLSCREEN|$P4PC_PRESENT|$P4PC_PRESENT_FIT|$P4PC_UPDATE_CHECK|$RECOMPLAUNCHER|$PWD"
     ''
   );
 
@@ -90,12 +90,12 @@ pkgs.runCommand "check-orpheus-prelaunch" { } ''
   [ -f "$state/assets/.gotg-derived" ] || { echo "no uninstall marker"; exit 1; }
   [ -s "$state/assets/disc.iso" ] || { echo "no ISO kept"; exit 1; }
   [ "$(cat "$state/user/save/mc0/slot")" = save ] || { echo "the save was touched"; exit 1; }
-  want="$state/assets/disc.iso|$state/user|$state/user/save|0|0|1|$state/user"
+  want="$state/assets/disc.iso|$state/user|$state/user/save|0|blit|4:3|0|1|$state/user"
   [ "$(cat "$TMPDIR/out")" = "$want" ] || { cat "$TMPDIR/out"; echo "wrong launch environment"; exit 1; }
 
   gotg_fullscreen=1 run
   [ "$(wc -l <"$FAKE_RUNS")" -eq 3 ] || { echo "a stamped copy was unpacked again"; exit 1; }
-  grep -q "|1|0|1|" "$TMPDIR/out" || { cat "$TMPDIR/out"; echo "full screen was not passed"; exit 1; }
+  grep -q "|1|blit|4:3|0|1|" "$TMPDIR/out" || { cat "$TMPDIR/out"; echo "full screen was not passed"; exit 1; }
 
   unset state
   if (cd "$TMPDIR" && ${pkgs.bash}/bin/bash -eu ${launch}) 2>/dev/null; then
@@ -128,7 +128,8 @@ pkgs.runCommand "check-orpheus-prelaunch" { } ''
       grep -F 'execve("${exe}", ${argv}, ' "$TMPDIR/trace" >"$TMPDIR/exec" \
         || fail "$disc: p3pc was not started with the port's args alone"
       for v in "P4PC_FULLSCREEN=$fs" "P4PC_ISO=$s/assets/disc.iso" "RECOMPLAUNCHER_DATA=$s/user" \
-        "P4PC_SAVE_DIR=$s/user/save" P4PC_UPDATE_CHECK=0 RECOMPLAUNCHER=1; do
+        "P4PC_SAVE_DIR=$s/user/save" P4PC_PRESENT=blit P4PC_PRESENT_FIT=4:3 \
+        P4PC_UPDATE_CHECK=0 RECOMPLAUNCHER=1; do
         grep -qF "\"$v\"" "$TMPDIR/exec" || fail "$disc, full screen $fs: p3pc's environment lacks $v"
       done
       # The ELF is only its name, so p3pc reads the disc and refuses the file.
