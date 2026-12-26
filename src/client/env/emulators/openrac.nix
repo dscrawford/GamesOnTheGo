@@ -15,8 +15,9 @@
       bin = "openrac-${game}-${disc}";
       levels = "{state}/assets/data/port/${disc}";
       # Upstream gates Ratchet & Clank's Play on this check, not Going Commando's.
-      checkLevels = lib.optionalString (game == "rac1")
-        "&& ${emulator}/bin/${bin} --data \"$data\" --levels \"$data/port/${disc}\" --check-levels";
+      checkLevels = lib.optionalString (
+        game == "rac1"
+      ) "&& ${emulator}/bin/${bin} --data \"$data\" --levels \"$data/port/${disc}\" --check-levels";
     in
     {
       inherit emulator bin;
@@ -44,7 +45,25 @@
 
       # Re-extracted when the port moves, whose level format moves with it. The
       # extractor reads only an ISO, so the CHD is unpacked beside it for the run.
+      # A PS2 disc is a CD or a DVD, and extractdvd "succeeds" on a CD's CHD with
+      # an image no ISO reader takes: the CHD's own track type decides.
       preLaunch = ''
+        gotg_openrac_iso() {
+          local info
+          info="$(${chdman} info -i "$target")" || return 1
+          case "$info" in
+            *"Tag='DVD "*) ${chdman} extractdvd -i "$target" -o "$iso" ;;
+            *"Tag='CHT2'"* | *"Tag='CHTR'"* | *"Tag='CHCD'"*)
+              ${chdman} extractcd -i "$target" -o "$assets/disc.cue" -ob "$assets/disc.bin" \
+                && ${pkgs.python3.interpreter} -I ${./cd-iso.py} "$assets/disc.cue" "$iso" \
+                && rm -f "$assets/disc.cue" "$assets/disc.bin"
+              ;;
+            *)
+              echo "gotg: $target is neither a CD nor a DVD image" >&2
+              return 1
+              ;;
+          esac
+        }
         assets="''${state:?}/assets"
         data="$assets/data"
         stamp="$assets/.gotg-openrac"
@@ -58,7 +77,7 @@
           case "$target" in
             *.chd | *.CHD) iso="$assets/disc.iso" ;;
           esac
-          if ! { { [ "$iso" = "$target" ] || ${chdman} extractdvd -i "$target" -o "$iso"; } \
+          if ! { { [ "$iso" = "$target" ] || gotg_openrac_iso; } \
             && ${emulator}/bin/openrac-disc-files "$iso" --game ${game} --extract --validate \
               --link-image --proj-path "$data" \
             && ${emulator}/bin/openrac-extract port "$iso" "$data/port/${disc}" --anywhere --replace \
