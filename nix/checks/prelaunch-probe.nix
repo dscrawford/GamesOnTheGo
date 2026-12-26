@@ -478,9 +478,29 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.ps2}
     has "$ini" 'VsyncQueueSize = 3'
     # A queue PCSX2 would not take is ignored, and says so.
-    launch "$d" ${scripts.ps2} GOTG_PCSX2_FRAME_QUEUE=0
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_FRAME_QUEUE=6
     has "$ini" 'VsyncQueueSize = 3'
-    has "$d/stderr" 'GOTG_PCSX2_FRAME_QUEUE is 1 to 5'
+    has "$d/stderr" 'GOTG_PCSX2_FRAME_QUEUE is 0 to 5'
+
+    echo "== PCSX2's per-game settings"
+    gs="$d/config/PCSX2/gamesettings"
+    tak="$gs/SLUS-20519_4D2944CC.ini"
+    has "$tak" 'VsyncQueueSize = 0'
+    has "$gs/SCUS-97316_07652DD9.ini" 'VsyncQueueSize = 0'
+    has "$gs/SLUS-21240_02F4B541.ini" 'VsyncQueueSize = 1'
+    # What PCSX2's per-game menu saved stays, and the key is written once.
+    printf '%s\n' "[EmuCore/GS]" "UpscaleMultiplier = 3" "VsyncQueueSize = 4" >"$tak"
+    launch "$d" ${scripts.ps2}
+    has "$tak" 'UpscaleMultiplier = 3'
+    has "$tak" 'VsyncQueueSize = 0'
+    [ "$(grep -c '^VsyncQueueSize' "$tak")" = 1 ] || fail "ps2: Tak's VsyncQueueSize written twice"
+    # A trial reaches the games with their own file, and goes when it does.
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_FRAME_QUEUE=3
+    has "$tak" 'VsyncQueueSize = 3'
+    has "$gs/SLUS-21240_02F4B541.ini" 'VsyncQueueSize = 3'
+    launch "$d" ${scripts.ps2}
+    has "$tak" 'VsyncQueueSize = 0'
+    has "$gs/SLUS-21240_02F4B541.ini" 'VsyncQueueSize = 1'
     [ -z "$failed" ] || exit 1
     touch $out
   ''
