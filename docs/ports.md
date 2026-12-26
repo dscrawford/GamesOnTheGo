@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| RampageRE (Rampage: Total Destruction) | `usa.rampage_total_destruction` (`pc`) | 1.2.10 | v1.2.10 (2026-12-24) | Current; new; Linux untested on hardware upstream |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -129,6 +130,54 @@ The first launch of each game unpacks its disc into
 `~/.local/state/gotg/env/<env>/assets`: a few minutes, and 4.7 GB for Sly 2
 beside its 2.3 GB CHD. Each launch's output, the unpack's included, is in
 `safehouse.log` there, the launch before it in `safehouse.log.1`.
+
+### RampageRE (Rampage: Total Destruction): what it is trusted with
+
+A prebuilt binary from one GitHub account (jjmhalew/RampageRE), built by its
+own CI on Ubuntu 22.04 from the tagged source; GPL-3.0. It is the
+project's reimplementation of the game in C (its PS2Recomp half needs the disc
+and is not in the release); it reads the game's data from the player's
+`RAMPAGE.VOL` and a table from its ELF. Run natively:
+`isolate = true` is not a sandbox, it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME`. The game runs as you, with network, your
+whole home, the GPU, audio and input devices.
+
+Checked in v1.2.10, statically: the binary needs only SDL2, libGL, libm and
+libc; it imports no `socket`/`connect`/`getaddrinfo`/`dlopen`, links no curl,
+and holds no URL. There is no launcher and no updater. A bump should re-check
+this.
+
+Upstream says the Linux build is not yet tried on real hardware (only
+Windows has been played); this environment has run only in a sandbox QA run
+(software GL, no pad).
+
+It reads an ISO or a `RAMPAGE.VOL`, not a CHD, so the first launch turns the
+catalog's CHD back into an ISO in `{state}/assets/iso`, takes `RAMPAGE.VOL`,
+`SLUS_213.23` and `SYSTEM.CNF` out with `7zz` and deletes the ISO. It asks
+`chdman info` what the CHD is: a DVD (the USA disc is one) goes through
+`extractdvd`, a CD through `extractcd` and, for raw sectors, `bchunk`.
+`extractdvd` on a CD "succeeds" and writes a file no ISO reader takes.
+
+First run, measured in a sandbox QA run on the USA disc: about 80 s on 8
+shared cores; 1.3 GB kept in `assets/`, about 4.6 GB more (the ISO) while it
+runs. On the owner's desktop, measured: the CHD is 1,185,483,314 bytes, a
+DVD, and its ISO 4,627,202,048; fetching and converting took 2 min 21 s. Only the USA 1.01 disc (SLUS-21323) is taken;
+upstream also supports the European SLES-53800, whose ELF this does not ask
+for. `rampage.cfg` and the profile (`rampage_profile.bin`) are in
+`{state}/user`, outside the derived tree.
+
+Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
+`~/Games`), the unpacked copy and the ISO under the environment's state,
+`$GOTG_ENV_STATE_DIR/<env>` (default `$GOTG_STATE_DIR/env`, and
+`GOTG_STATE_DIR` defaults to `~/.local/state/gotg`). `gotg qa` puts a run's
+state under `$GOTG_STATE_DIR/qa/runs` whatever `GOTG_ENV_STATE_DIR` says, so
+for QA it is `GOTG_STATE_DIR` that moves it. The port writes nothing else;
+the GL driver's shader cache (`~/.cache`) is the driver's.
+
+Full screen is RampageRE's own `--fullscreen`: the launch is
+`rampage {state}/assets/RAMPAGE.VOL --shell --fullscreen`, or without the
+flag in a window. `--shell` is needed because any option after the path would
+otherwise start the level viewer.
 
 ### Not ports, not checked here
 
