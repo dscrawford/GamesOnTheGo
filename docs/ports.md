@@ -113,6 +113,18 @@ What changed upstream for the ones that moved:
 
 Needs: a `pkgs/nookery` (AppImage, patched like melee-pc), a new environment, the save migration, and QA on a Deck.
 
+### SafeHouse (Sly 1-3): what it is trusted with
+
+A prebuilt, unlicensed binary from one GitHub account (FridiNaTor1/SafeHouse),
+run natively. `isolate = true` is not a sandbox: it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME` into the game's state. The game runs as you,
+with network, your whole home, the GPU, audio and input devices.
+
+Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
+`socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
+`execv` only themselves (a renderer fallback). Only the launcher updates itself
+from GitHub, and it is never run here. A bump should re-check this.
+
 ### Not ports, not checked here
 
 Mods, patches and tools pinned beside the ports: Better Sunshine Engine (v4.0.0, latest), BSMSO, MP4DX (2.0.3), fl4sh, nx-optimizer, the TTYD and Luigi's Mansion 2 patches, the Mother 3 translation, poryscript (3.0.2, the version Rogue's `init_deps.sh` pins), paperboat-torch (pinned to PaperBoat 1.0.3's Torch submodule), SplitScreenWrapper (ours), wiimms-szs-tools, pyisotools and ryubing.
