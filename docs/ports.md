@@ -187,18 +187,37 @@ decompiled game code in it cannot be licensed), run natively with the same
 `isolate` caveat as SafeHouse: as you, with network, home, GPU, audio and input.
 It loads native code mods (`.so`) and Lua from `user/mods`.
 
-It has a lot of network on board: a GitHub update check and in-place updater,
-online co-op and boards on the author's Cloudflare relay, per-map "paper
-notes" fetched from that relay, Discord rich presence, Twitch/Kick/YouTube chat,
-a GameBanana mod browser. The launch turns off, for the run only, the update
-check, auto-install, paper notes and Discord status (`TTYD_SET_*`); the store
-could not take an update anyway. With those off, an strace of the first four
-minutes of v0.7.1 (`connect`/`sendto`) showed no internet connection and no
-Discord socket; with paper notes on it reached the relay at the first map.
-The rest was not exercised here; upstream documents it as started from its
-menus, and crash reports as local files (`user/last_crash.txt`). The package
-is 458 MB in the store (three builds, one per disc region); it reads the RVZ
-as it is and keeps about 30 MB of pipeline cache and art under `assets/`.
+Its network, from the v0.7.1 source (`port/settings/features`, `port/src`)
+and an strace of a 240 s run (`connect`/`sendto`/`bind`: no inet socket, no
+Discord IPC, no listening socket):
+
+- Contacted with no player action, and so turned off for the run (`TTYD_SET_*`,
+  never written to settings.txt; the in-game switch cannot turn them back on
+  under GOTG): the GitHub update check at start (`update_check`, and
+  `update_auto`; the store could not take an update anyway), paper notes
+  fetched from the author's Cloudflare relay at every map load (`paper_notes`;
+  seen in strace before it was off) and Discord rich presence over its local
+  socket (`discord_status`; seen in strace).
+- Only when the player starts it from a menu, so left alone: online co-op,
+  versus and rooms on the relay (`online_core`; `online_direct` and `online_lan`
+  are that player's own options for a room, both 0 by default), the
+  leaderboards, daily seed, raid and bingo boards (fetched when their Modes
+  pages open), letters, relay playthrough (`relay_play`, 0 by default), the
+  GameBanana mod browser (Mods > Browse), the stream chat sources (Twitch,
+  Kick, Rumble, Pomf.tv, YouTube: only with Crowd Control, `crowd_control` 0 by
+  default). Paper echoes and the weekend goal are off by default.
+  These were read in the source, not exercised here.
+- Crash reports are local files (`user/crash_report.txt`, `boot_fail.txt`).
+  On a crash before the first frame it starts itself again as
+  `--boot-fail crash <pid>` to show a message box offering Safe graphics; no
+  QA run here logged a boot-fail.
+- Steam: SDL3 inside dlopens `libsteam_api.so` only for its Steam storage
+  backend, and neither Paper Cut nor its aurora call SDL's storage API; saves
+  are plain files under `TTYD_USER_DIR`. Steam's variables are only logged and
+  `SteamDeck=1` picks the Deck's first-start settings. Not run under Steam here.
+
+The package is 458 MB in the store (three builds, one per disc region); it
+reads the RVZ as it is and keeps about 30 MB of pipeline cache and art under `assets/`.
 A bump should re-check this.
 
 ### Not ports, not checked here
