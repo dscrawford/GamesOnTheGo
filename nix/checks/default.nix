@@ -64,6 +64,7 @@ clientTests.shards
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
+  openracPrelaunch = import ./openrac-prelaunch.nix { inherit pkgs; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
