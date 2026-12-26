@@ -67,6 +67,8 @@ stdenv.mkDerivation (finalAttrs: {
   buildInputs = [
     libGL
     libx11
+    # Pikmin 2 links libgcc_s, where Pikmin 1 has it built in.
+    stdenv.cc.cc.lib
   ];
 
   # What the built-in SDL2 dlopens rather than links: without these on the
@@ -95,9 +97,9 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
     mkdir -p $out/share/open-nectar $out/bin
-    install -m755 nectar nectar-pal nectar-launcher $out/share/open-nectar/
+    install -m755 nectar nectar-pal nectar-launcher pikmin2_pc pikmin2_pc-usa $out/share/open-nectar/
     install -m644 README.txt open_nectar.png $out/share/open-nectar/
-    for exe in nectar nectar-pal nectar-launcher; do
+    for exe in nectar nectar-pal nectar-launcher pikmin2_pc pikmin2_pc-usa; do
       makeWrapper $out/share/open-nectar/$exe $out/bin/$exe
     done
     runHook postInstall

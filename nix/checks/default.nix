@@ -71,6 +71,10 @@ clientTests.shards
   icoPcPrelaunch = import ./ico-pc-prelaunch.nix { inherit pkgs packages; };
   burnout3Prelaunch = import ./burnout3-prelaunch.nix { inherit pkgs packages; };
   tekkentagPrelaunch = import ./tekkentag-prelaunch.nix { inherit pkgs packages; };
+  pikmin2Prelaunch = import ./pikmin2-prelaunch.nix {
+    inherit pkgs;
+    port = packages.open-nectar;
+  };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
