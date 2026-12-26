@@ -148,16 +148,35 @@ and holds no URL. There is no launcher and no updater. A bump should re-check
 this.
 
 Upstream says the Linux build is not yet tried on real hardware (only
-Windows has been played); this environment is not either.
+Windows has been played); this environment has run only in a sandbox QA run
+(software GL, no pad).
 
-It reads an ISO or a `RAMPAGE.VOL`, not a CHD, so the first launch runs
-`chdman extractdvd` on the catalog's CHD into `{state}/assets/iso`, takes
-`RAMPAGE.VOL`, `SLUS_213.23` and `SYSTEM.CNF` out with `7zz` and deletes the
-ISO: 1.35 GB kept (upstream's figure for those files, not measured here), the
-ISO's size more while it runs. Only the USA 1.01 disc (SLUS-21323) is taken;
+It reads an ISO or a `RAMPAGE.VOL`, not a CHD, so the first launch turns the
+catalog's CHD back into an ISO in `{state}/assets/iso`, takes `RAMPAGE.VOL`,
+`SLUS_213.23` and `SYSTEM.CNF` out with `7zz` and deletes the ISO. It asks
+`chdman info` what the CHD is: a DVD (the USA disc is one) goes through
+`extractdvd`, a CD through `extractcd` and, for raw sectors, `bchunk`.
+`extractdvd` on a CD "succeeds" and writes a file no ISO reader takes.
+
+First run, measured in a sandbox QA run on the USA disc: about 80 s on 8
+shared cores; 1.3 GB kept in `assets/`, about 4.6 GB more (the ISO) while it
+runs. Only the USA 1.01 disc (SLUS-21323) is taken;
 upstream also supports the European SLES-53800, whose ELF this does not ask
 for. `rampage.cfg` and the profile (`rampage_profile.bin`) are in
 `{state}/user`, outside the derived tree.
+
+Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
+`~/Games`), the unpacked copy and the ISO under the environment's state,
+`$GOTG_ENV_STATE_DIR/<env>` (default `$GOTG_STATE_DIR/env`, and
+`GOTG_STATE_DIR` defaults to `~/.local/state/gotg`). `gotg qa` puts a run's
+state under `$GOTG_STATE_DIR/qa/runs` whatever `GOTG_ENV_STATE_DIR` says, so
+for QA it is `GOTG_STATE_DIR` that moves it. The port writes nothing else;
+the GL driver's shader cache (`~/.cache`) is the driver's.
+
+Full screen is RampageRE's own `--fullscreen`: the launch is
+`rampage {state}/assets/RAMPAGE.VOL --shell --fullscreen`, or without the
+flag in a window. `--shell` is needed because any option after the path would
+otherwise start the level viewer.
 
 ### Not ports, not checked here
 
