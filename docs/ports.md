@@ -137,17 +137,46 @@ A prebuilt binary from TwilitRealm/dusklight (CC0 by the repo; decompiled
 game code, so packaged as unfree), run natively with the same `isolate`
 caveat: it runs as you, with network, your home, the GPU, audio and input.
 
-v2.0.4 links curl and has three network features, each switched off here:
-update checks (GitHub releases, `backend.checkForUpdates`), mod update
-checks and the online mod list (twilitrealm.dev, `backend.checkForModUpdates`)
-and Sentry crash reports (`BOREALIS_SENTRY_ENABLED=0`). Discord presence (a
-local IPC socket) is off too. Its update check offers a download from its menu;
-with the check off nothing is offered (not run with it on). Traced for one
-60 s QA run with all of that off, it opened no internet socket. It bundles a
-randomizer mod, which starts off here because a second game mode sends every
-launch to its launcher; the player may turn it on in Mods. It reads the
-catalog's RVZ (GZ2E01, revision 0) directly, logging it "not verified" and
-playing it anyway: no unpack, nothing derived. Installed: 106 MB; saves and caches after a first run: 14 MB.
+Read from the v2.0.4 binary (strings) and its source at that tag:
+
+- Update check: `https://api.github.com/repos/` (GitHub releases). Off:
+  `backend.checkForUpdates`. If on, it offers a download from its menu (not
+  run with it on).
+- Mod list and mod updates: `https://twilitrealm.dev/api/v1/games/dusklight`
+  and `/images/v1/`. Off: `backend.checkForModUpdates`.
+- Discord presence: a local `discord-ipc-` socket. Off:
+  `game.enableDiscordPresence`.
+- curl (libcurl 8.22.0) is linked statically, so it cannot be swapped.
+- Sentry: not compiled into v2.0.4 (no Sentry string or host in the binary).
+  The env still exports upstream's `BOREALIS_SENTRY_ENABLED=0` for a later
+  release that compiles it in; this one never reads it.
+- Steam: its SDL3 may `dlopen` `libsteam_api.so` for Steam Cloud user
+  storage. Only `SDL_OpenUserStorage` reaches that, and nothing in Dusklight,
+  aurora or borealis calls it at this tag. It also needs a Steam API the game
+  never initialises (no `SteamAPI_Init` in the binary). The card is written
+  with plain file calls under `--user-dir`. No storage hint is pinned (it
+  would change a launcher already passed on a desktop). Unproven: a launch
+  from Steam itself.
+- Bundled mods: the randomizer starts off here, because its second game mode
+  sends every launch to Dusklight's launcher. The player may turn it on in
+  Mods. Cosmetics (recolours, picked from its menu) and the Luau runtime (for
+  other mods' scripts) stay on as upstream ships them. Neither `mod.so`
+  carries a URL or a network call. That cosmetics changes nothing until a
+  colour is picked was not checked frame by frame.
+
+Observed: with those settings, strace of one 60 s QA run showed no AF_INET or
+AF_INET6 socket from Dusklight and no `libsteam_api.so` open. The switches
+are set, not exercised with them on.
+
+Saves sit under `--user-dir`: the card (a GCI folder, `USA/Card A`, by
+default, where a desktop run put it; a raw `MemoryCardA.USA.raw` if
+switched) and `achievements.json`; `config.json` syncs as settings. Under
+`data/TwilitRealm/Dusklight` are logs and the Dawn and pipeline caches,
+which are per machine and not saved; `data/TwilitRealm/Dusk` is the old
+name, probed for a migration and left empty.
+It reads the catalog's RVZ (GZ2E01, revision 0) directly, logging it "not
+verified" and playing it anyway: no unpack, nothing derived. Installed:
+106 MB; saves and caches after a first run: 14 MB.
 
 ### Not ports, not checked here
 
