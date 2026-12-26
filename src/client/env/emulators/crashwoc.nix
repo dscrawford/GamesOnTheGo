@@ -79,17 +79,29 @@
         fi
 
         # The window mode lives only in settings.toml; the port keeps keys it
-        # does not know when it saves the file.
+        # does not know when it saves the file. Discord presence (a local
+        # socket) starts off; a player who turns it on keeps it on.
         mode=windowed
         [ -z "''${gotg_fullscreen:-}" ] || mode=borderless
         settings="$user/settings.toml"
         [ -f "$settings" ] || printf 'version = 2\n' >"$settings"
         ${awk} -v mode="$mode" '
           function put() { print "window = \"" mode "\""; done = 1 }
-          /^\[/ { if (video && !done) put(); video = ($0 == "[video]") }
+          function quiet() { print "enabled = false"; discord_set = 1 }
+          /^\[/ {
+            if (video && !done) put()
+            if (discord && !discord_set) quiet()
+            video = ($0 == "[video]"); discord = ($0 == "[discord]")
+          }
           video && /^window[ \t]*=/ { if (!done) put(); next }
+          discord && /^enabled[ \t]*=/ { discord_set = 1 }
           { print }
-          END { if (!done) { if (!video) print "\n[video]"; put() } }
+          END {
+            if (video && !done) put()
+            if (discord && !discord_set) quiet()
+            if (!done) { print "\n[video]"; put() }
+            if (!discord_set) { print "\n[discord]"; quiet() }
+          }
         ' "$settings" >"$settings.gotg" && mv "$settings.gotg" "$settings"
       '';
 
