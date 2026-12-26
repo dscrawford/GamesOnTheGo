@@ -156,7 +156,29 @@ measured here), then drops the ISO. Peak use is about twice the disc plus
 the levels. Upstream's optional enhanced-lighting bake is not run. Its
 extractor refuses a disc whose boot executable is not the one it knows:
 `SCUS_971.99` v1.00 for Ratchet & Clank and `SCUS_972.68` v2.00 for Going
-Commando.
+Commando. The CHD is read back by its own track type: `extractdvd` for a DVD,
+`extractcd` and a 2048-byte-sector ISO from its first track for a CD (both
+games are DVDs; `extractdvd` on a CD's CHD makes an image the extractor
+cannot read).
+
+First run, not measured (no QA run yet): a few minutes, an estimate from
+upstream's "a few minutes", and about 5-6 GB kept per game with a peak near
+10 GB while the ISO exists. To keep that off a small root drive: the disc
+goes under `GOTG_GAMES_DIR` (default `~/Games`); the unpacked copy, cards and
+settings under `GOTG_ENV_STATE_DIR` (default `$GOTG_STATE_DIR/env`), or move
+everything with `GOTG_STATE_DIR` (default `~/.local/state/gotg`). `gotg qa`
+puts a run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it is
+`GOTG_STATE_DIR` that moves it. The game's crash reports go into the
+unpacked copy (`assets/data/crashes`); its logs into `{state}/data`. Caches
+outside the state (GPU driver shader caches under `~/.cache`) were not
+checked.
+
+Full screen is the game's own setting (its settings file, borderless full
+screen or windowed); `--window` is upstream's own Play argument, and whether
+it overrides that setting was not measured (the check has no display). GOTG's
+full-screen flag is neither passed nor read, so `GOTG_FULLSCREEN` changes
+nothing here; the check runs the built launcher both ways and the game
+rejects any argument it does not know.
 
 ### Not ports, not checked here
 
