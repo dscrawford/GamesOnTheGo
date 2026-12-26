@@ -36,6 +36,11 @@ from .saves import USER_RE
 OUTPUT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,15}\.[a-z]{3,5}\.[a-z0-9][a-z0-9_]*(\.[a-z0-9][a-z0-9_-]*)?$")
 VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 BUILD_RE = re.compile(r"^build-[0-9a-f]{12}\.run$")
+# What marks an environment a native port, and the decomp named for one: the
+# picker's rule (gotg_ui/variants.py, labels_for), so both lists say the same.
+NATIVE_FILE = re.compile(r"^\s*nativePort\s*=\s*true\b|\bhelpers\.(?:harkinianPort|recompPort)\b", re.M)
+NATIVE_NAMES = frozenset({"pc"})
+SPLIT_RE = re.compile(r"^(?:[a-z0-9][a-z0-9_-]*-)?[2-9]p$")
 
 # A port with its own GL for a machine without one runs to a couple of gigabytes.
 DEFAULT_MAX_BYTES = 8 * 1024**3
@@ -103,7 +108,32 @@ def available(games_dir: Path | None, platform: str, game_id: str) -> list[dict]
             out.append({"variant": variant, "description": _description(path)})
     for entry in out:
         entry["output"] = output_name(platform, game_id, entry["variant"])
+    _label(directory, game_id, out)
     return out
+
+
+def _native(path: Path) -> bool:
+    try:
+        return bool(NATIVE_FILE.search(path.read_text(errors="replace")))
+    except OSError:
+        return False
+
+
+def _label(directory: Path, game_id: str, builds: list[dict]) -> None:
+    """Each build's `label`: `native` for the one port, `emulate` for the emulator, else its name.
+
+    Shown only; the variant stays the name saves and installs are keyed by."""
+    taken = False
+    for entry in builds:
+        variant = entry["variant"]
+        path = directory / (f"{game_id}.nix" if not variant else f"{game_id}.{variant}.nix")
+        native = variant in NATIVE_NAMES or _native(path)
+        if variant == "emulate" or (not variant and not native):
+            entry["label"] = "emulate"
+        elif native and not taken and not SPLIT_RE.match(variant):
+            entry["label"], taken = "native", True
+        else:
+            entry["label"] = variant
 
 
 def plain_runs_and_default(games_dir: Path | None, platform: str, game_id: str) -> tuple[bool, str]:

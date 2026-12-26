@@ -76,6 +76,7 @@ PORTS = [
         "output": "n64.usa.game_00",
         "variant": "",
         "description": "Game 00 — a native port.",
+        "label": "native",
         "build": {
             "output": "n64.usa.game_00",
             "sha256": "cd" * 32,
@@ -88,6 +89,7 @@ PORTS = [
         "output": "n64.usa.game_00.emulate",
         "variant": "emulate",
         "description": "The n64 emulator instead.",
+        "label": "emulate",
         "build": None,
     },
 ]

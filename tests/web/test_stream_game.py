@@ -355,3 +355,36 @@ def test_the_mock_serves_the_play_page(mocked):
 def test_a_stream_with_no_picture_is_started_once_more_then_said(packets, waited, retried, verdict):
     # node3: a launch now and then sent no video, under a page that said "Playing".
     assert js(STATIC / "stream" / "game.js", f"m.pictureCheck({packets}, {waited}, {str(retried).lower()})") == verdict
+
+
+@node
+def test_the_mods_choice_says_native_and_emulate_and_folds_split_screens():
+    from gotg.ports import available
+
+    ports = available(ROOT / "src" / "client" / "env" / "games", "n64", "usa.super_mario_64")
+    stream = STATIC / "js" / "stream.js"
+    offered = js(stream, f"m.builds({json.dumps(ports)})")
+    rows = js(stream, f"m.modsChoices({json.dumps(offered)}, {json.dumps(ports)})")
+    assert [r["label"] for r in rows] == ["emulate", "native", "native splitscreen"]
+    assert rows[2]["value"] == "split:pc"
+    assert [s["label"] for s in rows[2]["screens"]] == ["2 screens", "3 screens", "4 screens"]
+    assert [s["variant"] for s in rows[2]["screens"]] == ["pc-2p", "pc-3p", "pc-4p"]
+
+
+@node
+def test_a_lone_split_screen_is_a_choice_of_its_own():
+    rows = js(STATIC / "js" / "stream.js", 'm.modsChoices(["", "2p", "rando"], [])')
+    assert rows == [
+        {"value": "", "label": "emulate"},
+        {"value": "2p", "label": "splitscreen · 2 screens"},
+        {"value": "rando", "label": "rando"},
+    ]
+
+
+@node
+def test_emulate_is_offered_only_as_the_way_back_from_a_native_port():
+    stream = STATIC / "js" / "stream.js"
+    native = [{"variant": "", "label": "native"}, {"variant": "emulate", "label": "emulate"}]
+    tuned = [{"variant": "", "label": "emulate"}, {"variant": "emulate", "label": "emulate"}, {"variant": "60fps"}]
+    assert js(stream, f"m.builds({json.dumps(native)})") == ["", "emulate"]
+    assert js(stream, f"m.builds({json.dumps(tuned)})") == ["", "60fps"]

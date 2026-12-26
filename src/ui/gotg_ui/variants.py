@@ -171,3 +171,49 @@ def emulate_for(game: Game, where: Path) -> set[str]:
     except OSError:
         return set()
     return set()
+
+
+# A split screen: `2p`, or `<build>-2p` for a split of another of the game's builds.
+SPLIT = re.compile(r"^(?:(?P<of>[a-z0-9][a-z0-9_-]*)-)?(?P<screens>[2-9])p$")
+# What makes an environment a native port rather than an emulator: the marker
+# machinery/lib.nix turns into share/gotg/native-port, or a helper that sets it.
+NATIVE_FILE = re.compile(r"^\s*nativePort\s*=\s*true\b|\bhelpers\.(?:harkinianPort|recompPort)\b", re.M)
+# A decomp port named for what it is. SM64's sm64coopdx cannot carry the
+# marker: native-port also changes how pads.sh seats its controllers.
+NATIVE_NAMES = frozenset({"pc"})
+NATIVE = "native"
+EMULATE = "emulate"
+SPLITSCREEN = "splitscreen"
+
+
+def split_of(name: str | None) -> tuple[str | None, int] | None:
+    """The build a split-screen variant splits (None for the plain one) and its screens, or None for any other."""
+    found = SPLIT.match(name or "")
+    return (found["of"], int(found["screens"])) if found else None
+
+
+def _native_file(path: Path) -> bool:
+    try:
+        return bool(NATIVE_FILE.search(path.read_text(errors="replace")))
+    except OSError:
+        return False
+
+
+def labels_for(game: Game, variants: tuple[str, ...], where: Path | None = None) -> dict[str | None, str]:
+    """What each build is called in a list of mods: `native` for the one port, `emulate` for the emulator.
+
+    Only what is shown. The names stay the client's, because saves, guest homes
+    and installed environments are all keyed by them."""
+    where = where if where is not None else env_dir()
+    games = where / "games" / game.platform if where is not None else None
+    plain = games is not None and _native_file(games / f"{game.id}.nix")
+    labels: dict[str | None, str] = {None: NATIVE if plain else EMULATE}
+    for name in variants:
+        native = name in NATIVE_NAMES or (games is not None and _native_file(games / f"{game.id}.{name}.nix"))
+        if name == EMULATE:
+            labels[name] = EMULATE
+        elif native and NATIVE not in labels.values() and split_of(name) is None:
+            labels[name] = NATIVE
+        else:
+            labels[name] = name
+    return labels
