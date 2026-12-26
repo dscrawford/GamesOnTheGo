@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| Tenkaichi3Decomp (Budokai Tenkaichi 3) | `usa.dragon_ball_z_budokai_tenkaichi_3` (`pc`) | 0.1.39.6 | v0.1.39.6 (2026-11-03) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -124,6 +125,69 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
+
+### Tenkaichi3Decomp (Budokai Tenkaichi 3): what it is trusted with
+
+A prebuilt binary from one GitHub account (z3xox/Tenkaichi3Decomp), built by
+upstream's GitHub Actions (`release.yml`, Ubuntu 22.04 in Docker) and released
+by `github-actions[bot]`. AGPL-3.0-only (code from before 2026-10-14 also MIT).
+The release ships no game data: the data tables are fetched from the disc at
+start, and the setup checks the disc's SHA-1s. It needs the unmodified USA disc
+(SLUS-21678). `isolate = true` is not a sandbox: the game runs as you, with
+network, your whole home, the GPU, audio and input devices.
+
+**It goes on the network.** Checked statically in v0.1.39.6, from the binary
+(`nm -D`: `socket`, `connect`, `bind`, `sendto`, `recvfrom`, `getaddrinfo`,
+`gethostbyname`; `dlopen`s `libcurl`, or else runs `curl`) and from the source
+at the tag:
+
+- **Update check, on by default upstream, off here.** At every start the game
+  asks `api.github.com` for the latest release, and it can download a signed
+  update and install it over its own folder. The env sets
+  `BT3_UPDATE_CHECK=0`, which skips the check whatever the settings say. An
+  update could not be installed anyway, because the program is in the store.
+- **Online play, experimental, used only when you open it.** Nothing is sent
+  until you open the online menus (Tenkaichi Budokai Online, or F1 > Online).
+  The window then asks upstream's matchmaking service (a Cloudflare Worker)
+  whether this release is still allowed in. A lobby code or a Quick Match
+  sends it your Profile name and the addresses you can be reached at, which it
+  keeps for at most ten minutes. The game asks STUN servers (Cloudflare's,
+  then Google's) for your public address. The match itself is UDP straight to
+  the other player, or through Cloudflare's TURN relay when routers block
+  that. Host and Join by Address use none of these services. The release
+  carries a secret build key that signs its matchmaking requests, so a build
+  from source could not use upstream's lobbies.
+- Starting a session `execv`s the game itself (`/proc/self/exe`) to restart it.
+
+First run (not timed or measured here: no QA run yet). The launch reads the
+CHD's own mode (`chdman info`): a DVD comes out with `extractdvd`, a CD with
+`extractcd`, its raw sectors cut to the 2048-byte ISO the setup reads. That ISO
+goes to `{state}/assets/iso`. Upstream's setup then checks it, unpacks
+`gamedata/` and plays its demo fight headless as a self-test, which happens
+before the game window appears. Expect minutes (an estimate), and the demo
+fight's length is unknown. Afterwards the ISO and the setup's copy are deleted.
+
+Disk use:
+- Kept: about 4 GB unpacked (upstream's figure, not measured), in
+  `{state}/assets/gamedata`, marked `.gotg-derived`.
+- Peak during the first run: roughly 8 GB, which is that plus the ISO (an
+  estimate; the ISO's size is not known).
+- The CHD the install keeps comes on top of both. The download is a 1.35 GB 7z.
+
+To keep this off a small root drive:
+- The disc goes under `GOTG_GAMES_DIR` (default `~/Games`).
+- Everything the launch writes (the ISO while it exists, the unpacked data,
+  saves and settings in `{state}/user`) goes in the environment's state
+  directory. That is `$GOTG_ENV_STATE_DIR/env-ps2-usa_dragon_ball_z_budokai_tenkaichi_3-pc`,
+  which defaults to `$GOTG_STATE_DIR/env/…`, and `GOTG_STATE_DIR` defaults to
+  `~/.local/state/gotg`.
+- `gotg qa` puts each run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it
+  is `GOTG_STATE_DIR` that moves it.
+- Statically, the game and its setup write nowhere else. A GPU driver's own
+  shader cache (`~/.cache`) is not moved.
+
+A bump should re-check all of this.
+
 
 ### Not ports, not checked here
 

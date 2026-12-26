@@ -39,6 +39,8 @@ in
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
     # Sly Cooper 1, 2 and 3 -- SafeHouse, the native ports off the Sly decomps.
     safehouse = pkgs.callPackage ../pkgs/safehouse { };
+    # Dragon Ball Z: Budokai Tenkaichi 3 -- Tenkaichi3Decomp, the native port off its decomp.
+    tenkaichi3 = pkgs.callPackage ../pkgs/tenkaichi3 { SDL3 = sdl3s.game; };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
