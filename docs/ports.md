@@ -139,7 +139,7 @@ whole home, the GPU, audio and input devices.
 
 Checked in v0.12.0, statically and in its source: it imports `socket` and
 `connect` for Discord Rich Presence, a local socket (`discord-ipc-N` under
-`$XDG_RUNTIME_DIR`), on unless `[discord] enabled = false`. Its only network
+`$XDG_RUNTIME_DIR`), upstream's default on; this environment seeds `[discord] enabled = false`. Its only network
 code is libcurl, dlopened by soname, for a GitHub release check, a download of
 menu preview images from its own repository (pinned by sha256) and the
 updater. The package puts no libcurl on its RUNPATH, the environment sets
@@ -149,17 +149,38 @@ libcurl reachable some other way (an `LD_LIBRARY_PATH`) would still let the
 preview download run. It `fork`/`exec`s only to open a URL or folder the
 player clicks. A bump should re-check this.
 
-It imports an ISO or bin/cue, not a CHD, so the first launch runs `chdman
-extractdvd` on the catalog's CHD into `{state}/assets/iso`, then `NuWorld
---import` checks every file against its manifest and copies them into
-`{state}/assets/disc`, and the ISO goes: 441 MB kept (the sum of upstream's
-v1.01 manifest, not measured on a disc), the ISO's size more while it runs.
+It imports an ISO or bin/cue, not a CHD, so the first launch turns the
+catalog's CHD back into the image it was, in `{state}/assets/iso`. It asks
+`chdman info` what the CHD is: a CD (this disc is one, MODE2/2352) goes through
+`chdman extractcd` to a cue and raw bin that NuWorld reads as they are, a DVD
+through `extractdvd` to an ISO. `extractdvd` on a CD "succeeds" and writes a
+file NuWorld refuses as "not an ISO9660 image"; the first real run failed on
+exactly that. Then `NuWorld --import` checks every file against its manifest
+and copies them into `{state}/assets/disc`, and the image goes.
+
+Sizes: the catalog's CHD is 350,573,676 bytes and its bin 538,161,120 bytes
+(measured on the owner's desktop); 441 MB is kept (the sum of upstream's v1.01
+manifest; no import has finished on the real disc yet), the bin's 538 MB more
+while it runs. The first-run time is not measured; reading 538 MB and hashing
+and copying 441 MB should take about a minute (an estimate).
+
+Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
+`~/Games`), the imported copy and the bin under the environment's state,
+`$GOTG_ENV_STATE_DIR/<env>` (default `$GOTG_STATE_DIR/env`, and
+`GOTG_STATE_DIR` defaults to `~/.local/state/gotg`). `gotg qa` puts a run's
+state under `$GOTG_STATE_DIR/qa/runs` whatever `GOTG_ENV_STATE_DIR` says, so
+for QA it is `GOTG_STATE_DIR` that moves it. The port writes nothing else;
+the GL driver's shader cache (`~/.cache`) is the driver's.
+
 It takes PAL v1.03/v2.01 (SLES-50386) and USA v1.00/v1.01 (SLUS-20238),
 Greatest Hits included. Settings, saves and movement profiles are in
 `{state}/user`, outside the derived tree; the game finds the disc through a
 `user/disc` link. Each launch writes `[video] window` in `settings.toml`
 (`borderless` when GOTG wants full screen, else `windowed`), since the port
-has no flag for it, so the in-game window choice lasts one session.
+has no flag for it, so the in-game window choice lasts one session. Discord
+presence starts off: a `settings.toml` with no `[discord] enabled` gets
+`enabled = false`; once the player turns it on, the game saves `true` and it
+stays on.
 
 ### Not ports, not checked here
 
