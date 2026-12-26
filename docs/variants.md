@@ -13,7 +13,7 @@ env-n64-usa_legend_of_zelda_ocarina_of_time_rev2-rando
 
 Not emulated: Ocarina of Time and Master Quest (Ship of Harkinian), Majora's
 Mask (2 Ship 2 Harkinian), Donkey Kong 64 (recomp), Snowboard Kids 2 (recomp),
-Super Smash Bros. (BattleShip), Pikmin (Open Nectar), Super Mario 64 `pc`
+Super Smash Bros. (BattleShip), Pikmin and Pikmin 2 `pc` (Open Nectar), Super Mario 64 `pc`
 (sm64coopdx), Paper Mario `paperboat` (PaperBoat), Animal Crossing
 (Nookery), Super Smash Bros. Melee (melee-pc), Sly Cooper 1, 2 and 3 `pc`
 (SafeHouse).

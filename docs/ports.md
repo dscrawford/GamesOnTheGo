@@ -88,6 +88,7 @@ that moves or changes a save is a migration, not a bump.
 | Smash Remix | `usa.super_smash_bros` (`remix`) | 2.0.1 | 2.0.1 (2026-03-08) | Current |
 | melee-pc | `usa.super_smash_bros_melee_rev2` | 0.2.2-beta | v0.4.2 (2026-10-21) | Bumped, #166 |
 | Open Nectar | `usa.pikmin_rev1` | 0.9.2 | 1.4 (2026-11-30) | Bumped, #165 |
+| Open Nectar (Pikmin 2 0.13, in the same tarball) | `usa.pikmin_2` (`pc`) | 1.4 | 1.4 (2026-11-30) | Current; new |
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
@@ -99,7 +100,7 @@ What changed upstream for the ones that moved:
 - **Ship of Harkinian 9.3.0 → 9.3.3.** Patch releases: crash fixes (fairy spawn, custom ocarina buttons, Bombchu starting items, King Zora 1.0), rando logic fixes, MQ ROMs padded to 64 MB now extract, and Anchor fixes (Giant's Knife was sent as Biggoron's Sword). 9.3.2 fixes a 9.3.0 regression that made older saves unreadable, which is the reason not to stay on 9.3.0. No save or archive (`oot.o2r`) format change. The package now takes libultraship's imgui and StormLib patches from its own source rather than from nixpkgs' older shipwright (the two are byte-identical).
 - **Anchor**: one commit, which removes `stats.json` and the stats bookkeeping. The protocol is unchanged.
 - **melee-pc 0.2.2-beta → 0.4.2**: Pikachu Thunder segfault, Pokémon Stadium transformations, the Adventure Mushroom Kingdom crash, garbled menu text. SDL3 is now upstream's patched shared library in `lib/`, which the package installs. `.gci` cards and `launcher.cfg` are unchanged.
-- **Open Nectar 0.9.2 → 1.4**: Pikmin 1 fixes (GameCube stick dead zone and throws, cutscene skips, No Day Limit, stuck-save repair, and no longer erasing a Pikmin 2 save on the same card) and a lighter renderer. Saves, settings and extracted assets carry over. 1.x also ships Pikmin 2 (`pikmin2_pc`, `pikmin2_pc-usa`). That could be a game of its own, but this bump doesn't install it.
+- **Open Nectar 0.9.2 → 1.4**: Pikmin 1 fixes (GameCube stick dead zone and throws, cutscene skips, No Day Limit, stuck-save repair, and no longer erasing a Pikmin 2 save on the same card) and a lighter renderer. Saves, settings and extracted assets carry over. 1.x also ships Pikmin 2 (`pikmin2_pc`, `pikmin2_pc-usa`). That could be a game of its own, but this bump doesn't install it; `usa.pikmin_2.pc` now does.
 
 ### Animal Crossing: why 1.0 (Nookery) is a card of its own
 
@@ -124,6 +125,19 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
+
+### Pikmin 2 (Open Nectar): what it is trusted with
+
+The `pikmin2_pc-usa` binary from Open Nectar 1.4's Linux tarball (Pikmin 2
+component 0.13), prebuilt by one GitHub account (SSunnKing) and patched onto
+nixpkgs; the repository has no licence. `isolate = true` is not a sandbox: it
+runs as you, with network, your whole home, the GPU, audio and input devices.
+It does not update itself (only the launcher does, and its Pikmin 2 install is
+window-only, so dolphin-tool extracts the disc instead: ~990 MB under the
+game's state, marked `.gotg-derived`). It links `socket`/`getaddrinfo`; under
+strace to the title screen it opened only Unix sockets (pulse, X, nscd), and
+its Discord presence is off (`OPEN_NECTAR_NO_DISCORD`). A crash writes
+`pikmin2_crash.log` and hands it to `NECTAR_LAUNCHER`, which is never set.
 
 ### Not ports, not checked here
 

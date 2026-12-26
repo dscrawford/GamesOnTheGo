@@ -64,6 +64,10 @@ clientTests.shards
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
+  pikmin2Prelaunch = import ./pikmin2-prelaunch.nix {
+    inherit pkgs;
+    port = packages.open-nectar;
+  };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
