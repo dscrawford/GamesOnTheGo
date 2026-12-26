@@ -179,8 +179,12 @@ jobs:
         run: |
           mapfile -t envs < <(jq -r '.[]' <<<"$ENVS")
           echo "${#envs[@]} environment(s):"; printf '  %s\n' "${envs[@]}"
+          # After the cache step, so a source Attic still has builds.
+          .github/scripts/gone-sources.sh .github/gone-sources.txt "${envs[@]/#/.#packages.x86_64-linux.}" >build.list
+          mapfile -t envs <build.list
+          ((${#envs[@]})) || { echo "nothing left to build"; exit 0; }
           # shellcheck disable=SC2086
-          nix build --no-link $NIX_FLAGS "${envs[@]/#/.#packages.x86_64-linux.}" 2>&1 | tee build.log ||
+          nix build --no-link $NIX_FLAGS "${envs[@]}" 2>&1 | tee build.log ||
             { .github/scripts/nix-verdict.sh build.log; exit 1; }
 
   # What a library's `update self` builds -- the client and the picker, with
@@ -293,7 +297,7 @@ jobs:
         id: changed
         shell: bash
         run: |
-          plan="$(STRESS_PLAN_ONLY=1 .github/scripts/bats-stress.sh "$BASE" tests/client=- tests/stream=- tests/stream-host=-)"
+          plan="$(STRESS_PLAN_ONLY=1 .github/scripts/bats-stress.sh "$BASE" tests/client=- tests/stream=- tests/stream-host=- tests/ci=-)"
           echo "$plan"
           echo "any=$([[ "$plan" == *$'\t'* ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
       - uses: ./.github/actions/nix
@@ -307,11 +311,13 @@ jobs:
           # One runner per suite: the check's own tools and stand-ins, outside its sandbox.
           # shellcheck disable=SC2086
           nix build $NIX_FLAGS -o runner .#checks.x86_64-linux.client-tests.runner \
-            .#checks.x86_64-linux.stream-session.runner .#checks.x86_64-linux.stream-host.runner
+            .#checks.x86_64-linux.stream-session.runner .#checks.x86_64-linux.stream-host.runner \
+            .#checks.x86_64-linux.ci-scripts.runner
           .github/scripts/bats-stress.sh "$BASE" \
             "tests/client=$PWD/runner/bin/gotg-bats" \
             "tests/stream=$PWD/runner-1/bin/gotg-bats" \
-            "tests/stream-host=$PWD/runner-2/bin/gotg-bats"
+            "tests/stream-host=$PWD/runner-2/bin/gotg-bats" \
+            "tests/ci=$PWD/runner-3/bin/gotg-bats"
 
   # The one status to require, `ci ok` on development and `ci ok (full)` on
   # master: matrix entries that never start report nothing, so their names

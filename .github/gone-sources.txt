@@ -1,0 +1,6 @@
+# Fixed-output sources whose upstream is gone for good: an environment needing
+# one is skipped in CI, with a warning, when no cache has it and its download
+# fails (.github/scripts/gone-sources.sh). Never list a source that merely flakes.
+#
+# <output hash>  <what it is>
+sha256-xv1Me8NEw8DrWiqz9vH//8cHf+ywLa+ztxhZAOEr56Q=  vodka 0.8.1's vodka-win64.zip, whose GitHub release returns 451 since 2026-12

@@ -49,6 +49,13 @@ client-tests compiling Rust that Attic would serve. With the cache on
 When a full run fails, its `ci ok (full)` job lists the commits since master
 in the run summary: the PRs to bisect.
 
+A source upstream took down for good goes in `.github/gone-sources.txt` by its
+output hash. An environment that needs one, when no cache the job reads has
+it and its download fails, is left out of the build with a `SKIPPED <env>`
+warning and a line in the run summary (`.github/scripts/gone-sources.sh`); a
+cache that has it (Attic, once on) builds it as before. Anything unlisted that
+fails to download still fails the job.
+
 ## Owner steps
 
 In this order. Each has the click path and the `gh` equivalent.

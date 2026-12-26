@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# A stand-in nix for gone-sources.sh, played from $STUB: plan/<env> lists the
+# drvs a dry-run would build (also its closure), hash/<drv> a fixed output's
+# hash, dead/<drv> a fetch that fails.
+set -euo pipefail
+echo "$*" >>"$STUB/calls"
+base() { basename "$1"; }
+case "$1 $2" in
+  "build --dry-run")
+    shift 2
+    [[ ! -e "$STUB/eval-error" ]] || { echo "error: attribute 'nope' missing" >&2; exit 1; }
+    drvs="$(for i; do cat "$STUB/plan/${i##*.}"; done | sort -u)"
+    if [[ -n "$drvs" ]]; then
+      echo "these $(wc -l <<<"$drvs") derivations will be built:" >&2
+      while read -r d; do echo "  $d"; done <<<"$drvs" >&2
+    fi
+    echo "these 2 paths will be fetched (1.0 MiB download, 2.0 MiB unpacked):" >&2
+    echo "  /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bash-5.3" >&2
+    ;;
+  "derivation show")
+    shift 2
+    for d; do
+      h="$(cat "$STUB/hash/$(base "$d")" 2>/dev/null || true)"
+      jq -n --arg k "$(base "$d")" --arg h "$h" \
+        '{($k): {outputs: {out: (if $h == "" then {} else {hash: $h, method: "nar"} end)}}}'
+    done | jq -s '{derivations: add, version: 4}'
+    ;;
+  "build --no-link")
+    d="${3%^*}"
+    echo "$d" >>"$STUB/fetched"
+    [[ ! -e "$STUB/dead/$(base "$d")" ]] || { echo "curl: (22) The requested URL returned error: 451" >&2; exit 1; }
+    ;;
+  "path-info --derivation")
+    cat "$STUB/plan/${4##*.}"
+    ;;
+  *) echo "stub-nix: unexpected $*" >&2; exit 2 ;;
+esac
