@@ -969,10 +969,11 @@ What the game writes under `{state}`, and what is in the save set:
 | Path | Saved |
 |---|---|
 | `data/tssm/saves/**` (both card folders, `second/`, ghosts, challenge records) | yes |
+| `data/tssm/mods/<name>/saves/**` (where saves go while a mod is on) | yes |
 | `config/tssm/config.ini` (bindings, video; the launch rewrites `video.mode`, `update.*`, `gui.launcher`, `coop.mode`) | yes |
 | `config/tssm/codes.ini` (its cheat codes file, beside config.ini; not seen written in QA) | yes |
-| `data/tssm/saves/coop_files.cache` | no, excluded |
-| `data/tssm/last_run.log`, `last_run.prev.log`, `crash.log`, `mods/mods.log` | no |
+| `coop_files.cache` in either saves folder | no, excluded |
+| `data/tssm/last_run.log`, `last_run.prev.log`, `crash.log`, `mods/mods.log`, the mods themselves | no |
 | `assets/` (extracted disc) | no |
 
 It also takes lock files in `/tmp` (`tssm-log-*.lock`, `tssm-saves-*.lock`).

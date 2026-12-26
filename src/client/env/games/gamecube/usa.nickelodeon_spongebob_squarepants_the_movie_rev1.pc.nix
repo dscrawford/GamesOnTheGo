@@ -39,7 +39,7 @@ in
       # `gotg uninstall` removes a tree carrying this; saves never do.
       touch "$assets/.gotg-derived"
       # Any revision of the USA disc; the port names GGVE78 the one it was made on.
-      if ! dolphin-tool header -i "$target" | grep -q 'GGVE78' \
+      if ! dolphin-tool header -i "$target" | grep GGVE78 >/dev/null \
         || ! dolphin-tool extract -q -i "$target" -o "$assets/disc.part" \
         || [ ! -s "$assets/disc.part/files/boot.HIP" ] \
         || ! mv "$assets/disc.part" "$assets/disc"; then
@@ -68,13 +68,14 @@ in
     cd "$data"
   '';
 
-  # Saves (both card folders, ghosts, challenge records), and beside config.ini its
-  # cheat codes; logs and mods stay on the machine.
+  # Saves (both card folders, ghosts, challenge records; a mod's go under its own
+  # folder), and beside config.ini its cheat codes; logs and mods stay on the machine.
   saves = [
     "data/tssm/saves/**"
+    "data/tssm/mods/*/saves/**"
     "config/tssm/config.ini"
     "config/tssm/codes.ini"
   ];
   # Hashes of the game files for co-op, remade from this machine's copy.
-  saveExcludes = [ "data/tssm/saves/coop_files.cache" ];
+  saveExcludes = [ "coop_files.cache" ];
 }
