@@ -90,6 +90,7 @@ that moves or changes a save is a migration, not a bump.
 | Open Nectar | `usa.pikmin_rev1` | 0.9.2 | 1.4 (2026-11-30) | Bumped, #165 |
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
+| SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -111,6 +112,18 @@ What changed upstream for the ones that moved:
 - Model viewer and MSAA are gone. The 0.9.3 backend lives on in upstream's `legacy-v0.9.3` branch.
 
 Needs: a `pkgs/nookery` (AppImage, patched like melee-pc), a new environment, the save migration, and QA on a Deck.
+
+### SafeHouse (Sly 1-3): what it is trusted with
+
+A prebuilt, unlicensed binary from one GitHub account (FridiNaTor1/SafeHouse),
+run natively. `isolate = true` is not a sandbox: it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME` into the game's state. The game runs as you,
+with network, your whole home, the GPU, audio and input devices.
+
+Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
+`socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
+`execv` only themselves (a renderer fallback). Only the launcher updates itself
+from GitHub, and it is never run here. A bump should re-check this.
 
 ### Not ports, not checked here
 

@@ -106,6 +106,7 @@ let
     (import ../emulators/melonds.nix { inherit pkgs lib; })
     (import ../emulators/harkinian.nix { inherit pkgs lib steps; })
     (import ../emulators/recomp-port.nix { inherit pkgs steps; })
+    (import ../emulators/safehouse.nix { inherit lib; })
   ];
 
   # What a mod does to one game's own files, one game per file.

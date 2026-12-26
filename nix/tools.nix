@@ -37,6 +37,8 @@ in
     open-nectar = pkgs.callPackage ../pkgs/open-nectar { };
     # Super Smash Bros. Melee -- the native port off doldecomp/melee.
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
+    # Sly Cooper 1, 2 and 3 -- SafeHouse, the native ports off the Sly decomps.
+    safehouse = pkgs.callPackage ../pkgs/safehouse { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
