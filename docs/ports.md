@@ -205,7 +205,9 @@ headless (upstream's own extractor) into `{state}/assets`, which is marked
 `.gotg-derived`, and links it into the pref dir. It runs with `--ticks 0`, so
 the game exits 0 once the archive is verified, read back and loaded, before
 any window; any other status fails the launch. The game reads CD and DVD CHDs
-itself, so nothing is converted. Not measured (no QA run yet): an estimated
+itself, so nothing is converted. The catalog's is a CD (measured on the
+owner's desktop: MODE2_RAW, 451,467,560 bytes, SCUS_971.13 version 1.00).
+The copy's time and size are not measured (no QA run yet): an estimated
 minute or two, once; upstream asks for about 1 GB free, and the archive holds
 the disc's files, at most the image's 556 MB. To keep both off a small root
 drive, `GOTG_GAMES_DIR` moves the disc and `GOTG_ENV_STATE_DIR` (or
