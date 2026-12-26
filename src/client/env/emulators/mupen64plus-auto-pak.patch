@@ -1,0 +1,205 @@
+A pak option "auto": a Rumble Pak where the core's ROM database marks the
+game Rumble=Yes and never Mempak=Yes, else the core's default for that port.
+Pinned to mupen64plus-libretro-nx 6752836 (the core nixpkgs builds).
+
+diff -ru a/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c b/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
+--- a/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
++++ b/custom/mupen64plus-core/plugin/emulate_game_controller_via_libretro.c
+@@ -39,6 +39,7 @@
+ extern retro_input_state_t input_cb;
+ extern struct retro_rumble_interface rumble;
+ extern int pad_pak_types[4];
++int rom_resolve_pak(int pak, int port);
+ extern int pad_present[4];
+ extern int astick_deadzone;
+ extern int astick_sensitivity;
+@@ -401,6 +402,7 @@
+        controller[i].control->Present = pad_present[i];
+        controller[i].control->RawData = 0;
+ 
++       pad_pak_types[i] = rom_resolve_pak(pad_pak_types[i], i);
+        if (pad_pak_types[i] == PLUGIN_MEMPAK)
+           controller[i].control->Plugin = PLUGIN_MEMPAK;
+        else if (pad_pak_types[i] == PLUGIN_RAW)
+diff -ru a/libretro/libretro.c b/libretro/libretro.c
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -237,6 +237,7 @@
+ // ...but it won't be at least the first time we're called, in that case set
+ // these instead for input_plugin to read.
+ int pad_pak_types[4];
++int rom_resolve_pak(int pak, int port);
+ int pad_present[4] = {1, 1, 1, 1};
+ 
+ static void n64DebugCallback(void* aContext, int aLevel, const char* aMessage)
+@@ -770,11 +771,13 @@
+             p1_pak = PLUGIN_MEMPAK;
+         else if (!strcmp(var.value, "transfer"))
+             p1_pak = PLUGIN_TRANSFER_PAK;
++        else if (!strcmp(var.value, "auto"))
++            p1_pak = PLUGIN_AUTO_PAK;
+ 
+         // If controller struct is not initialised yet, set pad_pak_types instead
+         // which will be looked at when initialising the controllers.
+         if (controller[0].control)
+-            controller[0].control->Plugin = p1_pak;
++            controller[0].control->Plugin = rom_resolve_pak(p1_pak, 0);
+         else
+             pad_pak_types[0] = p1_pak;
+     }
+@@ -790,9 +793,11 @@
+             p2_pak = PLUGIN_MEMPAK;
+         else if (!strcmp(var.value, "transfer"))
+             p2_pak = PLUGIN_TRANSFER_PAK;
++        else if (!strcmp(var.value, "auto"))
++            p2_pak = PLUGIN_AUTO_PAK;
+ 
+         if (controller[1].control)
+-            controller[1].control->Plugin = p2_pak;
++            controller[1].control->Plugin = rom_resolve_pak(p2_pak, 1);
+         else
+             pad_pak_types[1] = p2_pak;
+     }
+@@ -808,9 +813,11 @@
+             p3_pak = PLUGIN_MEMPAK;
+         else if (!strcmp(var.value, "transfer"))
+             p3_pak = PLUGIN_TRANSFER_PAK;
++        else if (!strcmp(var.value, "auto"))
++            p3_pak = PLUGIN_AUTO_PAK;
+ 
+         if (controller[2].control)
+-            controller[2].control->Plugin = p3_pak;
++            controller[2].control->Plugin = rom_resolve_pak(p3_pak, 2);
+         else
+             pad_pak_types[2] = p3_pak;
+     }
+@@ -826,9 +833,11 @@
+             p4_pak = PLUGIN_MEMPAK;
+         else if (!strcmp(var.value, "transfer"))
+             p4_pak = PLUGIN_TRANSFER_PAK;
++        else if (!strcmp(var.value, "auto"))
++            p4_pak = PLUGIN_AUTO_PAK;
+ 
+         if (controller[3].control)
+-            controller[3].control->Plugin = p4_pak;
++            controller[3].control->Plugin = rom_resolve_pak(p4_pak, 3);
+         else
+             pad_pak_types[3] = p4_pak;
+     }
+diff -ru a/libretro/libretro_core_options.h b/libretro/libretro_core_options.h
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -1672,6 +1672,7 @@
+             {"memory", NULL},
+             {"rumble", NULL},
+             {"transfer", NULL},
++            {"auto", NULL},
+             { NULL, NULL },
+         },
+         "memory"
+@@ -1688,6 +1689,7 @@
+             {"memory", NULL},
+             {"rumble", NULL},
+             {"transfer", NULL},
++            {"auto", NULL},
+             { NULL, NULL },
+         },
+         "none"
+@@ -1704,6 +1706,7 @@
+             {"memory", NULL},
+             {"rumble", NULL},
+             {"transfer", NULL},
++            {"auto", NULL},
+             { NULL, NULL },
+         },
+         "none"
+@@ -1720,6 +1723,7 @@
+             {"memory", NULL},
+             {"rumble", NULL},
+             {"transfer", NULL},
++            {"auto", NULL},
+             { NULL, NULL },
+         },
+         "none"
+diff -ru a/mupen64plus-core/src/api/m64p_plugin.h b/mupen64plus-core/src/api/m64p_plugin.h
+--- a/mupen64plus-core/src/api/m64p_plugin.h
++++ b/mupen64plus-core/src/api/m64p_plugin.h
+@@ -36,6 +36,7 @@
+ #define PLUGIN_TRANSFER_PAK         4 /* not implemented for non raw data */
+ #define PLUGIN_RAW                  5 /* the controller plugin is passed in raw data */
+ #define PLUGIN_BIO_PAK              6
++#define PLUGIN_AUTO_PAK             7 /* resolved from the ROM database */
+ 
+ /***** Structures *****/
+ typedef struct {
+diff -ru a/mupen64plus-core/src/main/rom.c b/mupen64plus-core/src/main/rom.c
+--- a/mupen64plus-core/src/main/rom.c
++++ b/mupen64plus-core/src/main/rom.c
+@@ -34,6 +34,7 @@
+ #include "api/callbacks.h"
+ #include "api/config.h"
+ #include "api/m64p_config.h"
++#include "api/m64p_plugin.h"
+ #include "api/m64p_types.h"
+ #include "device/dd/disk.h"
+ #include "backends/file_storage.h"
+@@ -135,6 +136,21 @@
+     }
+ }
+ 
++/* A Rumble Pak only where the database says the game rumbles and never
++ * says it saves to a Controller Pak; both default to yes when unstated. */
++static int rom_rumble_without_mempak = 0;
++
++int rom_resolve_pak(int pak, int port)
++{
++    if (pak != PLUGIN_AUTO_PAK)
++        return pak;
++    /* Any other game gets the pak the core gives that port by default. */
++    pak = rom_rumble_without_mempak ? PLUGIN_RAW : port == 0 ? PLUGIN_MEMPAK : PLUGIN_NONE;
++    DebugMessage(M64MSG_INFO, "Controller %d auto pak: %s", port,
++                 pak == PLUGIN_RAW ? "rumble" : pak == PLUGIN_MEMPAK ? "memory" : "none");
++    return pak;
++}
++
+ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
+ {
+     md5_state_t state;
+@@ -195,11 +211,15 @@
+         ROM_SETTINGS.sidmaduration = entry->sidmaduration;
+         ROM_SETTINGS.aidmamodifier = entry->aidmamodifier;
+         ROM_PARAMS.cheats = entry->cheats;
++        rom_rumble_without_mempak = entry->rumble &&
++            (entry->set_flags & ROMDATABASE_ENTRY_RUMBLE) &&
++            !(entry->set_flags & ROMDATABASE_ENTRY_MEMPAK);
+     }
+     else
+     {
+         strcpy(ROM_SETTINGS.goodname, ROM_PARAMS.headername);
+         strcat(ROM_SETTINGS.goodname, " (unknown rom)");
++        rom_rumble_without_mempak = 0;
+         ROM_SETTINGS.status = 0;
+         ROM_SETTINGS.players = 4;
+         ROM_SETTINGS.rumble = 1;
+@@ -332,6 +352,9 @@
+         ROM_SETTINGS.sidmaduration = entry->sidmaduration;
+         ROM_SETTINGS.aidmamodifier = entry->aidmamodifier;
+         ROM_PARAMS.cheats = entry->cheats;
++        rom_rumble_without_mempak = entry->rumble &&
++            (entry->set_flags & ROMDATABASE_ENTRY_RUMBLE) &&
++            !(entry->set_flags & ROMDATABASE_ENTRY_MEMPAK);
+     }
+     else
+     {
+diff -ru a/mupen64plus-core/src/main/rom.h b/mupen64plus-core/src/main/rom.h
+--- a/mupen64plus-core/src/main/rom.h
++++ b/mupen64plus-core/src/main/rom.h
+@@ -57,6 +57,8 @@
+ extern rom_params        ROM_PARAMS;
+ extern m64p_rom_settings ROM_SETTINGS;
+ 
++int rom_resolve_pak(int pak, int port);
++
+ /* Supported rom compressiontypes. */
+ enum 
+ {
