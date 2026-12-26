@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -129,6 +130,24 @@ The first launch of each game unpacks its disc into
 `~/.local/state/gotg/env/<env>/assets`: a few minutes, and 4.7 GB for Sly 2
 beside its 2.3 GB CHD. Each launch's output, the unpack's included, is in
 `safehouse.log` there, the launch before it in `safehouse.log.1`.
+
+### Dusklight (Twilight Princess): what it is trusted with
+
+A prebuilt binary from TwilitRealm/dusklight (CC0 by the repo; decompiled
+game code, so packaged as unfree), run natively with the same `isolate`
+caveat: it runs as you, with network, your home, the GPU, audio and input.
+
+v2.0.4 links curl and has three network features, each switched off here:
+update checks (GitHub releases, `backend.checkForUpdates`), mod update
+checks and the online mod list (twilitrealm.dev, `backend.checkForModUpdates`)
+and Sentry crash reports (`BOREALIS_SENTRY_ENABLED=0`). Discord presence (a
+local IPC socket) is off too. Its update check offers a download from its menu;
+with the check off nothing is offered (not run with it on). Traced for one
+60 s QA run with all of that off, it opened no internet socket. It bundles a
+randomizer mod, which starts off here because a second game mode sends every
+launch to its launcher; the player may turn it on in Mods. It reads the
+catalog's RVZ (GZ2E01, revision 0) directly, logging it "not verified" and
+playing it anyway: no unpack, nothing derived. Installed: 106 MB; saves and caches after a first run: 14 MB.
 
 ### Not ports, not checked here
 
