@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| burnout3-native | `usa.burnout_3_takedown` (`pc`) | 1.5.2 | v1.5.2 (2026-12-10) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -124,6 +125,31 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
+
+### burnout3-native (Burnout 3): what it is trusted with
+
+A prebuilt binary from one GitHub account (u0rhs/burnout3-native), run
+natively. The port's own code is MIT; the game code it was generated from
+(`gen/`, `src/libs/`) is licensed by nobody, hence `unfree`. Its tarball
+calls itself a test build and asks testers not to pass it on, though it is a
+public release: the package fetches it from upstream and never mirrors it,
+but a `gotg port push` of this game would. `isolate = true` is not a
+sandbox: the game runs as you, with network, your whole home, the GPU, audio
+and input devices.
+
+Checked in v1.5.2, statically: `native_play` needs only libc and imports no
+`socket`/`connect`/`getaddrinfo`; it `dlopen`s its renderer and D-Bus, and `execv`s
+only itself (a restart); the bundled SDL 3.4.2 can `posix_spawnp` (its
+URL and dialog helpers). It carries no URL but GCC's.
+`b3launcher` is the part that talks to GitHub -- curl, a release check
+against the API, a self-update in place, the mod list and HD-pack downloads
+-- and it is not installed; neither is `b3modtool`. A bump should re-check this.
+
+It needs the US disc, SLUS-21050, and reads the CHD the ps2 recipe makes in
+place (libchdr), so nothing is unpacked: no `.gotg-derived` tree, and no disk
+beyond the CHD. Its user folder is `{state}/user` (`B3PORT_USER_DIR`):
+saves, `pc_settings.ini` and `controls.ini` sync; logs, screenshots and the
+HD-pack cache (up to 2 GB, upstream's figure) stay local.
 
 ### Not ports, not checked here
 
