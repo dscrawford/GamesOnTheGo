@@ -92,6 +92,7 @@ that moves or changes a save is a migration, not a bump.
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
 | RampageRE (Rampage: Total Destruction) | `usa.rampage_total_destruction` (`pc`) | 1.2.10 | v1.2.10 (2026-12-24) | Current; new; Linux untested on hardware upstream |
+| Paper Cut | `usa.paper_mario_the_thousand_year_door` (`pc`) | 0.7.1 | v0.7.1 (2026-12-25) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -178,6 +179,46 @@ Full screen is RampageRE's own `--fullscreen`: the launch is
 `rampage {state}/assets/RAMPAGE.VOL --shell --fullscreen`, or without the
 flag in a window. `--shell` is needed because any option after the path would
 otherwise start the level viewer.
+
+### Paper Cut (TTYD): what it is trusted with
+
+A prebuilt binary from one GitHub account (LLCOOLT/paper-cut, MIT; the
+decompiled game code in it cannot be licensed), run natively with the same
+`isolate` caveat as SafeHouse: as you, with network, home, GPU, audio and input.
+It loads native code mods (`.so`) and Lua from `user/mods`.
+
+Its network, from the v0.7.1 source (`port/settings/features`, `port/src`)
+and an strace of a 240 s run (`connect`/`sendto`/`bind`: no inet socket, no
+Discord IPC, no listening socket):
+
+- Contacted with no player action, and so turned off for the run (`TTYD_SET_*`,
+  never written to settings.txt; the in-game switch cannot turn them back on
+  under GOTG): the GitHub update check at start (`update_check`, and
+  `update_auto`; the store could not take an update anyway), paper notes
+  fetched from the author's Cloudflare relay at every map load (`paper_notes`;
+  seen in strace before it was off) and Discord rich presence over its local
+  socket (`discord_status`; seen in strace).
+- Only when the player starts it from a menu, so left alone: online co-op,
+  versus and rooms on the relay (`online_core`; `online_direct` and `online_lan`
+  are that player's own options for a room, both 0 by default), the
+  leaderboards, daily seed, raid and bingo boards (fetched when their Modes
+  pages open), letters, relay playthrough (`relay_play`, 0 by default), the
+  GameBanana mod browser (Mods > Browse), the stream chat sources (Twitch,
+  Kick, Rumble, Pomf.tv, YouTube: only with Crowd Control, `crowd_control` 0 by
+  default). Paper echoes and the weekend goal are off by default.
+  These were read in the source, not exercised here.
+- Crash reports are local files (`user/crash_report.txt`, `boot_fail.txt`).
+  On a crash before the first frame it starts itself again as
+  `--boot-fail crash <pid>` to show a message box offering Safe graphics; no
+  QA run here logged a boot-fail.
+- Steam: SDL3 inside dlopens `libsteam_api.so` only for its Steam storage
+  backend, and neither Paper Cut nor its aurora call SDL's storage API; saves
+  are plain files under `TTYD_USER_DIR`. Steam's variables are only logged and
+  `SteamDeck=1` picks the Deck's first-start settings. Not run under Steam here.
+
+The package is 458 MB in the store (three builds, one per disc region); it
+reads the RVZ as it is and keeps about 30 MB of pipeline cache and art under `assets/`.
+A bump should re-check this.
 
 ### Not ports, not checked here
 

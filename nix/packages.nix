@@ -240,6 +240,7 @@ envs
     nookery
     acgc-mp
     partyboard
+    papercut
     open-nectar
     battleship
     paperboat
