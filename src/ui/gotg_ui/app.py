@@ -75,7 +75,7 @@ from .leaving import Leaving
 from .machines import Offer
 from .menu import INSTALL_ON, STREAM, Menu
 from .nav import Nav
-from .pointer import Pointer
+from .pointer import IGNORED, Pointer, moved_line
 from .prepare import Preparer, is_ready
 from .restart import Restart, usable
 from .saves_choice import Choice
@@ -107,6 +107,32 @@ MACHINES_REFRESH_SECONDS = 5.0
 
 # What moves the selection without the pointer: after one, hover waits (pointer.py).
 _STEPS = (pygame.KEYDOWN, pygame.CONTROLLERBUTTONDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION)
+
+
+def _cause(event) -> str:
+    """What kind of input an event is, for the line saying it moved the selection."""
+    if event.type == pygame.MOUSEMOTION:
+        return "pointer"
+    if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL):
+        return "click"
+    if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT):
+        return "key"
+    if pads.is_repeat(event):
+        return "pad (held)"
+    if pads.pad_of(event) is not None:
+        return "pad"
+    return pygame.event.event_name(event.type)
+
+
+def _at(browser: Browser) -> tuple[int, int]:
+    return browser.grid.page_index, browser.grid.selected
+
+
+def _say_moved(cause: str, was: tuple[int, int], browser: Browser) -> None:
+    line = moved_line(cause, was, _at(browser))
+    if line is not None:
+        trace.say("selection", cause=cause, was=list(was), now=list(_at(browser)))
+        print(line, file=sys.stderr)
 
 
 def _intent(event) -> Intent:
@@ -1205,9 +1231,13 @@ def run(
     steer = Nav()
     # Whether hover may move the selection, after a pad or key last did.
     pointer = Pointer()
+    # Where the selection was after the last frame's events, so a move by
+    # anything that is not an event (a refresh, a sort landing) says so too.
+    settled = _at(browser)
 
     try:
         while running:
+            _say_moved("refresh", settled, browser)
             state = browser.grid
             heard = danstick.heard
             # Repeats due now, posted as d-pad presses before this frame's
@@ -1265,13 +1295,21 @@ def run(
                         continue
 
                 if event.type == pygame.MOUSEMOTION:
-                    pointer, hovers = pointer.moved(tuple(event.pos), tuple(event.rel))
+                    pointer, hovers = pointer.moved(tuple(event.rel))
+                    if pointer.ignored == 1:
+                        trace.say("pointer-ignored", pos=list(event.pos), rel=list(event.rel))
+                        print(IGNORED, file=sys.stderr)
                     if not hovers:
                         continue
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    pointer = pointer.clicked()
                 elif event.type in _STEPS:
                     pointer = pointer.stepped()
 
+                was = _at(browser)
                 handlers[current_screen()](event)
+                _say_moved(_cause(event), was, browser)
+            settled = _at(browser)
 
             # A hold is the grid's: one that began there and moved off it is let go.
             if leave.since is not None and current_screen() != Screen.GRID:

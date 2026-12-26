@@ -59,7 +59,8 @@ def test_the_ignored_line_names_what_happened():
 
 
 def test_a_selection_change_says_what_moved_it():
-    assert moved_line("pointer", (0, 3), (0, 7)) == "gotg-ui: selection moved by pointer: page 1 tile 4 -> page 1 tile 8"
+    line = moved_line("pointer", (0, 3), (0, 7))
+    assert line == "gotg-ui: selection moved by pointer: page 1 tile 4 -> page 1 tile 8"
     assert moved_line("pad", (2, 0), (1, 5)) == "gotg-ui: selection moved by pad: page 3 tile 1 -> page 2 tile 6"
 
 
