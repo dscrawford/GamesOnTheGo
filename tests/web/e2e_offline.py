@@ -183,6 +183,31 @@ def scribble(page, head):
     )
 
 
+# Bytes to base64 in the page; a whole state is too many arguments for one fromCharCode.
+B64 = (
+    "(b) => { let s = ''; for (let i = 0; i < b.length; i += 8192)"
+    " s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); }"
+)
+
+
+def menu_button(page, name):
+    """Presses one of EmulatorJS's bar buttons as a player would, opening the bar first."""
+    page.evaluate("window.EJS_emulator.menu.open()")
+    page.locator("#game .ejs_menu_button", has_text=name).click()
+
+
+def record_loads(page):
+    """Wraps the core's loadState to keep the bytes it was handed, as base64."""
+    page.evaluate(
+        """() => {
+      const gm = window.EJS_emulator.gameManager;
+      const load = gm.loadState.bind(gm);
+      window.GotgLoaded = null;
+      gm.loadState = (bytes) => { window.GotgLoaded = (B64)(bytes); return load(bytes); };
+    }""".replace("B64", B64)
+    )
+
+
 def save_now(page, count):
     page.evaluate("window.EJS_emulator.gameManager.saveSaveFiles()")
     until(page, f"(window.GotgSaved || 0) >= {count}", 30)
@@ -284,6 +309,91 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     boot(page, "10-kept-mine.png")
     mine = server_save(w, alice)
     assert mine[0] != deck and __import__("base64").b64decode(mine[1]["save.srm"])[:2] == b"\x07\x07"
+
+    # Load State: from the cloud by default, and only once the player says yes.
+    page.screenshot(path=out / "10a-load-state-before.png")
+    record_loads(page)
+    earlier = page.evaluate(f"({B64})(window.EJS_emulator.gameManager.getState())")
+    saved = page.evaluate("window.GotgSaved || 0")
+    menu_button(page, "Save State")
+    until(page, f"(window.GotgSaved || 0) > {saved}", 30)
+    wait_for(lambda: (found := server_save(w, alice)) and "state.bin" in found[1], 30, "the state on the server")
+    expect(page.locator("#status")).to_contain_text("synced", timeout=30000)
+    # Meanwhile the Deck pushes the earlier moment: the cloud's state is that one now.
+    head, bundle = server_save(w, alice)
+    pushed = json.dumps({"version": 1, "files": {**bundle, "state.bin": earlier}}).encode()
+    status, _, _ = w.served.call("PUT", f"/saves/{ATTR}", token=alice, body=pushed,
+                          headers={"X-Gotg-Parent": head, "X-Gotg-Device": "deck"})  # fmt: skip
+    assert status == 200, status
+    menu_button(page, "Load State")
+    expect(page.locator("#load-state")).to_be_visible()
+    expect(page.locator("#load-state-text")).to_contain_text("from the cloud, last synced from deck")
+    assert page.evaluate("window.EJS_emulator.paused"), "the game ran on behind the question"
+    page.screenshot(path=out / "10b-load-state-asks.png")
+    page.locator("#load-state-no").click()
+    expect(page.locator("#load-state")).to_be_hidden()
+    assert page.evaluate("window.GotgLoaded") is None, "Cancel loaded a state"
+    assert not page.evaluate("window.EJS_emulator.paused"), "Cancel left the game paused"
+    # Cancel took nothing of the Deck's: this game's next battery save still meets its conflict.
+    deck_head = server_save(w, alice)[0]
+    scribble(page, [SRAM_MARK, 0x66])
+    save_now(page, page.evaluate("window.GotgSaved || 0") + 1)
+    expect(page.locator("#conflict")).to_be_visible(timeout=30000)
+    assert server_save(w, alice)[0] == deck_head, "after Cancel, the Deck's save was overwritten without asking"
+    with page.expect_navigation():
+        page.locator("#keep-server").click()
+    boot(page, "10b2-kept-server.png")
+    record_loads(page)
+    # The Deck pushes once more while this game runs: Load is what takes that save.
+    head, bundle = server_save(w, alice)
+    deck_srm = __import__("base64").b64encode(bytes([SRAM_MARK, 0x88]) + bytes(8190)).decode()
+    again = json.dumps({"version": 1, "files": {**bundle, "save.srm": deck_srm}}).encode()
+    status, _, _ = w.served.call("PUT", f"/saves/{ATTR}", token=alice, body=again,
+                          headers={"X-Gotg-Parent": head, "X-Gotg-Device": "deck"})  # fmt: skip
+    assert status == 200, status
+    menu_button(page, "Load State")
+    expect(page.locator("#load-state-yes")).to_be_enabled()
+    page.locator("#load-state-yes").click()
+    until(page, "window.GotgLoaded !== null", 15)
+    assert page.evaluate("window.GotgLoaded") == earlier, "loaded something other than the cloud's state"
+    expect(page.locator("#status")).to_have_text("loaded the save state from the cloud")
+    page.screenshot(path=out / "10c-load-state-loaded.png")
+    # Loaded, the Deck's save is this game's: the next battery save builds on it.
+    scribble(page, [SRAM_MARK, 0x77])
+    save_now(page, page.evaluate("window.GotgSaved || 0") + 1)
+
+    def built_on_deck():
+        found = server_save(w, alice)
+        head = __import__("base64").b64decode(found[1]["save.srm"])[:2] if found else b""
+        return head == bytes([SRAM_MARK, 0x77])
+
+    wait_for(built_on_deck, 30, "the save after Load on the server")
+    expect(page.locator("#conflict")).to_be_hidden()
+
+    # Offline, this device's state is the one, and the service is never asked.
+    go_offline(context)
+    saved = page.evaluate("window.GotgSaved || 0")
+    menu_button(page, "Save State")
+    until(page, f"(window.GotgSaved || 0) > {saved}", 30)
+    here = page.evaluate(
+        """async (attr) => {
+      const off = window.GotgOffline;
+      const row = await off.getSave((await off.offlineAccount()).account, attr);
+      return (B64)(off.unpack(row.bundle)["state.bin"]);
+    }""".replace("B64", B64),
+        ATTR,
+    )
+    assert here != earlier
+    page.evaluate("window.GotgLoaded = null")
+    menu_button(page, "Load State")
+    expect(page.locator("#load-state-text")).to_contain_text("kept on this device")
+    expect(page.locator("#load-state-text")).to_contain_text("not synced yet")
+    page.screenshot(path=out / "10d-load-state-offline.png")
+    page.locator("#load-state-yes").click()
+    until(page, "window.GotgLoaded !== null", 15)
+    assert page.evaluate("window.GotgLoaded") == here, "offline, loaded something other than this device's state"
+    asked_nothing("Load State")
+    go_online(context)
     context.close()
 
     # --- 2. a phone: touch controls, then a Bluetooth pad ---------------------------------
