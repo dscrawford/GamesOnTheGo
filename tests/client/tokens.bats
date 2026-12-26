@@ -345,6 +345,47 @@ nix_conf() { printf '%s/nix/nix.conf' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
   [[ "$stderr" != *"$token"* ]]
 }
 
+@test "login reads its own netrc as entries: a multi-line one keeps every host whole" {
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
+  mkdir -p "$GOTG_CONFIG_DIR"
+  printf 'machine cache.example\n  login me\n  password secret\nmachine 127.0.0.1\n  login gotg\n  password stale\n' >"$GOTG_CONFIG_DIR/netrc"
+  local code token
+  code="$(invite_code alice-deck)"
+  gotg login --claim "$GOTG_SERVICE_URL/claim/$code"
+  [ "$status" -eq 0 ]
+  token="$(jq -r .token "$GOTG_CONFIG_DIR/api.json")"
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine cache.example login me password secret
+machine 127.0.0.1 login gotg password $token" ]
+}
+
+@test "a multi-line netrc Nix reads that isn't ours is left as it is, and the line said" {
+  # Rewriting somebody's own file one entry per line would change more than
+  # this host's entry.
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
+  local theirs="$TEST_TMP/their-netrc" code before
+  printf 'machine cache.example\n  login me\n  password secret\n' >"$theirs"
+  before="$(cat "$theirs")"
+  mkdir -p "$(dirname "$(nix_conf)")"
+  printf 'netrc-file = %s\n' "$theirs" >"$(nix_conf)"
+  code="$(invite_code alice-deck)"
+  gotg login --claim "$GOTG_SERVICE_URL/claim/$code"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$theirs")" = "$before" ]
+  [[ "$stderr" == *"machine 127.0.0.1 login gotg password <the token in"* ]]
+}
+
+@test "root's readable netrc is copied by entry: hosts sharing a login keep theirs" {
+  printf 'machine a.example\n  login me\n  password one\nmachine b.example\n  login me\n  password two\n' >"$TEST_TMP/generated-netrc"
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/system-netrc"
+  ln -s "$TEST_TMP/generated-netrc" "$GOTG_SYSTEM_NETRC"
+  local code
+  code="$(invite_code alice-deck)"
+  gotg login --claim "$GOTG_SERVICE_URL/claim/$code"
+  [ "$status" -eq 0 ]
+  grep -qx "machine a.example login me password one" "$GOTG_CONFIG_DIR/netrc"
+  grep -qx "machine b.example login me password two" "$GOTG_CONFIG_DIR/netrc"
+}
+
 @test "a netrc-file already set for this user is not overridden" {
   export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
   mkdir -p "$(dirname "$(nix_conf)")"

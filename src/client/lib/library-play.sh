@@ -307,6 +307,12 @@ library_off_github() {
   sed -i -E "s|gotg\.url = \"github:dscrawford/GamesOnTheGo(/[^\"]*)?\";|gotg.url = \"tarball+$server/source/$branch\";|" "$flake" ||
     return 0
   log "the library now fetches GOTG from $server/source/$branch"
+  # A machine logged in before /source may have no netrc Nix itself reads
+  # (root's /etc/nix/netrc was only warned about); a plain `nix flake update`
+  # would 401 from here on. What login does, without a new login.
+  local token
+  token="$(jq -r '.token // empty' "$(saves_api_file)" 2>/dev/null)"
+  [[ -z "$token" ]] || login_netrc "$server" "$token" || true
 }
 
 # The picker's chip: the pin moved to origin's head, then the client and the

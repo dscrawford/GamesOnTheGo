@@ -956,6 +956,23 @@ source_curl() {
   grep -q "https://gotg.example/source/development" "$TEST_TMP/curl-calls"
 }
 
+@test "the move to /source points this user's Nix at the netrc, with no new login" {
+  # Logged in before /source, beside root's /etc/nix/netrc: login only
+  # warned then, and a plain `nix flake update` would 401 after the move.
+  printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n  server = "https://gotg.example";\n}\n' \
+    >"$GOTG_LIBRARY/flake.nix"
+  : >"$TEST_TMP/generated-netrc"
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/system-netrc"
+  ln -s "$TEST_TMP/generated-netrc" "$GOTG_SYSTEM_NETRC"
+  source_curl 0
+  prep_self_update
+  tools_current
+  gotg update self
+  [ "$status" -eq 0 ]
+  grep -qx "netrc-file = $GOTG_CONFIG_DIR/netrc" "$XDG_CONFIG_HOME/nix/nix.conf"
+  grep -qx "machine gotg.example login gotg password $(jq -r .token "$GOTG_CONFIG_DIR/api.json")" "$GOTG_CONFIG_DIR/netrc"
+}
+
 @test "GOTG_KEEP_GITHUB=1 leaves a GitHub library as it is" {
   printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n  server = "https://gotg.example";\n}\n' \
     >"$GOTG_LIBRARY/flake.nix"

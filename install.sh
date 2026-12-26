@@ -379,7 +379,7 @@ ensure_login() {
     fi
   fi
   if [[ "$DRY_RUN" != "1" ]]; then
-    write_netrc "$SERVER" "$token" || die "could not write $CONFIG_DIR/netrc"
+    write_netrc "$SERVER" "$token" || die "could not write $CONFIG_DIR/netrc (a macdef or quoting in it is yours to edit)"
   fi
   hand_netrc
   # A here-string, not a pipe: a login that reads nothing (a dry run) would
@@ -423,16 +423,34 @@ ask_token() {
 # The netrc gotg login keeps, written first so Nix can fetch the login itself.
 # As login_netrc does: this host's line replaced, every other host's kept,
 # and the file swapped in whole.
+# The entries of the netrc $1, one per line (gotg's config.sh has the same).
+netrc_entries() {
+  # A netrc is tokens, not lines: an entry runs from `machine` or `default`
+  # to the next, across lines. Each one on its own line; macdef and quoting,
+  # which this can't follow, are refused.
+  awk '/^[ \t]*#/ { next }
+    /"|(^|[ \t])macdef([ \t]|$)/ { bad = 1; exit }
+    { for (i = 1; i <= NF; i++) {
+        if ($i == "machine" || $i == "default") { if (e != "") print e; e = $i }
+        else if (e != "") e = e " " $i
+        else { bad = 1; exit } } }
+    END { if (bad) exit 1; if (e != "") print e }' "$1"
+}
+
 write_netrc() {
-  local host="${1#*://}" netrc="$CONFIG_DIR/netrc" next
+  local host="${1#*://}" netrc="$CONFIG_DIR/netrc" next entries=""
   host="${host%%/*}"
   host="${host%%:*}"
   [[ "$host" =~ ^[A-Za-z0-9.-]+$ && "$2" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || return 1
   mkdir -p "$CONFIG_DIR"
+  if [[ -f "$netrc" ]]; then
+    entries="$(netrc_entries "$netrc")" || return 1
+  fi
   next="$(umask 077 && mktemp "$netrc.XXXXXX")" || return 1
   if {
-    [[ ! -f "$netrc" ]] || grep -v "^machine $host " "$netrc" || true
+    [[ -z "$entries" ]] || awk -v host="$host" '$1 == "machine" && $2 != host' <<<"$entries"
     printf 'machine %s login gotg password %s\n' "$host" "$2"
+    [[ -z "$entries" ]] || awk '$1 == "default"' <<<"$entries"
   } >"$next" && mv -f "$next" "$netrc"; then
     return 0
   fi

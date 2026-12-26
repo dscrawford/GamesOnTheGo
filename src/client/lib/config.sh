@@ -137,7 +137,7 @@ login_netrc() {
     # gets ours, with whatever of root's it may read; an untrusted daemon
     # ignores the setting and keeps root's.
     if [[ -r "$system" ]]; then
-      { grep -v "^machine $host " "$system" || true; } | netrc_add_missing "$netrc"
+      netrc_add_missing "$netrc" "$system"
     elif nix_user_trusted; then
       warn "The Nix daemon trusts you, so it now reads $netrc too. Give it root's other hosts once:"
       warn "  sudo cat $system >>$netrc"
@@ -156,34 +156,64 @@ login_netrc() {
   log "Nix will fetch the catalog with $netrc (netrc-file, in $conf)"
 }
 
-# This host's line in a netrc, replacing only its own: every other machine's
-# line stays. Written whole and moved into place, 0600.
+# The entries of the netrc $1, one per line.
+netrc_entries() {
+  # A netrc is tokens, not lines: an entry runs from `machine` or `default`
+  # to the next, across lines. Each one on its own line; macdef and quoting,
+  # which this can't follow, are refused.
+  awk '/^[ \t]*#/ { next }
+    /"|(^|[ \t])macdef([ \t]|$)/ { bad = 1; exit }
+    { for (i = 1; i <= NF; i++) {
+        if ($i == "machine" || $i == "default") { if (e != "") print e; e = $i }
+        else if (e != "") e = e " " $i
+        else { bad = 1; exit } } }
+    END { if (bad) exit 1; if (e != "") print e }' "$1"
+}
+
+# This host's entry in a netrc, replacing only its own: every other entry
+# stays, one per line, and `default`, which must be last, stays last.
+# Written whole and moved into place, 0600.
 netrc_put() {
-  local file="$1" host="$2" token="$3"
+  local file="$1" host="$2" token="$3" entries=""
+  if [[ -f "$file" ]]; then
+    entries="$(netrc_entries "$file")" || {
+      warn "$file has a macdef or quoting this can't edit safely; add to it:"
+      warn "  machine $host login gotg password <the token in $GOTG_CONFIG_DIR/api.json>"
+      return 1
+    }
+  fi
   {
-    [[ ! -f "$file" ]] || grep -v "^machine $host " "$file" || true
+    [[ -z "$entries" ]] || awk -v host="$host" '$1 == "machine" && $2 != host' <<<"$entries"
     printf 'machine %s login gotg password %s\n' "$host" "$token"
+    [[ -z "$entries" ]] || awk '$1 == "default"' <<<"$entries"
   } | atomic_write "$file" 600
 }
 
 # The same into a netrc Nix reads that isn't ours, where this user can: a
-# plain file they may write, not a generated one in the store.
+# plain file they may write, not a generated one in the store, already one
+# entry per line (and comments), so nothing but this host's entry changes.
 netrc_put_theirs() {
   local file="$1"
   [[ -f "$file" && ! -L "$file" && -w "$file" && -w "$(dirname "$file")" ]] || return 1
   [[ "$(realpath "$file")" != /nix/store/* ]] || return 1
+  [[ "$(grep -vE '^[[:space:]]*$' "$file" || true)" == "$(netrc_entries "$file" 2>/dev/null || echo x)" ]] || return 1
   netrc_put "$@" || return 1
   log "Nix reads its netrc from $file; this server's line is in it too"
 }
 
-# Lines from stdin not already in the netrc, appended.
+# Entries of the netrc $2 for hosts $1 has none for, appended to $1.
 netrc_add_missing() {
-  local file="$1" line add=""
-  while IFS= read -r line; do
-    [[ -n "$line" ]] && ! grep -qxF -- "$line" "$file" && add+="$line"$'\n'
-  done
-  [[ -n "$add" ]] || return 0
-  { cat "$file" && printf '%s' "$add"; } | atomic_write "$file" 600
+  local file="$1" theirs ours
+  theirs="$(netrc_entries "$2")" || return 0
+  ours="$(netrc_entries "$file")" || return 0
+  theirs="$(awk 'NR == FNR { if ($1 == "machine") have[$2] = 1; next }
+    $1 == "machine" && !($2 in have)' <(printf '%s\n' "$ours") <(printf '%s\n' "$theirs"))"
+  [[ -n "$theirs" ]] || return 0
+  {
+    awk '$1 == "machine"' <<<"$ours"
+    printf '%s\n' "$theirs"
+    awk '$1 == "default"' <<<"$ours"
+  } | atomic_write "$file" 600
 }
 
 # Whether the Nix daemon takes this user's settings, netrc-file among them.
