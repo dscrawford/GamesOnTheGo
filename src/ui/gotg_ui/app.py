@@ -654,6 +654,9 @@ def run(
     # The loader phase: a verb that needs work spawns the client and the grid
     # gives way to its output until it finishes, fails, or is cancelled.
     preparer: Preparer | None = None
+    # The build a Play asked for when it adopted a running install, which may
+    # be of another: an Update's, or the plain game's while a mod was chosen.
+    wanted: tuple[str | None, str | None] | None = None
     installs = Installs()
     builds = Builds.open()
     prepare_failed = False
@@ -716,8 +719,9 @@ def run(
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
         """A verb chosen in a game's menu: plans.plan_pick says what it means,
         this carries it out."""
-        nonlocal preparer, after_prepare, storage, saves, listing, prepared_again, builds
+        nonlocal preparer, after_prepare, storage, saves, listing, prepared_again, builds, wanted
         prepared_again = False
+        wanted = None
         if game is not None and plans.keeps_build(verb):
             builds = builds.keep(game, variant)
         plan = plans.plan_pick(
@@ -747,6 +751,7 @@ def run(
             installs.cancel(game.key)
         elif plan.action == plans.ADOPT:
             preparer = installs.take(game.key)
+            wanted = (plan.variant, plan.version)
         elif plan.action == plans.START:
             start(game, verb, variant, version)
         elif plan.action == plans.HOST_INSTALL:
@@ -1191,12 +1196,16 @@ def run(
         Screen.GRID: paint_grid,
     }
 
+    def loaded_build() -> tuple[str | None, str | None]:
+        """The build the loader's game is wanted as: an adopting Play's, else the loader's own."""
+        return wanted if wanted is not None else (preparer.variant, preparer.version)
+
     def apply_prepare_done(done: plans.PrepareDone) -> None:
         """Carry out what a finished loader leaves to do (plans.on_prepare_done)."""
         nonlocal preparer, prepare_failed, after_prepare, restoring, chosen, running, prepared_again
         if done.prepare_again:
             trace.say("prepare-again", game=preparer.game.key if preparer.game else None)
-            preparer = Preparer(preparer.game, None, preparer.variant, preparer.version)
+            preparer = Preparer(preparer.game, None, *loaded_build())
             prepared_again = True
             return
         if done.failed:
@@ -1381,9 +1390,9 @@ def run(
                         restoring=restoring,
                         starting=starting,
                         game=preparer.game,
-                        variant=preparer.variant,
-                        version=preparer.version,
-                        ready=lambda: preparer.game is not None and is_ready(preparer.game, preparer.variant),
+                        variant=loaded_build()[0],
+                        version=loaded_build()[1],
+                        ready=lambda: preparer.game is not None and is_ready(preparer.game, loaded_build()[0]),
                         again=prepared_again,
                     )
                 )
