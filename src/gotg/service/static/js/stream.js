@@ -43,7 +43,8 @@ export function modsChoices(offered, ports) {
 
 /** The builds to offer for a game: the plain one ("") first, unless /ports says it does not run, then each variant. */
 export function builds(ports, plainRuns = true) {
-  const mods = [...new Set((ports || []).map((p) => p.variant).filter((v) => v))];
+  // By name, as the picker lists them: a file sort puts pc-2p before pc.
+  const mods = [...new Set((ports || []).map((p) => p.variant).filter((v) => v))].sort();
   return plainRuns || !mods.length ? ["", ...mods] : mods;
 }
 
