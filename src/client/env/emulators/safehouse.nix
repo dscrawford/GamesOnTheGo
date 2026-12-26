@@ -15,8 +15,10 @@
         "--languages-dir"
         "{state}/assets/languages"
       ];
+      # --no-export-textures is the converter's, not cane-extractor's: given
+      # here it failed every Sly 2 unpack on its arguments.
       extractArgs = lib.optionalString (game != "sly1") (
-        "--game ${game} --no-export-textures --languages-dir \"$assets/languages\""
+        "--game ${game} --languages-dir \"$assets/languages\""
       );
     in
     {
@@ -44,8 +46,15 @@
       # Re-extracted, never kept beside an old copy, when the port moves: a
       # release may change the format. The extractor stages and commits, so a
       # failed run leaves no tree; the stamp is written only after it.
+      # Everything the unpack and the game say also goes to {state}/safehouse.log,
+      # the last two launches kept: the one place to read when a launch fails.
       preLaunch = ''
-        assets="''${state:?}/assets"
+        log="''${state:?}/safehouse.log"
+        mkdir -p "$state"
+        [ ! -e "$log" ] || mv -f "$log" "$log.1"
+        exec > >(tee -a "$log") 2> >(tee -a "$log" >&2)
+        echo "gotg: $(date -u +%FT%TZ) ${game} on SafeHouse ${emulator.version}, disc $target" >&2
+        assets="$state/assets"
         stamp="$assets/data/.gotg-safehouse"
         if [ "$(cat "$stamp" 2>/dev/null)" != ${emulator.version} ]; then
           echo "first run: unpacking ${game} from $target (a few minutes, once per release)" >&2
@@ -53,7 +62,6 @@
           mkdir -p "$assets/data" "$assets/languages"
           # `gotg uninstall` removes a tree carrying this; saves never do.
           touch "$assets/.gotg-derived"
-          # Textures/ is a dump for modders the game never reads.
           if ! ${emulator}/bin/cane-extractor ${extractArgs} \
             --iso "$target" --output "$assets/data" --non-interactive; then
             rm -rf "$assets"
