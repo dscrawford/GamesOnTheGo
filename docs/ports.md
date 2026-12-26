@@ -135,13 +135,35 @@ nixpkgs packages neither. `isolate = true` is not a sandbox: it moves only
 `XDG_CONFIG_HOME`/`XDG_DATA_HOME` into the game's state. The game runs as
 you, with network, your whole home, the GPU, audio and input devices.
 
-The first launch turns the CHD back into an ISO (`chdman extractdvd`) and
+The first launch turns the CHD back into an ISO by the CHD's own track type
+(`chdman extractdvd` for a DVD; `extractcd` and a 2048-byte-sector ISO from
+its first track for a CD, since `extractdvd` on a CD's CHD makes an image no
+ISO reader takes; all three Jak discs are DVDs) and
 runs `extractor --extract --validate --decompile --compile`: it refuses a
 disc whose serial, ELF and file hashes are not in its list, decompiles the
 disc's art and levels, and compiles upstream's GOAL source into
 `{state}/assets/data/out`. Upstream gives no time for it; its launcher asks
 for 4 GB free for Jak 1 and 11 GB for Jak II and 3. The ISO, `iso_data/` and
 `decompiler_out/` are deleted afterwards, as gk reads only `out/`.
+
+First run, not measured (no QA run yet): upstream gives no time; guides say
+"several minutes". Kept: a 183 MB copy of `data/` plus `out/` (not measured);
+the peak adds the ISO, `iso_data/` and `decompiler_out/` (upstream's 4 GB /
+11 GB free covers it). To keep it off a small root drive: the disc goes under
+`GOTG_GAMES_DIR` (default `~/Games`); the built copy, saves and settings
+under `GOTG_ENV_STATE_DIR` (default `$GOTG_STATE_DIR/env`), or move all of
+GOTG's state with `GOTG_STATE_DIR` (default `~/.local/state/gotg`). `gotg qa`
+puts a run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it is
+`GOTG_STATE_DIR` that moves it. A failed build leaves
+`{state}/extractor-failed.log`. At start gk runs `xdg-mime default` for
+Discord's URL handler; xdg-utils writes that to `$XDG_CONFIG_HOME`, which
+isolation puts in `{state}/config` (seen run, not seen written: the check has
+no xdg-mime).
+
+Full screen is gk's own setting (its settings in `{state}/config/OpenGOAL`).
+GOTG's full-screen flag is neither passed nor read, so `GOTG_FULLSCREEN`
+changes nothing here. gk ignores options it does not know, so the check
+traces its exact argv, both ways.
 
 Discs, from `extractor_iso_database()` (v0.4.2) against the catalog's Redump
 dumps -- by name only, as no disc was hashed here:
