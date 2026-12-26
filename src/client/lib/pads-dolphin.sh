@@ -32,8 +32,8 @@ pads_dolphin_section() {
   cat <<'EOF'
 Buttons/A = `Button S`
 Buttons/B = `Button E`
-Buttons/X = `Button N`
-Buttons/Y = `Button W`
+Buttons/X = `Button W`
+Buttons/Y = `Button N`
 Buttons/Z = `Shoulder L`|`Shoulder R`
 Buttons/Start = `Start`
 Main Stick/Up = `Left Y+`|`Pad N`

@@ -149,7 +149,7 @@ def main(yaml, pads, core, env):
     assert len(drawn) == 18, drawn
     # `also:`: a control heard as another, so it must reach what that one is drawn as.
     also = {control: drawn[like] for control, like in anchors(yaml, "also").items()}
-    assert also == {"righttrigger": "Z"}, also
+    assert also == {"righttrigger": "Z", "x": "B"}, also
     drawn = {**drawn, **also}
     failed = []
     profile = gotg_profile(pads)

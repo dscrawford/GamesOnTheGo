@@ -38,9 +38,11 @@
 let
   # RecompFrontend's controls.json (recompinput/src/profiles.cpp), version 3,
   # with only what differs from its defaults (input_mapping.cpp): RB as R
-  # where upstream has RT, and both triggers as Z. An input a profile leaves
-  # out is given its default on load, and so is every input of the keyboard's
-  # empty one. input_type 3 is a button, 4 an axis (input_id the SDL axis + 1).
+  # where upstream has RT, both triggers as Z, and B on the pad's B and X as
+  # ares has it -- upstream's B is X alone, and the pad's B and Y are C-right
+  # and C-left. An input a profile leaves out is given its default on load,
+  # and so is every input of the keyboard's empty one. input_type 3 is a
+  # button, 4 an axis (input_id the SDL axis + 1, negative for its low half).
   none = {
     input_type = 0;
     input_id = 0;
@@ -63,6 +65,11 @@ let
           device = "Controller";
           custom = false;
           mappings = {
+            B = [ (button 1) (button 2) ];
+            C_LEFT = [ (axis (-3)) none ];
+            C_RIGHT = [ (axis 3) none ];
+            # The port's own menus go back on B too, as GOTG's do.
+            BACK_MENU = [ (button 1) (button 2) ];
             L = [ (button 9) none ];
             R = [ (button 10) none ];
             Z = [ (axis 5) (axis 6) ];

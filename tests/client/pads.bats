@@ -715,7 +715,7 @@ assert_ares_follows_drawing() {
   [ "$(jq -r '.Z' <<<"$output")" = "$lt;$rt;" ]
   [ "$(jq -r '.L' <<<"$output")" = "$(pads_ares_assignment ID 0 "$CLONE_MAP" leftshoulder);;" ]
   [ "$(jq -r '.R' <<<"$output")" = "$(pads_ares_assignment ID 0 "$CLONE_MAP" rightshoulder);;" ]
-  [ "$(also_of n64)" = "righttrigger	Z" ]
+  [ "$(also_of n64)" = "$(printf 'righttrigger\tZ\nx\tB')" ]
 }
 
 @test "N64 B keeps the clone's X for a pad nobody walked as an N64" {
