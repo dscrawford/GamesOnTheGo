@@ -91,6 +91,7 @@ that moves or changes a save is a migration, not a bump.
 | ACGC-PC-Port, now Nookery | `usa.animal_crossing` | 0.9.3-playtest | v1.0.0 (2026-11-02) | **Not bumped**: a rewrite, see below |
 | pokeemerald-rogue | `world.pokemon_emerald_version` (`rogue`) | EX-v2.1 | EX-v2.1 (2026-05-17) | Current |
 | SafeHouse (Sly 1 on ProjectCane) | `usa.sly_cooper_and_the_thievius_raccoonus`, `usa.sly_2_band_of_thieves`, `usa.sly_3_honor_among_thieves` (`pc`) | 0.5.469 | v0.5.469 (2026-12-24) | Current; new |
+| TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -124,6 +125,39 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `socket`/`connect`/`getaddrinfo`, and none `dlopen`s a network library. They
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
+
+### TekkenTagDecomp (Tekken Tag Tournament): what it is trusted with
+
+A prebuilt binary from one GitHub account (adanft/TekkenTagDecomp). Its
+`.comment` names Ubuntu 24.04's GCC and clang, which fits the repository's
+release workflow, but the build was not reproduced. The port's own code is
+AGPL-3.0-only; the decompiled game code linked into the same binary is not
+licensed by the project, so the package is also marked unfree. Run natively:
+`isolate = true` is not a sandbox, it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME`. The game runs as you, with network, your
+whole home, the GPU, audio and input devices.
+
+Checked in v0.2.1, statically: `ttt` needs only libc and `dlopen`s SDL3 (and
+libspeechd for its screen reader, which is not supplied here). It does import
+`socket`/`connect`/`getaddrinfo`/`sendto`/`recvfrom`/`bind`, for rollback
+netplay over UDP and a matchmaking server. No server is built in, so nothing is
+contacted until one is set (`net.server`). The "update check" asks that server
+for an Ed25519-signed manifest and only reports it: nothing is downloaded and
+nothing updates itself. It holds no http(s) URL. It `posix_spawn`s itself (a
+crash guard) and `spd-say` (the screen reader). `ttt-server` and `ttt-sign` are
+not installed. A bump should re-check this.
+
+It reads the disc on every start (`TEKKEN.BIN` by sector) from a folder, an
+`.iso` or a `.bin`/`.cue`, not from a CHD. The game is a CD title (its boot code
+asks for CD media), so the catalog's CHD should be a `createcd` one (not
+checked on the real file). The first launch
+runs `chdman extractcd` into `{state}/assets/disc.cue` + `disc.bin`, or
+`extractdvd` to `disc.iso` if the CHD says it is a DVD. Then it runs
+`ttt --setup` on the image, which checks it against the USA v2.00 release
+(SLUS-20001) and writes its 2 MB `ttt.dat` beside it. About 0.73 GB is kept:
+the disc's 640 MB at 2352-byte raw sectors, estimated from upstream's figures,
+not measured. Memory cards (`user/saves`) and `user/settings.ini` are outside
+the derived tree.
 
 ### Not ports, not checked here
 

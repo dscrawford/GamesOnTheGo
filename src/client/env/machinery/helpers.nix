@@ -107,6 +107,7 @@ let
     (import ../emulators/harkinian.nix { inherit pkgs lib steps; })
     (import ../emulators/recomp-port.nix { inherit pkgs steps; })
     (import ../emulators/safehouse.nix { inherit lib; })
+    (import ../emulators/tekkentag.nix { inherit pkgs; })
   ];
 
   # What a mod does to one game's own files, one game per file.
