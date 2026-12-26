@@ -246,6 +246,7 @@ envs
     tekkentag
     crashwoc
     openrac
+    opengoal
     nookery
     acgc-mp
     partyboard

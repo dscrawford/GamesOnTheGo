@@ -83,6 +83,8 @@ in
     crashwoc = pkgs.callPackage ../pkgs/crashwoc { };
     # Ratchet & Clank and Going Commando -- OpenRAC, the native ports off the R&C decomps.
     openrac = pkgs.callPackage ../pkgs/openrac { };
+    # Jak and Daxter, Jak II and Jak 3 -- OpenGOAL, the native ports off jak-project.
+    opengoal = pkgs.callPackage ../pkgs/opengoal { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
