@@ -249,6 +249,16 @@ PAGE = """<!doctype html>
     <button id="keep-server">Use the server's save</button>
     <button id="keep-mine">Keep this device's save (overwrites the server's)</button>
   </section>
+  <dialog id="load-state" aria-labelledby="load-state-title">
+    <h2 id="load-state-title">Load saved state?</h2>
+    <p id="load-state-text"></p>
+    <p class="dim">The game goes back to that moment. Progress since then that is not in a save is lost.</p>
+    <div class="actions">
+      <button id="load-state-yes" class="primary" disabled>Load</button>
+      <button id="load-state-file">Load from a file…</button>
+      <button id="load-state-no" autofocus>Cancel</button>
+    </div>
+  </dialog>
   <p id="error" class="error" hidden></p>
   <div id="game"></div>
 </main>
@@ -265,6 +275,12 @@ main { padding: 0 1rem 1rem; }
 .error { color: #f77; }
 pre { background: #000; padding: .75rem; overflow-x: auto; user-select: all; }
 button, input { font: inherit; padding: .4rem .7rem; }
+dialog { background: #1b1b1b; color: #eee; border: 1px solid #444; border-radius: 8px; max-width: min(28rem, 90vw); }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+dialog h2 { margin-top: 0; font-size: 1.1rem; }
+dialog .actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
+button.primary { background: #2d6cdf; color: #fff; border: 1px solid #2d6cdf; border-radius: 4px; }
+button.primary:disabled { opacity: .5; }
 #game { width: 100%; max-width: 960px; aspect-ratio: 4 / 3; margin: 0 auto; }
 /* A DS's two screens stack into a 2:3 frame, small enough to leave room under it. */
 #game[data-system="nds"] { aspect-ratio: 2 / 3; max-width: min(100%, calc((100dvh - 3rem) * 2 / 3)); }
