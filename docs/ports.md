@@ -115,6 +115,7 @@ that moves or changes a save is a migration, not a bump.
 | sfa-recomp (Star Fox: Assault static recompilation) | `usa.star_fox_assault` (`pc`) | 0.2.33 | v0.2.33 (2026-12-23) | Current; new; releases almost daily |
 | fepor-recomp (static recomp) | `usa.fire_emblem_path_of_radiance` (`pc`) | 0.3.5 | v0.3.5 (2026-12-14) | Current; new; built from source |
 | SA2B Recompiled (Sonic Adventure 2: Battle) | `usa.sonic_adventure_2_battle` (`pc`) | 1.1.0 | v1.1.0 (2026-10-23) | Current; new |
+| Red Three (Rebel Strike) | `usa.star_wars_rogue_squadron_iii_rebel_strike` (`pc`) | 0.3.2 | v0.3.2 (2026-12-11) | Current; new; needs AVX2 |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -782,6 +783,81 @@ and QA reuses `assets/`. To keep it off a small root drive, `GOTG_GAMES_DIR`
 moves the disc and `GOTG_ENV_STATE_DIR` (or `GOTG_STATE_DIR`) moves
 `{state}`. The GPU driver's shader cache goes to `~/.cache` as for any game.
 A bump should re-check all of this.
+
+### Red Three (Rogue Squadron III: Rebel Strike): what it is trusted with
+
+A prebuilt AppImage from one GitHub account (TypingTurtle/red_three, a fork of
+gminustwo/red_two), checked against the release's `SHA256SUMS.txt`. It is a
+static recompilation: the release holds the game's code translated to C++
+and compiled, and none of its data. MIT for the recompiler and runtime; the
+package says `unfree` because of the recompiled game code. It cannot be built
+from source here, because a build translates the player's own disc. `isolate = true`
+is not a sandbox: it runs as you, with network, your whole home, the GPU, audio
+and input devices.
+
+It is built for x86-64-v3. A CPU without AVX2 stops at the first instruction
+with SIGILL (upstream issue #33, open). A Deck and any desktop CPU from
+Haswell or Zen on have AVX2. The sandbox that QA'd this has no AVX2.
+
+What can reach the network, read from the v0.3.2 source and binary (imports, strings):
+
+- The binary imports no `socket`/`connect`/`getaddrinfo`. All of its HTTP goes
+  through libcurl, which it `dlopen`s (`libcurl.so.4`, `libcurl-gnutls.so.4`) and
+  the package does not provide, so on its own it cannot fetch anything.
+  Not tested: an inherited `LD_LIBRARY_PATH` that carries a libcurl.
+- At boot: the GitHub update check (`api.github.com/repos/…/releases/latest`
+  on a worker thread) when `check_updates` is on, which is upstream's default.
+  The env passes `R2_SET=check_updates=0;…` on every launch, so a player's
+  `settings.ini` cannot turn it back on. Installing an update is a menu action
+  that replaces `$APPIMAGE`, which is never set here.
+- At boot, only if the player turned it on: RetroAchievements login and the
+  disc hash (`achievements`, off by default). Sign-in happens from the
+  Achievements page, and the token it gets back is stored in `settings.ini`.
+  Left as upstream ships it.
+- From a menu or `--import-dolphin` only: Dolphin import. This reads saves,
+  textures and codes from `$XDG_DATA_HOME/dolphin-emu` (here `{state}`),
+  `~/.var/app/…dolphin-emu` and `~/.dolphin-emu`. It is local, not network.
+- No Discord, no crash upload: a crash or a stall writes into `logs/`. It
+  `execv`s only itself (a restart). On SteamOS it `posix_spawn`s
+  `steamosctl set-cpu-scaling-governor` (`full_cpu_speed`).
+- Steam: its SDL3 has the `storage-steam` backend, which `dlopen`s
+  `libsteam_api.so`, but neither Red Three nor its aurora calls
+  `SDL_OpenUserStorage`. The card is a plain file.
+
+Observed: under strace (network, openat, execve), a boot run under
+`qemu-x86_64 -cpu max` without graphics showed no socket, no `connect` and no
+`libsteam_api`/libcurl open. It got as far as the DSP crash noted below, about
+8 s in. The graphics and audio path was not traced.
+
+Its SDL3 has PipeWire, PulseAudio and ALSA backends. In QA it played
+through PulseAudio, so it needs no ALSA device of its own.
+
+Everything it writes goes under `{state}/redthree` (`RECOMPLAUNCHER_DATA`):
+`saves/GLRE64_A.raw` (the card, pinned by `R2_CARD_A`, because otherwise a
+`saves/` folder in the working directory wins), `settings.ini` (written when a setting
+changes; it also keeps the cheats tab's passcodes and any RetroAchievements
+token), `input.json`, `codes.ini` (cheats, if made), `imgui.ini`, `states/`
+(F5 save states), `logs/` (session logs, `freeze_*.txt`), `cache/` (Dawn and
+pipeline caches) and `textures/` (Dolphin-format packs from its Mods page). It has no
+mod or alternate profile with saves of its own: a texture pack changes no
+save path. The saves glob is `redthree/saves/**`. Riding along as settings:
+`settings.ini`, `input.json`, `codes.ini`. States, logs, caches, packs
+and `imgui.ini` stay on the machine. The `config/dolphin-emu` and
+`config/pulse` files beside it come from GOTG's platform and QA, not from the game.
+
+It needs the USA disc, GLRE64 revision 0. It reads the catalog's RVZ (NKit, as
+`dolphin-tool header` and the client's warning say) directly. Its header
+check passes, nothing is converted and nothing is derived. Installed: 101 MB
+in the store (24 MB AppImage). After a run, `{state}` held 34 MB, nearly all
+of it cache. The first start compiles about 3,800 shaders behind a progress
+screen (upstream: about 45 s on a fast PC).
+
+Tested only in a sandbox without AVX2, by running the same binary under
+qemu-user `-cpu max` (not shipped). It read the disc, brought aurora up on
+GLES (llvmpipe), opened PulseAudio and started the game's SDK. At the DSP ucode
+boot it died with SIGSEGV in `musyxDspMail`, at the same point in each of
+three runs. Whether that is qemu or the game is unknown, so nothing here has
+seen it play. A bump should re-check all of this.
 
 ### Not ports, not checked here
 

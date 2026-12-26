@@ -63,6 +63,7 @@ clientTests.shards
   dusklight = import ./dusklight.nix { inherit pkgs packages; };
   feporRecomp = import ./fepor-recomp.nix { inherit pkgs packages; };
   sa2bRecompiled = import ./sa2b-recompiled.nix { inherit pkgs packages; };
+  redthree = import ./redthree.nix { inherit pkgs packages; };
   marioPartyTrinity = import ./mario-party-trinity.nix { inherit pkgs packages; };
   banjoRecomp = import ./banjo-recomp.nix { inherit pkgs packages; };
   spaghettikart = import ./spaghettikart.nix { inherit pkgs packages; };

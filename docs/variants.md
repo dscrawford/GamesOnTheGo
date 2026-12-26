@@ -23,7 +23,8 @@ Thousand-Year Door `pc` (Paper Cut), ICO `pc`
 The Wrath of Cortex `pc` (CrashWOC: NuWorld), Super Mario Strikers `pc`
 (Strikers), F-Zero GX `pc` (fzero-gx-pc), Star Fox: Assault `pc`
 (sfa-recomp), Fire Emblem: Path of Radiance `pc` (fepor-recomp), Sonic
-Adventure 2: Battle `pc` (SA2B Recompiled).
+Adventure 2: Battle `pc` (SA2B Recompiled), Rogue Squadron III: Rebel Strike `pc` (Red
+Three).
 
 A port that replaces the whole game has an `.emulate` attribute that puts it
 back on the emulator -- a port is younger than what it replaces, and that is
