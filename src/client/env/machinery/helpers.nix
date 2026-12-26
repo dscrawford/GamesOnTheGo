@@ -115,6 +115,7 @@ let
     (import ../emulators/openrac.nix { inherit pkgs lib; })
     (import ../emulators/opengoal.nix { inherit pkgs lib; })
     (import ../emulators/tenkaichi3.nix { inherit pkgs; })
+    (import ../emulators/mikupan.nix { inherit pkgs; })
   ];
 
   # What a mod does to one game's own files, one game per file.
