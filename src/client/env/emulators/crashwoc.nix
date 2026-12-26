@@ -39,13 +39,28 @@
         assets="''${state:?}/assets"
         stamp="$assets/.gotg-crashwoc"
         if [ "$(cat "$stamp" 2>/dev/null)" != 1 ]; then
-          echo "first run: importing Crash from $target (441 MB kept, once)" >&2
+          echo "first run: importing Crash from $target (441 MB kept, about 540 MB more while it runs, once)" >&2
           rm -rf "''${assets:?}"
           mkdir -p "$assets/iso"
           # `gotg uninstall` removes a tree carrying this; saves live in user/.
           touch "$assets/.gotg-derived"
-          if ! ${chdman} extractdvd -i "$target" -o "$assets/iso/disc.iso" >&2 \
-            || ! ${exe} --data-dir "$assets" --import "$assets/iso/disc.iso" >&2 \
+          # The catalog's CHD is a CD (this disc is) or a DVD, by how it was made.
+          # extractdvd "succeeds" on a CD and writes raw frames: the first real
+          # run failed on exactly that. NuWorld reads a CD's bin/cue as it is.
+          if ! info="$(${chdman} info -i "$target")"; then
+            disc=
+          elif [[ "$info" == *"Tag='DVD '"* ]]; then
+            disc="$assets/iso/disc.iso"
+            ${chdman} extractdvd -i "$target" -o "$disc" >&2 || disc=
+          elif [[ "$info" =~ Tag=\'(CHT2|CHTR|CHCD)\' ]]; then
+            disc="$assets/iso/disc.cue"
+            ${chdman} extractcd -i "$target" -o "$disc" -ob "$assets/iso/disc.bin" >&2 || disc=
+          else
+            echo "gotg: $target is neither a CD nor a DVD CHD" >&2
+            disc=
+          fi
+          if [ -z "$disc" ] \
+            || ! ${exe} --data-dir "$assets" --import "$disc" >&2 \
             || [ ! -f "$assets/disc/.nuworld-disc" ]; then
             rm -rf "''${assets:?}"
             echo "gotg: could not import Crash (see the reason above; it needs SLUS-20238 v1.00/v1.01 or SLES-50386); nothing was kept, the next launch tries again" >&2
