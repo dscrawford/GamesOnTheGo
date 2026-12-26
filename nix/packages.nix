@@ -258,6 +258,7 @@ envs
     redthree
     mkdd-nx
     colo-port
+    lmrecomp
     open-nectar
     battleship
     bm64recomp

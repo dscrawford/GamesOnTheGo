@@ -90,6 +90,7 @@ clientTests.shards
   sfaRecompPrelaunch = import ./sfa-recomp-prelaunch.nix { inherit pkgs packages; };
   tssmPrelaunch = import ./tssm-prelaunch.nix { inherit pkgs packages; };
   colosseumPrelaunch = import ./colosseum-prelaunch.nix { inherit pkgs packages; };
+  lmrecompPrelaunch = import ./lmrecomp-prelaunch.nix { inherit pkgs packages; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
