@@ -239,6 +239,7 @@ envs
     nookery
     acgc-mp
     partyboard
+    dusklight
     open-nectar
     battleship
     paperboat

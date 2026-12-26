@@ -45,6 +45,8 @@ in
     acgc-mp = pkgs.callPackage ../pkgs/acgc-mp { };
     # Mario Party 4 -- Party Board, the native port off the marioparty4 decomp.
     partyboard = pkgs.callPackage ../pkgs/partyboard { };
+    # Twilight Princess -- Dusklight, the native port off the zeldaret/tp decomp.
+    dusklight = pkgs.callPackage ../pkgs/dusklight { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };
