@@ -762,6 +762,10 @@ _qa_prepare_game() {
   QA_ID="$(manifest_field "$PLAY_GAME" id)"
   QA_PLATFORM="$(manifest_field "$PLAY_GAME" platform)"
 
+  # A native port inherits its platform's setup, gotg.cfg included, but runs
+  # no RetroArch: the grader must not ask it for RetroArch's log.
+  [[ ! -e "$(env_root "$PLAY_ATTR")/share/gotg/native-port" ]] || touch "$rundir/native-port"
+
   qa_seed_bootstrap "$PLAY_ATTR" "$rundir/env-state"
   qa_require_bootstrap "$PLAY_ATTR" "$rundir/env-state"
 }

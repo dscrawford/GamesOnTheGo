@@ -41,6 +41,8 @@ in
     safehouse = pkgs.callPackage ../pkgs/safehouse { };
     # Rampage: Total Destruction -- RampageRE, the native port off the PS2 game.
     rampagere = pkgs.callPackage ../pkgs/rampagere { };
+    # ICO -- ico-pc, the native port off the ico decompilation.
+    ico-pc = pkgs.callPackage ../pkgs/ico-pc { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
