@@ -64,7 +64,7 @@ clientTests.shards
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
-  tenkaichi3Prelaunch = import ./tenkaichi3-prelaunch.nix { inherit pkgs; };
+  tenkaichi3Prelaunch = import ./tenkaichi3-prelaunch.nix { inherit pkgs packages; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;

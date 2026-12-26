@@ -2,6 +2,39 @@
 # ISO, not the CHD the recipe keeps, and unpacks beside its own program, so the
 # first run gives it the image and a copy of the program in {state}/assets.
 { pkgs }:
+let
+  # usage: <disc.chd> <out.iso>. A PS2 CHD is a DVD (createdvd) or a CD
+  # (createcd), and extractdvd "completes" on a CD one with an image no game
+  # reads, so the CHD's own type picks the extractor. Tools by store path: the
+  # launcher's PATH is coreutils and whatever the host has.
+  chdToIso =
+    chdman:
+    pkgs.writeShellScript "gotg-ps2-chd-iso" ''
+      set -euo pipefail
+      chd="$1" iso="$2"
+      info="$(${chdman} info -i "$chd")"
+      if [[ "$info" == *"Tag='DVD "* ]]; then
+        exec ${chdman} extractdvd -i "$chd" -o "$iso"
+      fi
+      cd_dir="$iso.cd"
+      mkdir -p "$cd_dir"
+      ${chdman} extractcd -i "$chd" -o "$cd_dir/disc.cue" -ob "$cd_dir/disc.bin"
+      cue="$(<"$cd_dir/disc.cue")"
+      case "$cue" in
+        *"TRACK 01 MODE1/2048"*) mv "$cd_dir/disc.bin" "$iso" ;;
+        # Raw sectors: keep the 2048 user bytes of each, the ISO a game reads.
+        *"TRACK 01 MODE1/2352"* | *"TRACK 01 MODE2/2352"*)
+          ${pkgs.bchunk}/bin/bchunk "$cd_dir/disc.bin" "$cd_dir/disc.cue" "$cd_dir/track" >/dev/null
+          mv "$cd_dir/track01.iso" "$iso"
+          ;;
+        *)
+          echo "gotg: the CD's first track is not one data track this reads: $cue" >&2
+          exit 1
+          ;;
+      esac
+      rm -rf "''${cd_dir:?}"
+    '';
+in
 {
   tenkaichi3Port =
     {
@@ -23,6 +56,7 @@
       saveStates = null;
       legacyPaths = [ ];
       # It takes no arguments: everything is the environment and the working folder.
+      # So the platform's fullscreenFlag (-fullscreen) is only read as set or not.
       args = [ ];
 
       # The data is the disc's, not the port's, so a release bump keeps it. The
@@ -40,10 +74,10 @@
           cp ${share}/Tenkaichi3Decomp ${share}/Tenkaichi3Decomp-setup \
             ${share}/Tenkaichi3Decomp.dat ${share}/Tenkaichi3Decomp.mem "$assets/setup/"
           ln -s ${share}/fonts ${share}/tbo ${share}/translations "$assets/setup/"
-          if ! ${chdman} extractdvd -i "$target" -o "$assets/iso/disc.iso" >&2 \
+          if ! ${chdToIso chdman} "$target" "$assets/iso/disc.iso" >&2 \
             || ! "$assets/setup/Tenkaichi3Decomp-setup" --install "$assets/iso/disc.iso" >&2 \
             || [ ! -f "$assets/setup/gamedata/.installed" ]; then
-            tail -n 20 "$assets/setup/install.log" >&2 2>/dev/null || true
+            [ ! -f "$assets/setup/install.log" ] || tail -n 20 "$assets/setup/install.log" >&2
             rm -rf "''${assets:?}"
             echo "gotg: could not unpack Budokai Tenkaichi 3 (see the reason above; it needs the unmodified USA SLUS-21678 disc); nothing was kept, the next launch tries again" >&2
             exit 1
