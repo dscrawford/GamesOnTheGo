@@ -63,12 +63,12 @@ def wait_for(predicate, timeout=30.0, what="condition"):
 # Every request that reaches the service. set_offline does not stop everything
 # (the browser's own worker update check, and a fetch the worker passes on), so
 # while `airplane` is set every request is dropped unanswered, as a phone's radio
-# would. Only two may have been tried: the worker update check and the library's
-# "is the service back?" probe, which carries no credential and fetches nothing.
+# would. Only three may have been tried, none credentialed: the worker update check,
+# the library's "is the service back?" probe and update.js asking for a new version.
 # The game, its emulator and its save must come from the device: zero requests.
 hits: list[str] = []
 airplane = False
-ALLOWED_TRIES = {"GET /sw.js", "GET /healthz"}
+ALLOWED_TRIES = {"GET /sw.js", "GET /healthz", "HEAD /play/update.js"}
 _parse = service_app.Handler.parse_request
 
 
@@ -480,7 +480,64 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     go_offline(shared)
     page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
     expect(page.locator("#error")).to_contain_text("not on this device")
+    go_online(shared)
     shared.close()
+
+    # --- 4. a deploy while the app is open ------------------------------------------------
+    def deploy(revision):
+        w.served.server.RequestHandlerClass.revision = revision
+
+    def reloaded(page):
+        return page.evaluate("window.GotgOpenedBefore === undefined")
+
+    def network_back(page):
+        """The event a phone's radio coming back fires. Toggling set_offline raced the worker's onLine in CI."""
+        page.evaluate("dispatchEvent(new Event('online'))")
+
+    app = browser.new_context(**p.devices["Pixel 7"])
+    app.add_init_script(signed_in(alice))
+    page = app.new_page()
+    watch(page)
+    page.goto(f"{base}/ui/")
+    expect(page.locator(".tile").first).to_be_visible()
+    until(page, "navigator.serviceWorker.controller !== null", 15)
+    page.wait_for_timeout(3500)  # past the check on open
+    page.evaluate("window.GotgOpenedBefore = true")
+    page.screenshot(path=out / "19-library-before-deploy.png")
+    deploy("deploy-2")
+    network_back(page)
+    until(page, "window.GotgOpenedBefore === undefined", 60)
+    expect(page.locator(".tile").first).to_be_visible()
+    expect(page.locator("#update-app")).to_have_count(0)
+    stamp = page.evaluate("fetch('../play/update.js').then((r) => r.text())")
+    assert 'const LOADED = "deploy-2";' in stamp, "the reloaded library is not the new version"
+    page.screenshot(path=out / "20-library-after-deploy.png")
+
+    # A game is running: no reload, a chip; pressed, the game saves first.
+    page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
+    boot(page, "21-playing-before-deploy.png")
+    page.wait_for_timeout(3500)
+    page.evaluate("window.GotgOpenedBefore = true")
+    deploy("deploy-3")
+    network_back(page)
+    expect(page.locator("#update-app")).to_be_visible(timeout=30000)
+    page.wait_for_timeout(2000)
+    assert not reloaded(page), "a running game was reloaded by a deploy"
+    assert page.evaluate("window.EJS_emulator.started && !window.EJS_emulator.paused"), "the game stopped"
+    page.screenshot(path=out / "22-playing-update-chip.png")
+    scribble(page, [SRAM_MARK, 0x99])
+    page.once("dialog", lambda d: d.accept())
+    with page.expect_navigation():
+        page.locator("#update-app").click()
+
+    def chip_save_landed():
+        found = server_save(w, alice)
+        return found and __import__("base64").b64decode(found[1]["save.srm"])[:2] == bytes([SRAM_MARK, 0x99])
+
+    wait_for(chip_save_landed, 30, "the save made by pressing Update on the server")
+    boot(page, "23-playing-after-update.png")
+    expect(page.locator("#update-app")).to_have_count(0)
+    app.close()
     browser.close()
 
 assert not errors, "page errors:\n" + "\n".join(errors)

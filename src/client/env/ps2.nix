@@ -157,6 +157,40 @@ in
     gotg_pcsx2_set Filenames BIOS ${bios}
     gotg_pcsx2_set InputSources SDL true
 
+    # GOTG_PCSX2_STATS=1 shows speed, frame times and thread load, to find what
+    # lags. Unset, the keys are PCSX2's menu's, unless a trial's are to undo.
+    mkdir -p "$state"
+    if [ "''${GOTG_PCSX2_STATS:-0}" = 1 ]; then
+      gotg_pcsx2_stats=true
+      touch "$state/.gotg-pcsx2-stats"
+    elif [ -e "$state/.gotg-pcsx2-stats" ]; then
+      gotg_pcsx2_stats=false
+      rm "$state/.gotg-pcsx2-stats"
+    else
+      gotg_pcsx2_stats=
+    fi
+    if [ -n "$gotg_pcsx2_stats" ]; then
+      for gotg_pcsx2_osd in OsdShowSpeed OsdShowFPS OsdShowCPU OsdShowGPU OsdShowFrameTimes; do
+        gotg_pcsx2_set EmuCore/GS "$gotg_pcsx2_osd" "$gotg_pcsx2_stats"
+      done
+    fi
+    # Frames the EE runs ahead of the GS (MTGS.cpp): each is a frame of input
+    # lag, fewer leave the GS less slack. 1-5 as PCSX2 takes it; a trial's
+    # value goes back to PCSX2's 2 when the switch is gone.
+    gotg_pcsx2_queue="''${GOTG_PCSX2_FRAME_QUEUE:-}"
+    case "$gotg_pcsx2_queue" in
+      1 | 2 | 3 | 4 | 5) touch "$state/.gotg-pcsx2-queue" ;;
+      "")
+        [ ! -e "$state/.gotg-pcsx2-queue" ] || gotg_pcsx2_queue=2
+        rm -f "$state/.gotg-pcsx2-queue"
+        ;;
+      *)
+        echo "gotg: GOTG_PCSX2_FRAME_QUEUE is 1 to 5, not '$gotg_pcsx2_queue'; ignored" >&2
+        gotg_pcsx2_queue=
+        ;;
+    esac
+    [ -z "$gotg_pcsx2_queue" ] || gotg_pcsx2_set EmuCore/GS VsyncQueueSize "$gotg_pcsx2_queue"
+
     # The whole section, so a default from an older run (F1 saves the selected
     # slot, F3 loads it) cannot fire beside the slot keys the overlay presses.
     ${pkgs.gawk}/bin/awk '
