@@ -11,8 +11,17 @@ let
   blank =
     mode:
     pkgs.runCommand "blank-${mode}.chd" { nativeBuildInputs = [ pkgs.mame-tools ]; } ''
-      head -c 4194304 /dev/zero >blank.iso
-      chdman create${mode} -i blank.iso -o $out
+      # The CD as PS2 CDs are dumped: raw MODE2/2352 sectors (chdman: MODE2_RAW).
+      if [ ${mode} = cd ]; then
+        head -c $((2352 * 2048)) /dev/zero >blank.bin
+        printf 'FILE "blank.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n' >blank.cue
+        chdman createcd -i blank.cue -o $out
+        chdman info -i $out | grep -q "TYPE:MODE2_RAW"
+      else
+        head -c 4194304 /dev/zero >blank.iso
+        chdman createdvd -i blank.iso -o $out
+        chdman info -i $out | grep -q "Tag='DVD '"
+      fi
     '';
 in
 pkgs.runCommand "check-burnout3-prelaunch" { } ''
