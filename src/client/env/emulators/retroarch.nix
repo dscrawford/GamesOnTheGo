@@ -326,6 +326,7 @@ in
       # For checks: what the pads go through on their way to the core.
       retroarch = {
         inherit
+          core
           coreOptions
           remap
           gameOptions

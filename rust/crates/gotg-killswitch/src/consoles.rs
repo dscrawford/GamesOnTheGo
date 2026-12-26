@@ -193,6 +193,15 @@ mod tests {
     }
 
     #[test]
+    fn a_pads_x_lights_an_n64_b_as_every_n64_path_hears_it() {
+        let n64 = named("n64");
+        let b = n64.control("b").expect("B");
+        assert_eq!(n64.control("x"), None, "an N64 walk asks for B once");
+        let x = crate::pressing::Held::standard(&["x"], [0.0; 6]);
+        assert_eq!(n64.pressed(&x), 1 << b);
+    }
+
+    #[test]
     fn a_button_the_drawing_names_by_the_consoles_letters_is_still_found() {
         // danstick says `dpup`; the N64 drawing's circle is `Up`.
         let n64 = named("n64");

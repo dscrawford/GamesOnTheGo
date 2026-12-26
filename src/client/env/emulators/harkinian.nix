@@ -9,10 +9,11 @@ let
 
   # libultraship's N64 buttons (libultra's bitmasks, ControlDeck's names) and
   # what drives each on a standard pad, by SDL's numbers: `b` a button, `a` an
-  # axis and its sign. The left stick is the Control Stick.
+  # axis and its sign. The left stick is the Control Stick; B is the pad's X
+  # too, as on every N64 path (n64.yaml `also:`).
   lusButtons = {
     A = { mask = 32768; b = [ 0 ]; };
-    B = { mask = 16384; b = [ 1 ]; };
+    B = { mask = 16384; b = [ 1 2 ]; };
     Z = { mask = 8192; a = [ [ 4 1 ] [ 5 1 ] ]; };
     Start = { mask = 4096; b = [ 6 ]; };
     DUp = { mask = 2048; b = [ 11 ]; };

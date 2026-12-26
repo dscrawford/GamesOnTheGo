@@ -1,5 +1,6 @@
-# The N64 ports seed RB as R and both triggers as Z once, and again on the
-# overlay's reset: libultraship (lusPads), RecompFrontend (recompControls), sm64coopdx.
+# The N64 ports seed RB as R, both triggers as Z and B on the pad's B and X
+# once, and again on the overlay's reset: libultraship (lusPads),
+# RecompFrontend (recompControls), sm64coopdx (R and Z only: its X is its own).
 { pkgs }:
 let
   inherit (pkgs) lib;
@@ -30,6 +31,7 @@ pkgs.runCommand "check-n64-port-pads" { nativeBuildInputs = [ pkgs.jq ]; } ''
     [ "$(jq -r ".CVars.$c.Port$n.Buttons.RButtonMappingIds" fresh.json)" = "P$p-B16-SDLB10," ]
     [ "$(jq -r ".CVars.$c.Port$n.Buttons.LButtonMappingIds" fresh.json)" = "P$p-B32-SDLB9," ]
     [ "$(jq -r ".CVars.$c.Port$n.Buttons.ZButtonMappingIds" fresh.json)" = "P$p-B8192-SDLA4-ADP,P$p-B8192-SDLA5-ADP," ]
+    [ "$(jq -r ".CVars.$c.Port$n.Buttons.BButtonMappingIds" fresh.json)" = "P$p-B16384-SDLB1,P$p-B16384-SDLB2," ]
     # Every id a port names is a mapping the file holds.
     for id in $(jq -r ".CVars.$c.Port$n | [.Buttons[], .LeftStick[]] | join(\"\") | split(\",\")[] | select(. != \"\")" fresh.json); do
       jq -e --arg id "$id" ".CVars.$c | (.ButtonMappings[\$id] // .AxisDirectionMappings[\$id])" fresh.json >/dev/null
@@ -59,6 +61,10 @@ pkgs.runCommand "check-n64-port-pads" { nativeBuildInputs = [ pkgs.jq ]; } ''
   [ "$(jq -c "$sp.R" $f)" = '[{"input_id":10,"input_type":3},{"input_id":0,"input_type":0}]' ]
   [ "$(jq -c "$sp.Z" $f)" = '[{"input_id":5,"input_type":4},{"input_id":6,"input_type":4}]' ]
   [ "$(jq -c "$sp.L" $f)" = '[{"input_id":9,"input_type":3},{"input_id":0,"input_type":0}]' ]
+  # B on the pad's B and X, and C-left and C-right on the right stick alone.
+  [ "$(jq -c "$sp.B" $f)" = '[{"input_id":1,"input_type":3},{"input_id":2,"input_type":3}]' ]
+  [ "$(jq -c "$sp.C_LEFT" $f)" = '[{"input_id":-3,"input_type":4},{"input_id":0,"input_type":0}]' ]
+  [ "$(jq -c "$sp.C_RIGHT" $f)" = '[{"input_id":3,"input_type":4},{"input_id":0,"input_type":0}]' ]
   echo '{"version":3}' >$f
   ${recompSeed}
   [ "$(cat $f)" = '{"version":3}' ]
