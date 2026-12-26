@@ -118,6 +118,7 @@ that moves or changes a save is a migration, not a bump.
 | Red Three (Rebel Strike) | `usa.star_wars_rogue_squadron_iii_rebel_strike` (`pc`) | 0.3.2 | v0.3.2 (2026-12-11) | Current; new; needs AVX2 |
 | MKDD-NX | `usa.mario_kart_double_dash` (`pc`) | 2.1.4 | v2.1.4 (2026-12-22) | Current; new; upstream calls Linux new, not heavily tested |
 | TSSM Dehydrated (The SpongeBob SquarePants Movie) | `usa.nickelodeon_spongebob_squarepants_the_movie_rev1` (`pc`) | 0.9.10 | v0.9.10 (2026-12-12) | Current; new |
+| Pokémon Colosseum port (Orre Launcher v0.7.1) | `usa.pokemon_colosseum` (`pc`) | 2026.12.11.1 (efbf022) | v0.7.1 (2026-12-11) | Current; new, built from source |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -981,6 +982,32 @@ The GL driver's shader cache (`~/.cache`) is the driver's. It does not read
 Dolphin's memory card (its Saves tab imports and exports GCI by hand), so it
 has its own save set. Full screen is `[video] mode = borderless`, windowed is
 `windowed`; the binary has no option for it.
+
+### Pokémon Colosseum (Orre Launcher's port): what it is trusted with
+
+Built here from source (`pkgs/colo-port`) at the pins Orre Launcher v0.7.1
+builds on a player's PC: chasem-dev's port (its own GitLab; no licence file)
+and the pkmn-colosseum decomp (MIT), with mGBA (MPL-2.0) inside. No game data
+is in the build; the disc is read at run time. The Electron launcher is left
+out: it updates itself and the game, and reports to its online-count server
+every 10 minutes. `isolate` is not a sandbox: the game runs as you, with
+network and your home.
+
+The game itself (v2026.12.11.1 source) opens a socket only when told to by an
+environment variable only the launcher sets: `COLO_LINK` (TCP to the launcher
+on loopback), `COLO_ONLINE` (online battles, loopback to the launcher, which
+relays to its server), `COLO_MULTIPLAYER` (co-op over UDP to a host it is
+given). The launch sets none. No updater, no telemetry; crash reports are
+written under `{state}/logs` and sent nowhere. It dlopens only the Vulkan
+loader and libusb (GameCube adapter); the SDL3 under nixpkgs' sdl2-compat
+can dlopen `libsteam_api.so`, but only for SDL3's storage API, which an
+SDL2 program cannot reach. An strace of a 300 s QA run (title screen and
+attract demo) saw the game open only AF_UNIX and AF_NETLINK sockets.
+
+The port reads only ISO/GCM, so the first launch converts the RVZ with
+dolphin-tool into `{state}/assets/GC6E01.iso` (631 MB from the NKit dump),
+again when the install changes. The in-game Settings screen
+is not kept between launches: the launcher keeps it, and it is not here.
 
 ### Not ports, not checked here
 
