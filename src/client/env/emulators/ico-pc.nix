@@ -46,12 +46,14 @@
           mkdir -p "$assets/stage"
           # `gotg uninstall` removes a tree carrying this; saves never do.
           touch "$assets/.gotg-derived"
-          # No display: the game copies with no window, then fails to open one
-          # and exits. It renames the archive in only once verified and read back.
+          # --ticks 0 exits 0 once the archive is verified, read back and its
+          # tables loaded, before any window opens. No display: no progress window.
+          ico_rc=0
           ${pkgs.coreutils}/bin/env -u DISPLAY -u WAYLAND_DISPLAY XDG_DATA_HOME="$assets/stage" \
-            ${emulator}/bin/ico-pc --console --ticks 1 --iso "$target" >"$assets/stage.log" 2>&1 || true
-          if [ ! -f "$assets/stage/ico-pc/ico-pc/${archive}" ]; then
+            ${emulator}/bin/ico-pc --console --ticks 0 --iso "$target" >"$assets/stage.log" 2>&1 || ico_rc=$?
+          if [ "$ico_rc" -ne 0 ] || [ ! -f "$assets/stage/ico-pc/ico-pc/${archive}" ]; then
             ${pkgs.gnugrep}/bin/grep -E 'first run|error' "$assets/stage.log" >&2 || cat "$assets/stage.log" >&2
+            echo "gotg: ico-pc exited $ico_rc" >&2
             rm -rf "''${assets:?}"
             echo "gotg: could not copy ICO's data (see the reason above; ${archive} is the North American disc's); nothing was kept, the next launch tries again" >&2
             exit 1
