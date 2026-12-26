@@ -482,6 +482,12 @@ pkgs.runCommand "check-prelaunch-probe"
     has "$ini" 'VsyncQueueSize = 3'
     has "$d/stderr" 'GOTG_PCSX2_FRAME_QUEUE is 1 to 5'
     grep -q 'vuThread' "$ini" && fail "ps2: MTVU set off a Deck"
+    # Off a Deck, an MTVU trial is undone once the switch is gone.
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_MTVU=1
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'vuThread = false'
+    sed -i '/^vuThread/d' "$ini"
 
     echo "== PCSX2's Deck defaults"
     launch "$d" ${scripts.ps2} GOTG_MACHINE=deck

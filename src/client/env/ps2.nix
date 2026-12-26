@@ -196,13 +196,23 @@ in
 
     # MTVU, VU1 on its own thread: PCSX2 suggests it from 3 cores, the Deck
     # has 4, and its game database turns it off for the games it breaks.
-    # GOTG_PCSX2_MTVU=0 is for a game the database misses.
+    # GOTG_PCSX2_MTVU=0 is for a game the database misses; off a Deck a
+    # trial goes back to PCSX2's off when the switch is gone.
     gotg_pcsx2_mtvu=
     [ "''${GOTG_MACHINE:-}" != deck ] || gotg_pcsx2_mtvu=true
     case "''${GOTG_PCSX2_MTVU:-}" in
-      "") ;;
-      0) gotg_pcsx2_mtvu=false ;;
-      1) gotg_pcsx2_mtvu=true ;;
+      "")
+        [ ! -e "$state/.gotg-pcsx2-mtvu" ] || gotg_pcsx2_mtvu="''${gotg_pcsx2_mtvu:-false}"
+        rm -f "$state/.gotg-pcsx2-mtvu"
+        ;;
+      0)
+        gotg_pcsx2_mtvu=false
+        touch "$state/.gotg-pcsx2-mtvu"
+        ;;
+      1)
+        gotg_pcsx2_mtvu=true
+        touch "$state/.gotg-pcsx2-mtvu"
+        ;;
       *) echo "gotg: GOTG_PCSX2_MTVU is 0 or 1, not '$GOTG_PCSX2_MTVU'; ignored" >&2 ;;
     esac
     [ -z "$gotg_pcsx2_mtvu" ] || gotg_pcsx2_set EmuCore/Speedhacks vuThread "$gotg_pcsx2_mtvu"
