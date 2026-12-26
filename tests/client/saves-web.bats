@@ -51,6 +51,8 @@ web_in() {
   [ "$output" = "$WEB" ]
   run saves_web_attr snes usa.super_metroid
   [ "$output" = env-web-snes-usa_super_metroid ]
+  run saves_web_attr gba world.pokemon_emerald_version emerald_rogue
+  [ "$output" = env-web-gba-world_pokemon_emerald_version-emerald-rogue ]
   run ! saves_web_attr n64 usa.super_mario_64
   run ! saves_web_attr gamecube usa.metroid_prime
 }

@@ -14,7 +14,8 @@ saves_web_dir() { printf '%s/web' "$(env_state_dir "$(saves_owner "$1")")"; }
 saves_web_attr() {
   local platform="$1" id="$2" variant="${3:-}"
   [[ "$SAVES_WEB_PLATFORMS" == *" $platform "* ]] || return 1
-  printf 'env-web-%s-%s%s' "$platform" "${id//./_}" "${variant:+-$variant}"
+  # play_page.py: the variant with _ as -, the id with . as _.
+  printf 'env-web-%s-%s%s' "$platform" "${id//./_}" "${variant:+-${variant//_/-}}"
 }
 
 # The browser's head into <web dir>/<attr>.srm and .head.json, when it moved.
