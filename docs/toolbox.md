@@ -66,6 +66,20 @@ the session, `qa-analyze.sh` grades it, `src/client/qa/` holds the pad and the
 in-session script. It runs locally, in your own session; there is no
 cluster QA. `docs/qa-platform-plan.md` records what it can and cannot judge.
 
+The pad waits 15 s, presses Start three times and A three times, then loops:
+the left stick round and A, with Start twice every fifth time round. A game
+whose start does not fit that says so in its env file, and the build carries
+it to QA in `share/gotg/qa.json`:
+
+- `qaBootWait = 25;` seconds before the first press (`--boot-wait` overrides).
+- `qaMashButtons = [ "b" ];` buttons also pressed, once each per loop after
+  A, for a first prompt that A and Start never answer (a PlayStation port's
+  Circle is `b`). SDL's names: `a b x y back guide start leftshoulder
+  rightshoulder leftstick rightstick` (`src/client/qa/buttons.json`); any
+  other name fails the environment's evaluation. Empty by default, which
+  leaves the mash exactly as above (`nix/checks/qa-pad.nix` holds it to a
+  recorded trace).
+
 Its parts are useful alone: the same `cage` + `wf-recorder` + `ffmpeg` in
 `qa-tools` will capture a frame of anything headless, which is how a launcher
 menu gets read without taking over a display.
@@ -78,6 +92,7 @@ menu gets read without taking over a display.
 | `environments`, `platforms` | every environment builds; every platform has one |
 | `ares-system`, `fullscreen` | settings that are load-bearing and easy to lose |
 | `client-tests` | the bats suite, against a real service |
+| `qa-pad` | the QA pad's presses, and what `qaBootWait`/`qaMashButtons` write |
 | `shellcheck`, `ruff` | the shell and the python |
 
 `tests/client/*.bats` is where CLI behaviour goes; `tests/client/helper.bash`

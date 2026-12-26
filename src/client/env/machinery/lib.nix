@@ -152,6 +152,10 @@
   # Seconds `gotg qa` waits before its pad first presses, where the default
   # 15 lands before the title takes input. Null is the default.
   qaBootWait ? null,
+  # Buttons `gotg qa`'s pad also presses, once each per cycle after A, for a
+  # game whose first prompt the plain mash never answers. SDL names, from
+  # src/client/qa/buttons.json: [ "b" ] is a PlayStation port's Circle.
+  qaMashButtons ? [ ],
   # A port that seeds its own controller mapping once (lusPads, recompControls,
   # sm64-binds): the overlay's whole reset then offers GOTG's back, and the
   # launch it restarts runs preLaunch with GOTG_CONTROL_DEFAULTS set.
@@ -369,6 +373,19 @@ let
       // lib.optionalAttrs (padIdentity != null) { identity = padIdentity; }
       // lib.optionalAttrs (padReserve != null) { reserve = padReserve; }
       // lib.optionalAttrs (padController != null) { controller = padController; }
+    else
+      null;
+  # What `gotg qa` reads (share/gotg/qa.json); null for QA's defaults.
+  qaManifest =
+    let
+      known = builtins.attrNames (lib.importJSON ../../qa/buttons.json);
+      unknown = lib.filter (b: !lib.elem b known) qaMashButtons;
+    in
+    assert lib.assertMsg (unknown == [ ])
+      "${name}: qaMashButtons names ${lib.concatStringsSep ", " unknown}, which QA's pad does not have (it has ${lib.concatStringsSep ", " known})";
+    if qaBootWait != null || qaMashButtons != [ ] then
+      lib.optionalAttrs (qaBootWait != null) { bootWait = qaBootWait; }
+      // lib.optionalAttrs (qaMashButtons != [ ]) { mashButtons = qaMashButtons; }
     else
       null;
   # The overlay's settings table: gamescope's rows, then the emulator's.
@@ -635,6 +652,8 @@ pkgs.runCommand "gotg-env-${name}"
       manifest = padsManifest;
       inherit nativePort;
     };
+    # The qa-pad check reads what qa.json would hold, unbuilt.
+    passthru.qa = qaManifest;
     # inheritsPlatform greps this text without building what it names.
     passthru.launcher = app;
   }
@@ -682,8 +701,8 @@ pkgs.runCommand "gotg-env-${name}"
         )
       } $out/share/gotg/configure.json
     ''}
-    ${lib.optionalString (qaBootWait != null) ''
-      cp ${pkgs.writeText "qa.json" (builtins.toJSON { bootWait = qaBootWait; })} $out/share/gotg/qa.json
+    ${lib.optionalString (qaManifest != null) ''
+      cp ${pkgs.writeText "qa.json" (builtins.toJSON qaManifest)} $out/share/gotg/qa.json
     ''}
     ${lib.optionalString (padsManifest != null) ''
       cp ${pkgs.writeText "pads.json" (builtins.toJSON padsManifest)} $out/share/gotg/pads.json
