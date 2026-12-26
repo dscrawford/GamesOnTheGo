@@ -20,6 +20,8 @@
       extractArgs = lib.optionalString (game != "sly1") (
         "--game ${game} --languages-dir \"$assets/languages\""
       );
+      # Measured on a real disc; the others are not yet.
+      size = lib.optionalString (game == "sly2") " and 4.7 GB";
     in
     {
       inherit emulator bin;
@@ -51,13 +53,18 @@
       preLaunch = ''
         log="''${state:?}/safehouse.log"
         mkdir -p "$state"
-        [ ! -e "$log" ] || mv -f "$log" "$log.1"
-        exec > >(tee -a "$log") 2> >(tee -a "$log" >&2)
+        # A restart from the overlay execs the launcher again, its output
+        # already going to this log: a second tee would stack on the first.
+        if [ "''${GOTG_SAFEHOUSE_LOG:-}" != "$log" ]; then
+          [ ! -e "$log" ] || mv -f "$log" "$log.1"
+          exec > >(tee -a "$log") 2> >(tee -a "$log" >&2)
+          export GOTG_SAFEHOUSE_LOG="$log"
+        fi
         echo "gotg: $(date -u +%FT%TZ) ${game} on SafeHouse ${emulator.version}, disc $target" >&2
         assets="$state/assets"
         stamp="$assets/data/.gotg-safehouse"
         if [ "$(cat "$stamp" 2>/dev/null)" != ${emulator.version} ]; then
-          echo "first run: unpacking ${game} from $target (a few minutes, once per release)" >&2
+          echo "first run: unpacking ${game} from $target (a few minutes${size}, once per release)" >&2
           rm -rf "$assets"
           mkdir -p "$assets/data" "$assets/languages"
           # `gotg uninstall` removes a tree carrying this; saves never do.

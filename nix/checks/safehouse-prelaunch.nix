@@ -58,6 +58,10 @@ pkgs.runCommand "check-safehouse-prelaunch" { } ''
   run
   [ "$(wc -l <"$FAKE_RUNS")" -eq 2 ] || { echo "a stamped copy was unpacked again"; exit 1; }
 
+  rm -f "$state/safehouse.log.1"
+  GOTG_SAFEHOUSE_LOG="$state/safehouse.log" run
+  [ ! -e "$state/safehouse.log.1" ] || { echo "a restart rotated its own log"; exit 1; }
+
   unset state
   if (cd "$TMPDIR" && ${pkgs.bash}/bin/bash -eu ${launch}) 2>/dev/null; then
     echo "an empty state ran"; exit 1

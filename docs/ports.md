@@ -125,6 +125,11 @@ Checked in v0.5.469, statically: no game binary or `cane-extractor` imports
 `execv` only themselves (a renderer fallback). Only the launcher updates itself
 from GitHub, and it is never run here. A bump should re-check this.
 
+The first launch of each game unpacks its disc into
+`~/.local/state/gotg/env/<env>/assets`: a few minutes, and 4.7 GB for Sly 2
+beside its 2.3 GB CHD. Each launch's output, the unpack's included, is in
+`safehouse.log` there, the launch before it in `safehouse.log.1`.
+
 ### Not ports, not checked here
 
 Mods, patches and tools pinned beside the ports: Better Sunshine Engine (v4.0.0, latest), BSMSO, MP4DX (2.0.3), fl4sh, nx-optimizer, the TTYD and Luigi's Mansion 2 patches, the Mother 3 translation, poryscript (3.0.2, the version Rogue's `init_deps.sh` pins), paperboat-torch (pinned to PaperBoat 1.0.3's Torch submodule), SplitScreenWrapper (ours), wiimms-szs-tools, pyisotools and ryubing.
