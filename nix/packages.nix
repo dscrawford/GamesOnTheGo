@@ -237,6 +237,7 @@ envs
     melee-pc
     safehouse
     rampagere
+    ico-pc
     nookery
     acgc-mp
     partyboard
