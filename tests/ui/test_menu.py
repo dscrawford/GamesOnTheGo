@@ -440,8 +440,9 @@ def test_the_stream_chooser_spins_while_it_asks_and_stops_when_heard():
 
 
 def split_game(variants=("pc", "pc-2p", "pc-3p", "pc-4p")):
-    labels = {None: "emulate", "pc": "native", **{v: v for v in variants if v != "pc"}}
-    return Menu(game(), tile_index=0, variants=variants, labels=labels)
+    from gotg_ui.variants import arrange
+
+    return Menu(game(), tile_index=0, variants=variants, shown=arrange(variants, {"names": {"pc": "native"}}))
 
 
 def test_split_screens_are_one_row_in_mods_and_the_plain_game_is_emulate():
@@ -452,7 +453,7 @@ def test_split_screens_are_one_row_in_mods_and_the_plain_game_is_emulate():
         ("Back", "back"),
         ("emulate", "variant:"),
         ("native", "variant:pc"),
-        ("native splitscreen …", "split:pc"),
+        ("native splitscreen …", "group:native splitscreen"),
     ]
 
 
@@ -467,7 +468,7 @@ def test_the_splitscreen_row_opens_the_number_of_screens_and_choosing_one_names_
     assert m.variant == "pc-3p" and m.expanded is None
     assert m.actions[0][0] == "Mods: native splitscreen · 3 screens"
     m.confirm()
-    assert m.action == "split:pc", "Mods opens on the splitscreen row it was left on"
+    assert m.action == "group:native splitscreen", "Mods opens on the splitscreen row it was left on"
     m.confirm()
     assert m.action == "variant:pc-3p"
 
@@ -478,7 +479,7 @@ def test_back_from_the_screens_goes_to_mods_not_out_of_the_menu():
     m.select(3)
     m.confirm()
     m.close_list()
-    assert m.expanded == MODS and m.action == "split:pc"
+    assert m.expanded == MODS and m.action == "group:native splitscreen"
     m.close_list()
     assert m.expanded is None
 
@@ -503,3 +504,39 @@ def test_screens_ruled_out_below_two_close_the_screens_list():
     m.variants_heard(m.game.key, frozenset({"3p"}))
     assert m.expanded == MODS
     assert [label for label, _ in m.actions] == ["Back", PLAIN, "splitscreen · 2 screens", "rando"]
+
+
+def test_frame_rates_are_one_row_and_one_alone_says_its_rate():
+    m = Menu(game(), 0, variants=("120fps", "60fps", "enhanced"))
+    m.confirm()
+    assert [label for label, _ in m.actions] == ["Back", PLAIN, "frame rate …", "enhanced"]
+    m.select(2)
+    m.confirm()
+    assert [label for label, _ in m.actions] == ["Back", "60 fps", "120 fps"]
+    m.select(2)
+    m.confirm()
+    assert m.variant == "120fps" and m.actions[0][0] == "Mods: frame rate · 120 fps"
+    lone = Menu(game(), 0, variants=("60fps",))
+    lone.confirm()
+    assert [label for label, _ in lone.actions] == ["Back", PLAIN, "60 fps"]
+
+
+def test_a_group_the_game_declares_is_one_row_of_its_named_builds():
+    from gotg_ui.variants import arrange
+
+    variants = ("mp", "mp-2p", "mp-3p", "mp-host")
+    said = {"names": {"mp": "online"}, "groups": {"online": {"mp": "join a town", "mp-host": "host your town"}}}
+    m = Menu(game(), 0, variants=variants, shown=arrange(variants, said, plain_native=True))
+    m.confirm()
+    assert m.actions == [
+        ("Back", "back"),
+        ("native", "variant:"),
+        ("online …", "group:online"),
+        ("online splitscreen …", "group:online splitscreen"),
+    ]
+    m.select(2)
+    m.confirm()
+    assert [label for label, _ in m.actions] == ["Back", "join a town", "host your town"]
+    m.select(2)
+    m.confirm()
+    assert m.variant == "mp-host" and m.actions[0][0] == "Mods: online · host your town"

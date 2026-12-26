@@ -147,29 +147,29 @@ export function downloadButton(game, total) {
   return button;
 }
 
-/** "Mods: <build>", one choice for the whole menu as in the picker; a splitscreen choice adds "Screens:". */
+/** "Mods: <build>", one choice for the whole menu as in the picker; a drop-down's builds are a second select. */
 export function modsRow(rows, pick, chose) {
-  const holding = (r) => r.value === pick.variant || r.screens?.some((s) => s.variant === pick.variant);
+  const holding = (r) => r.value === pick.variant || r.members?.some((m) => m.variant === pick.variant);
   const select = h("select", { id: "mod", "aria-label": "Mods" },
     rows.map((r) => h("option", { value: r.value, selected: holding(r) }, r.label)));
-  const screens = h("span", { class: "screens" });
+  const which = h("span", { class: "members" });
   const show = () => {
     const row = rows.find((r) => r.value === select.value);
-    if (!row?.screens) return screens.replaceChildren();
-    const count = h("select", { id: "screens", "aria-label": "Screens" },
-      row.screens.map((s) => h("option", { value: s.variant, selected: s.variant === pick.variant }, s.label)));
-    count.onchange = () => { pick.variant = count.value; chose(); };
-    screens.replaceChildren(" Screens: ", count);
-    return count.value;
+    if (!row?.members) return which.replaceChildren();
+    const member = h("select", { id: "member", "aria-label": row.label },
+      row.members.map((m) => h("option", { value: m.variant, selected: m.variant === pick.variant }, m.label)));
+    member.onchange = () => { pick.variant = member.value; chose(); };
+    which.replaceChildren(" ", member);
+    return member.value;
   };
   select.onchange = () => {
     const row = rows.find((r) => r.value === select.value);
-    pick.variant = row?.screens ? show() : select.value;
-    if (!row?.screens) show();
+    pick.variant = row?.members ? show() : select.value;
+    if (!row?.members) show();
     chose();
   };
   show();
-  return h("span", {}, h("label", {}, "Mods: ", select), screens);
+  return h("span", {}, h("label", {}, "Mods: ", select), which);
 }
 
 function streamButton(game, where, pick, changed) {

@@ -1,4 +1,4 @@
-# Animal Crossing, hosting — `gotg play usa.animal_crossing mp-host`: mp's town,
+# Animal Crossing, hosting — `gotg play usa.animal_crossing online-host`: mp's town,
 # open to friends on UDP 7777 on every interface (the port has no bind option).
 {
   pkgs,

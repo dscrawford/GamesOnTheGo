@@ -1,4 +1,4 @@
-# Animal Crossing online -- `gotg play usa.animal_crossing mp`: ACGC-PC-Multiplayer
+# Animal Crossing online -- `gotg play usa.animal_crossing online`: ACGC-PC-Multiplayer
 # under Wine, joining towns (mp-host hosts one). Its saves are its own, never Nookery's GCI.
 {
   pkgs,

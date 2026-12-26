@@ -74,7 +74,7 @@ that moves or changes a save is a migration, not a bump.
 
 | Port | Game id | Pinned | Latest upstream | Verdict |
 |---|---|---|---|---|
-| sm64coopdx | `usa.super_mario_64` (`pc`, `pc-2p/3p/4p`) | v1.5.1 | v1.5.1 (2026-06-01) | Current |
+| sm64coopdx | `usa.super_mario_64` (`native`, `native-2p/3p/4p`; files `pc*`) | v1.5.1 | v1.5.1 (2026-06-01) | Current |
 | Donkey Kong 64: Recompiled | `usa.donkey_kong_64` | 1.0.3 | v1.0.3 (2026-09-30) | Current |
 | ↳ Tag Anywhere mod | `usa.donkey_kong_64` | v1.0.3 | v1.0.3 | Current |
 | ↳ Fixed Beaver Bother mod | `usa.donkey_kong_64` | 1.0.1 | 1.0.1 | Current |

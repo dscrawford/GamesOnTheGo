@@ -130,7 +130,8 @@ complete_variants() {
   # The ones a version window rules out are left off: a mod with nothing here
   # it can patch has no launch to complete to, and offering it would complete
   # to a paragraph explaining why not.
-  versions_variants_runnable "$game" 2>/dev/null || true
+  versions_variants_runnable "$game" 2>/dev/null |
+    env_variant_names_shown "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)" || true
 }
 
 # The other half, for the picker: which of a game's variants cannot run here.

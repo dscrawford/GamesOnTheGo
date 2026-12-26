@@ -366,14 +366,35 @@ def test_the_mods_choice_says_native_and_emulate_and_folds_split_screens():
     offered = js(stream, f"m.builds({json.dumps(ports)})")
     rows = js(stream, f"m.modsChoices({json.dumps(offered)}, {json.dumps(ports)})")
     assert [r["label"] for r in rows] == ["emulate", "native", "native splitscreen"]
-    assert rows[2]["value"] == "split:pc"
-    assert [s["label"] for s in rows[2]["screens"]] == ["2 screens", "3 screens", "4 screens"]
-    assert [s["variant"] for s in rows[2]["screens"]] == ["pc-2p", "pc-3p", "pc-4p"]
+    assert rows[2]["value"] == "group:native splitscreen"
+    assert [s["label"] for s in rows[2]["members"]] == ["2 screens", "3 screens", "4 screens"]
+    assert [s["variant"] for s in rows[2]["members"]] == ["pc-2p", "pc-3p", "pc-4p"]
+
+
+@node
+@pytest.mark.parametrize(
+    ("platform", "game", "want"),
+    [
+        ("gamecube", "usa.animal_crossing", [("online", ["join a town", "host your town"])]),
+        ("n64", "usa.mario_party_3", [("combo", ["MP3 + MP2 + MP1", "MP3 + MP2"])]),
+        ("switch", "world.legend_of_zelda_breath_of_the_wild", [("frame rate", ["60 fps", "120 fps"])]),
+    ],
+)
+def test_the_mods_choice_has_the_picker_s_drop_downs(platform, game, want):
+    from gotg.ports import available
+
+    ports = available(ROOT / "src" / "client" / "env" / "games", platform, game)
+    stream = STATIC / "js" / "stream.js"
+    offered = js(stream, f"m.builds({json.dumps(ports)})")
+    rows = js(stream, f"m.modsChoices({json.dumps(offered)}, {json.dumps(ports)})")
+    got = [(r["label"], [m["label"] for m in r["members"]]) for r in rows if "members" in r]
+    assert got[: len(want)] == want
 
 
 @node
 def test_a_lone_split_screen_is_a_choice_of_its_own():
-    rows = js(STATIC / "js" / "stream.js", 'm.modsChoices(["", "2p", "rando"], [])')
+    ports = [{"variant": "2p", "label": "splitscreen · 2 screens", "group": "splitscreen", "member": "2 screens"}]
+    rows = js(STATIC / "js" / "stream.js", f'm.modsChoices(["", "2p", "rando"], {json.dumps(ports)})')
     assert rows == [
         {"value": "", "label": "emulate"},
         {"value": "2p", "label": "splitscreen · 2 screens"},

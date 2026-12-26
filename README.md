@@ -213,8 +213,9 @@ nix run gotg#n64.usa.legend_of_zelda_four_swords_adventures.2p
 |---|---|
 | `gamecube.usa.super_mario_sunshine` | `bse`, `bsmso` |
 | `gamecube.usa.legend_of_zelda_four_swords_adventures` | `2p`, `3p`, `4p` (split-screen) |
-| `gamecube.usa.mario_party_4_rev1` | `pc` (Party Board, the decomp port), `dx` (MP4DX 2.0.3 on Dolphin, patched onto the USA 1.01 disc at first launch) |
-| `n64.usa.super_mario_64` | `pc`, `pc-2p`, `pc-3p`, `pc-4p` (sm64coopdx, split-screen) |
+| `gamecube.usa.mario_party_4_rev1` | `native` (Party Board, the decomp port), `dx` (MP4DX 2.0.3 on Dolphin, patched onto the USA 1.01 disc at first launch) |
+| `n64.usa.super_mario_64` | `native`, `native-2p`, `native-3p`, `native-4p` (sm64coopdx, split-screen) |
+| `gamecube.usa.animal_crossing` | `online`, `online-host` (ACGC-PC-Multiplayer: join a town, or host yours), `online-2p`, `online-3p`, `online-4p` (split-screen) |
 | `n64.usa.legend_of_zelda_majoras_mask` | `rando` |
 | `n64.usa.legend_of_zelda_ocarina_of_time_rev2` | `rando`, `2p`, `3p`, `4p` (Anchor co-op, split-screen) |
 | `n64.usa.paper_mario` | `paperboat` (MasterKillua's Refolded textures, from a mod release at `/Games/n64/mods/usa.paper_mario/<release>/`) |
@@ -237,6 +238,13 @@ whole-game port back on it. The **Update available** chip, the **!** badge,
 `gotg update`, mods placed on the server by hand, and the Deck profile the
 Switch variants get (`GOTG_MACHINE`, `GOTG_EXTERNAL_DISPLAY`):
 [docs/variants.md](docs/variants.md).
+
+A game's `<id>.json` can rename variants (`"names": {"pc": "native"}`; a
+split such as `pc-2p` follows as `native-2p`) and group them
+(`"groups": {"online": {"mp": "join a town", ...}}`). `gotg` takes either
+name; the files, env attrs, saves, installs and Steam launchers keep the old
+one. The picker's and the website's Mods lists show each group as one
+drop-down, and so are a build's split screens and a game's frame rates.
 
 Any of them, ports included, can be built as one file that runs on Linux
 without Nix and kept on the server for the web app's Download:
