@@ -1,6 +1,5 @@
-# SafeHouse's Sly Cooper ports (pkgs/safehouse), as `.pc` variants of the PS2 games.
-# The launcher's contract, without the launcher: cane-extractor unpacks the CHD
-# into {state} once, then the game runs on --data-dir/--user-dir.
+# SafeHouse's Sly Cooper ports (pkgs/safehouse) as `.pc` PS2 variants: cane-extractor
+# unpacks the CHD into {state}/assets (where QA links it from), then the game runs.
 { lib }:
 {
   safehousePort =
@@ -14,8 +13,11 @@
       # Sly 2 and 3 read their text from a languages folder the extractor fills.
       languages = lib.optionals (game != "sly1") [
         "--languages-dir"
-        "{state}/languages"
+        "{state}/assets/languages"
       ];
+      extractArgs = lib.optionalString (game != "sly1") (
+        "--game ${game} --no-export-textures --languages-dir \"$assets/languages\""
+      );
     in
     {
       inherit emulator bin;
@@ -28,25 +30,36 @@
       saveStates = null;
       legacyPaths = [ ];
 
+      # Its texture cache, else ~/.cache/SafeHouse: isolate moves only config and data.
       args = [
         "--data-dir"
-        "{state}/data"
+        "{state}/assets/data"
         "--user-dir"
         "{state}/user"
+        "--cache-dir"
+        "{state}/assets/cache"
       ]
       ++ languages;
 
-      # Re-extracted when the port moves: a release may change the data format
-      # and refuse the old folder ("re-extract your disc").
+      # Re-extracted, never kept beside an old copy, when the port moves: a
+      # release may change the format. The extractor stages and commits, so a
+      # failed run leaves no tree; the stamp is written only after it.
       preLaunch = ''
-        stamp="$state/data/.gotg-safehouse"
+        assets="''${state:?}/assets"
+        stamp="$assets/data/.gotg-safehouse"
         if [ "$(cat "$stamp" 2>/dev/null)" != ${emulator.version} ]; then
-          echo "first run: extracting ${game} from $target (a few minutes, once per release)" >&2
-          rm -rf "$state/data"
-          mkdir -p "$state/data" "$state/languages"
-          ${emulator}/bin/cane-extractor ${lib.optionalString (game != "sly1") "--game ${game}"} \
-            --iso "$target" --output "$state/data" --non-interactive \
-            ${lib.optionalString (game != "sly1") ''--languages-dir "$state/languages"''}
+          echo "first run: unpacking ${game} from $target (a few minutes, once per release)" >&2
+          rm -rf "$assets"
+          mkdir -p "$assets/data" "$assets/languages"
+          # `gotg uninstall` removes a tree carrying this; saves never do.
+          touch "$assets/.gotg-derived"
+          # Textures/ is a dump for modders the game never reads.
+          if ! ${emulator}/bin/cane-extractor ${extractArgs} \
+            --iso "$target" --output "$assets/data" --non-interactive; then
+            rm -rf "$assets"
+            echo "gotg: could not unpack ${game} (see the reason above); nothing was kept, the next launch tries again" >&2
+            exit 1
+          fi
           echo ${emulator.version} >"$stamp"
         fi
         mkdir -p "$state/user"
