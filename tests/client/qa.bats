@@ -1021,3 +1021,27 @@ stub_pgrep() {
   _qa_resolve_boot_wait "$TEST_TMP/r"
   [ "$(cat "$TEST_TMP/r/boot-wait")" = 10 ]
 }
+
+@test "mash buttons: none unless the game names them, then one per line for the pad" {
+  mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
+  export GOTG_PINNED_ENV="$TEST_TMP/env"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ -f "$TEST_TMP/r/mash-buttons" ] && [ ! -s "$TEST_TMP/r/mash-buttons" ]
+
+  echo '{"bootWait": 25}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ ! -s "$TEST_TMP/r/mash-buttons" ]
+
+  echo '{"mashButtons": ["b", "y"]}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r" 2>/dev/null
+  [ "$(cat "$TEST_TMP/r/mash-buttons")" = "$(printf 'b\ny')" ]
+}
+
+@test "mash buttons: a name the pad lacks stops the run, naming it" {
+  mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
+  export GOTG_PINNED_ENV="$TEST_TMP/env"
+  echo '{"mashButtons": ["b", "circle"]}' >"$TEST_TMP/env/share/gotg/qa.json"
+  run --separate-stderr _qa_resolve_mash "$TEST_TMP/r"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"qaMashButtons names circle, which QA's pad does not have"* ]]
+}

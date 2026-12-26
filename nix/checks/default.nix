@@ -59,6 +59,7 @@ clientTests.shards
   );
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   marioParty4Pc = import ./mario-party-4-pc.nix { inherit pkgs packages; };
+  dusklight = import ./dusklight.nix { inherit pkgs packages; };
   marioPartyTrinity = import ./mario-party-trinity.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
@@ -76,6 +77,7 @@ clientTests.shards
   ruff = import ./ruff.nix { inherit pkgs; };
   web-e2e = import ./web-e2e.nix { inherit pkgs packages; };
   test-waits = import ./test-waits.nix { inherit pkgs; };
+  qa-pad = import ./qa-pad.nix { inherit pkgs packages; };
   stream-session = import ./stream-session.nix { inherit pkgs; };
   stream-host = import ./stream-host.nix { inherit pkgs; };
   settings-gamescope = import ./settings-gamescope.nix { inherit pkgs packages; };
