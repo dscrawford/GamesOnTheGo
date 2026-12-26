@@ -95,6 +95,8 @@ in
     sa2b-recompiled = pkgs.callPackage ../pkgs/sa2b-recompiled { };
     # Rogue Squadron III: Rebel Strike -- Red Three, the static recomp of the USA disc.
     redthree = pkgs.callPackage ../pkgs/redthree { };
+    # Mario Kart: Double Dash!! -- MKDD-NX, the static recompilation.
+    mkdd-nx = pkgs.callPackage ../pkgs/mkdd-nx { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };
