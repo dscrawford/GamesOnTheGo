@@ -16,7 +16,7 @@ Mask (2 Ship 2 Harkinian), Donkey Kong 64 (recomp), Snowboard Kids 2 (recomp),
 Super Smash Bros. (BattleShip), Pikmin (Open Nectar), Super Mario 64 `pc`
 (sm64coopdx), Paper Mario `paperboat` (PaperBoat), Animal Crossing
 (Nookery), Super Smash Bros. Melee (melee-pc), Sly Cooper 1, 2 and 3 `pc`
-(SafeHouse).
+(SafeHouse), Tekken Tag Tournament `pc` (TekkenTagDecomp).
 
 A port that replaces the whole game has an `.emulate` attribute that puts it
 back on the emulator -- a port is younger than what it replaces, and that is
