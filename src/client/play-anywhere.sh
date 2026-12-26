@@ -1,7 +1,9 @@
 # One command, for a machine that has a token and nothing else of GOTG:
 #
-#   nix run github:dscrawford/GamesOnTheGo#play -- n64.usa.donkey_kong_64
-#   GOTG_TOKEN=... nix run github:dscrawford/GamesOnTheGo#play -- usa.donkey_kong_64
+#   nix run tarball+https://gotg.dcraw.net/source/HEAD#play -- n64.usa.donkey_kong_64
+#
+# The repository is private: Nix fetches it with the token in a netrc
+# (--option netrc-file <file> on a first contact), like the catalog.
 #
 # A library is a flake naming the server and pinning its catalog, and a game
 # is its output; this makes that library where the config is, from the token

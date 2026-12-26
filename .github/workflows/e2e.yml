@@ -35,7 +35,7 @@ permissions:
 jobs:
   changes:
     name: does this need the e2e
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       needed: ${{ steps.paths.outputs.needed }}
@@ -131,7 +131,7 @@ jobs:
     name: e2e ok
     if: always()
     needs: [changes, controllers]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - env:

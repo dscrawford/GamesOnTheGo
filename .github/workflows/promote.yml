@@ -22,7 +22,7 @@ permissions:
 jobs:
   promote:
     name: development -> master
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}

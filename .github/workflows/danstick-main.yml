@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.target }} on danstick main
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

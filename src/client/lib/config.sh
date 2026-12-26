@@ -104,7 +104,9 @@ prompt_line() {
 # -- the service takes the token as the Basic password on its catalog. So a
 # netrc beside api.json, 0600, with this server's host in it; and Nix pointed
 # at it, unless Nix already reads a netrc of its own, whose other credentials
-# a second file would hide: then the line to add is said, never the token.
+# a second file would hide: then the line goes into that one too, so a plain
+# `nix flake update` works; only where it can't be written is it said, never
+# the token.
 login_netrc() {
   local url="$1" token="$2" host netrc conf system current
   host="${url#*://}"
@@ -115,24 +117,32 @@ login_netrc() {
     return 0
   }
   netrc="$GOTG_CONFIG_DIR/netrc"
-  {
-    [[ ! -f "$netrc" ]] || grep -v "^machine $host " "$netrc" || true
-    printf 'machine %s login gotg password %s\n' "$host" "$token"
-  } | atomic_write "$netrc" 600
+  netrc_put "$netrc" "$host" "$token"
 
   conf="${XDG_CONFIG_HOME:-$HOME/.config}/nix/nix.conf"
   system="${GOTG_SYSTEM_NETRC:-/etc/nix/netrc}"
   if [[ -f "$conf" ]] && grep -qE '^[[:space:]]*netrc-file[[:space:]]*=' "$conf"; then
     current="$(sed -nE 's/^[[:space:]]*netrc-file[[:space:]]*=[[:space:]]*//p' "$conf" | tail -n1)"
-    [[ "$current" == "$netrc" ]] && return 0
+    # Home Manager may spell the path its own way (~, a linked home).
+    [[ "$current" == "$netrc" || "$(realpath -m "${current/#\~/$HOME}")" == "$(realpath -m "$netrc")" ]] && return 0
+    netrc_put_theirs "$current" "$host" "$token" && return 0
     warn "Nix reads its netrc from $current. For a library flake's catalog, add to it:"
     warn "  machine $host login gotg password <the token in $netrc>"
     return 0
   fi
   if [[ -e "$system" ]]; then
-    warn "Nix reads its netrc from $system. For a library flake's catalog, add to it (as root):"
-    warn "  machine $host login gotg password <the token in $netrc>"
-    return 0
+    netrc_put_theirs "$system" "$host" "$token" && return 0
+    # Root's, 0600, for the daemon's substituters (docs/build-speed.md). A
+    # flake input is fetched as this user, who can't read it, so a plain
+    # `nix flake update` 401'd on /source with it in place. This user's Nix
+    # gets ours, with whatever of root's it may read; an untrusted daemon
+    # ignores the setting and keeps root's.
+    if [[ -r "$system" ]]; then
+      netrc_add_missing "$netrc" "$system"
+    elif nix_user_trusted; then
+      warn "The Nix daemon trusts you, so it now reads $netrc too. Give it root's other hosts once:"
+      warn "  sudo cat $system >>$netrc"
+    fi
   fi
   # A nix.conf that is a symlink is somebody's generated file -- Home
   # Manager's, into the read-only store -- and appending to it failed the
@@ -147,14 +157,77 @@ login_netrc() {
   log "Nix will fetch the catalog with $netrc (netrc-file, in $conf)"
 }
 
-# Whether Nix already reads a netrc of its own: one this user's nix.conf
-# names, or the system's.
+# The entries of the netrc $1, one per line.
+netrc_entries() {
+  # A netrc is tokens, not lines: an entry runs from `machine` or `default`
+  # to the next, across lines. Each one on its own line; macdef and quoting,
+  # which this can't follow, are refused.
+  awk '/^[ \t]*#/ { next }
+    /"|(^|[ \t])macdef([ \t]|$)/ { bad = 1; exit }
+    { for (i = 1; i <= NF; i++) {
+        if ($i == "machine" || $i == "default") { if (e != "") print e; e = $i }
+        else if (e != "") e = e " " $i
+        else { bad = 1; exit } } }
+    END { if (bad) exit 1; if (e != "") print e }' "$1"
+}
+
+# This host's entry in a netrc, replacing only its own: every other entry
+# stays, one per line, and `default`, which must be last, stays last;
+# comment lines go first. Written whole and moved into place, 0600.
+netrc_put() {
+  local file="$1" host="$2" token="$3" entries=""
+  if [[ -f "$file" ]]; then
+    entries="$(netrc_entries "$file")" || {
+      warn "$file has a macdef or quoting this can't edit safely; add to it:"
+      warn "  machine $host login gotg password <the token in $GOTG_CONFIG_DIR/api.json>"
+      return 1
+    }
+  fi
+  {
+    [[ ! -f "$file" ]] || grep -E '^[[:space:]]*#' "$file" || true
+    [[ -z "$entries" ]] || awk -v host="$host" '$1 == "machine" && $2 != host' <<<"$entries"
+    printf 'machine %s login gotg password %s\n' "$host" "$token"
+    [[ -z "$entries" ]] || awk '$1 == "default"' <<<"$entries"
+  } | atomic_write "$file" 600
+}
+
+# The same into a netrc Nix reads that isn't ours, where this user can: a
+# plain file they may write, not a generated one in the store, already one
+# entry per line with no comments, so nothing but this host's entry changes.
+netrc_put_theirs() {
+  local file="$1"
+  [[ -f "$file" && ! -L "$file" && -w "$file" && -w "$(dirname "$file")" ]] || return 1
+  [[ "$(realpath "$file")" != /nix/store/* ]] || return 1
+  [[ "$(grep -vE '^[[:space:]]*$' "$file" || true)" == "$(netrc_entries "$file" 2>/dev/null || echo x)" ]] || return 1
+  netrc_put "$@" || return 1
+  log "Nix reads its netrc from $file; this server's line is in it too"
+}
+
+# Entries of the netrc $2 for hosts $1 has none for, appended to $1.
+netrc_add_missing() {
+  local file="$1" theirs ours
+  theirs="$(netrc_entries "$2")" || return 0
+  ours="$(netrc_entries "$file")" || return 0
+  theirs="$(awk 'NR == FNR { if ($1 == "machine") have[$2] = 1; next }
+    $1 == "machine" && !($2 in have)' <(printf '%s\n' "$ours") <(printf '%s\n' "$theirs"))"
+  [[ -n "$theirs" ]] || return 0
+  {
+    awk '$1 == "machine"' <<<"$ours"
+    printf '%s\n' "$theirs"
+    awk '$1 == "default"' <<<"$ours"
+  } | atomic_write "$file" 600
+}
+
+# Whether the Nix daemon takes this user's settings, netrc-file among them.
+nix_user_trusted() {
+  "$(nix_bin)" store info --json 2>/dev/null | jq -e '.trusted == true or .trusted == 1' >/dev/null 2>&1
+}
+
+# Whether this user's nix.conf names a netrc. Root's own, which this user
+# can't read, never reached a flake input; login copies what it may of it.
 nix_reads_a_netrc() {
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/nix/nix.conf"
-  if [[ -f "$conf" ]] && grep -qE '^[[:space:]]*netrc-file[[:space:]]*=' "$conf"; then
-    return 0
-  fi
-  [[ -e "${GOTG_SYSTEM_NETRC:-/etc/nix/netrc}" ]]
+  [[ -f "$conf" ]] && grep -qE '^[[:space:]]*netrc-file[[:space:]]*=' "$conf"
 }
 
 # Every nix this client runs is handed the netrc login keeps, through
@@ -176,6 +249,7 @@ $NIX_CONFIG}"
 # with what" through these globals, set by the step named:
 #
 #   LOGIN_SERVER   the --server given             (_login_parse_args)
+#   LOGIN_STDIN    1 for --token-stdin            (_login_parse_args)
 #   LOGIN_CLAIM    the --claim given, trailing / stripped (_login_parse_args)
 #   LOGIN_MACHINE  the --machine given, for an invite that leaves it open (_login_parse_args)
 #   LOGIN_URL      the service, no trailing /      (_login_claim_parts, _login_ask)
@@ -186,11 +260,18 @@ $NIX_CONFIG}"
 # The arguments: `nix run <library>#login` passes --server, because
 # the library knows its server and the one question left is the token.
 _login_parse_args() {
-  LOGIN_SERVER="" LOGIN_CLAIM="" LOGIN_MACHINE="" LOGIN_URL="" LOGIN_CODE="" LOGIN_TOKEN="" LOGIN_NAME=""
+  LOGIN_SERVER="" LOGIN_CLAIM="" LOGIN_MACHINE="" LOGIN_URL="" LOGIN_CODE="" LOGIN_TOKEN="" LOGIN_NAME="" LOGIN_STDIN=0
   if [[ "${1:-}" == "--server" ]]; then
     LOGIN_SERVER="${2:-}"
     [[ -n "$LOGIN_SERVER" ]] || die "usage: gotg login [--claim <url>] [--server <url>]"
     shift 2
+  fi
+  # The installer spends the claim itself (GOTG is behind the token too) and
+  # hands the token over here, where no prompt is a terminal to answer.
+  if [[ "${1:-}" == "--token-stdin" ]]; then
+    [[ -n "$LOGIN_SERVER" ]] || die "usage: gotg login --server <url> --token-stdin"
+    LOGIN_STDIN=1
+    shift
   fi
   if [[ "${1:-}" == "--claim" ]]; then
     LOGIN_CLAIM="${2:-}"
@@ -265,6 +346,14 @@ _login_claim_exchange() {
 # No claim: the server (given or asked for) and a token typed in.
 # Sets LOGIN_URL and LOGIN_TOKEN.
 _login_ask() {
+  if ((LOGIN_STDIN)); then
+    LOGIN_URL="${LOGIN_SERVER%/}"
+    IFS= read -r LOGIN_TOKEN || true
+    [[ -n "$LOGIN_TOKEN" ]] || die "no token on stdin"
+    url_is_private_or_tls "$LOGIN_URL" || die "that url is http, which sends the token in the clear: $LOGIN_URL"
+    LOGIN_NAME="$(_login_whoami "$LOGIN_URL" "$LOGIN_TOKEN")"
+    return 0
+  fi
   if [[ -n "$LOGIN_SERVER" ]]; then
     LOGIN_URL="$LOGIN_SERVER"
   else
@@ -276,6 +365,16 @@ _login_ask() {
     die "that url is http, which sends the token in the clear: $LOGIN_URL"
   LOGIN_TOKEN="$(prompt_secret "Token: ")"
   [[ -n "$LOGIN_TOKEN" ]] || die "a token is required"
+}
+
+# Whose a token is, or nothing (the legacy token names nobody). $1 url, $2 token.
+_login_whoami() {
+  local name
+  _login_check_token "$2"
+  name="$(printf 'header = "Authorization: Bearer %s"\n' "$2" |
+    curl --config - -fsS --connect-timeout 10 --max-time 30 "$1/auth/whoami" 2>/dev/null |
+    jq -r '.name // empty' 2>/dev/null)" || true
+  printable "$name"
 }
 
 # The shape every bearer token has; anything else would also corrupt

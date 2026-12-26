@@ -12,6 +12,14 @@ feature ──PR (fast)──▶ development ──push (fast)──▶ nightly 
                                           master ◀──PR (full, `ci ok (full)`)
 ```
 
+## Runners
+
+Every job runs on `vars.CI_RUNNER`, or `ubuntu-latest` while it is unset. The
+repository is private, and GitHub-hosted minutes are metered for a private
+repository. Set it to `kubeserver` (KubeServer `src/actions-runner/repos`)
+and the jobs run on the cluster for free. The Nix action installs with
+`init: none` and `sandbox = false` there, as e2e.yml does.
+
 ## Tiers
 
 `ci.yml`'s plan picks the tier: full for a PR into master, a push to master

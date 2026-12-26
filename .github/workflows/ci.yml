@@ -38,7 +38,7 @@ jobs:
   # whose drvPath is the base's has a known result, and no runner starts for it.
   plan:
     name: plan (flake evaluates)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
@@ -126,7 +126,7 @@ jobs:
     # ATTIC_TOKEN is a secret of this environment alone, which only master and
     # development may use (docs/build-speed.md): a PR cannot read it, even by editing this file.
     environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -157,7 +157,7 @@ jobs:
     if: needs.plan.outputs.envs != '[]'
     # As in nix-check: only master and development hold ATTIC_TOKEN.
     environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -192,7 +192,7 @@ jobs:
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && vars.ATTIC_ENDPOINT != ''
     # As in nix-check: only master and development hold ATTIC_TOKEN.
     environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -210,7 +210,7 @@ jobs:
 
   picker-lint:
     name: ruff (picker + e2e)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -219,7 +219,7 @@ jobs:
 
   k8s-manifests:
     name: k8s manifests
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -239,7 +239,7 @@ jobs:
 
   install-script:
     name: install.sh
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -251,7 +251,7 @@ jobs:
   promotion:
     name: promotion only
     if: github.event_name == 'pull_request' && github.base_ref == 'master'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - env:
@@ -274,7 +274,7 @@ jobs:
     name: bats stress (${{ needs.plan.outputs.tier }}, ${{ matrix.part }})
     needs: plan
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: ${{ needs.plan.outputs.tier == 'full' && 75 || 20 }}
     strategy:
       fail-fast: false
@@ -320,7 +320,7 @@ jobs:
     name: ${{ needs.plan.outputs.tier == 'full' && 'ci ok (full)' || 'ci ok' }}
     if: always()
     needs: [plan, nix-check, environments, packages, promotion, picker-lint, k8s-manifests, install-script, bats-stress]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - env:

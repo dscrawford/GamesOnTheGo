@@ -30,21 +30,23 @@ keys and firmware too. Do not index material you have no right to copy.
 Steam Deck (Desktop Mode, Konsole) or any Linux:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh \
-  | bash -s -- --server https://gotg.example.org --claim <invite url>
+curl --proto '=https' --tlsv1.2 -fsSL https://gotg.example.org/install.sh | bash -s -- --claim <invite url>
 ```
 
+The server serves the installer and GOTG itself (`/source`): the repository
+is private, and the invite's token is the only credential a machine needs.
 `bash -s -- --dry-run` prints the steps and changes nothing:
 
 ```console
   GOTG — installing onto this machine
 ==> Nix is here (already done)
 ==> flakes are on (already done)
-==> making a library in /home/you/.config/gotg/library, of https://gotg.example.org
-   would run: nix flake new /home/you/.config/gotg/library -t github:dscrawford/GamesOnTheGo#library
-   would run: replace https://gotg.dcraw.net with https://gotg.example.org in /home/you/.config/gotg/library/flake.nix
 ==> signing in with the invite link
-   would run: nix run github:dscrawford/GamesOnTheGo#login -- --claim <invite url>
+   would run: spend the invite link <invite url>
+   would run: nix run tarball+https://gotg.example.org/source/master#login -- --server https://gotg.example.org --token-stdin
+==> making a library in /home/you/.config/gotg/library, of https://gotg.example.org
+   would run: nix flake new /home/you/.config/gotg/library -t tarball+https://gotg.example.org/source/master#library
+   would run: replace https://gotg.dcraw.net with https://gotg.example.org in /home/you/.config/gotg/library/flake.nix
 ==> building the picker, and any game already here, from /home/you/.config/gotg/library
    would run: nix flake lock /home/you/.config/gotg/library
    would run: nix run /home/you/.config/gotg/library#update
@@ -77,8 +79,8 @@ One game, standalone -- no picker, no Steam, no `gotg` on PATH:
 
 ```bash
 # a machine with a token and nothing else: makes ~/.config/gotg/library and runs the game from it
-GOTG_SERVER=https://gotg.example.org GOTG_TOKEN=… nix run github:dscrawford/GamesOnTheGo#play -- n64.usa.donkey_kong_64
-nix run github:dscrawford/GamesOnTheGo#play -- usa.donkey_kong_64      # from then on: the token is in ~/.config/gotg/api.json
+GOTG_SERVER=https://gotg.example.org GOTG_TOKEN=… nix run tarball+https://gotg.dcraw.net/source/HEAD#play -- n64.usa.donkey_kong_64
+nix run tarball+https://gotg.dcraw.net/source/HEAD#play -- usa.donkey_kong_64      # from then on: the token is in ~/.config/gotg/api.json
 nix run ~/.config/gotg/library#n64.usa.donkey_kong_64                   # any library, by its path
 nix build ~/.config/gotg/library#n64.usa.donkey_kong_64 && ./result/bin/gotg-n64-usa-donkey_kong_64   # built once, run as a program
 ```
@@ -180,7 +182,7 @@ too (hold `Space`), and a controller that is also a keyboard is held quiet
 at the kernel. Tested against a real daemon and real devices:
 
 ```bash
-nix run github:dscrawford/GamesOnTheGo#test-controllers      # from a checkout (or GOTG_DEV_ROOT=<one>); /dev/uinput writable, no danstick daemon up
+nix run tarball+https://gotg.dcraw.net/source/HEAD#test-controllers      # from a checkout (or GOTG_DEV_ROOT=<one>); /dev/uinput writable, no danstick daemon up
 gotg controllers list --as-game      # what a game sees: inside danstick's sandbox, clones only
 gotg controllers order --set xbox    # pin player 1; --clear to undo
 gotg controllers apply [<id>|--all]  # write bindings without launching
@@ -315,7 +317,7 @@ for boot, sound, motion, input and the overlay coming down. `--machine deck`
 is a Steam Deck's profile (no host GL, X11, C locale) and says whether it ran
 on the real one or a stand-in; `--spec <file>` is a game exactly as its
 output launches it; `--bless` keeps the frame as the golden image.
-`nix run github:dscrawford/GamesOnTheGo#qa`.
+`nix run tarball+https://gotg.dcraw.net/source/HEAD#qa`.
 
 ## Session logs
 
@@ -342,7 +344,7 @@ $ gotg admin scan
 ```
 
 ```bash
-gotg admin invite <name>          # a claim url for one person and device; nix run github:dscrawford/GamesOnTheGo#login -- --claim <url> redeems it
+gotg admin invite <name>          # a claim url for one person and device; nix run tarball+https://gotg.dcraw.net/source/HEAD#login -- --claim <url> redeems it
 gotg admin invite --user <user>   # the same, plus an install link; they name the machine (<user>-<machine>)
 gotg admin tokens                 # every token and when it was last used
 gotg admin revoke <name>
@@ -352,7 +354,7 @@ gotg admin art warm|status|search|set
 gotg admin scan                   # asks the service at the admin URL
 gotg admin logs [<user>]          # the session logs people opted into sharing
 gotg admin logs get <user> <session> [dir]    # unpack one; logs rm <user> <session> drops it
-nix run github:dscrawford/GamesOnTheGo#admin  # the same, with nothing installed
+nix run tarball+https://gotg.dcraw.net/source/HEAD#admin  # the same, with nothing installed
 ```
 
 Administration can live on its own listener, off the public internet:

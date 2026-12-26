@@ -25,6 +25,7 @@ TIMEOUT = 20
 STEAMGRIDDB_URL = "https://www.steamgriddb.com"
 IGDB_URL = "https://api.igdb.com"
 IGDB_TOKEN_URL = "https://id.twitch.tv/oauth2/token"
+GITHUB_API_URL = "https://api.github.com"
 
 
 @dataclass
@@ -54,6 +55,14 @@ class Config:
     # What a cluster streaming host posts its heartbeat with: the reserved
     # "stream" principal, whose hosts every user is offered. Nothing else.
     stream_token: str = ""
+    # GOTG's own repository ("owner/name"), served at /source to any token so a
+    # library can pin it while the repository is private. Empty serves nothing.
+    source_repo: str = ""
+    # The server's read-only GitHub credential for it; empty reads it anonymously.
+    source_token: str = ""
+    source_api_url: str = GITHUB_API_URL
+    # Where fetched tarballs are kept by commit; empty keeps none.
+    source_cache_dir: str = ""
     # CIDRs a host may register in although hosts.REFUSED_NETWORKS covers them:
     # a LAN on 10.0.0.0/8, say.
     stream_allow_networks: tuple[str, ...] = ()

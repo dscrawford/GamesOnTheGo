@@ -61,7 +61,14 @@ leads: ids repeat across platforms and an attribute path cannot carry the
 ## Two inputs: the tools and the catalog
 
 - **`gotg`** is this repository: environments, launcher, overlay, picker,
-  `lib.mkLibrary`.
+  `lib.mkLibrary`. The repository is private, so the server serves it
+  (`GET /source/<branch or commit>`, any token, the same netrc as the
+  catalog). It reads GitHub with its own credential, `GOTG_SOURCE_TOKEN`, and
+  answers with Nix's lockable-tarball `Link: rel="immutable"`, so the lock
+  records a commit and `gotg update` asks the same URL for the head. `HEAD` is
+  the default branch; `gotg library --branch` changes it. A library that
+  still names `github:` is moved over by its next `gotg update`, once its
+  server answers `/source` (`GOTG_KEEP_GITHUB=1` skips that).
 - **The catalog** is the service's `GET /catalog`, which the website updates
   regularly, as a flake input pinned by `flake.lock` (`nix flake update
   catalog` refreshes it). Its `files_url` names where the bytes are, and the
@@ -70,7 +77,7 @@ leads: ids repeat across platforms and an attribute path cannot carry the
 ```nix
 # a library flake (nix flake init -t gotg#library)
 {
-  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";
+  inputs.gotg.url = "tarball+https://gotg.dcraw.net/source/HEAD";
   inputs.catalog = {
     url = "file+https://gotg.dcraw.net/catalog";
     flake = false;
@@ -88,8 +95,15 @@ The catalog is private, and a flake input authenticates only through Nix's
 Basic-auth password on `GET /catalog`, and nowhere else. `gotg login` keeps
 `~/.config/gotg/netrc` (0600) beside `api.json` and points the user's Nix at
 it -- a user setting is enough, the fetch is the evaluator's, not the
-daemon's -- unless Nix already reads a netrc, whose other credentials a second
-one would hide: then it says the line to add. Tokens never enter the store.
+daemon's -- so every plain `nix flake update`, `nix build` or `nix run` in a
+library uses the one token, with no login again (an invite's token doesn't
+expire; revoking it is the control). Where the user's nix.conf already names a
+netrc it may write, the line goes in there instead. Root's `/etc/nix/netrc`
+(the cache's, docs/build-speed.md) the user can't read, so it never reached a
+flake input: the user's Nix gets ours, with whatever of root's it can read. A
+daemon that trusts the user takes that setting too; login then says the one
+`sudo cat` that gives it root's hosts back. Only a Home Manager nix.conf is
+left as it is, with the line to add said. Tokens never enter the store.
 
 `nix flake init -t gotg#library` writes that flake.
 
