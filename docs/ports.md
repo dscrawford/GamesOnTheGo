@@ -122,6 +122,7 @@ that moves or changes a save is a migration, not a bump.
 | Pokémon Colosseum port (Orre Launcher v0.7.1) | `usa.pokemon_colosseum` (`pc`) | 2026.12.11.1 (efbf022) | v0.7.1 (2026-12-11) | Current; new, built from source |
 | Luigi's Mansion Recompiled | `usa.luigis_mansion` (`pc`) | 1.1.8 | v1.1.8 (2026-12-17) | Current; new |
 | BlueWake | `usa.legend_of_zelda_the_wind_waker` (`pc`) | 0.14.0 | v0.14.0 (2026-12-13) | Current; new; needs AVX2 |
+| sms-pc-port (SMS Launcher's game, no launcher) | `usa.super_mario_sunshine` (`pc`) | 2026.12.21.1 (8068404) | launcher v1.3.0 (2026-12-21) pins 2026.12.21.1 | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -1206,6 +1207,23 @@ into `user/` and saved. `settings.ini` and aurora's bindings sync as settings,
 and save states stay on the machine. `gotg uninstall` removes `assets/`.
 Sizes: 755 MB download, 881 MB RVZ, 743 MiB package (891 MiB closure), and
 about 1.1 GB under `assets/` after the first run.
+
+### sms-pc-port (Super Mario Sunshine): what it is trusted with
+
+MIT, built from source: chasem-dev/sms-pc-port with its decomp (sms-english,
+CC0) and mod SDK at the commits SMS Launcher v1.3.0 pins. Upstream ships no
+binary, so the first launch compiles it with the Nix toolchain (about 15
+minutes on four cores) into `~/.local/state/gotg/env/<env>/assets/port`
+(183 MB) and converts the RVZ to the ISO it reads, `assets/disc.iso` (1.1 GB
+from the NKit dump). `gotg uninstall` removes both; a nixpkgs or port bump
+compiles again. `isolate` is not a sandbox: the game runs as you, with
+network, your home, the GPU, audio and input devices.
+
+The launcher (Electron), which self-updates and sends a check-in every five
+minutes, is not used. The game has no updater or telemetry; its online play
+opens a socket only with `SMS_MULTIPLAYER=host|join` and Discord presence only
+prints to stdout with `SMS_PRESENCE=1`, both set off here. Vulkan is not built
+(its dependencies download at configure time); it draws with OpenGL.
 
 ### Not ports, not checked here
 

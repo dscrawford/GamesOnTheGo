@@ -110,6 +110,8 @@ in
     lmrecomp = pkgs.callPackage ../pkgs/lmrecomp { };
     # The Wind Waker -- BlueWake, the static recompilation.
     bluewake = pkgs.callPackage ../pkgs/bluewake { };
+    # Super Mario Sunshine -- sms-pc-port's source and its first-launch builder.
+    sms-pc-port = pkgs.callPackage ../pkgs/sms-pc-port { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };
