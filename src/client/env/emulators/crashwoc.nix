@@ -8,6 +8,7 @@
       emulator,
       chdman ? "${pkgs.mame-tools}/bin/chdman",
       awk ? "${pkgs.gawk}/bin/awk",
+      previews ? "${emulator}/share/crashwoc/previews",
     }:
     let
       exe = "${emulator}/bin/NuWorld";
@@ -77,6 +78,18 @@
         if [ -L "$user/disc" ] || [ ! -e "$user/disc" ]; then
           ln -sfn ../assets/disc "$user/disc"
         fi
+
+        # NuWorld fetches each picture its table names and this folder lacks,
+        # every launch, with no switch. Links to the package's copies (stat
+        # follows them; a fetch would replace the link, not the store file).
+        # A picture the player put here stays.
+        mkdir -p "$user/previews"
+        for pic in ${previews}/*.png; do
+          link="$user/previews/''${pic##*/}"
+          if [ -L "$link" ] || [ ! -e "$link" ]; then
+            ln -sfn "$pic" "$link"
+          fi
+        done
 
         # The window mode lives only in settings.toml; the port keeps keys it
         # does not know when it saves the file. Discord presence (a local
