@@ -235,6 +235,7 @@ envs
   inherit (tools)
     dk64recomp
     melee-pc
+    safehouse
     nookery
     acgc-mp
     partyboard
