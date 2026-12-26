@@ -24,7 +24,7 @@ def client_saying(tmp_path, monkeypatch, *disabled):
     log = tmp_path / "argv"
     script = tmp_path / "gotg"
     lines = "".join(f"echo {name}\n" for name in disabled)
-    script.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >>{log}\n{lines}')
+    script.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >>{log}\n{lines}")
     script.chmod(0o755)
     monkeypatch.setenv("GOTG_BIN", str(script))
     return log
@@ -240,3 +240,49 @@ def test_listing_reads_the_files_and_never_asks(env, tmp_path, monkeypatch):
 
 def test_listing_a_game_with_no_variant_files_needs_no_check(env):
     assert listed(game()) == ((), False)
+
+
+REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "client" / "env"
+
+
+@pytest.mark.parametrize(
+    ("platform", "id", "names", "said"),
+    [
+        # A decomp is native wherever it sits; the emulator is emulate, never vanilla.
+        ("n64", "usa.super_mario_64", ("pc", "pc-2p"), {None: "emulate", "pc": "native", "pc-2p": "pc-2p"}),
+        ("gamecube", "usa.mario_party_4_rev1", ("dx", "pc"), {None: "emulate", "dx": "dx", "pc": "native"}),
+        ("n64", "usa.paper_mario", ("paperboat",), {None: "emulate", "paperboat": "native"}),
+        # The port is the plain game: emulate is the way back, and one native is enough.
+        (
+            "gamecube",
+            "usa.animal_crossing",
+            ("emulate", "mp", "mp-2p", "mp-host"),
+            {None: "native", "emulate": "emulate", "mp": "mp", "mp-2p": "mp-2p", "mp-host": "mp-host"},
+        ),
+        (
+            "n64",
+            "usa.legend_of_zelda_ocarina_of_time_rev2",
+            ("2p", "rando"),
+            {None: "native", "2p": "2p", "rando": "rando"},
+        ),
+        ("gamecube", "usa.legend_of_zelda_four_swords_adventures", ("2p",), {None: "emulate", "2p": "2p"}),
+    ],
+)
+def test_labels_for_the_real_environments(platform, id, names, said):
+    from gotg_ui.variants import labels_for
+
+    assert labels_for(Game(id=id, platform=platform, title="", handler="single_file"), names, REAL) == said
+
+
+def test_the_website_labels_every_build_as_the_picker_does():
+    from gotg.ports import available
+    from gotg_ui.variants import labels_for
+
+    for directory in sorted((REAL / "games").iterdir()):
+        for entry in sorted({".".join(p.name.split(".")[:2]) for p in directory.glob("*.nix")}):
+            website = {b["variant"] or None: b["label"] for b in available(REAL / "games", directory.name, entry)}
+            names = tuple(v for v in website if v)
+            picker = labels_for(Game(id=entry, platform=directory.name, title="", handler="single_file"), names, REAL)
+            if None not in website:  # no file of its own: the page falls back to the same "emulate"
+                picker.pop(None)
+            assert website == picker, entry

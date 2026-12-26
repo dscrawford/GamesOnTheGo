@@ -46,8 +46,17 @@ def test_moving_walks_and_clamps():
 
 @pytest.mark.parametrize(
     ("tile_index", "side"),
-    [(0, "right"), (1, "right"), (2, "right"), (3, "left"), (4, "left"),
-     (5, "right"), (7, "right"), (8, "left"), (9, "left")],
+    [
+        (0, "right"),
+        (1, "right"),
+        (2, "right"),
+        (3, "left"),
+        (4, "left"),
+        (5, "right"),
+        (7, "right"),
+        (8, "left"),
+        (9, "left"),
+    ],
 )
 def test_the_panel_lands_on_the_open_side_of_the_tile(tile_index, side):
     # A tile in the right columns would push its panel off screen; the panel
@@ -92,7 +101,7 @@ def test_a_game_that_is_not_here_has_no_uninstall_to_press():
 
 
 def with_mods(installed=False):
-    return Menu(game(), tile_index=0, installed=installed, variants=("2p", "3p", "4p"))
+    return Menu(game(), tile_index=0, installed=installed, variants=("dx", "rando", "remix"))
 
 
 def test_a_game_with_no_variants_is_the_menu_it_always_was():
@@ -114,16 +123,16 @@ def test_the_mods_row_comes_first_and_names_what_is_chosen():
 def test_opening_the_row_replaces_the_verbs_with_the_variants():
     m = with_mods()
     assert m.confirm() is None, "opening the list does nothing to the game"
-    assert [label for label, _ in m.actions] == ["Back", PLAIN, "2p", "3p", "4p"]
+    assert [label for label, _ in m.actions] == ["Back", PLAIN, "dx", "rando", "remix"]
 
 
 def test_choosing_a_variant_comes_back_to_the_verbs():
     m = with_mods()
     m.confirm()
-    m.select(3)  # 4p: Back, the plain game, 2p, 3p...
+    m.select(3)  # rando: Back, the plain game, dx, rando...
     assert m.confirm() is None, "choosing a mod is not doing anything to it yet"
-    assert m.variant == "3p"
-    assert m.actions[0][0] == "Mods: 3p"
+    assert m.variant == "rando"
+    assert m.actions[0][0] == "Mods: rando"
     assert m.selected == 0, "back at the top, on a verb"
 
 
@@ -132,9 +141,9 @@ def test_the_plain_game_can_be_chosen_back():
     m.confirm()
     m.select(2)
     m.confirm()
-    assert m.variant == "2p"
+    assert m.variant == "dx"
     m.confirm()  # the mods row again
-    m.select(1)  # vanilla
+    m.select(1)  # the plain game
     m.confirm()
     assert m.variant is None
 
@@ -144,9 +153,9 @@ def test_a_second_visit_starts_on_the_current_variant():
     m.confirm()
     m.select(4)
     m.confirm()
-    assert m.variant == "4p"
+    assert m.variant == "remix"
     m.confirm()
-    assert m.action == "variant:4p", "the list opens where it was left"
+    assert m.action == "variant:remix", "the list opens where it was left"
 
 
 def test_backing_out_of_the_list_keeps_the_variant():
@@ -157,7 +166,7 @@ def test_backing_out_of_the_list_keeps_the_variant():
     m.confirm()  # open it again
     m.select(0)  # Back
     assert m.confirm() is None
-    assert m.variant == "2p" and not m.expanded
+    assert m.variant == "dx" and not m.expanded
 
 
 def test_a_verb_is_what_leaves_the_menu():
@@ -167,7 +176,7 @@ def test_a_verb_is_what_leaves_the_menu():
     m.confirm()
     m.select(1)  # Play Game, under the mods row
     assert m.confirm() == "play"
-    assert m.variant == "2p", "and it carries the mod with it"
+    assert m.variant == "dx", "and it carries the mod with it"
 
 
 def test_every_verb_still_reachable_with_a_mod_chosen():
@@ -186,7 +195,7 @@ def test_the_cursor_never_names_a_row_that_is_not_there():
     m.confirm()  # into the list, from the mods row at the top
     for _ in range(20):
         m.move(1)
-    assert m.action == "variant:4p", "the last variant, not past it"
+    assert m.action == "variant:remix", "the last variant, not past it"
 
 
 def test_uninstall_is_about_the_game_rather_than_a_mod():
@@ -197,7 +206,7 @@ def test_uninstall_is_about_the_game_rather_than_a_mod():
     m.confirm()
     m.select(2)
     m.confirm()
-    assert m.variant == "2p"
+    assert m.variant == "dx"
     m.selected = len(m.actions) - 1
     assert m.confirm() == "uninstall"
 
@@ -310,7 +319,7 @@ def test_the_saves_row_follows_the_chosen_mod():
     assert "saves" in [verb for _, verb in m.actions]
 
 
-def test_a_game_whose_plain_build_does_not_run_starts_on_its_default_and_offers_no_vanilla():
+def test_a_game_whose_plain_build_does_not_run_starts_on_its_default_and_offers_no_plain_game():
     m = Menu(game(), 0, installed=True, variants=("larp", "vodka"), plain_runs=False, default_variant="vodka")
     assert m.variant == "vodka"
     assert m.actions[0] == ("Mods: vodka", MODS)
@@ -324,7 +333,7 @@ def test_without_a_default_it_starts_on_the_first_mod():
     assert m.variant == "larp"
 
 
-def test_a_game_whose_plain_build_runs_still_starts_on_vanilla():
+def test_a_game_whose_plain_build_runs_still_starts_on_the_plain_game():
     m = Menu(game(), 0, variants=("hd", "rando"))
     assert (m.variant, m.actions[0]) == (None, (f"Mods: {PLAIN}", MODS))
     m.open_list(MODS)
@@ -337,7 +346,7 @@ def test_a_game_whose_plain_build_runs_still_starts_on_vanilla():
 
 def test_a_menu_checking_its_mods_spins_on_the_mods_row():
     m = Menu(game(), tile_index=0, variants=("hd", "rando"), checking_mods=True)
-    assert m.actions[0] == ("Mods: vanilla", MODS)
+    assert m.actions[0] == (f"Mods: {PLAIN}", MODS)
     assert m.waiting(0)
     assert not m.waiting(1)
     assert m.spinning
@@ -374,7 +383,7 @@ def test_a_mod_only_game_moves_to_a_mod_that_can_run():
     assert not m.plain_runs
 
 
-def test_every_mod_ruled_out_brings_vanilla_back_and_closes_the_list():
+def test_every_mod_ruled_out_brings_the_plain_game_back_and_closes_the_list():
     m = Menu(game(), tile_index=0, variants=("hd",), checking_mods=True, plain_runs=False)
     m.open_list(MODS)
     m.variants_heard(game().key, frozenset({"hd"}))
@@ -428,3 +437,69 @@ def test_the_stream_chooser_spins_while_it_asks_and_stops_when_heard():
     m.heard(Chooser(f"{game().platform}/{game().id}", "").heard(()))
     assert m.actions[1] == ("No machine can stream this", "asking")
     assert not m.spinning
+
+
+def split_game(variants=("pc", "pc-2p", "pc-3p", "pc-4p")):
+    labels = {None: "emulate", "pc": "native", **{v: v for v in variants if v != "pc"}}
+    return Menu(game(), tile_index=0, variants=variants, labels=labels)
+
+
+def test_split_screens_are_one_row_in_mods_and_the_plain_game_is_emulate():
+    m = split_game()
+    assert m.actions[0][0] == "Mods: emulate"
+    m.confirm()
+    assert m.actions == [
+        ("Back", "back"),
+        ("emulate", "variant:"),
+        ("native", "variant:pc"),
+        ("native splitscreen …", "split:pc"),
+    ]
+
+
+def test_the_splitscreen_row_opens_the_number_of_screens_and_choosing_one_names_it():
+    m = split_game()
+    m.confirm()
+    m.select(3)
+    assert m.confirm() is None
+    assert [label for label, _ in m.actions] == ["Back", "2 screens", "3 screens", "4 screens"]
+    m.select(2)
+    m.confirm()
+    assert m.variant == "pc-3p" and m.expanded is None
+    assert m.actions[0][0] == "Mods: native splitscreen · 3 screens"
+    m.confirm()
+    assert m.action == "split:pc", "Mods opens on the splitscreen row it was left on"
+    m.confirm()
+    assert m.action == "variant:pc-3p"
+
+
+def test_back_from_the_screens_goes_to_mods_not_out_of_the_menu():
+    m = split_game()
+    m.confirm()
+    m.select(3)
+    m.confirm()
+    m.close_list()
+    assert m.expanded == MODS and m.action == "split:pc"
+    m.close_list()
+    assert m.expanded is None
+
+
+def test_a_plain_game_split_is_just_splitscreen_and_sits_beside_other_mods():
+    m = Menu(game(), 0, variants=("2p", "3p", "4p", "rando"), labels={None: "native"})
+    m.confirm()
+    assert [label for label, _ in m.actions] == ["Back", "native", "splitscreen …", "rando"]
+
+
+def test_one_split_alone_is_a_row_of_its_own():
+    m = Menu(game(), 0, variants=("2p", "rando"))
+    m.confirm()
+    assert [label for label, _ in m.actions] == ["Back", PLAIN, "splitscreen · 2 screens", "rando"]
+
+
+def test_screens_ruled_out_below_two_close_the_screens_list():
+    m = Menu(game(), 0, variants=("2p", "3p", "rando"), checking_mods=True)
+    m.confirm()
+    m.select(2)
+    m.confirm()
+    m.variants_heard(m.game.key, frozenset({"3p"}))
+    assert m.expanded == MODS
+    assert [label for label, _ in m.actions] == ["Back", PLAIN, "splitscreen · 2 screens", "rando"]
