@@ -41,7 +41,7 @@ let
   # The few store paths a snippet runs. Anything else in a preLaunch's context
   # is an emulator or a tool for a branch the probes do not enter, and keeping
   # it would build it.
-  keptName = "(jq-[0-9.]+|Main\\.ini|maxlastbreath\\.ini|main\\.npdm|subsdk3|probe-.*)";
+  keptName = "(jq-[0-9.]+|gawk-[0-9.]+|Main\\.ini|maxlastbreath\\.ini|main\\.npdm|subsdk3|probe-.*)";
   keep =
     text:
     let
@@ -79,6 +79,8 @@ let
   };
 
   threedsEnv = import ../../src/client/env/3ds.nix { inherit pkgs helpers; };
+
+  ps2Env = import ../../src/client/env/ps2.nix { inherit pkgs lib helpers; };
 
   animalCrossingEnv = import ../../src/client/env/games/gamecube/usa.animal_crossing.nix {
     inherit pkgs helpers;
@@ -136,6 +138,7 @@ let
     paperboat = script "paperboat" (gotgExtra + paperboatEnv.preLaunch);
     threeds = script "3ds" threedsEnv.preLaunch;
     animalCrossing = script "animal-crossing" animalCrossingEnv.preLaunch;
+    ps2 = script "ps2" ps2Env.preLaunch;
   };
 in
 pkgs.runCommand "check-prelaunch-probe"
@@ -448,6 +451,36 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.animalCrossing} install="$d/install"
     [ ! -e "$hd" ] && [ ! -e "$d/state/nookery/.gotg-hd-pack" ] || fail "ac: a removed HD pack is still unpacked"
     [ "$(cat "$d/state/nookery/texture_pack/mine/tex1_8x8_a.dds")" = mine ] || fail "ac: the player's own textures were touched"
+
+    echo "== PCSX2's stats and frame queue"
+    d=$(fresh ps2)
+    mkdir -p "$d/config/PCSX2/inis"
+    ini="$d/config/PCSX2/inis/PCSX2.ini"
+    printf '%s\n' "[EmuCore/GS]" "OsdShowSpeed = true" "VsyncQueueSize = 4" >"$ini"
+    # Unset, what PCSX2's own menu set is left alone.
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'OsdShowSpeed = true'
+    has "$ini" 'VsyncQueueSize = 4'
+    grep -q 'OsdShowFPS' "$ini" && fail "ps2: an unset switch wrote OsdShowFPS"
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_STATS=1 GOTG_PCSX2_FRAME_QUEUE=1
+    for k in OsdShowSpeed OsdShowFPS OsdShowCPU OsdShowGPU OsdShowFrameTimes; do
+      has "$ini" "$k = true"
+    done
+    has "$ini" 'VsyncQueueSize = 1'
+    [ "$(grep -c '^VsyncQueueSize' "$ini")" = 1 ] || fail "ps2: VsyncQueueSize written twice"
+    [ "$(grep -c '^\[EmuCore/GS\]' "$ini")" = 1 ] || fail "ps2: [EmuCore/GS] written twice"
+    has "$ini" 'LoadStateFromSlot8 = Keyboard/F8'
+    # The launch after a trial undoes it, once.
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'OsdShowFrameTimes = false'
+    has "$ini" 'VsyncQueueSize = 2'
+    sed -i 's/^VsyncQueueSize = 2/VsyncQueueSize = 3/' "$ini"
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'VsyncQueueSize = 3'
+    # A queue PCSX2 would not take is ignored, and says so.
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_FRAME_QUEUE=0
+    has "$ini" 'VsyncQueueSize = 3'
+    has "$d/stderr" 'GOTG_PCSX2_FRAME_QUEUE is 1 to 5'
     [ -z "$failed" ] || exit 1
     touch $out
   ''
