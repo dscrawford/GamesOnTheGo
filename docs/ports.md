@@ -152,14 +152,37 @@ under which upstream starts no request at all, not even from the Config
 screen. The mod tool (`orpheus-mods`) and the Reloaded-II/Aemulus paths are
 not used; `orpheus-mods` is not installed. A bump should re-check this.
 
-It reads a plain ISO on every run, not a CHD, so the first launch runs
-`chdman extractdvd` on the catalog's CHD into `{state}/assets/disc.iso`, checks
-that `SLUS_216.21` is in its root, and keeps it: 4.6 GB (upstream's figure,
-4,594,302,976 bytes; not measured here), beside the CHD the install keeps.
+It reads a plain ISO on every run, not a CHD. So the first launch reads the
+CHD's own mode (`chdman info`) and extracts it into `{state}/assets/disc.iso`:
+a DVD with `extractdvd`, a CD with `extractcd` (its raw sectors cut to
+2048-byte ones). It then checks that `SLUS_216.21` is in the image's root, and
+keeps the ISO for every later launch.
+
+First run (not timed or measured here: no QA run yet): one extraction of
+4.6 GB. Expect a few minutes (an estimate) before the game window appears.
+
+Disk use:
+- **The ISO stays beside the CHD for good: 4.6 GB** (upstream's figure,
+  4,594,302,976 bytes; not measured here).
+- The CHD the install keeps comes on top of that. The download is a 2.64 GB 7z.
+
 Only the USA disc (SLUS-21621) works; upstream supports no other. Its data
 folder is `{state}/user` (`RECOMPLAUNCHER_DATA`): `orpheus.ini`, the memory
 card in `save/`, logs, the 9 MB ELF it copies off the disc and its shader
 cache, all outside the derived tree.
+
+To keep this off a small root drive:
+- The disc goes under `GOTG_GAMES_DIR` (default `~/Games`).
+- The 4.6 GB ISO and everything else the launch writes go in the environment's
+  state directory. That is
+  `$GOTG_ENV_STATE_DIR/env-ps2-usa_shin_megami_tensei_persona_3_fes-pc`, which
+  defaults to `$GOTG_STATE_DIR/env/…`, and `GOTG_STATE_DIR` defaults to
+  `~/.local/state/gotg`.
+- `gotg qa` puts each run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it
+  is `GOTG_STATE_DIR` that moves it.
+- Statically, `p3pc` writes nowhere else. A GPU driver's own shader cache
+  (`~/.cache`) is not moved.
+
 
 ### Not ports, not checked here
 
