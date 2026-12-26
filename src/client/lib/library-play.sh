@@ -60,6 +60,7 @@ library_attr() {
   id="$(manifest_field "$game" id)"
   validate_platform "$platform"
   validate_id "$id"
+  variant="$(env_variant_of "$platform" "$id" "$variant")"
   [[ -z "$variant" || "$variant" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "invalid variant name: $variant"
   printf '%s.%s%s' "$platform" "$id" "${variant:+.$variant}"
 }

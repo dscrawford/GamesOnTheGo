@@ -35,6 +35,48 @@ override_field() {
     '(.[$k1][$f] // .[$k2][$f] // .[$k3][$f]) // empty' "$(overrides_json)"
 }
 
+# The variant a name stands for: its own file's, or the one <id>.json renames
+# ("names": {"pc": "native"}), a split of a renamed build following it
+# (native-2p is pc-2p). The files keep the old names because saves, installs and
+# Steam's launchers are keyed by them. Anything else comes back as it was.
+env_variant_of() {
+  local platform="$1" id="$2" name="$3" json found="" of
+  json="$GOTG_ENV_DIR/games/$platform/$id.json"
+  if [[ -z "$name" || -f "$GOTG_ENV_DIR/games/$platform/$id.$name.nix" || ! -f "$json" ]]; then
+    printf '%s' "$name"
+    return 0
+  fi
+  local renamed='[(.names // {}) | to_entries[] | select(.value == $n) | .key][0] // empty'
+  found="$(jq -r --arg n "$name" "$renamed" "$json" 2>/dev/null || true)"
+  if [[ -z "$found" && "$name" =~ ^(.+)-([2-9])p$ ]]; then
+    local screens="${BASH_REMATCH[2]}"
+    of="$(jq -r --arg n "${BASH_REMATCH[1]}" "$renamed" "$json" 2>/dev/null || true)"
+    [[ -z "$of" ]] || found="$of-${screens}p"
+  fi
+  printf '%s' "${found:-$name}"
+}
+
+# The other way: the name each variant on stdin goes by, one per line.
+env_variant_names_shown() {
+  local platform="$1" id="$2" json
+  json="$GOTG_ENV_DIR/games/$platform/$id.json"
+  if [[ ! -f "$json" ]]; then
+    cat
+    return 0
+  fi
+  jq -Rr --slurpfile said "$json" '
+    ($said[0].names // {}) as $names
+    | if $names[.] then $names[.]
+      elif test("^.+-[2-9]p$") then (capture("^(?<of>.+)-(?<n>[2-9])p$") | (($names[.of] // .of) + "-" + .n + "p"))
+      else . end' 2>/dev/null || cat
+}
+
+# env_variant_of for a catalog entry.
+game_variant() {
+  [[ -n "${2:-}" ]] || return 0
+  env_variant_of "$(manifest_field "$1" platform)" "$(manifest_field "$1" id)" "$2"
+}
+
 # The flake attribute for a game: its own environment when src/client/env has a file
 # for it, otherwise its platform's. A dot is an attribute path separator in a
 # flake reference and an id always holds one, so it becomes an underscore — the
@@ -45,6 +87,7 @@ env_attr() {
   platform="$(manifest_field "$game" platform)"
   validate_id "$id"
   validate_platform "$platform"
+  variant="$(env_variant_of "$platform" "$id" "$variant")"
 
   # Another emulator for the whole platform (env/alternatives/), as a variant
   # of its own or for every game on this machine. Every environment of such a
@@ -145,7 +188,7 @@ env_variant_names() {
 
 env_variants() {
   local names=()
-  mapfile -t names < <(env_variant_names "$1" "$2")
+  mapfile -t names < <(env_variant_names "$1" "$2" | env_variant_names_shown "$1" "$2")
   [[ ${#names[@]} -gt 0 ]] || return 0
   printf 'Available: %s' "${names[*]}"
 }

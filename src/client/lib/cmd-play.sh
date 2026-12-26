@@ -13,6 +13,7 @@ cmd_install() {
      Make one:  nix flake init -t github:dscrawford/GamesOnTheGo/feat/nix-games#library
      then:      gotg library <that directory>"
   game="$(manifest_find "$want")"
+  variant="$(game_variant "$game" "$variant")"
   lattr="$(library_attr "$game" "$variant")"
   root="$(library_games_dir)/$lattr"
 
