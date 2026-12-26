@@ -762,6 +762,28 @@ EOF
   ! grep -q -- "--server" "$NIX_CALLS"
 }
 
+@test "an invite link with a machine name passes it to the login" {
+  other_linux
+  export GOTG_LIBRARY_DIR="$TMP/library"
+  load_installer
+  stub_nix
+  stub_side_effects
+  CLAIM="https://gotg.example/claim/gotgi_x" MACHINE=deck run install_gotg
+  [ "$status" -eq 0 ]
+  grep -qx "run $FLAKE#login -- --claim https://gotg.example/claim/gotgi_x --machine deck" "$NIX_CALLS"
+}
+
+@test "--machine reaches the login from the command line" {
+  other_linux
+  export GOTG_LIBRARY_DIR="$TMP/library"
+  load_installer
+  stub_steps
+  install_gotg() { printf 'MACHINE=%s\n' "$MACHINE"; }
+  run main --dry-run --claim https://gotg.example/claim/gotgi_y --machine deck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"MACHINE=deck"* ]]
+}
+
 @test "a netrc already here is a login already done" {
   other_linux
   export GOTG_LIBRARY_DIR="$TMP/library"

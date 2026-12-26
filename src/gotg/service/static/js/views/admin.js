@@ -13,12 +13,14 @@ export async function adminView(root, ctx) {
     const f = e.target;
     try {
       const r = await api.admin.mint(f.name.value.trim(), f.user.value.trim(), Number(f.days.value));
-      const link = info.public_url ? `${info.public_url}/claim/${r.code}` : "";
-      minted.replaceChildren(h("div", { class: "card" }, h("p", {}, `Invite for ${r.name} (shown once):`), h("code", { id: "code" }, r.code),
-        link && h("p", { class: "dim" }, "Claim: POST it to ", h("code", {}, `${info.public_url}/claim`))));
+      const base = info.public_url || location.origin;
+      minted.replaceChildren(h("div", { class: "card" }, h("p", {}, `Invite for ${r.name || `${r.user}-<machine>`} (shown once):`),
+        h("code", { id: "code" }, r.code),
+        h("p", {}, "Install link (downloads an installer that claims it): ", h("code", { id: "install-link" }, `${base}/install#${r.code}`)),
+        h("p", { class: "dim" }, "Claim link: ", h("code", {}, `${base}/claim/${r.code}`))));
     } catch (err) { minted.replaceChildren(h("div", { class: "banner" }, err.message)); }
   } },
-  h("input", { name: "name", placeholder: "name", required: true }), h("input", { name: "user", placeholder: "user (optional)" }),
+  h("input", { name: "user", placeholder: "user" }), h("input", { name: "name", placeholder: "name (empty: they pick the machine)" }),
   h("input", { name: "days", type: "number", value: 7, min: 1, max: 3650, "aria-label": "days valid" }),
   h("button", { class: "primary" }, "Mint invite"));
 
@@ -28,7 +30,7 @@ export async function adminView(root, ctx) {
       users(tokens, invites).map((u) => h("tr", {}, h("td", {}, u.user), h("td", {}, u.live), h("td", {}, u.tokens), h("td", {}, u.invites)))),
     h("h2", {}, "Invites"), form, minted,
     h("table", { id: "invites" }, h("tr", {}, ["Name", "User", "Created", "Expires"].map((t) => h("th", {}, t))),
-      invites.map((i) => h("tr", {}, h("td", {}, i.name), h("td", {}, i.user || "—"), h("td", {}, when(i.created_at)), h("td", {}, when(i.expires_at))))),
+      invites.map((i) => h("tr", {}, h("td", {}, i.name || `${i.user}-<machine>`), h("td", {}, i.user || "—"), h("td", {}, when(i.created_at)), h("td", {}, when(i.expires_at))))),
     h("h2", {}, "Tokens"),
     h("table", { id: "tokens" }, h("tr", {}, ["Name", "User", "Created", "Last used", "Status", ""].map((t) => h("th", {}, t))),
       tokens.map((t) => h("tr", {}, h("td", {}, t.name), h("td", {}, t.user || "—"), h("td", {}, when(t.created_at)), h("td", {}, when(t.last_used_at)),

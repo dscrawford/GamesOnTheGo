@@ -488,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"invites": s.invites})
         if path == "/admin/invites":
             asked = json.loads(body)
-            return self._json(200, {"name": asked["name"], "code": "gotgi_MOCKCODE"})
+            return self._json(200, {"name": asked["name"], "user": asked.get("user", ""), "code": "gotgi_MOCKCODE"})
         if self.command == "DELETE" and path.startswith("/admin/tokens/"):
             name = path.rsplit("/", 1)[1]
             for t in s.tokens:
