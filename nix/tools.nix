@@ -39,6 +39,8 @@ in
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
     # Sly Cooper 1, 2 and 3 -- SafeHouse, the native ports off the Sly decomps.
     safehouse = pkgs.callPackage ../pkgs/safehouse { };
+    # Jak and Daxter, Jak II and Jak 3 -- OpenGOAL, the native ports off jak-project.
+    opengoal = pkgs.callPackage ../pkgs/opengoal { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
