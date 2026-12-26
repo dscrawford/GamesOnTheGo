@@ -305,17 +305,44 @@ nix_conf() { printf '%s/nix/nix.conf' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
   [ "$(grep -c '^netrc-file' "$(nix_conf)")" = 1 ]
 }
 
-@test "login leaves a netrc Nix already has alone, and says what to add" {
-  export GOTG_SYSTEM_NETRC="$TEST_TMP/system-netrc"
-  : >"$GOTG_SYSTEM_NETRC"
-  local code
+@test "login adds its line to a netrc Nix already reads, keeping the rest" {
+  # Without it a plain `nix flake update` 401s on /source: Nix reads that
+  # file, not ours.
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
+  local theirs="$TEST_TMP/their-netrc" code token
+  printf 'machine cache.example login me password secret\nmachine 127.0.0.1 login gotg password stale\n' >"$theirs"
+  mkdir -p "$(dirname "$(nix_conf)")"
+  printf 'netrc-file = %s\n' "$theirs" >"$(nix_conf)"
   code="$(invite_code alice-deck)"
   gotg login --claim "$GOTG_SERVICE_URL/claim/$code"
   [ "$status" -eq 0 ]
-  ! grep -q '^netrc-file' "$(nix_conf)" 2>/dev/null
-  [[ "$stderr" == *"$GOTG_SYSTEM_NETRC"* ]]
-  [[ "$stderr" == *"machine 127.0.0.1"* ]]
-  [[ "$stderr" != *"$(jq -r .token "$GOTG_CONFIG_DIR/api.json")"* ]]
+  token="$(jq -r .token "$GOTG_CONFIG_DIR/api.json")"
+  [ "$(grep '^netrc-file' "$(nix_conf)")" = "netrc-file = $theirs" ]
+  grep -qx "machine cache.example login me password secret" "$theirs"
+  grep -qx "machine 127.0.0.1 login gotg password $token" "$theirs"
+  [ "$(grep -c '^machine 127.0.0.1 ' "$theirs")" = 1 ]
+  [ "$(stat -c '%a' "$theirs")" = 600 ]
+  [[ "$stderr" != *"$token"* ]]
+}
+
+@test "a system netrc login can't write: this user's Nix gets ours, with what it may read" {
+  # A link, as NixOS's environment.etc makes /etc/nix/netrc: somebody's
+  # generated file, left as it is. A flake input is fetched as this user, so
+  # without ours a plain `nix flake update` 401s on /source.
+  printf 'machine cache.example password secret\nmachine 127.0.0.1 login gotg password stale\n' >"$TEST_TMP/generated-netrc"
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/system-netrc"
+  ln -s "$TEST_TMP/generated-netrc" "$GOTG_SYSTEM_NETRC"
+  local code token
+  code="$(invite_code alice-deck)"
+  gotg login --claim "$GOTG_SERVICE_URL/claim/$code"
+  [ "$status" -eq 0 ]
+  token="$(jq -r .token "$GOTG_CONFIG_DIR/api.json")"
+  [ "$(cat "$TEST_TMP/generated-netrc")" = "$(printf 'machine cache.example password secret\nmachine 127.0.0.1 login gotg password stale')" ]
+  grep -qx "netrc-file = $GOTG_CONFIG_DIR/netrc" "$(nix_conf)"
+  grep -qx "machine cache.example password secret" "$GOTG_CONFIG_DIR/netrc"
+  grep -qx "machine 127.0.0.1 login gotg password $token" "$GOTG_CONFIG_DIR/netrc"
+  [ "$(grep -c '^machine 127.0.0.1 ' "$GOTG_CONFIG_DIR/netrc")" = 1 ]
+  [[ "$stderr" != *"$token"* ]]
 }
 
 @test "a netrc-file already set for this user is not overridden" {
@@ -328,6 +355,28 @@ nix_conf() { printf '%s/nix/nix.conf' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
   [ "$status" -eq 0 ]
   [ "$(grep '^netrc-file' "$(nix_conf)")" = "netrc-file = /somewhere/else" ]
   [[ "$stderr" == *"/somewhere/else"* ]]
+}
+
+@test "root's netrc, unreadable, and a daemon that trusts us: says how to keep root's hosts" {
+  # A trusted user's netrc-file reaches the daemon too, whose substituters
+  # had root's lines; ours lacks them until they're copied over.
+  [[ "$(id -u)" != 0 ]] || skip "root reads any netrc"
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/system-netrc"
+  printf 'machine cache.example password secret\n' >"$GOTG_SYSTEM_NETRC"
+  chmod 000 "$GOTG_SYSTEM_NETRC"
+  mkdir -p "$TEST_TMP/bin"
+  {
+    printf '#!%s\n' "$(command -v bash)"
+    printf '%s\n' '[ "$1 $2" = "store info" ] && echo "{\"trusted\":true}"'
+  } >"$TEST_TMP/bin/nix"
+  chmod +x "$TEST_TMP/bin/nix"
+  local code
+  code="$(invite_code alice-deck)"
+  GOTG_NIX="$TEST_TMP/bin/nix" gotg login --claim "$GOTG_SERVICE_URL/claim/$code"
+  [ "$status" -eq 0 ]
+  grep -qx "netrc-file = $GOTG_CONFIG_DIR/netrc" "$(nix_conf)"
+  ! grep -q "cache.example" "$GOTG_CONFIG_DIR/netrc"
+  [[ "$stderr" == *"sudo cat $GOTG_SYSTEM_NETRC >>$GOTG_CONFIG_DIR/netrc"* ]]
 }
 
 @test "a nix.conf Home Manager owns is left alone, and the setting is said" {

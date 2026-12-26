@@ -104,7 +104,9 @@ prompt_line() {
 # -- the service takes the token as the Basic password on its catalog. So a
 # netrc beside api.json, 0600, with this server's host in it; and Nix pointed
 # at it, unless Nix already reads a netrc of its own, whose other credentials
-# a second file would hide: then the line to add is said, never the token.
+# a second file would hide: then the line goes into that one too, so a plain
+# `nix flake update` works; only where it can't be written is it said, never
+# the token.
 login_netrc() {
   local url="$1" token="$2" host netrc conf system current
   host="${url#*://}"
@@ -115,24 +117,31 @@ login_netrc() {
     return 0
   }
   netrc="$GOTG_CONFIG_DIR/netrc"
-  {
-    [[ ! -f "$netrc" ]] || grep -v "^machine $host " "$netrc" || true
-    printf 'machine %s login gotg password %s\n' "$host" "$token"
-  } | atomic_write "$netrc" 600
+  netrc_put "$netrc" "$host" "$token"
 
   conf="${XDG_CONFIG_HOME:-$HOME/.config}/nix/nix.conf"
   system="${GOTG_SYSTEM_NETRC:-/etc/nix/netrc}"
   if [[ -f "$conf" ]] && grep -qE '^[[:space:]]*netrc-file[[:space:]]*=' "$conf"; then
     current="$(sed -nE 's/^[[:space:]]*netrc-file[[:space:]]*=[[:space:]]*//p' "$conf" | tail -n1)"
     [[ "$current" == "$netrc" ]] && return 0
+    netrc_put_theirs "$current" "$host" "$token" && return 0
     warn "Nix reads its netrc from $current. For a library flake's catalog, add to it:"
     warn "  machine $host login gotg password <the token in $netrc>"
     return 0
   fi
   if [[ -e "$system" ]]; then
-    warn "Nix reads its netrc from $system. For a library flake's catalog, add to it (as root):"
-    warn "  machine $host login gotg password <the token in $netrc>"
-    return 0
+    netrc_put_theirs "$system" "$host" "$token" && return 0
+    # Root's, 0600, for the daemon's substituters (docs/build-speed.md). A
+    # flake input is fetched as this user, who can't read it, so a plain
+    # `nix flake update` 401'd on /source with it in place. This user's Nix
+    # gets ours, with whatever of root's it may read; an untrusted daemon
+    # ignores the setting and keeps root's.
+    if [[ -r "$system" ]]; then
+      { grep -v "^machine $host " "$system" || true; } | netrc_add_missing "$netrc"
+    elif nix_user_trusted; then
+      warn "The Nix daemon trusts you, so it now reads $netrc too. Give it root's other hosts once:"
+      warn "  sudo cat $system >>$netrc"
+    fi
   fi
   # A nix.conf that is a symlink is somebody's generated file -- Home
   # Manager's, into the read-only store -- and appending to it failed the
@@ -147,14 +156,46 @@ login_netrc() {
   log "Nix will fetch the catalog with $netrc (netrc-file, in $conf)"
 }
 
-# Whether Nix already reads a netrc of its own: one this user's nix.conf
-# names, or the system's.
+# This host's line in a netrc, replacing only its own: every other machine's
+# line stays. Written whole and moved into place, 0600.
+netrc_put() {
+  local file="$1" host="$2" token="$3"
+  {
+    [[ ! -f "$file" ]] || grep -v "^machine $host " "$file" || true
+    printf 'machine %s login gotg password %s\n' "$host" "$token"
+  } | atomic_write "$file" 600
+}
+
+# The same into a netrc Nix reads that isn't ours, where this user can: a
+# plain file they may write, not a generated one in the store.
+netrc_put_theirs() {
+  local file="$1"
+  [[ -f "$file" && ! -L "$file" && -w "$file" && -w "$(dirname "$file")" ]] || return 1
+  [[ "$(realpath "$file")" != /nix/store/* ]] || return 1
+  netrc_put "$@" || return 1
+  log "Nix reads its netrc from $file; this server's line is in it too"
+}
+
+# Lines from stdin not already in the netrc, appended.
+netrc_add_missing() {
+  local file="$1" line add=""
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && ! grep -qxF -- "$line" "$file" && add+="$line"$'\n'
+  done
+  [[ -n "$add" ]] || return 0
+  { cat "$file" && printf '%s' "$add"; } | atomic_write "$file" 600
+}
+
+# Whether the Nix daemon takes this user's settings, netrc-file among them.
+nix_user_trusted() {
+  "$(nix_bin)" store info --json 2>/dev/null | jq -e '.trusted == true or .trusted == 1' >/dev/null 2>&1
+}
+
+# Whether this user's nix.conf names a netrc. Root's own, which this user
+# can't read, never reached a flake input; login copies what it may of it.
 nix_reads_a_netrc() {
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/nix/nix.conf"
-  if [[ -f "$conf" ]] && grep -qE '^[[:space:]]*netrc-file[[:space:]]*=' "$conf"; then
-    return 0
-  fi
-  [[ -e "${GOTG_SYSTEM_NETRC:-/etc/nix/netrc}" ]]
+  [[ -f "$conf" ]] && grep -qE '^[[:space:]]*netrc-file[[:space:]]*=' "$conf"
 }
 
 # Every nix this client runs is handed the netrc login keeps, through
