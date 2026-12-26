@@ -7,34 +7,28 @@ export const PROTOCOL = 1;
 /** The name the plain game goes by among its mods where /ports says nothing else, as in the picker's "Mods:" row. */
 export const PLAIN = "emulate";
 
-/** A split screen's variant: `2p`, or `<build>-2p` for a split of another build; null for any other. */
-export function splitOf(variant) {
-  const m = /^(?:([a-z0-9][a-z0-9_-]*)-)?([2-9])p$/.exec(variant || "");
-  return m ? { of: m[1] || "", screens: Number(m[2]) } : null;
-}
-
-/** What a build is shown as: /ports' `label` (native, emulate), else its own name. */
+/** What a build is shown as alone: /ports' `label` (native, emulate, 60 fps, ...), else its own name. */
 export function labelOf(ports, variant) {
   return (ports || []).find((p) => p.variant === variant)?.label || variant || PLAIN;
 }
 
-/** The Mods choices, each build once: a build's split screens, when there are two or more, are one
- * {value: "split:<of>", label: "<of> splitscreen", screens: [{variant, label: "2 screens"}, ...]}. */
+/** The Mods choices, each choice once: builds /ports puts in one `group` (a build's split screens, the frame
+ * rates, join or host), when two or more are offered, are one
+ * {value: "group:<group>", label: "<group>", members: [{variant, label: "<member>"}, ...]}. */
 export function modsChoices(offered, ports) {
-  const members = (of) => offered.filter((v) => splitOf(v)?.of === of)
-    .sort((a, b) => splitOf(a).screens - splitOf(b).screens);
-  const named = (of) => (of ? `${labelOf(ports, of)} splitscreen` : "splitscreen");
+  const entry = (v) => (ports || []).find((p) => p.variant === v) || {};
+  const order = (v) => Number(/\d+/.exec(entry(v).member || "")?.[0] || 0);
+  const members = (group) => offered.filter((v) => group && entry(v).group === group).sort((a, b) => order(a) - order(b));
   const rows = [];
   for (const v of offered) {
-    const split = splitOf(v);
-    const group = split ? members(split.of) : [];
-    if (!split) rows.push({ value: v, label: labelOf(ports, v) });
-    else if (group.length < 2) rows.push({ value: v, label: `${named(split.of)} · ${split.screens} screens` });
-    else if (group[0] === v) {
+    const { group } = entry(v);
+    const all = members(group);
+    if (all.length < 2) rows.push({ value: v, label: labelOf(ports, v) });
+    else if (all[0] === v) {
       rows.push({
-        value: `split:${split.of}`,
-        label: named(split.of),
-        screens: group.map((s) => ({ variant: s, label: `${splitOf(s).screens} screens` })),
+        value: `group:${group}`,
+        label: group,
+        members: all.map((m) => ({ variant: m, label: entry(m).member })),
       });
     }
   }
