@@ -128,6 +128,10 @@ Needs: a `pkgs/nookery` (AppImage, patched like melee-pc), a new environment, th
 
 A prebuilt binary from upstream's own release (BanjoRecomp/BanjoRecomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It contacts nothing by itself: checked in v1.0.2, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/banjo-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of a launch shows no inet socket. Mods are files in its `mods` folder; there is no updater.
 
+### SpaghettiKart (Mario Kart 64): what it is trusted with
+
+A prebuilt binary from Harbour Masters' own release (HarbourMasters/SpaghettiKart 1.0.0), run natively as you, with network, home, GPU, audio and input. It can open connections: the binary imports `socket`/`connect`/`getaddrinfo` and carries OpenSSL. It was not seen to: an strace of a 75 s launch of the real ROM into the game (`socket`/`connect`/`bind`/`sendto`/`listen`) shows no inet socket, only the display, sound and D-Bus. Which feature the client code serves was not traced to source; a bump should repeat the trace.
+
 ### SafeHouse (Sly 1-3): what it is trusted with
 
 A prebuilt, unlicensed binary from one GitHub account (FridiNaTor1/SafeHouse),

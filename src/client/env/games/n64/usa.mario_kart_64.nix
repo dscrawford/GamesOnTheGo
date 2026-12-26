@@ -43,7 +43,7 @@ in
     };
 
   preLaunch = ''
-    export SHIP_HOME="$state/kart"
+    export SHIP_HOME="''${state:?}/kart"
     mkdir -p "$SHIP_HOME"
     # It also scans its working directory for a .z64 when the archive is missing.
     cd "$SHIP_HOME"
@@ -68,12 +68,14 @@ in
 
     if [ ! -e "$SHIP_HOME/${archive}" ]; then
       echo "first run: extracting game assets from $target -- once" >&2
-      kart_work="$state/.extract"
+      kart_work="''${state:?}/.extract"
       rm -rf "$kart_work"
       mkdir -p "$kart_work"
       # Without mods.toml inside, the port asks whether to load the archive at all.
+      # Torch exits 0 on a ROM it has no config for, having written nothing.
       (cd "$kart_work" && ${torch}/bin/torch o2r -s "${share}" -d "$kart_work" \
-        -a "${share}/meta/mods.toml" "$target" >"$kart_work/torch.log" 2>&1) || {
+        -a "${share}/meta/mods.toml" "$target" >"$kart_work/torch.log" 2>&1) &&
+        [ -s "$kart_work/${archive}" ] || {
         tail -20 "$kart_work/torch.log" >&2
         echo "could not extract SpaghettiKart's assets from $target" >&2
         exit 1
