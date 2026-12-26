@@ -1,0 +1,87 @@
+# CrashWOC: NuWorld (pkgs/crashwoc) as a `.pc` PS2 variant. It imports an ISO or
+# bin/cue, not the CHD the recipe keeps, so the first run makes an ISO, has the
+# port import it into {state}/assets and deletes the ISO.
+{ pkgs }:
+{
+  crashwocPort =
+    {
+      emulator,
+      chdman ? "${pkgs.mame-tools}/bin/chdman",
+      awk ? "${pkgs.gawk}/bin/awk",
+    }:
+    let
+      exe = "${emulator}/bin/NuWorld";
+    in
+    {
+      inherit emulator;
+      bin = "NuWorld";
+      nativePort = true;
+      configurable = false;
+      isolate = true;
+      keys = null;
+      padEmulator = null;
+      saveStates = null;
+      legacyPaths = [ ];
+
+      args = [
+        "--data-dir"
+        "{state}/user"
+      ];
+
+      # Upstream's switch for a launcher that does the updating: no update
+      # check, and no "update" row in its menus.
+      env.RECOMPLAUNCHER = "1";
+
+      # NuWorld checks every file against its manifest for PAL 1.03/2.01 and
+      # USA 1.00/1.01, so a wrong or bad disc fails with its own reason. The
+      # files are the disc's, not the port's, so a release bump keeps them.
+      preLaunch = ''
+        assets="''${state:?}/assets"
+        stamp="$assets/.gotg-crashwoc"
+        if [ "$(cat "$stamp" 2>/dev/null)" != 1 ]; then
+          echo "first run: importing Crash from $target (441 MB kept, once)" >&2
+          rm -rf "''${assets:?}"
+          mkdir -p "$assets/iso"
+          # `gotg uninstall` removes a tree carrying this; saves live in user/.
+          touch "$assets/.gotg-derived"
+          if ! ${chdman} extractdvd -i "$target" -o "$assets/iso/disc.iso" >&2 \
+            || ! ${exe} --data-dir "$assets" --import "$assets/iso/disc.iso" >&2 \
+            || [ ! -f "$assets/disc/.nuworld-disc" ]; then
+            rm -rf "''${assets:?}"
+            echo "gotg: could not import Crash (see the reason above; it needs SLUS-20238 v1.00/v1.01 or SLES-50386); nothing was kept, the next launch tries again" >&2
+            exit 1
+          fi
+          rm -rf "''${assets:?}/iso"
+          echo 1 >"$stamp"
+        fi
+
+        user="$state/user"
+        mkdir -p "$user"
+        # Relative, so QA's linked copy of assets/ resolves too. A disc the
+        # player imported in the game's own menu is a real folder and stays.
+        if [ -L "$user/disc" ] || [ ! -e "$user/disc" ]; then
+          ln -sfn ../assets/disc "$user/disc"
+        fi
+
+        # The window mode lives only in settings.toml; the port keeps keys it
+        # does not know when it saves the file.
+        mode=windowed
+        [ -z "''${gotg_fullscreen:-}" ] || mode=borderless
+        settings="$user/settings.toml"
+        [ -f "$settings" ] || printf 'version = 2\n' >"$settings"
+        ${awk} -v mode="$mode" '
+          function put() { print "window = \"" mode "\""; done = 1 }
+          /^\[/ { if (video && !done) put(); video = ($0 == "[video]") }
+          video && /^window[ \t]*=/ { if (!done) put(); next }
+          { print }
+          END { if (!done) { if (!video) print "\n[video]"; put() } }
+        ' "$settings" >"$settings.gotg" && mv "$settings.gotg" "$settings"
+      '';
+
+      saves = [
+        "user/saves/**"
+        "user/profiles/**"
+      ];
+      saveSettings = [ "user/settings.toml" ];
+    };
+}

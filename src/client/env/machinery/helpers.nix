@@ -111,6 +111,7 @@ let
     (import ../emulators/ico-pc.nix { inherit pkgs; })
     (import ../emulators/burnout3.nix { inherit pkgs; })
     (import ../emulators/tekkentag.nix { inherit pkgs; })
+    (import ../emulators/crashwoc.nix { inherit pkgs; })
   ];
 
   # What a mod does to one game's own files, one game per file.

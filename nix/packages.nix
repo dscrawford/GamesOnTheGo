@@ -241,6 +241,7 @@ envs
     ico-pc
     burnout3
     tekkentag
+    crashwoc
     nookery
     acgc-mp
     partyboard
