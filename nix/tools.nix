@@ -39,6 +39,8 @@ in
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
     # Sly Cooper 1, 2 and 3 -- SafeHouse, the native ports off the Sly decomps.
     safehouse = pkgs.callPackage ../pkgs/safehouse { };
+    # Rampage: Total Destruction -- RampageRE, the native port off the PS2 game.
+    rampagere = pkgs.callPackage ../pkgs/rampagere { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
