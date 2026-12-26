@@ -95,6 +95,7 @@ that moves or changes a save is a migration, not a bump.
 | Paper Cut | `usa.paper_mario_the_thousand_year_door` (`pc`) | 0.7.1 | v0.7.1 (2026-12-25) | Current; new |
 | ico-pc | `usa.ico` (`pc`) | 0.12.8 | v0.12.8 (2026-12-26) | Current; new |
 | burnout3-native | `usa.burnout_3_takedown` (`pc`) | 1.5.2 | v1.5.2 (2026-12-10) | Current; new |
+| Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -286,6 +287,24 @@ To keep it off a small root drive, `GOTG_GAMES_DIR` moves the CHD and
 `GOTG_ENV_STATE_DIR` (or `GOTG_STATE_DIR`, which `gotg qa` also puts its runs
 under) moves `{state}`, the cache included. The GPU driver's shader cache
 goes to `~/.cache` as for any game.
+
+### Dusklight (Twilight Princess): what it is trusted with
+
+A prebuilt binary from TwilitRealm/dusklight (CC0 by the repo; decompiled
+game code, so packaged as unfree), run natively with the same `isolate`
+caveat: it runs as you, with network, your home, the GPU, audio and input.
+
+v2.0.4 links curl and has three network features, each switched off here:
+update checks (GitHub releases, `backend.checkForUpdates`), mod update
+checks and the online mod list (twilitrealm.dev, `backend.checkForModUpdates`)
+and Sentry crash reports (`BOREALIS_SENTRY_ENABLED=0`). Discord presence (a
+local IPC socket) is off too. Its update check offers a download from its menu;
+with the check off nothing is offered (not run with it on). Traced for one
+60 s QA run with all of that off, it opened no internet socket. It bundles a
+randomizer mod, which starts off here because a second game mode sends every
+launch to its launcher; the player may turn it on in Mods. It reads the
+catalog's RVZ (GZ2E01, revision 0) directly, logging it "not verified" and
+playing it anyway: no unpack, nothing derived. Installed: 106 MB; saves and caches after a first run: 14 MB.
 
 ### Not ports, not checked here
 

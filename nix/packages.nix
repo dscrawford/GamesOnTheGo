@@ -243,6 +243,7 @@ envs
     acgc-mp
     partyboard
     papercut
+    dusklight
     open-nectar
     battleship
     paperboat
