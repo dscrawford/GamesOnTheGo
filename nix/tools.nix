@@ -61,6 +61,8 @@ in
     open-nectar = pkgs.callPackage ../pkgs/open-nectar { };
     # Super Smash Bros. Melee -- the native port off doldecomp/melee.
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
+    # The SpongeBob SquarePants Movie -- TSSM Dehydrated, the native port off the TSSM decomp.
+    tssm-dehydrated = pkgs.callPackage ../pkgs/tssm-dehydrated { };
     # Sly Cooper 1, 2 and 3 -- SafeHouse, the native ports off the Sly decomps.
     safehouse = pkgs.callPackage ../pkgs/safehouse { };
     # Rampage: Total Destruction -- RampageRE, the native port off the PS2 game.

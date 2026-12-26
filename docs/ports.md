@@ -117,6 +117,7 @@ that moves or changes a save is a migration, not a bump.
 | SA2B Recompiled (Sonic Adventure 2: Battle) | `usa.sonic_adventure_2_battle` (`pc`) | 1.1.0 | v1.1.0 (2026-10-23) | Current; new |
 | Red Three (Rebel Strike) | `usa.star_wars_rogue_squadron_iii_rebel_strike` (`pc`) | 0.3.2 | v0.3.2 (2026-12-11) | Current; new; needs AVX2 |
 | MKDD-NX | `usa.mario_kart_double_dash` (`pc`) | 2.1.4 | v2.1.4 (2026-12-22) | Current; new; upstream calls Linux new, not heavily tested |
+| TSSM Dehydrated (The SpongeBob SquarePants Movie) | `usa.nickelodeon_spongebob_squarepants_the_movie_rev1` (`pc`) | 0.9.10 | v0.9.10 (2026-12-12) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -921,6 +922,64 @@ The package is 62 MB in the store; the download is the 330 MB 7z, kept as a
 launch. Under software GL (QA here) the first start spends tens of seconds in
 llvmpipe compiling shaders, during which the picture is black or still. A bump
 should re-check all of this.
+
+### TSSM Dehydrated (The SpongeBob SquarePants Movie): what it is trusted with
+
+A prebuilt binary from one GitHub account (aidp2/tssm-ports), the v0.9.10
+Linux tarball; upstream says CC0 for all of it, the decompiled game code
+included, which is not theirs to give, so the package says unfree. Run
+natively: `isolate = true` is not a sandbox, it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME`. The game runs as you, with network, your
+whole home, the GPU, audio and input devices.
+
+What can reach a network, read in the v0.9.10 source and the binary's imports
+(`socket`, `connect`, `sendto`, `posix_spawnp`, `dlopen`):
+
+- **Updates**: GitHub's releases API and downloads, through a `curl` it
+  spawns, only on Settings, Updates, "Check for updates", or at every start
+  with `[update] check_at_start` on (off by default). Every launch writes
+  `[update] enabled = off`, and the package leaves out `tssm-update` and its
+  marker, without which it never installs one (nor could it, into the store).
+- **Co-op**: UDP only. Opening the settings window's Co-op tab broadcasts a
+  search for games on the local network (port 2172); hosting listens on 2171
+  and answers that search; joining sends to the address typed. No relay, STUN
+  or UPnP server is named. Every launch writes `[coop] mode = off`, so nothing
+  hosts or joins at start.
+- `xdg-open` for links and folders in its menus, `zenity` for a folder
+  picker; neither is used unless clicked.
+- No crash reporter or telemetry: `crash.log` stays in `{state}/data/tssm`.
+- SDL3 is built in, and its `.note.dlopen` lists `libsteam_api.so` (SDL's
+  Steam storage). The game never opens SDL storage, so it is never loaded.
+
+Observed, `strace -f -e trace=%network,execve,openat` over one sandbox QA run
+(60 s, to the title screen, full screen): the game made no `AF_INET` or
+`AF_INET6` socket, only Unix sockets (X11, PulseAudio, D-Bus); it never
+opened `libsteam_api.so` and executed nothing (no curl). The Co-op tab, an
+update check and hosting were not tried. A bump should check this again.
+
+The first launch extracts the disc with `dolphin-tool extract` into
+`{state}/assets/disc` (`files/`, `sys/`): 834 MB from the catalog's 698 MB
+RVZ (the NKit-processed USA Rev 1 disc, GGVE78; the port names no revision
+and took it), about 6 s here. It does that again when the install or the
+port version changes. A failed one keeps nothing, and the tree carries
+`.gotg-derived`.
+
+What the game writes under `{state}`, and what is in the save set:
+
+| Path | Saved |
+|---|---|
+| `data/tssm/saves/**` (both card folders, `second/`, ghosts, challenge records) | yes |
+| `config/tssm/config.ini` (bindings, video; the launch rewrites `video.mode`, `update.*`, `gui.launcher`, `coop.mode`) | yes |
+| `config/tssm/codes.ini` (its cheat codes file, beside config.ini; not seen written in QA) | yes |
+| `data/tssm/saves/coop_files.cache` | no, excluded |
+| `data/tssm/last_run.log`, `last_run.prev.log`, `crash.log`, `mods/mods.log` | no |
+| `assets/` (extracted disc) | no |
+
+It also takes lock files in `/tmp` (`tssm-log-*.lock`, `tssm-saves-*.lock`).
+The GL driver's shader cache (`~/.cache`) is the driver's. It does not read
+Dolphin's memory card (its Saves tab imports and exports GCI by hand), so it
+has its own save set. Full screen is `[video] mode = borderless`, windowed is
+`windowed`; the binary has no option for it.
 
 ### Not ports, not checked here
 
