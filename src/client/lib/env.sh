@@ -72,6 +72,16 @@ env_variant_names_shown() {
       else . end' 2>/dev/null || cat
 }
 
+# env_variant_of for <platform>/<id>, which may have come off the network.
+stream_variant_of() {
+  local game="$1" variant="${2:-}" platform="${1%%/*}" id="${1#*/}"
+  if [[ -n "$variant" && "$platform" =~ $GOTG_PLATFORM_RE && "$id" =~ $GOTG_ID_RE ]]; then
+    env_variant_of "$platform" "$id" "$variant"
+  else
+    printf '%s' "$variant"
+  fi
+}
+
 # env_variant_of for a catalog entry.
 game_variant() {
   [[ -n "${2:-}" ]] || return 0

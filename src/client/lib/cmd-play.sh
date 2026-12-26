@@ -126,6 +126,8 @@ play_launch() {
   shift 3
 
   play_prepare "$want" "$variant" "$want_version"
+  # Logs and stats by the file's name: `native` is pc.
+  variant="$(game_variant "$PLAY_GAME" "$variant")"
 
   log "launching $(manifest_field "$PLAY_GAME" title) with $PLAY_ATTR"
   played_note "$(manifest_field "$PLAY_GAME" platform)" "$(manifest_field "$PLAY_GAME" id)"
