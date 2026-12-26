@@ -85,8 +85,9 @@ already open, which on a phone can be for days, notices a deploy by itself
   restarts"). It then has the core write its battery file, keeps it on the
   device and pushes it (waiting up to 5 s; anything left is pushed on the next
   start), and reloads.
-- It reloads once per revision per tab (`sessionStorage`), so a reload that
-  did not bring the new version cannot become a loop.
+- A reload that did not bring the new version (in a rolling deploy it can
+  reach a pod still on the old one) is tried again after 5 minutes, not at
+  once, so it cannot become a loop (`sessionStorage`, per tab).
 - The stream player (`/stream/play/…`) does not load it, so a stream is never
   reloaded.
 

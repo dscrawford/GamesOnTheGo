@@ -6,6 +6,8 @@
   const LOADED = "__GOTG_REVISION__";
   const SELF = document.currentScript.src;
   const TRIED = "gotg.update-tried";
+  // In a rolling deploy the reload may reach an old pod; the same revision is tried again after this.
+  const RETRY_MS = 5 * 60 * 1000;
   const EVERY_MS = 10 * 60 * 1000;
   const SOONEST_MS = 30 * 1000; // focus and visibility fire together, and often
 
@@ -27,11 +29,18 @@
     });
   }
 
+  function triedLately(revision) {
+    try {
+      const tried = JSON.parse(sessionStorage.getItem(TRIED) || "null");
+      return !!tried && tried.revision === revision && Date.now() - tried.at < RETRY_MS;
+    } catch (e) { return false; }
+  }
+
   const busy = () => editing() || holds.some((held) => held());
 
   function reload() {
-    // Once per revision: a reload that did not bring it must not become a loop.
-    sessionStorage.setItem(TRIED, newer);
+    // A reload that did not bring the revision must not become a loop.
+    sessionStorage.setItem(TRIED, JSON.stringify({ revision: newer, at: Date.now() }));
     location.reload();
   }
 
@@ -70,7 +79,7 @@
       const response = await fetch(SELF, { method: "HEAD", cache: "no-store" });
       if (response.ok) revision = response.headers.get("X-Gotg-Revision") || "";
     } catch (e) { return; /* offline: the copy on the device is the app */ }
-    if (!revision || revision === LOADED || revision === sessionStorage.getItem(TRIED)) return;
+    if (!revision || revision === LOADED || triedLately(revision)) return;
     if (!newer && navigator.serviceWorker) {
       // The new worker keeps the new shell, so the reload opens offline later too.
       navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
