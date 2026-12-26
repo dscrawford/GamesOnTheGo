@@ -86,7 +86,7 @@ from .screens import Screen, grid_press, screen_of
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
 from .theme import WINDOW
-from .variants import disabled_for, listed, plain_and_default
+from .variants import disabled_for, labels_for, listed, plain_and_default
 from .versions import forget as forget_versions
 from .versions import names as version_names
 from .versions import remembered as remembered_versions
@@ -679,6 +679,7 @@ def run(
             plain_runs=plain_runs,
             default_variant=default_variant,
             checking_mods=check,
+            labels=labels_for(game, variants),
         )
         trace.say("menu-open", game=game.key, ms=round((time.perf_counter() - opened) * 1000, 1))
         return opening
@@ -1086,7 +1087,11 @@ def run(
 
     def paint_prepare() -> None:
         draw_prepare(
-            screen, font_at, preparer.game, preparer.tail(28), prepare_failed,
+            screen,
+            font_at,
+            preparer.game,
+            preparer.tail(28),
+            prepare_failed,
             progress=preparer.progress if preparer.running else None,
             stage=preparer.stage if preparer.running else None,
             elapsed=preparer.elapsed,
@@ -1366,7 +1371,6 @@ def run(
                 if trace.on() and said.get("event") != "progress":
                     trace.say("danstick", **{k: v for k, v in said.items() if k not in ("lines", "build")})
 
-
             painting = time.perf_counter()
             painters[current_screen()]()
 
@@ -1438,5 +1442,3 @@ def run(
     # A stream keeps every seat: Moonlight sends the clones, already mapped
     # (docs/stream-controllers.md), and the host seats them as they arrive.
     return restart if restart is not None else chosen
-
-

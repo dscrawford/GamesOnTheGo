@@ -2,7 +2,7 @@ import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf } from "../model.js";
 import { going, targets } from "../install.js";
-import { builds, choices, firstBuild, PLAIN } from "../stream.js";
+import { builds, choices, firstBuild, modsChoices } from "../stream.js";
 import { install, progress, runFor } from "./installing.js";
 
 export async function detail(root, ctx) {
@@ -91,7 +91,7 @@ export async function detail(root, ctx) {
     pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "" });
     if (pick.variant) askPlan();
     if (offered.length < 2 && !pick.variant) return;
-    mods.replaceChildren(modsRow(offered, pick, () => { askPlan(); changed(); }));
+    mods.replaceChildren(modsRow(modsChoices(offered, list), pick, () => { askPlan(); changed(); }));
   }).catch(() => { /* the page still works without it */ });
   // Wait for the starting build: a mod-only game must not offer its plain one.
   Promise.all([api.streamHosts(), offers]).then(([data]) => {
@@ -147,12 +147,29 @@ export function downloadButton(game, total) {
   return button;
 }
 
-/** "Mods: <build>", one choice for the whole menu as in the picker. */
-function modsRow(offered, pick, chose) {
+/** "Mods: <build>", one choice for the whole menu as in the picker; a splitscreen choice adds "Screens:". */
+export function modsRow(rows, pick, chose) {
+  const holding = (r) => r.value === pick.variant || r.screens?.some((s) => s.variant === pick.variant);
   const select = h("select", { id: "mod", "aria-label": "Mods" },
-    offered.map((v) => h("option", { value: v, selected: v === pick.variant }, v || PLAIN)));
-  select.onchange = () => { pick.variant = select.value; chose(); };
-  return h("label", {}, "Mods: ", select);
+    rows.map((r) => h("option", { value: r.value, selected: holding(r) }, r.label)));
+  const screens = h("span", { class: "screens" });
+  const show = () => {
+    const row = rows.find((r) => r.value === select.value);
+    if (!row?.screens) return screens.replaceChildren();
+    const count = h("select", { id: "screens", "aria-label": "Screens" },
+      row.screens.map((s) => h("option", { value: s.variant, selected: s.variant === pick.variant }, s.label)));
+    count.onchange = () => { pick.variant = count.value; chose(); };
+    screens.replaceChildren(" Screens: ", count);
+    return count.value;
+  };
+  select.onchange = () => {
+    const row = rows.find((r) => r.value === select.value);
+    pick.variant = row?.screens ? show() : select.value;
+    if (!row?.screens) show();
+    chose();
+  };
+  show();
+  return h("span", {}, h("label", {}, "Mods: ", select), screens);
 }
 
 function streamButton(game, where, pick, changed) {

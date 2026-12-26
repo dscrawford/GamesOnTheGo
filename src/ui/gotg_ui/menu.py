@@ -10,7 +10,8 @@ verbs below will act on. Opening that row replaces the list with the variants
 and choosing one comes back, so the mods are a menu somebody walks into rather
 than a mode they have to know about — and "Add to Steam" on a mod is the same
 row it always was, which is the point of putting the choice above the verbs
-instead of beside them.
+instead of beside them. A build split for two, three or four is one row
+there too, which opens the numbers of screens.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from collections.abc import Callable, Sequence
 from .catalog import Game
 from .layout import COLUMNS
 from .streaming import Choice, Chooser
+from .variants import EMULATE, SPLITSCREEN, split_of
 
 # Label and verb. The verb is what reaches the client — `gotg <verb>` — except
 # steam-add, which is two words and mapped where the command is built, and
@@ -62,9 +64,12 @@ STREAM_ROW: tuple[str, str] = ("Stream", STREAM)
 INSTALL_ON = "install-on:"
 ASKING = "asking"
 
-# What the plain game is called in a list of mods. Not "none": the row is a
-# thing to choose, and every other row in that list is a name.
-PLAIN = "vanilla"
+# A split-screen row in Mods opens this: one row per number of screens, so
+# Mods lists each build once rather than every way of splitting it.
+SPLIT = "split"
+SPLIT_ROW = "split:"
+# The plain game where nothing says it is a native port: the platform's emulator.
+PLAIN = EMULATE
 
 # What "let the client decide" is called in a list of versions — the newest
 # installed, or the newest a chosen mod was built for. It is the right answer
@@ -90,6 +95,7 @@ class Menu:
         plain_runs: bool = True,
         default_variant: str | None = None,
         checking_mods: bool = False,
+        labels: dict[str | None, str] | None = None,
     ):
         self.game = game
         self.tile_index = tile_index
@@ -102,16 +108,20 @@ class Menu:
         # Which of the plain game (None) and its mods have saves of their own.
         self.saves = saves
         self.variants = tuple(variants)
+        # What each build is shown as; a name is shown as itself.
+        self.labels = labels or {}
+        # Which build's split screens are open, under SPLIT: None for the plain game's.
+        self.split: str | None = None
         # Newest first, as the client lists them — a version list reads like a
         # changelog, and the one somebody wants is usually at the top.
         self.versions = tuple(versions)
         # Whether the client has yet to say which of `variants` cannot run here.
         self.checking_mods = checking_mods and bool(self.variants)
-        # Whether vanilla is offered: GTA VI's plain build exits on its own.
+        # Whether the plain game is offered: GTA VI's plain build exits on its own.
         self._plain_said = plain_runs
         self.plain_runs = plain_runs or not self.variants
         self.default_variant = default_variant
-        # Which variant the verbs act on; None is vanilla.
+        # Which variant the verbs act on; None is the plain game.
         self.variant: str | None = self._starting_variant()
         # Which version; None leaves the choice to the client, which knows
         # what a mod can take.
@@ -127,8 +137,17 @@ class Menu:
     def actions(self) -> list[tuple[str, str]]:
         """The rows as they stand: the verbs, or whichever list is open."""
         if self.expanded == MODS:
-            rows = [("Back", BACK)] + ([(PLAIN, "variant:")] if self.plain_runs else [])
-            return rows + [(name, f"variant:{name}") for name in self.variants]
+            rows = [("Back", BACK)] + ([(self.label(None), "variant:")] if self.plain_runs else [])
+            for name in self.variants:
+                group = self._group(name)
+                if group is None:
+                    rows.append((self.shown(name), f"variant:{name}"))
+                elif group[0] == name:
+                    rows.append((f"{self._split_label(split_of(name)[0])} …", SPLIT_ROW + (split_of(name)[0] or "")))
+            return rows
+        if self.expanded == SPLIT:
+            rows = [("Back", BACK)]
+            return rows + [(f"{split_of(n)[1]} screens", f"variant:{n}") for n in self._members(self.split)]
         if self.expanded == VERSIONS:
             rows = [("Back", BACK), (AUTOMATIC, "version:")]
             return rows + [(name, f"version:{name}") for name in self.versions]
@@ -154,21 +173,54 @@ class Menu:
             verbs.insert(1, STREAM_ROW)
         chooser = []
         if self.variants:
-            chooser.append((f"Mods: {self.variant or PLAIN}", MODS))
+            chooser.append((f"Mods: {self.shown(self.variant)}", MODS))
         if len(self.versions) > 1:
             chooser.append((f"Version: {self.version or AUTOMATIC}", VERSIONS))
         return chooser + verbs
+
+    def label(self, name: str | None) -> str:
+        """One build as a row says it: `native`, `emulate`, or its own name."""
+        return self.labels.get(name) or name or PLAIN
+
+    def _split_label(self, of: str | None) -> str:
+        return SPLITSCREEN if of is None else f"{self.label(of)} {SPLITSCREEN}"
+
+    def _members(self, of: str | None) -> list[str]:
+        """The split screens of one build, fewest screens first."""
+        found = [(split_of(n), n) for n in self.variants]
+        return sorted((n for s, n in found if s is not None and s[0] == of), key=lambda n: split_of(n)[1])
+
+    def _group(self, name: str | None) -> list[str] | None:
+        """The split screens `name` is one of, when there are two or more to choose between."""
+        split = split_of(name)
+        if split is None:
+            return None
+        members = self._members(split[0])
+        return members if len(members) > 1 else None
+
+    def shown(self, name: str | None) -> str:
+        """The current build on the Mods: row; a split screen says how many."""
+        split = split_of(name)
+        if split is None:
+            return self.label(name)
+        return f"{self._split_label(split[0])} · {split[1]} screens"
 
     def open_list(self, which: str) -> None:
         self.expanded = which
         # On whichever is current, so a second visit starts where the first
         # left off rather than at the top.
+        if which == SPLIT:
+            members = self._members(self.split)
+            self.selected = members.index(self.variant) + 1 if self.variant in members else 1
+            return
         if which == MODS:
-            names = [None, *self.variants] if self.plain_runs else list(self.variants)
-            current = self.variant
-        else:
-            names = [None, *self.versions]
-            current = self.version
+            rows = [verb for _, verb in self.actions]
+            group = self._group(self.variant)
+            current = SPLIT_ROW + (split_of(self.variant)[0] or "") if group else f"variant:{self.variant or ''}"
+            self.selected = rows.index(current) if current in rows else 1
+            return
+        names = [None, *self.versions]
+        current = self.version
         self.selected = names.index(current) + 1 if current in names else 1
 
     def _starting_variant(self) -> str | None:
@@ -203,6 +255,8 @@ class Menu:
             self.plain_runs = self._plain_said or not self.variants
             if self.variant not in (None, *self.variants) or (self.variant is None and not self.plain_runs):
                 self.variant = self._starting_variant()
+            if self.expanded == SPLIT and len(self._members(self.split)) < 2:
+                self.expanded = MODS
             if self.expanded == MODS and not self.variants:
                 self.expanded = None
 
@@ -242,7 +296,12 @@ class Menu:
         return self.chooser.choices[index - 1] if 1 <= index <= len(self.chooser.choices) else None
 
     def close_list(self) -> None:
-        """Back out of an open list without choosing from it."""
+        """Back out of an open list without choosing from it: a split screen's back to Mods, the rest to the verbs."""
+        if self.expanded == SPLIT:
+            self.expanded = MODS
+            rows = [verb for _, verb in self.actions]
+            self.selected = rows.index(SPLIT_ROW + (self.split or "")) if SPLIT_ROW + (self.split or "") in rows else 0
+            return
         self.expanded = None
         self.selected = 0
 
@@ -293,6 +352,10 @@ class Menu:
             return verb if picked is not None and picked.able else None
         if verb in (MODS, VERSIONS):
             self.open_list(verb)
+            return None
+        if verb.startswith(SPLIT_ROW):
+            self.split = verb[len(SPLIT_ROW) :] or None
+            self.open_list(SPLIT)
             return None
         if verb == BACK:
             self.close_list()
