@@ -159,9 +159,35 @@ at the tag:
   from source could not use upstream's lobbies.
 - Starting a session `execv`s the game itself (`/proc/self/exe`) to restart it.
 
-Disk: about 4 GB unpacked (upstream's figure, not measured), in
-`{state}/assets/gamedata`, marked `.gotg-derived`. The first run also holds the
-ISO there until the setup is done. A bump should re-check all of this.
+First run (not timed or measured here: no QA run yet). The launch reads the
+CHD's own mode (`chdman info`): a DVD comes out with `extractdvd`, a CD with
+`extractcd`, its raw sectors cut to the 2048-byte ISO the setup reads. That ISO
+goes to `{state}/assets/iso`. Upstream's setup then checks it, unpacks
+`gamedata/` and plays its demo fight headless as a self-test, which happens
+before the game window appears. Expect minutes (an estimate), and the demo
+fight's length is unknown. Afterwards the ISO and the setup's copy are deleted.
+
+Disk use:
+- Kept: about 4 GB unpacked (upstream's figure, not measured), in
+  `{state}/assets/gamedata`, marked `.gotg-derived`.
+- Peak during the first run: roughly 8 GB, which is that plus the ISO (an
+  estimate; the ISO's size is not known).
+- The CHD the install keeps comes on top of both. The download is a 1.35 GB 7z.
+
+To keep this off a small root drive:
+- The disc goes under `GOTG_GAMES_DIR` (default `~/Games`).
+- Everything the launch writes (the ISO while it exists, the unpacked data,
+  saves and settings in `{state}/user`) goes in the environment's state
+  directory. That is `$GOTG_ENV_STATE_DIR/env-ps2-usa_dragon_ball_z_budokai_tenkaichi_3-pc`,
+  which defaults to `$GOTG_STATE_DIR/env/…`, and `GOTG_STATE_DIR` defaults to
+  `~/.local/state/gotg`.
+- `gotg qa` puts each run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it
+  is `GOTG_STATE_DIR` that moves it.
+- Statically, the game and its setup write nowhere else. A GPU driver's own
+  shader cache (`~/.cache`) is not moved.
+
+A bump should re-check all of this.
+
 
 ### Not ports, not checked here
 
