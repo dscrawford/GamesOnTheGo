@@ -41,6 +41,10 @@ in
     blastcorpsrecomp = pkgs.callPackage ../pkgs/blastcorpsrecomp { SDL2 = sdl3s.sdl2; };
     # Goemon 64: Recompiled -- Mystical Ninja Starring Goemon on the same stack; USA only.
     goemon64recomp = pkgs.callPackage ../pkgs/goemon64recomp { SDL2 = sdl3s.sdl2; };
+    # Wave Race 64: Recompiled, on SDL2 proper (see its sdl2.nix).
+    waverace64recomp = pkgs.callPackage ../pkgs/waverace64recomp {
+      SDL2 = pkgs.callPackage ../pkgs/waverace64recomp/sdl2.nix { };
+    };
     # Super Smash Bros. (N64) -- the libultraship port, not a recomp.
     battleship = pkgs.callPackage ../pkgs/battleship { SDL2 = sdl3s.sdl2; };
     # Paper Mario -- PaperBoat, Harbour Masters' libultraship port.
