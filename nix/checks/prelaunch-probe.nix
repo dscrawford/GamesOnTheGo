@@ -481,6 +481,34 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.ps2} GOTG_PCSX2_FRAME_QUEUE=0
     has "$ini" 'VsyncQueueSize = 3'
     has "$d/stderr" 'GOTG_PCSX2_FRAME_QUEUE is 1 to 5'
+    grep -q 'vuThread' "$ini" && fail "ps2: MTVU set off a Deck"
+    # Off a Deck, an MTVU trial is undone once the switch is gone.
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_MTVU=1
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'vuThread = false'
+    sed -i '/^vuThread/d' "$ini"
+
+    echo "== PCSX2's Deck defaults"
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck
+    has "$ini" 'VsyncQueueSize = 1'
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_FRAME_QUEUE=3
+    has "$ini" 'VsyncQueueSize = 3'
+    # The trial over, the Deck's 1 rather than PCSX2's 2.
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck
+    has "$ini" 'VsyncQueueSize = 1'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_FRAME_QUEUE=9
+    has "$ini" 'VsyncQueueSize = 1'
+    [ "$(grep -c '^vuThread' "$ini")" = 1 ] || fail "ps2: vuThread written twice"
+    # MTVU off for one launch, for a game the database misses.
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_MTVU=0
+    has "$ini" 'vuThread = false'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_MTVU=yes
+    has "$ini" 'vuThread = true'
+    has "$d/stderr" 'GOTG_PCSX2_MTVU is 0 or 1'
     [ -z "$failed" ] || exit 1
     touch $out
   ''
