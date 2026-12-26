@@ -75,7 +75,7 @@ clientTests.shards
     inherit pkgs;
     port = packages.open-nectar;
   };
-  crashwocPrelaunch = import ./crashwoc-prelaunch.nix { inherit pkgs; };
+  crashwocPrelaunch = import ./crashwoc-prelaunch.nix { inherit pkgs packages; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
