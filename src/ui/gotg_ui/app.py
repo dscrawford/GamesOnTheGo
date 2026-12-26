@@ -53,6 +53,7 @@ from . import (
 from .art import ArtStore
 from .badges import Asker, Badges, land
 from .browser import INSTALLED, SHELF, Browser
+from .builds import Builds
 from .buttons import B, step_for
 from .catalog import Game, Library, load
 from .chip import TOLD_SECONDS, ChipState
@@ -628,6 +629,7 @@ def run(
     # gives way to its output until it finishes, fails, or is cancelled.
     preparer: Preparer | None = None
     installs = Installs()
+    builds = Builds.open()
     prepare_failed = False
     # This loader is the second install for a play that was still not ready.
     prepared_again = False
@@ -678,6 +680,7 @@ def run(
             streamable=streaming.others(stream_hosts),
             plain_runs=plain_runs,
             default_variant=default_variant,
+            last_variant=(installs.variant(game.key) or "") if installs.running(game.key) else builds.last(game),
             checking_mods=check,
             shown=describe(game, variants),
         )
@@ -687,8 +690,10 @@ def run(
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
         """A verb chosen in a game's menu: plans.plan_pick says what it means,
         this carries it out."""
-        nonlocal preparer, after_prepare, storage, saves, listing, prepared_again
+        nonlocal preparer, after_prepare, storage, saves, listing, prepared_again, builds
         prepared_again = False
+        if game is not None and plans.keeps_build(verb):
+            builds = builds.keep(game, variant)
         plan = plans.plan_pick(
             game,
             verb,

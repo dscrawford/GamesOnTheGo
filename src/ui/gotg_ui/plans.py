@@ -46,6 +46,11 @@ class Pick:
     sets_after: bool = False
 
 
+def keeps_build(verb: str) -> bool:
+    """Whether a verb's build is the one the game's menu opens on next (builds.py)."""
+    return verb in ("play", "install", "steam-add") or verb.startswith(("stream:", "install-on:"))
+
+
 def plan_pick(
     game,
     verb: str,
