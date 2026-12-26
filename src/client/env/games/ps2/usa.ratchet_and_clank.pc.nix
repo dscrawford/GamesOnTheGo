@@ -5,3 +5,7 @@ helpers.openracPort {
   game = "rac1";
   disc = "ntsc";
 }
+// {
+  # Its save prompt takes only Circle, which QA's plain mash never presses.
+  qaMashButtons = [ "b" ];
+}
