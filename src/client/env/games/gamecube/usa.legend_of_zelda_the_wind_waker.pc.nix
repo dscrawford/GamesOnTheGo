@@ -22,8 +22,13 @@
     "--disc"
     "{state}/assets/disc.iso"
   ];
+  # Its data folder takes the main.dol and RELs it unpacks from the disc, its
+  # logs and launch marker: derived, so under assets/; the card, SRAM, settings
+  # and save states are named into user/.
   env = {
-    BLUEWAKE_DATA_DIR = "{state}/user";
+    BLUEWAKE_DATA_DIR = "{state}/assets/data";
+    BLUEWAKE_CARD_PATH = "{state}/user/GZLE01.card";
+    BLUEWAKE_SRAM = "{state}/user/sram.bin";
     BLUEWAKE_SETTINGS = "{state}/user/settings.ini";
     BLUEWAKE_STATE_DIR = "{state}/user/states";
     DOL_AURORA_USER_DIR = "{state}/user";
@@ -61,9 +66,8 @@
 
     # The game unpacks main.dol and its RELs from the disc into a new
     # disc-import-* folder whenever the ISO changes, and keeps the old ones.
-    user="$state/user"
-    current="$(cat "$user/game.txt" 2>/dev/null || true)"
-    for old in "$user"/disc-import-*; do
+    current="$(cat "$assets/data/game.txt" 2>/dev/null || true)"
+    for old in "$assets"/data/disc-import-*; do
       if [ -d "$old" ] && [ "$old" != "$current" ]; then rm -rf "''${old:?}"; fi
     done
 
@@ -73,6 +77,7 @@
     else
       export DOL_AURORA_FULLSCREEN=0
     fi
+    # Its own paths are all absolute; a core dump would land in the cwd.
     cd "$state"
   '';
 
