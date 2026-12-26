@@ -97,6 +97,8 @@ source "$GOTG_LIB/played.sh"
 source "$GOTG_LIB/saves-history.sh"
 # shellcheck source=lib/saves-sync.sh
 source "$GOTG_LIB/saves-sync.sh"
+# shellcheck source=lib/saves-web.sh
+source "$GOTG_LIB/saves-web.sh"
 # shellcheck source=lib/saves-states.sh
 source "$GOTG_LIB/saves-states.sh"
 # shellcheck source=lib/foreign-gl.sh

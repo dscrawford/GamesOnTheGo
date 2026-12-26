@@ -143,6 +143,13 @@ in
         gotg_srm="''${!#}"
         gotg_srm="''${gotg_srm##*/}"
         gotg_srm="''${gotg_srm%.*}.srm"
+        # The browser plays the same core: its save, pulled by the client, and
+        # the link its pushes find this game's ares file by (saves-web.sh).
+        if [ -n "''${GOTG_WEB_SAVE:-}" ]; then
+          ${pkgs.python3}/bin/python3 -I ${./ares-srm.py} web-in ${aresSaves.format} \
+            "$saves/saves/${aresSaves.dir}" "''${!#}" "$state/retroarch/kept" "$saves/web" "$GOTG_WEB_SAVE" \
+            || echo "gotg: could not compare the browser's save for $gotg_srm" >&2
+        fi
       '';
       optionsOn = m: coreOptions // (machineCoreOptions.${m} or { });
       optsFor = m: cfgFile "core-options-${platform}-${m}.cfg" (optionsOn m);

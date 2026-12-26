@@ -262,10 +262,15 @@ play_prepare() {
   # Never at the cost of the launch. In a subshell so its scratch directory
   # and trap belong to a process that will actually exit: the exec below
   # replaces this one, and an EXIT trap does not survive that.
+  local web=""
+  web="$(saves_web_attr "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)" "$variant")" || web=""
   (
     saves_tmp_init
     saves_sync_auto "$attr"
+    [[ -z "$web" ]] || saves_web_pull "$attr" "$web"
   ) || warn "could not sync the saves for $attr — launching with what is here"
+  # RetroArch's wrapper takes the browser's save when it is the newer.
+  export GOTG_WEB_SAVE="$web"
 
   states_prepare "$attr" || warn "could not set save-state hotkeys for $attr"
 

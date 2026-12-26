@@ -113,3 +113,69 @@ def test_md_with_no_header_is_byte_wide_on_odd_addresses(tmp_path):
     rom = tmp_path / "game.md"
     rom.write_bytes(b"\0" * 0x200)
     assert srm.md_layout(str(rom)) == ("lower", 0x0000, 0x2000)
+
+
+WEB = "env-web-gba-jpn_mother_3-english"
+
+
+def web_in(fmt, saves, rom, tmp_path, attr=WEB):
+    srm.web_in(fmt, str(saves), str(rom), str(tmp_path / "kept"), str(tmp_path / "web"), attr)
+
+
+def browser(tmp_path, data, bundle_hash="h1", at="2026-12-26T12:00:00Z", attr=WEB):
+    web = tmp_path / "web"
+    web.mkdir(exist_ok=True)
+    (web / f"{attr}.srm").write_bytes(data)
+    (web / f"{attr}.head.json").write_text(f'{{"hash": "{bundle_hash}", "written_at": "{at}"}}')
+
+
+def test_a_browser_save_seen_once_is_not_taken_again(where, tmp_path):
+    saves, _, _ = where
+    rom = tmp_path / "mother3.gba"
+    browser(tmp_path, os.urandom(65536))
+    web_in("gba", saves, rom, tmp_path)
+    played = os.urandom(65536)
+    (saves / "mother3.flash").write_bytes(played)
+    web_in("gba", saves, rom, tmp_path)
+    assert (saves / "mother3.flash").read_bytes() == played
+
+
+def test_a_blank_browser_save_never_replaces_one_here(where, tmp_path):
+    saves, _, _ = where
+    here = os.urandom(65536)
+    (saves / "mother3.flash").write_bytes(here)
+    browser(tmp_path, b"\xff" * 65536, at="2099-01-01T00:00:00Z")
+    web_in("gba", saves, tmp_path / "mother3.gba", tmp_path)
+    assert (saves / "mother3.flash").read_bytes() == here
+
+
+def test_web_out_sends_only_what_moved_since_they_agreed(where, tmp_path):
+    saves, _, _ = where
+    rom, out, web = tmp_path / "mother3.gba", tmp_path / "out.srm", str(tmp_path / "web")
+    web_in("gba", saves, rom, tmp_path)
+    assert srm.web_out(web, WEB, str(out)) == 1
+    (saves / "mother3.flash").write_bytes(os.urandom(65536))
+    assert srm.web_out(web, WEB, str(out)) == 0
+    assert out.read_bytes() == (saves / "mother3.flash").read_bytes()
+    srm.web_pushed(web, WEB, srm._digest(out.read_bytes()), "h2")
+    assert srm.web_out(web, WEB, str(out)) == 3
+
+
+def test_a_genesis_browser_save_goes_through_the_md_window(where, tmp_path):
+    saves, _, _ = where
+    attr = "env-web-genesis-usa_phantasy_star_iv"
+    rom = md_rom(tmp_path / "ps4.md", 0x200001, 0x203FFF)
+    packed = os.urandom(0x2000)
+    window = srm.to_srm("md", ".ram", packed, str(rom))
+    browser(tmp_path, window, attr=attr)
+    web_in("md", saves, rom, tmp_path, attr=attr)
+    assert (saves / "ps4.ram").read_bytes() == packed
+    out = tmp_path / "out.srm"
+    (saves / "ps4.ram").write_bytes(os.urandom(0x2000))
+    assert srm.web_out(str(tmp_path / "web"), attr, str(out)) == 0
+    assert srm.from_srm("md", ".ram", out.read_bytes(), str(rom), None) == (saves / "ps4.ram").read_bytes()
+
+
+def test_a_name_that_is_not_a_browser_save_is_refused(tmp_path):
+    with pytest.raises(SystemExit):
+        srm.web_out(str(tmp_path), "../../etc/passwd", str(tmp_path / "out"))

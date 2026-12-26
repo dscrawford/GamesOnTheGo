@@ -110,8 +110,22 @@ is a conflict. "Load from a file…" is still offered.
 The attr is `env-web-<platform>-<id with . as _>`, per game. The bundle is a
 small JSON `{"version":1,"files":{"save.srm":<base64>,"state.bin":<base64>}}`.
 It is **not** the tar.zst native clients push; the separate `env-web-` prefix keeps
-the two from ever being read as each other, so a browser save does **not** carry
-over to a native emulator (the formats differ per emulator anyway).
+the two from ever being read as each other.
+
+On nes, snes, gb, gbc, gba and genesis the browser and the native launcher
+use the same libretro core, so the two `.srm` files are the same bytes, and the client keeps the two
+saves in step (`src/client/lib/saves-web.sh`):
+- **Before a launch**, the client pulls the browser's head into the save set's
+  `web/<attr>.srm`. RetroArch's wrapper (`ares-srm.py web-in`) copies it into
+  the game's ares file when it is new to this machine and is the newer of the two. The ares
+  file it replaces goes to `retroarch/kept/`.
+- **On every native push** (`saves_push_try`), the game's save goes up as a
+  browser bundle holding only `save.srm`: a browser `state.bin` from before
+  this save would load over it. The push carries the browser head this machine
+  last saw as its parent, so a newer phone save gets a 409 and is never overwritten.
+  The next launch takes whichever save is newer.
+
+N64, PSX and NDS use different cores in the two places, so their saves stay apart.
 
 ## EmulatorJS: built by Nix
 
