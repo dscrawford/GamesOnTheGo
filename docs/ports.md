@@ -100,6 +100,7 @@ that moves or changes a save is a migration, not a bump.
 | Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
 | TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
 | CrashWOC: NuWorld (Crash Bandicoot: The Wrath of Cortex) | `usa.crash_bandicoot_the_wrath_of_cortex_v1_01` (`pc`) | 0.12.0 | v0.12.0 (2026-12-25) | Current; new; beta upstream |
+| Strikers | `usa.super_mario_strikers` (`pc`) | 2.0.0 | v2.0.0 (2026-11-09) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -471,6 +472,41 @@ has no flag for it, so the in-game window choice lasts one session. Discord
 presence starts off: a `settings.toml` with no `[discord] enabled` gets
 `enabled = false`; once the player turns it on, the game saves `true` and it
 stays on.
+
+### Strikers (Super Mario Strikers): what it is trusted with
+
+A prebuilt binary from one GitHub account (new-coke/strikers; CC0 for the port
+code, though the reconstructed game code in it cannot be licensed). It runs
+natively with the same `isolate` caveat as SafeHouse: as you, with network,
+home, GPU, audio and input. It has no self-update, update check or crash
+reporter. Crash and desync reports are local files. It can't read RVZ, so the
+first launch converts the disc to a 440 MB GCZ under `assets/`, which
+`gotg uninstall` removes.
+
+Its network, from the v2.0.0 source (`src/platform/online`, `discord.cpp`,
+`Game/main.cpp`) and the binary:
+
+- Two things start with no player action. Both are on by default upstream and
+  off in the `strikers.ini` the launch seeds into the save set, where the
+  player can turn them back on. One is a UPnP port mapping asked of the router
+  at every launch, before the window opens (`online_public`; it also makes a
+  hosted room ask Cloudflare's or Google's STUN server for its address). The
+  other is Discord rich presence over Discord's local socket (`discord`).
+  Observed: a run without the file sent an SSDP M-SEARCH to
+  239.255.255.250:1900 at start. With the file, an strace of a 200 s run shows
+  no inet socket at all, only X11, PulseAudio and netlink, and no Discord socket.
+- Three things start only from the online panel (main menu, F5 or L+R+Z), so
+  they are left alone. Read in the source, not exercised: hosting a room
+  (UDP 41210), joining by address or from Discord, and the Nearby list, which
+  sends a LAN broadcast every 5 s while that page is open.
+- Steam: its static SDL3 lists `libsteam_api.so` for SDL's Steam storage
+  backend, which loads only through `SDL_OpenUserStorage`. Neither the port nor
+  aurora calls that, and saves are plain files under `STRIKERS_USER_DIR`. Not
+  run under Steam here.
+- Its SDL plays through ALSA alone, so the launch points ALSA at the pulse
+  plugin when a PulseAudio or PipeWire-pulse server answers.
+
+The package is 29 MB (104 MB with what it loads). A bump should re-check this.
 
 ### Not ports, not checked here
 
