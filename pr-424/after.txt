@@ -1,0 +1,10 @@
+phone> saved Mother 3 in the browser: env-web-gba-jpn_mother_3-english  sha 0b7b94ec8a2e
+deck$ gotg play jpn.mother_3 english      # the launch's save steps:
+env-web-gba-jpn_mother_3-english: the browser's save of 2026-12-26T20:11:48Z is here
+gotg: mother3: took the browser's save of 2026-12-26T20:11:48Z
+deck: saves/Game Boy Advance/mother3.flash  sha 0b7b94ec8a2e  = the phone's save
+deck: played on; the game wrote a new save   sha 555c017b358c
+deck$ gotg saves push env-gba-jpn_mother_3-english
+env-web-gba-jpn_mother_3-english: pushed for the browser
+env-gba-jpn_mother_3-english: pushed generation 1
+phone> the browser's save is now             sha 555c017b358c

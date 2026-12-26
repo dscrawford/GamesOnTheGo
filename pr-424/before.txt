@@ -1,0 +1,7 @@
+phone> saved Mother 3 in the browser: env-web-gba-jpn_mother_3-english  sha 87f53a74e95c
+deck$ gotg play jpn.mother_3 english      # the launch's save steps:
+deck: saves/Game Boy Advance/mother3.flash  missing: the game starts with no save
+deck: played on; the game wrote a new save   sha ba0ef794fd19
+deck$ gotg saves push env-gba-jpn_mother_3-english
+env-gba-jpn_mother_3-english: pushed generation 1
+phone> the browser's save is now             sha 87f53a74e95c
