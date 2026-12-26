@@ -238,6 +238,7 @@ envs
     safehouse
     rampagere
     ico-pc
+    burnout3
     nookery
     acgc-mp
     partyboard
