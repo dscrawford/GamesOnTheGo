@@ -1,0 +1,9 @@
+$ cargo test -p danstick-core --lib left_over   (main 3c3c7b6)
+presses: seat 1 at 0.000   Steam echo A at 0.045
+         seat 2 at 0.040   Steam echo B at 0.080
+closest first: A <- seat 2 (5 ms); B has no source left
+thread '...a_steam_echo_left_over_by_mashing...' panicked
+  left: Own
+ right: SeatedEcho { player: 2 }
+=> echo B counts as a controller of its own:
+   it can fill a free seat (the "ghost controller")

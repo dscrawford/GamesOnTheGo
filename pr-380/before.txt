@@ -1,0 +1,10 @@
+$ gotg-ui.log on the Deck (development 24fd8712), UTC
+01:22:59.393 a controller went away; unseat player 3
+01:23:08.600 watching Xbox 3:steammocking::...
+01:23:08.771 overlay up (gamescope, opengl) width=3840
+01:23:09.743 overlay up (gamescope, opengl) width=3840
+01:23:11.323 overlay up (gamescope, opengl) width=3840
+01:23:11.522 overlay up (gamescope, opengl) width=3840
+01:23:12.423 overlay up (gamescope, opengl) width=3840
+(bar down for every press while seat 3 was free;
+ no line says which pad)

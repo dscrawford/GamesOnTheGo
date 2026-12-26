@@ -1,0 +1,7 @@
+$ cargo test -p danstick-core --lib left_over   (#41)
+presses: seat 1 at 0.000   Steam echo A at 0.045
+         seat 2 at 0.040   Steam echo B at 0.080
+closest first, then an augmenting path:
+  A <- seat 1, B <- seat 2
+test result: ok. 1 passed; 0 failed
+=> echo B is seat 2's echo: it takes no seat

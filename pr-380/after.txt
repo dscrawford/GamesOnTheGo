@@ -1,0 +1,8 @@
+$ the rule in pairing.rs with #380 (SHOW_AFTER = 0.4 s)
+mashed press, 0.1 s       -> bar stays up, no painter
+press held 0.4 s          -> bar comes down, and the log says
+                             holding to join: /dev/input/eventN
+held 1.5 s                -> seated, ticked on the bar
+first reading already past 0.4 s -> down at once
+tests: a_mashed_press_brings_no_bar_and_a_held_one_does
+       a_hold_already_long_on_its_first_reading_shows_at_once
