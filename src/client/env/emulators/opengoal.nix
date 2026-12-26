@@ -37,7 +37,25 @@
 
       # Rebuilt, never kept beside an old copy, when the port moves: the compiled
       # game is this release's code. The stamp is written only after a whole run.
+      # A PS2 disc is a CD or a DVD, and extractdvd "succeeds" on a CD's CHD with
+      # an image no ISO reader takes: the CHD's own track type decides.
       preLaunch = ''
+        gotg_opengoal_iso() {
+          local info
+          info="$(${chdman} info -i "$target")" || return 1
+          case "$info" in
+            *"Tag='DVD "*) ${chdman} extractdvd -i "$target" -o "$iso" ;;
+            *"Tag='CHT2'"* | *"Tag='CHTR'"* | *"Tag='CHCD'"*)
+              ${chdman} extractcd -i "$target" -o "$assets/disc.cue" -ob "$assets/disc.bin" \
+                && ${pkgs.python3.interpreter} -I ${./cd-iso.py} "$assets/disc.cue" "$iso" \
+                && rm -f "$assets/disc.cue" "$assets/disc.bin"
+              ;;
+            *)
+              echo "gotg: $target is neither a CD nor a DVD image" >&2
+              return 1
+              ;;
+          esac
+        }
         assets="''${state:?}/assets"
         stamp="$assets/.gotg-opengoal"
         if [ "$(cat "$stamp" 2>/dev/null)" != ${emulator.version} ]; then
@@ -49,9 +67,11 @@
           cp -r --no-preserve=mode ${emulator}/share/opengoal/data "$assets/data"
           iso="$assets/disc.iso"
           # --validate refuses a disc whose serial and file hashes upstream does not list.
-          if ! ${chdman} extractdvd -i "$target" -o "$iso" ||
+          if ! gotg_opengoal_iso ||
             ! ${emulator}/bin/extractor "$iso" --extract --validate --decompile --compile \
               --proj-path "$assets/data" --game ${game}; then
+            # Only a copy of the reason already on stderr, and absent when the
+            # disc failed before the extractor ran; the launch fails either way.
             cat "$assets"/data/log/extractor*.log >"$state/extractor-failed.log" 2>/dev/null || true
             rm -rf "''${assets:?}"
             echo "gotg: could not build ${game} from the disc (see the reason above, or $state/extractor-failed.log); nothing was kept, the next launch tries again" >&2
