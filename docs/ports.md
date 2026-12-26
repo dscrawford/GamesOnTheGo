@@ -144,10 +144,23 @@ code is libcurl, dlopened by soname, for a GitHub release check, a download of
 menu preview images from its own repository (pinned by sha256) and the
 updater. The package puts no libcurl on its RUNPATH, the environment sets
 `RECOMPLAUNCHER=1` (upstream's switch that turns the update check off) and
-`NuWorldUpdater`, which replaces the install in place, is not shipped. A
-libcurl reachable some other way (an `LD_LIBRARY_PATH`) would still let the
-preview download run. It `fork`/`exec`s only to open a URL or folder the
-player clicks. A bump should re-check this.
+`NuWorldUpdater`, which replaces the install in place, is not shipped. It
+`fork`/`exec`s only to open a URL or folder the player clicks. A bump should
+re-check this.
+
+The preview download has no off switch. On every launch, once the game is
+running, it checks `{state}/user/previews/` for each of the 50 pictures its
+built-in table names (name, size, sha256) and fetches any that are missing from
+`raw.githubusercontent.com` (this build's commit, then `v0.12.0`, then
+`main`). Without libcurl that fails at once, but a libcurl the launch can
+reach some other way (a Steam launch's `LD_LIBRARY_PATH`, as on a Deck) would
+let it fetch on every launch. So the package ships the 50 pictures from the
+repository at the release tag (GPL-3.0, pinned by hash, 57.5 MB). The build
+reads the table from the binary and fails unless each picture matches its size
+and sha256. Before each launch, the environment links each picture into
+`user/previews/`. The game only `stat`s an existing file, and a download would
+replace the link rather than write into the store, so nothing is missing and
+it never fetches. A picture the player put there is left alone.
 
 It imports an ISO or bin/cue, not a CHD, so the first launch turns the
 catalog's CHD back into the image it was, in `{state}/assets/iso`. It asks
@@ -169,7 +182,8 @@ Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
 `$GOTG_ENV_STATE_DIR/<env>` (default `$GOTG_STATE_DIR/env`, and
 `GOTG_STATE_DIR` defaults to `~/.local/state/gotg`). `gotg qa` puts a run's
 state under `$GOTG_STATE_DIR/qa/runs` whatever `GOTG_ENV_STATE_DIR` says, so
-for QA it is `GOTG_STATE_DIR` that moves it. The port writes nothing else;
+for QA it is `GOTG_STATE_DIR` that moves it. The preview links take no
+space; the pictures are in the package. The port writes nothing else;
 the GL driver's shader cache (`~/.cache`) is the driver's.
 
 It takes PAL v1.03/v2.01 (SLES-50386) and USA v1.00/v1.01 (SLUS-20238),
