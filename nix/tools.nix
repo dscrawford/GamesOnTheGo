@@ -99,6 +99,8 @@ in
     redthree = pkgs.callPackage ../pkgs/redthree { };
     # Mario Kart: Double Dash!! -- MKDD-NX, the static recompilation.
     mkdd-nx = pkgs.callPackage ../pkgs/mkdd-nx { };
+    # Pokémon Colosseum -- the port Orre Launcher builds, off the pkmn-colosseum decomp.
+    colo-port = pkgs.callPackage ../pkgs/colo-port { SDL2 = sdl3s.sdl2; };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };

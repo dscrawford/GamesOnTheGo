@@ -257,6 +257,7 @@ envs
     sa2b-recompiled
     redthree
     mkdd-nx
+    colo-port
     open-nectar
     battleship
     bm64recomp
