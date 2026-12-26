@@ -125,7 +125,8 @@
   function keep(name, bytes) {
     files = { ...files, [name]: bytes };
     const bundle = Off.pack(files);
-    writing = writing.then(() => Off.putSave(account, plan.save_attr, { bundle, dirty: true })).then(() => {
+    const fields = name === STATE ? { bundle, dirty: true, state_at: Date.now() } : { bundle, dirty: true };
+    writing = writing.then(() => Off.putSave(account, plan.save_attr, fields)).then(() => {
       status("saved on this device, not synced yet");
       window.GotgSaved = (window.GotgSaved || 0) + 1; // the tests wait on it
       if (!exiting) schedulePush();
@@ -143,6 +144,75 @@
     });
   }
   let exiting = false;
+
+  // --- Load State: GOTG's saves, not EmulatorJS's file picker ----------------------
+  // The cloud's state when the server answers, else this device's. Loading one throws
+  // away the game in progress, so the player is asked first.
+  async function stateToLoad() {
+    await writing;
+    const local = await Off.getSave(account, plan.save_attr);
+    const here = files[STATE] ? { bytes: files[STATE], where: "device", at: local && local.state_at, dirty: !!(local && local.dirty) } : null;
+    // An unsynced state is this device's newest; a conflict waits on its own banner.
+    if (offline || conflicted || (local && local.dirty)) return here;
+    let server, meta;
+    try {
+      [server, meta] = await Promise.all([
+        pull(),
+        fetch(at("/saves/" + plan.save_attr + "/meta"), { headers: auth() }).then((r) => (r.ok ? r.json() : null)),
+      ]);
+    } catch (e) {
+      return here; // the server is out of reach
+    }
+    if (!server.files) return here;
+    if (server.parent !== (local && local.parent)) {
+      // Another device pushed since this game started: its save becomes this device's.
+      files = server.files;
+      await Off.putSave(account, plan.save_attr, { bundle: Off.pack(files), parent: server.parent, dirty: false, conflict: false, state_at: null });
+    }
+    if (!server.files[STATE]) return null;
+    return { bytes: server.files[STATE], where: "cloud", at: meta && meta.written_at, device: meta && meta.device };
+  }
+
+  function describeState(found) {
+    if (!found) return "There is no saved state for this game yet, in the cloud or on this device. Use Save State first, or load one from a file.";
+    const when = found.at ? new Date(found.at).toLocaleString() : "";
+    if (found.where === "cloud") {
+      return "Load the save state from the cloud" + (found.device ? ", last synced from " + found.device : "") + (when ? " at " + when : "") + "?";
+    }
+    return "Load the save state kept on this device" + (when ? ", saved " + when : "") + (found.dirty ? " (not synced yet)" : "") + "?";
+  }
+
+  let toLoad = null;
+  let resumeAfterLoad = false;
+  let asking = 0;
+  async function askToLoadState() {
+    const emu = window.EJS_emulator;
+    const dialog = $("load-state");
+    if (dialog.open) return;
+    resumeAfterLoad = !!emu && !emu.paused;
+    if (resumeAfterLoad) emu.pause();
+    toLoad = null;
+    $("load-state-text").textContent = "Looking for a saved state…";
+    $("load-state-yes").disabled = true;
+    dialog.showModal();
+    const asked = ++asking;
+    let found = null;
+    try { found = await stateToLoad(); } catch (e) { console.warn("could not look for a saved state", e); }
+    if (!dialog.open || asked !== asking) return; // cancelled (and maybe asked again) while it looked
+    toLoad = found;
+    $("load-state-text").textContent = describeState(found);
+    $("load-state-yes").disabled = !found;
+    if (found) $("load-state-yes").focus();
+  }
+
+  function loadState(bytes, from) {
+    try {
+      window.EJS_emulator.gameManager.loadState(bytes);
+      status("loaded the save state from " + from);
+    } catch (e) {
+      fail("could not load the save state: " + e.message);
+    }
+  }
 
   // --- the ROM -----------------------------------------------------------------
   let byteHosts = [];
@@ -272,6 +342,8 @@
     window.EJS_onSaveState = (e) => {
       if (e && e.state) keep(STATE, new Uint8Array(e.state));
     };
+    // And its "Load State" button, which would otherwise open a file picker.
+    window.EJS_onLoadState = () => { askToLoadState(); };
 
     const script = document.createElement("script");
     script.src = at("/play/ejs/data/loader.js");
@@ -497,6 +569,23 @@
       const { outcome } = await Off.syncSave(conn(), row, { force: true });
       status(outcome === "synced" ? "saved and synced " + new Date().toLocaleTimeString() : "saved on this device, not synced yet");
     } catch (e) { fail(e.message); }
+  });
+  $("load-state-yes").addEventListener("click", () => {
+    const found = toLoad;
+    $("load-state").close();
+    if (found) loadState(found.bytes, found.where === "cloud" ? "the cloud" : "this device");
+  });
+  $("load-state-file").addEventListener("click", async () => {
+    $("load-state").close();
+    const file = await window.EJS_emulator.selectFile();
+    if (file) loadState(new Uint8Array(await file.arrayBuffer()), file.name);
+  });
+  $("load-state-no").addEventListener("click", () => $("load-state").close());
+  // Load, the file, Cancel and Escape all close it: the game goes on either way.
+  $("load-state").addEventListener("close", () => {
+    toLoad = null;
+    if (resumeAfterLoad && window.EJS_emulator) window.EJS_emulator.play();
+    resumeAfterLoad = false;
   });
   // Registered before EmulatorJS loads, so this runs before its own
   // beforeunload handler, whose final saveSaveFiles must push at once.

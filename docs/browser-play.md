@@ -96,6 +96,14 @@ core once it starts. Push:
 The push carries `X-Gotg-Parent`; a 409 stops pushing and asks which side wins,
 it never overwrites silently.
 
+The player's **Load State** button loads GOTG's own saved state, not
+EmulatorJS's file picker. It pauses the game and asks first ("Load saved
+state?"), naming where the state comes from. By default that is the cloud's
+`state.bin`, pulled fresh: a newer bundle from another device becomes this
+device's. It is the state kept on this device instead when the server is out
+of reach, when this device has a save that has not synced yet, or when there
+is a conflict. "Load from a file…" is still offered.
+
 The attr is `env-web-<platform>-<id with . as _>`, per game. The bundle is a
 small JSON `{"version":1,"files":{"save.srm":<base64>,"state.bin":<base64>}}`.
 It is **not** the tar.zst native clients push; the separate `env-web-` prefix keeps
