@@ -18,7 +18,7 @@
   saveStates = null;
   legacyPaths = [ ];
 
-  # Crash reports go to upstream's Sentry unless this says no.
+  # Upstream's Sentry switch; 2.0.4 has no Sentry compiled in, a later release may.
   env.BOREALIS_SENTRY_ENABLED = "0";
 
   args = [
@@ -52,9 +52,13 @@
       } | {"mod.dev_twilitrealm_randomizer.enabled": false} + .' "$config" >"$config.gotg" && mv "$config.gotg" "$config"
   '';
 
+  # The card is a GCI folder (USA/Card A) unless the player picks a raw image.
   saves = [
     "dusklight/GC/**"
     "dusklight/USA/**"
+    "dusklight/MemoryCard*.USA.raw"
+    "dusklight/MemoryCard*.USA.raw.mods/**"
+    "dusklight/achievements.json"
   ];
   saveSettings = [ "dusklight/config.json" ];
   saveExcludes = [ "dusklight/cache/**" ];

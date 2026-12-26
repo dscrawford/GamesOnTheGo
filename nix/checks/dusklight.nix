@@ -74,6 +74,6 @@ pkgs.runCommand "check-dusklight"
       fail "the player's randomizer was turned off"
 
     grep -qx 'export BOREALIS_SENTRY_ENABLED=0' "$(readlink -f ${env}/bin/gotg-play)" ||
-      fail "Sentry is not switched off"
+      fail "no Sentry opt-out for a release that compiles it in"
     touch $out
   ''
