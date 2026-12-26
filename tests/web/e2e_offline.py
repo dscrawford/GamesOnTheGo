@@ -63,9 +63,8 @@ def wait_for(predicate, timeout=30.0, what="condition"):
 # Every request that reaches the service. set_offline does not stop everything
 # (the browser's own worker update check, and a fetch the worker passes on), so
 # while `airplane` is set every request is dropped unanswered, as a phone's radio
-# would. Only three may have been tried: the worker update check, the library's
-# "is the service back?" probe and the pages' "is there a new version?" (update.js),
-# none of which carries a credential or fetches anything.
+# would. Only three may have been tried, none credentialed: the worker update check,
+# the library's "is the service back?" probe and update.js asking for a new version.
 # The game, its emulator and its save must come from the device: zero requests.
 hits: list[str] = []
 airplane = False
@@ -481,6 +480,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     go_offline(shared)
     page.goto(f"{base}/play/?platform={PLATFORM}&id={GAME}")
     expect(page.locator("#error")).to_contain_text("not on this device")
+    go_online(shared)
     shared.close()
 
     # --- 4. a deploy while the app is open ------------------------------------------------
