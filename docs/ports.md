@@ -153,6 +153,12 @@ root drive, `GOTG_GAMES_DIR` moves the CHD and `GOTG_ENV_STATE_DIR` (or
 The GPU driver's shader cache goes to `~/.cache` as for any game. A bump
 should re-check this.
 
+The launch sets `SDL_VIDEO_DRIVER=wayland,x11` unless the player set one.
+MikuPan's built-in SDL 3.4.12 otherwise picks X11 under a compositor without
+the fifo protocol, and through Xwayland it lost an NVIDIA GPU at start on the
+owner's desktop (kernel Xid 32, then a crash); on Wayland the same run played.
+SDL takes the first driver that starts, so an X11 session still gets X11.
+
 ### Not ports, not checked here
 
 Mods, patches and tools pinned beside the ports: Better Sunshine Engine (v4.0.0, latest), BSMSO, MP4DX (2.0.3), fl4sh, nx-optimizer, the TTYD and Luigi's Mansion 2 patches, the Mother 3 translation, poryscript (3.0.2, the version Rogue's `init_deps.sh` pins), paperboat-torch (pinned to PaperBoat 1.0.3's Torch submodule), SplitScreenWrapper (ours), wiimms-szs-tools, pyisotools and ryubing.
