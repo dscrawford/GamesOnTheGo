@@ -1,0 +1,8 @@
+$ nix eval .#acgc-mp  (src, patches)
+  src:     https://github.com/vsimochi/ACGC-PC-Multiplayer/releases/download/v0.4.1/ACGC-PC-Multiplayer-0.4.1-win64.zip
+  patches: (none)
+$ mp-4p launch: settings.ini of each player
+  player 1: music_volume = (unset: music plays)
+  player 2: music_volume = (unset: music plays)
+  player 3: music_volume = (unset: music plays)
+  player 4: music_volume = (unset: music plays)

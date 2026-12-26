@@ -1,0 +1,3 @@
+$ mp-3p launch, as a player starts it (GOTG_ACMP_AUTOJOIN unset): what each guest is started with
+player 2  --guest-profile p2    profile name: Player2
+player 3  --guest-profile p3    profile name: Player3

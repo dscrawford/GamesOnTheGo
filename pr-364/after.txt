@@ -1,0 +1,7 @@
+$ mp-3p at 23df2b04, then mp-4p at 82095c2f (#364)
+gotg: player 2 now joins as one guest from every variant; copying its profile from env-gamecube-usa_animal_crossing-mp-3p/coop/p2
+gotg: player 3 now joins as one guest from every variant; copying its profile from env-gamecube-usa_animal_crossing-mp-3p/coop/p3
+guest   home mp-4p uses                                         player_id  token  host
+Player2 env-gamecube-usa_animal_crossing-mp/acgc-mp-guests/p2   4747       yes    admitted (token verified)
+Player3 env-gamecube-usa_animal_crossing-mp/acgc-mp-guests/p3   27159      yes    admitted (token verified)
+Player4 env-gamecube-usa_animal_crossing-mp/acgc-mp-guests/p4   23634      no     admitted (new guest)

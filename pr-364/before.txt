@@ -1,0 +1,5 @@
+$ mp-3p, then mp-4p   (both at 23df2b04, before #364)
+guest   home mp-4p uses                                         player_id  token  host
+Player2 env-gamecube-usa_animal_crossing-mp-4p/coop/p2          12012      no     REFUSED: name already used
+Player3 env-gamecube-usa_animal_crossing-mp-4p/coop/p3          3542       no     REFUSED: name already used
+Player4 env-gamecube-usa_animal_crossing-mp-4p/coop/p4          26431      no     admitted (new guest)

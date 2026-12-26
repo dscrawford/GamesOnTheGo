@@ -1,0 +1,7 @@
+# after: SplitScreenWrapper bcfe548 (#3), LD_PRELOAD=libsplitscreen-sway-hold.so
+$ sway up: sway running
+$ kill -TERM sway   # the stop signals every process at once
+  -> sway running
+$ swaymsg exit      # the session, after the games have gone
+  asked sway to exit
+  -> sway GONE

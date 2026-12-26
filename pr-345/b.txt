@@ -1,0 +1,7 @@
+# before: SplitScreenWrapper c628f28, no preload
+$ sway up: sway running
+$ kill -TERM sway   # the stop signals every process at once
+  -> sway GONE
+$ swaymsg exit      # the session, after the games have gone
+  no sway to ask
+  -> sway GONE
