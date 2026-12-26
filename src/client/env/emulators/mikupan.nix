@@ -10,6 +10,8 @@
       serial ? "SLUS_203.88",
       chdman ? "${pkgs.mame-tools}/bin/chdman",
       sevenZip ? "${pkgs._7zz}/bin/7zz",
+      bchunk ? "${pkgs.bchunk}/bin/bchunk",
+      grep ? "${pkgs.gnugrep}/bin/grep",
     }:
     {
       inherit emulator;
@@ -31,6 +33,31 @@
         assets="''${state:?}/assets"
         stamp="$assets/.gotg-mikupan"
         iso="$assets/disc.iso"
+        # The CHD is a DVD or a CD, by how it was made. extractdvd "succeeds" on
+        # a CD and writes raw frames no ISO reader takes (a Crash disc did).
+        gotg_mp_iso() {
+          local info kw n mode
+          info="$(${chdman} info -i "$target")" || return
+          case "$info" in
+            *"Tag='DVD '"*) ${chdman} extractdvd -i "$target" -o "$iso" >&2 ;;
+            *"Tag='CHT2'"* | *"Tag='CHTR'"* | *"Tag='CHCD'"*)
+              mkdir -p "$assets/cd"
+              ${chdman} extractcd -i "$target" -o "$assets/cd/disc.cue" -ob "$assets/cd/disc.bin" >&2 || return
+              while read -r kw n mode && [ "$kw $n" != "TRACK 01" ]; do :; done <"$assets/cd/disc.cue"
+              case "$mode" in
+                MODE1/2048) mv "$assets/cd/disc.bin" "$iso" ;;
+                # Raw sectors, as PS2 CDs are dumped: bchunk keeps each one's 2048 data bytes.
+                MODE1/2352 | MODE2/2352)
+                  ${bchunk} "$assets/cd/disc.bin" "$assets/cd/disc.cue" "$assets/cd/track" >&2 || return
+                  [ -s "$assets/cd/track01.iso" ] || { echo "gotg: bchunk made no ISO of the $mode track" >&2; return 1; }
+                  mv "$assets/cd/track01.iso" "$iso"
+                  ;;
+                *) echo "gotg: the disc's first track is ''${mode:-missing}, not data" >&2; return 1 ;;
+              esac
+              ;;
+            *) echo "gotg: $target is neither a CD nor a DVD CHD" >&2; return 1 ;;
+          esac
+        }
         if [ "$(cat "$stamp" 2>/dev/null)" != 1 ]; then
           echo "first run: extracting the Fatal Frame disc image from $target (once)" >&2
           rm -rf "''${assets:?}"
@@ -38,15 +65,15 @@
           # `gotg uninstall` removes a tree carrying this; saves live in data/.
           touch "$assets/.gotg-derived"
           # The archive MikuPan plays, and the boot ELF of the release this is.
-          if ! ${chdman} extractdvd -i "$target" -o "$iso" >&2 \
+          if ! gotg_mp_iso \
             || ! ${sevenZip} l -ba "$iso" >"$assets/listing" \
-            || ! grep -qF IMG_BD.BIN "$assets/listing" \
-            || ! grep -qF ${serial} "$assets/listing"; then
+            || ! ${grep} -qF IMG_BD.BIN "$assets/listing" \
+            || ! ${grep} -qF ${serial} "$assets/listing"; then
             rm -rf "''${assets:?}"
             echo "gotg: could not extract Fatal Frame (see the reason above; it needs the ${serial} disc); nothing was kept, the next launch tries again" >&2
             exit 1
           fi
-          rm -f "$assets/listing"
+          rm -rf "$assets/listing" "''${assets:?}/cd"
           echo 1 >"$stamp"
         fi
 
