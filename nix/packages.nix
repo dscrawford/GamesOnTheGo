@@ -245,6 +245,8 @@ envs
     battleship
     paperboat
     paperboat-torch
+    spaghettikart
+    spaghettikart-torch
     mariopartytrinityrecomp
     snowboardkids2recomp
     vodka
