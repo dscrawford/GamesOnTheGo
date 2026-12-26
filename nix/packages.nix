@@ -233,6 +233,7 @@ envs
   default = gotg;
   inherit gotg-pads gotg-killswitch gotg-kwin-output;
   inherit (tools)
+    banjorecomp
     dk64recomp
     melee-pc
     safehouse
