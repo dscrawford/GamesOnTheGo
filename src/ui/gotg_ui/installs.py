@@ -38,6 +38,11 @@ class Installs:
     def running(self, key: tuple[str, str]) -> bool:
         return key in self._running
 
+    def variant(self, key: tuple[str, str]) -> str | None:
+        """The build a running install is of; None for the plain game or none running."""
+        preparer = self._running.get(key)
+        return preparer.variant if preparer is not None else None
+
     def start(self, game: Game, variant: str | None = None, version: str | None = None, verb: str = "install") -> None:
         """Run the client's verb for this game behind the grid. Install by
         default; an update (`gotg update <platform>/<id>`) rides the same

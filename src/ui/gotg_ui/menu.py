@@ -96,6 +96,7 @@ class Menu:
         streamable: bool = False,
         plain_runs: bool = True,
         default_variant: str | None = None,
+        last_variant: str | None = None,
         checking_mods: bool = False,
         labels: dict[str | None, str] | None = None,
         shown: dict[str | None, Shown] | None = None,
@@ -127,6 +128,8 @@ class Menu:
         self._plain_said = plain_runs
         self.plain_runs = plain_runs or not self.variants
         self.default_variant = default_variant
+        # The build chosen last time ("" the plain game): it wins over the default while it is offered.
+        self.last_variant = last_variant
         # Which variant the verbs act on; None is the plain game.
         self.variant: str | None = self._starting_variant()
         # Which version; None leaves the choice to the client, which knows
@@ -235,6 +238,10 @@ class Menu:
         self.selected = names.index(current) + 1 if current in names else 1
 
     def _starting_variant(self) -> str | None:
+        if self.last_variant == "" and self.plain_runs:
+            return None
+        if self.last_variant in self.variants:
+            return self.last_variant
         if self.default_variant in self.variants:
             return self.default_variant
         return None if self.plain_runs else self.variants[0]
