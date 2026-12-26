@@ -19,7 +19,7 @@ Super Smash Bros. (BattleShip), Pikmin (Open Nectar), Super Mario 64 `pc`
 (SafeHouse), Rampage: Total Destruction `pc` (RampageRE), Paper Mario: The
 Thousand-Year Door `pc` (Paper Cut), ICO `pc`
 (ico-pc), Burnout 3: Takedown `pc` (burnout3-native), Twilight Princess `pc`
-(Dusklight).
+(Dusklight), Tekken Tag Tournament `pc` (TekkenTagDecomp).
 
 A port that replaces the whole game has an `.emulate` attribute that puts it
 back on the emulator -- a port is younger than what it replaces, and that is

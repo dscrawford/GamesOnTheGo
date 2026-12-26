@@ -45,6 +45,8 @@ in
     ico-pc = pkgs.callPackage ../pkgs/ico-pc { };
     # Burnout 3: Takedown -- burnout3-native, the native port off its decomp.
     burnout3 = pkgs.callPackage ../pkgs/burnout3 { };
+    # Tekken Tag Tournament -- the native port off TekkenTagDecomp.
+    tekkentag = pkgs.callPackage ../pkgs/tekkentag { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
