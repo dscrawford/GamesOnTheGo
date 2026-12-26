@@ -9,46 +9,6 @@ let
   # The console BIOS, placed by hand in the server's ps2 directory beside the
   # games and fetched once, like the Switch's keys.
   bios = "ps2-bios.bin";
-
-  # PCSX2's own gamesettings/<serial>_<CRC>.ini, keyed by the disc's boot ELF
-  # CRC (VMManager.cpp s_disc_crc). Chosen from what each game asks of the EE
-  # and GS, not measured on a Deck; an unlisted game keeps PCSX2's queue of 2.
-  gameSettings =
-    let
-      queue = n: { "EmuCore/GS".VsyncQueueSize = n; };
-    in
-    {
-      # Tak and the Power of Juju: light, full speed on the Deck.
-      "SLUS-20519_4D2944CC" = queue 0;
-      # Sly 2: Band of Thieves: cel-shaded but light, full speed on the Deck.
-      "SCUS-97316_07652DD9" = queue 0;
-      # Star Wars - Battlefront II: big battles are EE-heavy and dip.
-      "SLUS-21240_02F4B541" = queue 1;
-    };
-
-  gameSettingsScript = lib.concatStrings (
-    lib.flatten (
-      lib.mapAttrsToList (
-        game:
-        lib.mapAttrsToList (
-          section:
-          lib.mapAttrsToList (
-            key: value:
-            let
-              file = ''"$XDG_CONFIG_HOME/PCSX2/gamesettings/${game}.ini"'';
-              v = toString value;
-            in
-            ''
-              touch ${file}
-              gotg_pcsx2_set_in ${file} ${section} ${key} ${
-                if key == "VsyncQueueSize" then ''"''${gotg_pcsx2_trial:-${v}}"'' else v
-              }
-            ''
-          )
-        )
-      ) gameSettings
-    )
-  );
 in
 {
   emulator = pkgs.pcsx2;
@@ -169,10 +129,10 @@ in
     mkdir -p "$(dirname "$gotg_pcsx2_ini")"
     touch "$gotg_pcsx2_ini"
 
-    # One key of one section of an ini, added with its section when PCSX2 has
-    # not written either yet.
-    gotg_pcsx2_set_in() {
-      ${pkgs.gawk}/bin/awk -v section="[$2]" -v key="$3" -v value="$4" '
+    # One key of one section, added with its section when PCSX2 has not
+    # written either yet.
+    gotg_pcsx2_set() {
+      ${pkgs.gawk}/bin/awk -v section="[$1]" -v key="$2" -v value="$3" '
         BEGIN { line = key " = " value }
         /^\[/ {
           if (inSection && !written) { print line; written = 1 }
@@ -181,9 +141,8 @@ in
         inSection && index($0, key " ") == 1 { print line; written = 1; next }
         { print }
         END { if (!written) { if (!inSection) print section; print line } }
-      ' "$1" >"$1.gotg" && mv "$1.gotg" "$1"
+      ' "$gotg_pcsx2_ini" >"$gotg_pcsx2_ini.gotg" && mv "$gotg_pcsx2_ini.gotg" "$gotg_pcsx2_ini"
     }
-    gotg_pcsx2_set() { gotg_pcsx2_set_in "$gotg_pcsx2_ini" "$@"; }
 
     # Without the version PCSX2 takes the file for a stale one and resets it
     # to defaults, dropping everything written here.
@@ -216,30 +175,28 @@ in
       done
     fi
     # Frames the EE runs ahead of the GS (MTGS.cpp): each is a frame of input
-    # lag, fewer leave the GS less slack. 0-5 as PCSX2 takes it; a trial's
-    # value goes back to PCSX2's 2 when the switch is gone.
+    # lag, fewer leave the GS less slack. 1-5 as PCSX2 takes it. Off a Deck a
+    # trial's value goes back to PCSX2's 2 when the switch is gone; on one,
+    # every PS2 game takes 1 unless a trial says otherwise.
     gotg_pcsx2_queue="''${GOTG_PCSX2_FRAME_QUEUE:-}"
-    gotg_pcsx2_trial=
     case "$gotg_pcsx2_queue" in
-      0 | 1 | 2 | 3 | 4 | 5)
-        gotg_pcsx2_trial=$gotg_pcsx2_queue
-        touch "$state/.gotg-pcsx2-queue"
-        ;;
+      1 | 2 | 3 | 4 | 5) touch "$state/.gotg-pcsx2-queue" ;;
       "")
         [ ! -e "$state/.gotg-pcsx2-queue" ] || gotg_pcsx2_queue=2
         rm -f "$state/.gotg-pcsx2-queue"
+        [ "''${GOTG_MACHINE:-}" != deck ] || gotg_pcsx2_queue=1
         ;;
       *)
-        echo "gotg: GOTG_PCSX2_FRAME_QUEUE is 0 to 5, not '$gotg_pcsx2_queue'; ignored" >&2
+        echo "gotg: GOTG_PCSX2_FRAME_QUEUE is 1 to 5, not '$gotg_pcsx2_queue'; ignored" >&2
         gotg_pcsx2_queue=
+        [ "''${GOTG_MACHINE:-}" != deck ] || gotg_pcsx2_queue=1
         ;;
     esac
     [ -z "$gotg_pcsx2_queue" ] || gotg_pcsx2_set EmuCore/GS VsyncQueueSize "$gotg_pcsx2_queue"
 
-    # Only the table's keys, so what PCSX2's per-game menu saved beside them
-    # stays; a frame-queue trial wins over the table, as it does without one.
-    mkdir -p "$XDG_CONFIG_HOME/PCSX2/gamesettings"
-    ${gameSettingsScript}
+    # MTVU, VU1 on its own thread: PCSX2 suggests it from 3 cores, the Deck
+    # has 4, and its game database turns it off for the games it breaks.
+    [ "''${GOTG_MACHINE:-}" != deck ] || gotg_pcsx2_set EmuCore/Speedhacks vuThread true
 
     # The whole section, so a default from an older run (F1 saves the selected
     # slot, F3 loads it) cannot fire beside the slot keys the overlay presses.
