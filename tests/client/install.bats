@@ -787,6 +787,28 @@ machine gotg.example login gotg password new-token" ]
   [ -z "$(find "$GOTG_CONFIG_DIR" -name 'netrc.*')" ]
 }
 
+@test "the installer's netrc takes a multi-line entry whole, and keeps default last" {
+  # A netrc is tokens: an old entry's login and password on their own lines
+  # are that entry's, not the one above's.
+  load_installer
+  mkdir -p "$GOTG_CONFIG_DIR"
+  printf 'machine cache.example\n  login a\n  password one\nmachine gotg.example\n  login gotg\n  password old\ndefault login anon password x\n' \
+    >"$GOTG_CONFIG_DIR/netrc"
+  write_netrc https://gotg.example new-token
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine cache.example login a password one
+machine gotg.example login gotg password new-token
+default login anon password x" ]
+}
+
+@test "the installer leaves a netrc with a macdef alone" {
+  load_installer
+  mkdir -p "$GOTG_CONFIG_DIR"
+  printf 'machine cache.example login a password one\nmacdef init\n\n' >"$GOTG_CONFIG_DIR/netrc"
+  run write_netrc https://gotg.example new-token
+  [ "$status" -ne 0 ]
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "$(printf 'machine cache.example login a password one\nmacdef init')" ]
+}
+
 @test "an invite link names the server, the source and all" {
   other_linux
   load_installer
