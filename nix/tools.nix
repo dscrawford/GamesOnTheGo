@@ -39,6 +39,8 @@ in
     melee-pc = pkgs.callPackage ../pkgs/melee-pc { };
     # Sly Cooper 1, 2 and 3 -- SafeHouse, the native ports off the Sly decomps.
     safehouse = pkgs.callPackage ../pkgs/safehouse { };
+    # Persona 3 FES -- Orpheus, the native port off p3fes-decomp.
+    orpheus = pkgs.callPackage ../pkgs/orpheus { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
