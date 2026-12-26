@@ -615,6 +615,21 @@
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") pushOnExit(); });
   window.addEventListener("pagehide", pushOnExit);
   window.addEventListener("online", () => { if (plan && account) { offline = false; schedulePush(0); } });
+  // A deploy never reloads a game by itself (static/play/update.js): its chip asks, then saves first.
+  if (window.GotgUpdate) {
+    const playing = () => !!plan && plan.mode === "browser";
+    window.GotgUpdate.holdWhile(playing);
+    window.GotgUpdate.beforeReload(async () => {
+      if (!playing()) return true;
+      if (!window.confirm("Update GOTG now? The game restarts: its save file is kept, play since the game last saved is not.")) return false;
+      const gm = window.EJS_emulator && window.EJS_emulator.gameManager;
+      try { if (gm && window.EJS_emulator.started) gm.saveSaveFiles(); } catch (e) { /* core already gone */ }
+      await writing;
+      // Kept on the device either way; a push that has not finished by then goes on the next start.
+      if (!offline) await Promise.race([push(), new Promise((done) => setTimeout(done, 5000))]);
+      return true;
+    });
+  }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register(at("/sw.js"), { updateViaCache: "none" }).catch(() => {});
   }

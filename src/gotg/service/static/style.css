@@ -24,6 +24,7 @@ header nav a.active { color:var(--fg); background:var(--selected); }
 header .right { display:flex; gap:.5rem; align-items:center; }
 .chip { font-size:.8rem; font-weight:700; padding:.25rem .75rem; border-radius:999px; background:var(--tile); color:var(--dim); }
 #pad-chip { background:var(--attention); color:var(--bg); }
+.chip.update { border:0; cursor:pointer; color:var(--bg); background:var(--ok); }
 #who { background:none; padding-right:0; }
 
 main { padding:var(--gap) calc(var(--gap) * 2) 4rem; max-width:1600px; margin:0 auto; }

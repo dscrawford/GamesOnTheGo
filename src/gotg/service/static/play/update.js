@@ -1,0 +1,104 @@
+// A deploy reaching a page that is already open (docs/web-install.md): reloaded
+// when nothing would be lost, else an "Update" chip. Shared by /ui/ and /play/.
+"use strict";
+(() => {
+  // The service writes in the revision this copy was served with (routes_play.py).
+  const LOADED = "__GOTG_REVISION__";
+  const SELF = document.currentScript.src;
+  const TRIED = "gotg.update-tried";
+  const EVERY_MS = 10 * 60 * 1000;
+  const SOONEST_MS = 30 * 1000; // focus and visibility fire together, and often
+
+  let holds = [];
+  let flush = null;
+  let newer = "";
+  let asked = 0;
+  let chip = null;
+
+  // Typing in a field, a dialog open, a value changed and not sent: a reload would throw it away.
+  function editing() {
+    const el = document.activeElement;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return true;
+    if (document.querySelector("dialog[open]")) return true;
+    return Array.from(document.querySelectorAll("input, textarea")).some((f) => {
+      if (f.type === "file") return f.files && f.files.length > 0;
+      if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
+      return f.value !== f.defaultValue;
+    });
+  }
+
+  const busy = () => editing() || holds.some((held) => held());
+
+  function reload() {
+    // Once per revision: a reload that did not bring it must not become a loop.
+    sessionStorage.setItem(TRIED, newer);
+    location.reload();
+  }
+
+  function offer() {
+    if (chip) return;
+    chip = document.createElement("button");
+    chip.id = "update-app";
+    chip.className = "chip update";
+    chip.textContent = "Update";
+    chip.title = "A new version of GOTG is out";
+    chip.addEventListener("click", async () => {
+      chip.disabled = true;
+      let go = true;
+      try { if (flush) go = (await flush()) !== false; } catch (e) { go = false; }
+      if (go) reload();
+      else chip.disabled = false;
+    });
+    const right = document.querySelector("header .right");
+    if (right) right.prepend(chip);
+    else (document.querySelector("header") || document.body).append(chip);
+  }
+
+  function apply() {
+    if (!newer) return;
+    if (busy()) offer();
+    else reload();
+  }
+
+  async function check(force) {
+    if (LOADED.startsWith("__")) return; // served unstamped: nothing to compare
+    if (!force && Date.now() - asked < SOONEST_MS) return apply();
+    asked = Date.now();
+    let revision = "";
+    try {
+      // This file's own server, not /version: an ingress may send that to another pod.
+      const response = await fetch(SELF, { method: "HEAD", cache: "no-store" });
+      if (response.ok) revision = response.headers.get("X-Gotg-Revision") || "";
+    } catch (e) { return; /* offline: the copy on the device is the app */ }
+    if (!revision || revision === LOADED || revision === sessionStorage.getItem(TRIED)) return;
+    if (!newer && navigator.serviceWorker) {
+      // The new worker keeps the new shell, so the reload opens offline later too.
+      navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+    }
+    newer = revision;
+    apply();
+  }
+
+  window.GotgUpdate = {
+    /** `held()` is true while a reload would cut something short (a game, a sync). */
+    holdWhile(held) { holds = [...holds, held]; },
+    /** Holds reloads off until `promise` settles; returns it. */
+    during(promise) {
+      const held = () => true;
+      const settle = () => { holds = holds.filter((h) => h !== held); apply(); };
+      holds = [...holds, held];
+      Promise.resolve(promise).then(settle, settle);
+      return promise;
+    },
+    /** `fn()` runs before the chip reloads; false (the player said no) keeps the page. */
+    beforeReload(fn) { flush = fn; },
+    check: () => check(true),
+  };
+
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(false); });
+  addEventListener("focus", () => check(false));
+  addEventListener("online", () => check(true));
+  setInterval(() => check(true), EVERY_MS);
+  // A shell kept on the device may have opened (offline, or a network slower than the worker waits).
+  setTimeout(() => check(true), 3000);
+})();

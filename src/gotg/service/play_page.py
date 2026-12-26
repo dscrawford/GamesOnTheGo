@@ -224,6 +224,7 @@ PAGE = """<!doctype html>
 <script src="stick.js" defer></script>
 <script src="patch.js" defer></script>
 <script src="offline.js" defer></script>
+<script src="update.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -273,6 +274,8 @@ h1 { font-size: 1.1rem; margin: 0; }
 main { padding: 0 1rem 1rem; }
 .dim { color: #999; }
 .error { color: #f77; }
+.chip.update { margin-left: auto; border: 0; border-radius: 999px; padding: .25rem .75rem; font-weight: 700;
+  background: #3fb950; color: #111; cursor: pointer; }
 pre { background: #000; padding: .75rem; overflow-x: auto; user-select: all; }
 button, input { font: inherit; padding: .4rem .7rem; }
 dialog { background: #1b1b1b; color: #eee; border: 1px solid #444; border-radius: 8px; max-width: min(28rem, 90vw); }
@@ -323,6 +326,11 @@ def _load_script(name: str = "app.js") -> str:
     return resources.files("gotg.service").joinpath("static/play", name).read_text(encoding="utf-8")
 
 
+def stamped(script: bytes, revision: str) -> bytes:
+    """update.js with the revision it was served with, which it compares with the server's."""
+    return script.replace(b'"__GOTG_REVISION__"', json.dumps(revision).encode())
+
+
 def routes() -> dict[str, tuple[bytes, str]]:
     """`path -> (body, content type)` for the page's static parts."""
     html = "text/html; charset=utf-8"
@@ -333,6 +341,7 @@ def routes() -> dict[str, tuple[bytes, str]]:
         "play/stick.js": (_load_script("stick.js").encode(), js),
         "play/patch.js": (_load_script("patch.js").encode(), js),
         "play/offline.js": (_load_script("offline.js").encode(), js),
+        "play/update.js": (_load_script("update.js").encode(), js),
         "play/app.css": (STYLE.encode(), "text/css; charset=utf-8"),
     }
 
