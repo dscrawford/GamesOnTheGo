@@ -172,9 +172,9 @@ exactly that. Then `NuWorld --import` checks every file against its manifest
 and copies them into `{state}/assets/disc`, and the image goes.
 
 Sizes: the catalog's CHD is 350,573,676 bytes and its bin 538,161,120 bytes
-(measured on the owner's desktop); 441 MB is kept (the sum of upstream's v1.01
-manifest; no import has finished on the real disc yet), the bin's 538 MB more
-while it runs. The first-run time is not measured; reading 538 MB and hashing
+(measured on the owner's desktop). On a real-disc run there, 441 MB was kept
+and about 540 MB more (the bin) used during the import; the whole run came to
+657 MB. The package carries 57.5 MB of preview pictures. The first-run time is not measured; reading 538 MB and hashing
 and copying 441 MB should take about a minute (an estimate).
 
 Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
