@@ -198,7 +198,7 @@ def test_no_install_page_where_no_claim_could_be_made():
 DRIVER = r"""
 const fs = require("fs");
 const vm = require("vm");
-const [script, href, peek, machine] = process.argv.slice(2);
+const [script, href, peek, machine, own] = process.argv.slice(2);
 const els = {};
 const el = (id) => els[id] || (els[id] = {
   id, value: id === "machine" ? machine : "", hidden: false, disabled: false, textContent: "", maxLength: 0,
@@ -210,7 +210,9 @@ let blob = null, onReady = null;
 const sandbox = {
   location: new URL(href), URL: Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} }),
   Blob: class { constructor(parts) { blob = parts.join(""); } },
-  fetch: async (url, init) => ({ status: 200, ok: true, json: async () => JSON.parse(peek), url, init }),
+  fetch: async (url, init) => init.method === "HEAD"
+    ? { ok: own === "yes", status: own === "yes" ? 200 : 401 }
+    : { status: 200, ok: true, json: async () => JSON.parse(peek) },
   setTimeout, console, navigator: {}, window: {},
   document: {
     getElementById: el, addEventListener: (t, f) => { onReady = f; },
@@ -257,7 +259,14 @@ def unquote_exec(value: str) -> list[str]:
     ],
     ids=["machine-named", "named"],
 )
-def test_the_downloaded_launcher_runs_the_installer_with_the_claim(tmp_path, peek, machine, token_name, tail):
+@pytest.mark.parametrize(
+    ("own", "installer"),
+    [("yes", "https://gotg.example/install.sh"), ("no", install_page.GITHUB_INSTALL_SH)],
+    ids=["server-script", "github-script"],
+)
+def test_the_downloaded_launcher_runs_the_installer_with_the_claim(
+    tmp_path, peek, machine, token_name, tail, own, installer
+):
     code = "gotgi_" + "A" * 43
     (tmp_path / "app.js").write_text(install_page.SCRIPT)
     (tmp_path / "driver.js").write_text(DRIVER)
@@ -269,6 +278,7 @@ def test_the_downloaded_launcher_runs_the_installer_with_the_claim(tmp_path, pee
             f"https://gotg.example/install#{code}",
             json.dumps(peek),
             machine,
+            own,
         ],
         capture_output=True,
         text=True,
@@ -276,7 +286,7 @@ def test_the_downloaded_launcher_runs_the_installer_with_the_claim(tmp_path, pee
     )
     got = json.loads(run.stdout)
     want = (
-        f"curl --proto '=https' --tlsv1.2 -fsSL {install_page.INSTALL_SH}"
+        f"curl --proto '=https' --tlsv1.2 -fsSL {installer}"
         f" | bash -s -- --claim https://gotg.example/claim/{code}{tail}"
     )
     assert got["command"] == want
@@ -286,4 +296,6 @@ def test_the_downloaded_launcher_runs_the_installer_with_the_claim(tmp_path, pee
     assert got["desktop"].startswith("[Desktop Entry]\n")
     assert entry["Type"] == "Application"
     assert entry["Terminal"] == "true"
-    assert unquote_exec(entry["Exec"]) == ["bash", "-c", want + "; echo; read -r -p 'Press Enter to close. '"]
+    # %k, the launcher's own path, is $0: removed once the install (and so the claim) went through.
+    run_line = want + " && rm -f -- \"$0\"; echo; read -r -p 'Press Enter to close. '"
+    assert unquote_exec(entry["Exec"]) == ["bash", "-c", run_line, "%k"]

@@ -277,7 +277,8 @@ SCRIPT = r"""
         cell(t.last_used_at ? when(t.last_used_at) : "never", "", exact(t.last_used_at)),
         cell(state, state === "live" ? "good" : ""),
         state === "live"
-          ? button("Revoke", () => revoke(t.name, "Revoke " + t.name + "? It stops working now."))
+          ? button("Revoke", () => revoke(t.name, "Revoke " + t.name + "? It stops working now, and "
+            + t.user + "'s open invites that name their own machine are cancelled with it."))
           : cell(""),
       );
       tb.appendChild(tr);

@@ -32,6 +32,11 @@ Open it on the Deck in Desktop Mode, name the machine (`deck`), and press
 --machine deck` added, so it signs in as `<user>-deck` without asking for a
 token. The link works once: the installer's claim spends it, and opening the
 page does not. The code is after the `#`, so it is never sent to the server.
+The downloaded file holds the code, and the install runs it on a command line
+(`--claim <link>`), where other processes of this machine could read it until
+it is spent. It is spent within the minute, and the file deletes itself once
+the install worked. If the install failed, delete it yourself. Revoking a
+token also cancels that person's open machine-named invites.
 
 ## Anywhere else without Nix
 

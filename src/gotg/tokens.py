@@ -136,7 +136,7 @@ def is_web_session(name: str, user: str) -> bool:
 def machine_token_name(user: str, machine: str) -> str:
     """`<user>-<machine>`, or a ValueError whose message is the 400."""
     name = f"{user}-{machine}"
-    if not NAME_RE.match(machine) or not NAME_RE.match(name):
+    if not NAME_RE.match(machine) or not NAME_RE.match(name) or name in RESERVED_NAMES:
         raise ValueError(f"a machine name is a-z, 0-9, - and _, at most {31 - len(user)} characters")
     # The shapes the service mints itself, which stream cleanup and sign-in go by.
     if is_stream_session(name) or is_web_session(name, user):
@@ -430,7 +430,7 @@ class TokenStore:
                 "UPDATE invites SET claimed_at = ? WHERE name = ? AND claimed_at IS NULL AND expires_at > ?",
                 (now, name, now),
             )
-            # A machine-named invite of the same user could mint this name again.
+            # Any of the user's machine-named invites could mint this name again.
             if holder is not None:
                 self._write.execute(
                     "UPDATE invites SET claimed_at = ? WHERE name = '' AND user = ? AND claimed_at IS NULL"

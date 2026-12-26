@@ -3,14 +3,15 @@
 The code rides the fragment, which no browser sends, so it reaches no log on
 the way here. The page asks `/claim/peek` whose invite it is, takes a machine
 name when the invite leaves it open, and builds `Install GOTG.desktop` in the
-browser: a launcher that runs install.sh with the claim in it. Opening the
-page spends nothing; the installer's claim does. Strings rather than files for
-the reason admin_page gives.
+browser: a launcher that runs install.sh with the claim in it and deletes
+itself once that worked. Opening the page spends nothing; the installer's
+claim does. Strings rather than files for the reason admin_page gives.
 """
 
 from __future__ import annotations
 
-INSTALL_SH = "https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
+# Until this server serves its own install.sh (#332, for a private repository).
+GITHUB_INSTALL_SH = "https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -85,7 +86,8 @@ SCRIPT = (
     r"""
 "use strict";
 (function () {
-  const INSTALL_SH = "__INSTALL_SH__";
+  const GITHUB_INSTALL_SH = "__GITHUB_INSTALL_SH__";
+  let installSh = GITHUB_INSTALL_SH;
   const $ = (id) => document.getElementById(id);
   const code = location.hash.slice(1);
   let invite = null;
@@ -96,13 +98,14 @@ SCRIPT = (
 
   function command(machine) {
     const claim = new URL("claim/" + code, location.href).href;
-    let line = "curl --proto '=https' --tlsv1.2 -fsSL " + INSTALL_SH + " | bash -s -- --claim " + claim;
+    let line = "curl --proto '=https' --tlsv1.2 -fsSL " + installSh + " | bash -s -- --claim " + claim;
     if (!invite.name) line += " --machine " + machine;
     return line;
   }
 
+  // %k is this file: spent once the claim is, so it removes itself after a good run.
   function desktop(machine) {
-    const run = command(machine) + "; echo; read -r -p 'Press Enter to close. '";
+    const run = command(machine) + ' && rm -f -- "$0"; echo; read -r -p \'Press Enter to close. \'';
     return [
       "[Desktop Entry]",
       "Type=Application",
@@ -110,7 +113,7 @@ SCRIPT = (
       "Comment=Installs Games On The Go and signs in as " + tokenName(machine),
       "Icon=system-software-install",
       "Terminal=true",
-      "Exec=bash -c " + execQuote(run),
+      "Exec=bash -c " + execQuote(run) + " %k",
       "",
     ].join("\n");
   }
@@ -142,6 +145,10 @@ SCRIPT = (
     if (reply.status === 410) return fail("This invite was already used or has expired. Ask for a new one.");
     if (!reply.ok) return fail("The server answered " + reply.status + ".");
     invite = await reply.json();
+    try {
+      const own = await fetch("install.sh", { method: "HEAD", cache: "no-store" });
+      if (own.ok) installSh = new URL("install.sh", location.href).href;
+    } catch (error) { /* GitHub's copy, then */ }
     $("user").textContent = invite.user;
     $("machine").maxLength = Math.max(1, 31 - invite.user.length);
     $("expires").textContent = new Date(invite.expires_at * 1000).toLocaleString();
@@ -180,7 +187,7 @@ SCRIPT = (
   });
 })();
 """
-).replace("__INSTALL_SH__", INSTALL_SH)
+).replace("__GITHUB_INSTALL_SH__", GITHUB_INSTALL_SH)
 
 ROUTES: dict[str, tuple[bytes, str]] = {
     "install": (PAGE.encode(), "text/html; charset=utf-8"),
