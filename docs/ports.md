@@ -149,7 +149,13 @@ It needs the US disc, SLUS-21050, and reads the CHD the ps2 recipe makes in
 place (libchdr), so nothing is unpacked: no `.gotg-derived` tree, and no disk
 beyond the CHD. Its user folder is `{state}/user` (`B3PORT_USER_DIR`):
 saves, `pc_settings.ini` and `controls.ini` sync; logs, screenshots and the
-HD-pack cache (up to 2 GB, upstream's figure) stay local.
+HD-pack cache (up to 2 GB, upstream's figure) stay local. The first run has
+nothing of its own to do: no unpack, so no extra time or disk beyond GOTG
+making the CHD from the catalog's 7z (about 1.7 GB; the CHD not measured).
+To keep it off a small root drive, `GOTG_GAMES_DIR` moves the CHD and
+`GOTG_ENV_STATE_DIR` (or `GOTG_STATE_DIR`, which `gotg qa` also puts its runs
+under) moves `{state}`, the cache included. The GPU driver's shader cache
+goes to `~/.cache` as for any game.
 
 ### Not ports, not checked here
 
