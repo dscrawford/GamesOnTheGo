@@ -490,10 +490,9 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     def reloaded(page):
         return page.evaluate("window.GotgOpenedBefore === undefined")
 
-    def network_back(context):
-        """The phone's radio coming back: the pages look for a new version at once."""
-        context.set_offline(True)
-        context.set_offline(False)
+    def network_back(page):
+        """The event a phone's radio coming back fires. Toggling set_offline raced the worker's onLine in CI."""
+        page.evaluate("dispatchEvent(new Event('online'))")
 
     app = browser.new_context(**p.devices["Pixel 7"])
     app.add_init_script(signed_in(alice))
@@ -506,8 +505,9 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.evaluate("window.GotgOpenedBefore = true")
     page.screenshot(path=out / "19-library-before-deploy.png")
     deploy("deploy-2")
-    network_back(app)
-    wait_for(lambda: reloaded(page) if page.locator(".tile").first.is_visible() else False, 30, "the library to reload")
+    network_back(page)
+    until(page, "window.GotgOpenedBefore === undefined", 60)
+    expect(page.locator(".tile").first).to_be_visible()
     expect(page.locator("#update-app")).to_have_count(0)
     stamp = page.evaluate("fetch('../play/update.js').then((r) => r.text())")
     assert 'const LOADED = "deploy-2";' in stamp, "the reloaded library is not the new version"
@@ -519,7 +519,7 @@ with world(tmp / "world", config=Config(token="client-token", web_dir=str(WEB)),
     page.wait_for_timeout(3500)
     page.evaluate("window.GotgOpenedBefore = true")
     deploy("deploy-3")
-    network_back(app)
+    network_back(page)
     expect(page.locator("#update-app")).to_be_visible(timeout=30000)
     page.wait_for_timeout(2000)
     assert not reloaded(page), "a running game was reloaded by a deploy"

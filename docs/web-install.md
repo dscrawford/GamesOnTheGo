@@ -73,12 +73,15 @@ already open, which on a phone can be for days, notices a deploy by itself
   file's own server, not `/version`, because an ingress may send `/version` to
   another pod. It does this 3 s after opening, when the page comes back to the
   front or gets focus (at most every 30 s), when the network returns, and every
-  10 minutes. Offline it asks nothing new: the copy on the device is the app.
+  10 minutes. A check the network could not answer (`online` can fire before
+  it carries anything) is tried once more 10 s later. Offline the copy on the
+  device is the app.
 - A different revision: it asks the worker to update (so the new shell is kept
   for offline use), then reloads, **unless a reload would lose something**:
   - a game is loading or running in `/play/`;
-  - a field has focus, a form has a value it did not start with, a file is
-    picked, or a dialog is open;
+  - a field has focus, a dialog is open, or the player typed in or changed a
+    field that is still on the page (an `input` event; a value set by the page
+    itself holds nothing);
   - saves are syncing, or an install asked of a machine is still going.
   In those cases it shows an **Update** chip in the header, and the next check
   after the page is idle reloads. In `/play/` the chip asks first ("the game

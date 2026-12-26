@@ -10,6 +10,7 @@
   const RETRY_MS = 5 * 60 * 1000;
   const EVERY_MS = 10 * 60 * 1000;
   const SOONEST_MS = 30 * 1000; // focus and visibility fire together, and often
+  const RETRY_SOON_MS = 10 * 1000;
 
   let holds = [];
   let flush = null;
@@ -17,16 +18,17 @@
   let asked = 0;
   let chip = null;
 
-  // Typing in a field, a dialog open, a value changed and not sent: a reload would throw it away.
+  // Only what the player typed or changed: a value a script set (a restored filter) holds nothing.
+  let touched = new Set();
+  document.addEventListener("input", (e) => { touched = new Set([...touched, e.target]); }, true);
+
+  // Typing in a field, a dialog open, a change not sent: a reload would throw it away.
   function editing() {
     const el = document.activeElement;
     if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return true;
     if (document.querySelector("dialog[open]")) return true;
-    return Array.from(document.querySelectorAll("input, textarea")).some((f) => {
-      if (f.type === "file") return f.files && f.files.length > 0;
-      if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
-      return f.value !== f.defaultValue;
-    });
+    touched = new Set([...touched].filter((f) => f.isConnected));
+    return touched.size > 0;
   }
 
   function triedLately(revision) {
@@ -69,7 +71,7 @@
     else reload();
   }
 
-  async function check(force) {
+  async function check(force, again = false) {
     if (LOADED.startsWith("__")) return; // served unstamped: nothing to compare
     if (!force && Date.now() - asked < SOONEST_MS) return apply();
     asked = Date.now();
@@ -78,7 +80,13 @@
       // This file's own server, not /version: an ingress may send that to another pod.
       const response = await fetch(SELF, { method: "HEAD", cache: "no-store" });
       if (response.ok) revision = response.headers.get("X-Gotg-Revision") || "";
-    } catch (e) { return; /* offline: the copy on the device is the app */ }
+    } catch (e) {
+      // Offline, the copy on the device is the app. "online" can fire before the network carries
+      // anything, so that is not an answer: one more try shortly.
+      asked = 0;
+      if (!again) setTimeout(() => check(true, true), RETRY_SOON_MS);
+      return;
+    }
     if (!revision || revision === LOADED || triedLately(revision)) return;
     if (!newer && navigator.serviceWorker) {
       // The new worker keeps the new shell, so the reload opens offline later too.
