@@ -236,6 +236,7 @@ envs
     dk64recomp
     melee-pc
     safehouse
+    crashwoc
     nookery
     acgc-mp
     partyboard
