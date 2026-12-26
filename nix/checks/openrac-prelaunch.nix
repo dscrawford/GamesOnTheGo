@@ -1,9 +1,10 @@
 # OpenRAC's first-run setup. With fake chdman, extractor and game: a failed
 # step must exit, say so and leave nothing the next launch trusts. With the
 # real ones, through each game's built launcher: a disc with no game on it,
-# as a DVD CHD and as both kinds of CD CHD, must get past every tool's
-# arguments to the disc being refused, and the game, full screen or not, past
-# its arguments to the missing files (Sly's once failed on "Unknown argument").
+# as a DVD CHD (SYSTEM.CNF spaced or not) and as both kinds of CD CHD, must
+# get past every tool's arguments to the disc being refused, and the game,
+# full screen or not, past its arguments to the missing files (Sly's once
+# failed on "Unknown argument").
 { pkgs, packages }:
 let
   inherit (pkgs) lib;
@@ -98,6 +99,13 @@ let
         python3 -I ${../../tests/fixtures/ps2-cd/raw-mode2.py} cd.iso cd.bin
         printf 'FILE "cd.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n' >cd.cue
         chdman createcd -i cd.cue -o $out/cd-mode2.chd >/dev/null
+        # Some discs write it with no spaces around the `=`.
+        mkdir tight
+        printf 'BOOT2=cdrom0:\\%s;1\r\nVER=1.00\r\n' ${serial} >tight/SYSTEM.CNF
+        cp fs/${serial} tight/
+        xorriso -as mkisofs -quiet -o tight.iso tight
+        truncate -s 1000013824 tight.iso
+        chdman createdvd -i tight.iso -o $out/dvd-nospace.chd >/dev/null
       '';
 in
 pkgs.runCommand "check-openrac-prelaunch" { } ''
@@ -146,7 +154,7 @@ pkgs.runCommand "check-openrac-prelaunch" { } ''
     lib.mapAttrsToList (game: g: ''
       blanks=${blanks g.serial}
       cd_bytes=$(cat "$blanks/cd-bytes")
-      for mode in dvd cd-mode1 cd-mode2; do
+      for mode in dvd dvd-nospace cd-mode1 cd-mode2; do
         export GOTG_ENV_STATE=$TMPDIR/${game}-$mode
         if (cd "$TMPDIR" && ${g.env}/bin/gotg-play "$blanks/$mode.chd") 2>"$TMPDIR/err" >&2; then
           echo "${game} $mode: a disc with no game unpacked"; exit 1
@@ -154,9 +162,10 @@ pkgs.runCommand "check-openrac-prelaunch" { } ''
         parsed || { cat "$TMPDIR/err"; echo "${game} $mode: a tool refused its arguments"; exit 1; }
         grep -q "could not unpack ${game}" "$TMPDIR/err" || { cat "$TMPDIR/err"; echo "${game} $mode: no reason given"; exit 1; }
         # A DVD reaches the boot executable's hash; a CD stops at its size,
-        # which is only its 2048-byte sectors' when it was read as a CD.
+        # which is only its 2048-byte sectors' when it was read as a CD. The
+        # serial is named only once SYSTEM.CNF's BOOT2 line was read.
         case $mode in
-          dvd) want="error 4002: .*${g.serial} SHA-1" ;;
+          dvd*) want="error 4002: .*${g.serial} SHA-1" ;;
           *) want="error 4041: .*($cd_bytes bytes)" ;;
         esac
         grep -q "$want" "$TMPDIR/err" || { cat "$TMPDIR/err"; echo "${game} $mode: not refused for the disc ($want)"; exit 1; }
