@@ -202,8 +202,16 @@ should re-check this.
 
 The first launch has the game copy its verified `ico-ntsc.o2r` out of the CHD
 headless (upstream's own extractor) into `{state}/assets`, which is marked
-`.gotg-derived`, and links it into the pref dir. Upstream's figure is about
-1 GB free; the archive holds the disc's files, at most the image's 556 MB.
+`.gotg-derived`, and links it into the pref dir. It runs with `--ticks 0`, so
+the game exits 0 once the archive is verified, read back and loaded, before
+any window; any other status fails the launch. The game reads CD and DVD CHDs
+itself, so nothing is converted. Not measured (no QA run yet): an estimated
+minute or two, once; upstream asks for about 1 GB free, and the archive holds
+the disc's files, at most the image's 556 MB. To keep both off a small root
+drive, `GOTG_GAMES_DIR` moves the disc and `GOTG_ENV_STATE_DIR` (or
+`GOTG_STATE_DIR`, which `gotg qa` also puts its runs under) moves
+`{state}`. The game writes nothing outside `{state}`, but the GPU driver's
+shader cache goes to `~/.cache` as for any game.
 
 ### Paper Cut (TTYD): what it is trusted with
 
