@@ -10,14 +10,9 @@ let
   # games and fetched once, like the Switch's keys.
   bios = "ps2-bios.bin";
 
-  # Per-game settings, as PCSX2's own gamesettings/<serial>_<CRC>.ini
-  # (VMManager.cpp GetGameSettingsPath), layered over PCSX2.ini; the game
-  # database's fixes still apply. The CRC is the disc's boot ELF (s_disc_crc),
-  # not one a game loads later. Values come from what each game asks of the
-  # EE and GS, not from measuring a Deck; a game not listed keeps PCSX2's 2.
-  # VsyncQueueSize is the frames the EE may run ahead of the GS, each a frame
-  # of input lag: 0 is PCSX2's "Optimal Frame Pacing", for a game always at
-  # full speed; 1 keeps a frame of slack for one that dips.
+  # PCSX2's own gamesettings/<serial>_<CRC>.ini, keyed by the disc's boot ELF
+  # CRC (VMManager.cpp s_disc_crc). Chosen from what each game asks of the EE
+  # and GS, not measured on a Deck; an unlisted game keeps PCSX2's queue of 2.
   gameSettings =
     let
       queue = n: { "EmuCore/GS".VsyncQueueSize = n; };
