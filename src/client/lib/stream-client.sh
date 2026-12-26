@@ -397,6 +397,7 @@ stream_play() {
     esac
   done
   [[ -n "$host" && "$game" == */* ]] || die "$usage"
+  variant="$(stream_variant_of "$game" "$variant")"
   mkdir -p "$GOTG_STATE_DIR"
   # What was chosen in the overlay for this display, unless asked otherwise.
   local kind native preset saved_fps bitrate

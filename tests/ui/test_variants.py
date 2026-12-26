@@ -249,7 +249,12 @@ REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "clie
     ("platform", "id", "names", "said"),
     [
         # A decomp is native wherever it sits; the emulator is emulate, never vanilla.
-        ("n64", "usa.super_mario_64", ("pc", "pc-2p"), {None: "emulate", "pc": "native", "pc-2p": "pc-2p"}),
+        (
+            "n64",
+            "usa.super_mario_64",
+            ("pc", "pc-2p"),
+            {None: "emulate", "pc": "native", "pc-2p": "native splitscreen · 2 screens"},
+        ),
         ("gamecube", "usa.mario_party_4_rev1", ("dx", "pc"), {None: "emulate", "dx": "dx", "pc": "native"}),
         ("n64", "usa.paper_mario", ("paperboat",), {None: "emulate", "paperboat": "native"}),
         # The port is the plain game: emulate is the way back, and one native is enough.
@@ -257,15 +262,38 @@ REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "clie
             "gamecube",
             "usa.animal_crossing",
             ("emulate", "mp", "mp-2p", "mp-host"),
-            {None: "native", "emulate": "emulate", "mp": "mp", "mp-2p": "mp-2p", "mp-host": "mp-host"},
+            {
+                None: "native",
+                "emulate": "emulate",
+                "mp": "online · join a town",
+                "mp-2p": "online splitscreen · 2 screens",
+                "mp-host": "online · host your town",
+            },
         ),
         (
             "n64",
             "usa.legend_of_zelda_ocarina_of_time_rev2",
             ("2p", "rando"),
-            {None: "native", "2p": "2p", "rando": "rando"},
+            {None: "native", "2p": "splitscreen · 2 screens", "rando": "rando"},
         ),
-        ("gamecube", "usa.legend_of_zelda_four_swords_adventures", ("2p",), {None: "emulate", "2p": "2p"}),
+        (
+            "gamecube",
+            "usa.legend_of_zelda_four_swords_adventures",
+            ("2p",),
+            {None: "emulate", "2p": "splitscreen · 2 screens"},
+        ),
+        (
+            "n64",
+            "usa.mario_party_3",
+            ("combo", "combo-mp2"),
+            {None: "emulate", "combo": "combo · MP3 + MP2 + MP1", "combo-mp2": "combo · MP3 + MP2"},
+        ),
+        (
+            "switch",
+            "world.legend_of_zelda_breath_of_the_wild",
+            ("120fps", "60fps"),
+            {None: "emulate", "120fps": "120 fps", "60fps": "60 fps"},
+        ),
     ],
 )
 def test_labels_for_the_real_environments(platform, id, names, said):
@@ -276,13 +304,17 @@ def test_labels_for_the_real_environments(platform, id, names, said):
 
 def test_the_website_labels_every_build_as_the_picker_does():
     from gotg.ports import available
-    from gotg_ui.variants import labels_for
+    from gotg_ui.variants import describe
 
     for directory in sorted((REAL / "games").iterdir()):
         for entry in sorted({".".join(p.name.split(".")[:2]) for p in directory.glob("*.nix")}):
-            website = {b["variant"] or None: b["label"] for b in available(REAL / "games", directory.name, entry)}
+            website = {
+                b["variant"] or None: (b["label"], b.get("group"), b.get("member"))
+                for b in available(REAL / "games", directory.name, entry)
+            }
             names = tuple(v for v in website if v)
-            picker = labels_for(Game(id=entry, platform=directory.name, title="", handler="single_file"), names, REAL)
+            game = Game(id=entry, platform=directory.name, title="", handler="single_file")
+            picker = {k: (v.label, v.group, v.member) for k, v in describe(game, names, REAL).items()}
             if None not in website:  # no file of its own: the page falls back to the same "emulate"
                 picker.pop(None)
             assert website == picker, entry

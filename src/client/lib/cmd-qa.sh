@@ -533,13 +533,14 @@ _qa_run_there() {
 # The game, in the catalog. An id that is not there is the cheapest
 # thing to be wrong about. A game imported since the cache was written is the
 # usual thing a QA run is for, so one refresh before giving up on it.
-# Sets QA_GAME.
+# Sets QA_GAME, and QA_VARIANT to the file's name (`native` is recorded as pc).
 _qa_resolve_game() {
   manifest_cached || manifest_ensure
   if ! QA_GAME="$(manifest_find "$QA_WANT" 2>/dev/null)"; then
     manifest_refresh || true
     QA_GAME="$(manifest_find "$QA_WANT")"
   fi
+  QA_VARIANT="$(game_variant "$QA_GAME" "$QA_VARIANT")"
 }
 
 # What the machine must have, said before anything is built: the

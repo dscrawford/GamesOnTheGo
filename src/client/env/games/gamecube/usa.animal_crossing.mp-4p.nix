@@ -1,4 +1,4 @@
-# Animal Crossing for 4 -- `gotg play usa.animal_crossing mp-4p`; see mods/acgc-mp-split.nix.
+# Animal Crossing for 4 -- `gotg play usa.animal_crossing online-4p`; see mods/acgc-mp-split.nix.
 # Composed over `mp`, not the Nookery base a variant gets.
 {
   pkgs,

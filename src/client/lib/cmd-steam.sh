@@ -598,6 +598,7 @@ steam_art() {
 
   local game launcher name appid
   game="$(manifest_find "$want")"
+  variant="$(game_variant "$game" "$variant")"
 
   # Queued after the game is resolved, so a name that is not one is answered
   # here rather than minutes later — and never when a picture was named, since
@@ -871,6 +872,7 @@ steam_add() {
 
   local game launcher
   game="$(manifest_find "$want")"
+  variant="$(game_variant "$game" "$variant")"
   # env_attr validates the variant, so a typo is caught here rather than
   # becoming a Steam entry that fails at launch.
   local attr
@@ -930,6 +932,7 @@ steam_remove() {
     manifest_ensure
     steam_variant_ok "$variant"
     game="$(manifest_find "$want")"
+    variant="$(game_variant "$game" "$variant")"
     launcher="$(launcher_path "$game" "$variant")"
   fi
 

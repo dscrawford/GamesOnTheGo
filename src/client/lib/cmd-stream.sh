@@ -147,6 +147,7 @@ stream_hosts() {
     shift
   done
   [[ -z "$variant" || -n "$game" ]] || die "$usage"
+  variant="$(stream_variant_of "$game" "$variant")"
   [[ -z "$game" ]] || json=1
   stream_need_service
   local out http self=""

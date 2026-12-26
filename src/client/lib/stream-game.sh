@@ -351,7 +351,7 @@ stream_game_prepare() {
     stream_refuse "$name has no game waiting: pick one on your device first"
   id="$(jq -r .id <<<"$request")"
   game="$(jq -r .game <<<"$request")"
-  variant="$(jq -r '.variant // empty' <<<"$request")"
+  variant="$(stream_variant_of "$game" "$(jq -r '.variant // empty' <<<"$request")")"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || stream_refuse "the service gave a request id that is not one: $(printable "$id")"
   if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
     why="an install is not a game to stream"
@@ -405,7 +405,7 @@ stream_game() {
   request="$(stream_game_request "$name")" || die "no request waits for $name: pick a game on your device"
   id="$(jq -r .id <<<"$request")"
   game="$(jq -r .game <<<"$request")"
-  variant="$(jq -r '.variant // empty' <<<"$request")"
+  variant="$(stream_variant_of "$game" "$(jq -r '.variant // empty' <<<"$request")")"
   version="$(jq -r '.version // empty' <<<"$request")"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "the service gave a request id that is not one: $(printable "$id")"
   if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
@@ -819,6 +819,8 @@ stream_request() {
   done
   [[ -n "$host" && "$game" == */* ]] ||
     die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--install] [--follow]"
+  # The file's name, which an older host also knows.
+  variant="$(stream_variant_of "$game" "$variant")"
   stream_need_service
   local out http id where
   out="$(mktemp)"

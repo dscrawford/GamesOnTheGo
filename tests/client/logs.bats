@@ -303,6 +303,19 @@ pushed() { [ -s "$CURL_ARGS" ]; }
   wait_for 5 test -z "$(ls -A "$GOTG_STATE_DIR/sessions" 2>/dev/null)"
 }
 
+@test "a session played by a variant's new name is logged by its file's name" {
+  setup_play
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.pc.nix"
+  echo '{"names": {"pc": "native"}}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  fake_env env-n64-usa_zelda-pc
+  gotg logs on
+  gotg play usa.zelda native
+  [ "$status" -eq 0 ]
+  wait_for 10 pushed
+  tar --zstd -xOf "$CURL_BODY" session.json | jq -e '.variant == "pc" and .attr == "env-n64-usa_zelda-pc"'
+}
+
 @test "play still prints what it printed with sharing on" {
   setup_play
   gotg logs on

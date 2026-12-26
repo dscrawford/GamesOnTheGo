@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from .catalog import Game
@@ -175,15 +176,24 @@ def emulate_for(game: Game, where: Path) -> set[str]:
 
 # A split screen: `2p`, or `<build>-2p` for a split of another of the game's builds.
 SPLIT = re.compile(r"^(?:(?P<of>[a-z0-9][a-z0-9_-]*)-)?(?P<screens>[2-9])p$")
+# A frame rate: `60fps`.
+FPS = re.compile(r"^(?P<fps>[0-9]+)fps$")
 # What makes an environment a native port rather than an emulator: the marker
 # machinery/lib.nix turns into share/gotg/native-port, or a helper that sets it.
 NATIVE_FILE = re.compile(r"^\s*nativePort\s*=\s*true\b|\bhelpers\.(?:harkinianPort|recompPort)\b", re.M)
-# A decomp port named for what it is. SM64's sm64coopdx cannot carry the
-# marker: native-port also changes how pads.sh seats its controllers.
-NATIVE_NAMES = frozenset({"pc"})
 NATIVE = "native"
 EMULATE = "emulate"
 SPLITSCREEN = "splitscreen"
+FRAME_RATE = "frame rate"
+
+
+@dataclass(frozen=True)
+class Shown:
+    """One build in a list of mods: its row alone, and the drop-down it joins when it has company."""
+
+    label: str
+    group: str | None = None
+    member: str | None = None
 
 
 def split_of(name: str | None) -> tuple[str | None, int] | None:
@@ -199,21 +209,82 @@ def _native_file(path: Path) -> bool:
         return False
 
 
-def labels_for(game: Game, variants: tuple[str, ...], where: Path | None = None) -> dict[str | None, str]:
-    """What each build is called in a list of mods: `native` for the one port, `emulate` for the emulator.
+def said_of(game: Game, where: Path | None = None) -> dict:
+    """`<id>.json` beside the variant files, or {}."""
+    where = where if where is not None else env_dir()
+    if where is None:
+        return {}
+    try:
+        said = json.loads((where / "games" / game.platform / f"{game.id}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return said if isinstance(said, dict) else {}
 
-    Only what is shown. The names stay the client's, because saves, guest homes
-    and installed environments are all keyed by them."""
+
+def name_of(said: dict, variant: str) -> str:
+    """The name a variant goes by (`<id>.json` "names"); a split of a renamed build follows it."""
+    names = said.get("names") if isinstance(said.get("names"), dict) else {}
+    if isinstance(names.get(variant), str):
+        return names[variant]
+    split = split_of(variant)
+    if split is not None and split[0]:
+        return f"{name_of(said, split[0])}-{split[1]}p"
+    return variant
+
+
+def describe(game: Game, variants: tuple[str, ...], where: Path | None = None) -> dict[str | None, Shown]:
+    """How each build is shown in a list of mods: the plain one as `native` or `emulate`, the rest by name,
+    split screens, frame rates and the groups `<id>.json` names each as one drop-down.
+
+    Only what is shown: the variants keep the names saves, installs and launchers are keyed by."""
     where = where if where is not None else env_dir()
     games = where / "games" / game.platform if where is not None else None
-    plain = games is not None and _native_file(games / f"{game.id}.nix")
-    labels: dict[str | None, str] = {None: NATIVE if plain else EMULATE}
+    if games is None:
+        return arrange(variants)
+    native = frozenset(n for n in variants if _native_file(games / f"{game.id}.{n}.nix"))
+    return arrange(variants, said_of(game, where), _native_file(games / f"{game.id}.nix"), native)
+
+
+def arrange(
+    variants: tuple[str, ...],
+    said: dict | None = None,
+    plain_native: bool = False,
+    native: frozenset[str] = frozenset(),
+) -> dict[str | None, Shown]:
+    """describe, given what the files say: `<id>.json`, whether the plain build is a port, and which variants are."""
+    said = said or {}
+    declared = said.get("groups") if isinstance(said.get("groups"), dict) else {}
+    member_of = {
+        v: (str(header), str(text))
+        for header, members in declared.items()
+        if isinstance(members, dict)
+        for v, text in members.items()
+    }
+    labels: dict[str | None, str] = {None: NATIVE if plain_native else EMULATE}
     for name in variants:
-        native = name in NATIVE_NAMES or (games is not None and _native_file(games / f"{game.id}.{name}.nix"))
+        shown = name_of(said, name)
         if name == EMULATE:
             labels[name] = EMULATE
-        elif native and NATIVE not in labels.values() and split_of(name) is None:
+        elif (shown == NATIVE or name in native) and NATIVE not in labels.values() and split_of(name) is None:
             labels[name] = NATIVE
         else:
-            labels[name] = name
-    return labels
+            labels[name] = shown
+    out: dict[str | None, Shown] = {None: Shown(labels[None])}
+    for name in variants:
+        split, fps = split_of(name), FPS.match(name)
+        if name in member_of:
+            header, text = member_of[name]
+            out[name] = Shown(f"{header} · {text}", header, text)
+        elif split is not None:
+            of = SPLITSCREEN if split[0] is None else f"{labels.get(split[0], name_of(said, split[0]))} {SPLITSCREEN}"
+            out[name] = Shown(f"{of} · {split[1]} screens", of, f"{split[1]} screens")
+        elif fps:
+            out[name] = Shown(f"{fps['fps']} fps", FRAME_RATE, f"{fps['fps']} fps")
+        else:
+            out[name] = Shown(labels[name])
+    return out
+
+
+def labels_for(game: Game, variants: tuple[str, ...], where: Path | None = None) -> dict[str | None, str]:
+    """Each build's row alone (describe's label)."""
+    return {name: shown.label for name, shown in describe(game, variants, where).items()}

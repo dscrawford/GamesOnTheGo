@@ -1704,6 +1704,39 @@ EOF
   [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == *"/gotg play $GAME hd --version 1.1" ]]
 }
 
+# hd answers to "remaster" (<id>.json "names"), as SM64's pc answers to native.
+renamed_env() {
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR/games/gba"
+  : >"$GOTG_ENV_DIR/gba.nix"
+  : >"$GOTG_ENV_DIR/games/gba/usa.donkey_kong_country.hd.nix"
+  echo '{"names": {"hd": "remaster"}}' >"$GOTG_ENV_DIR/games/gba/usa.donkey_kong_country.json"
+}
+
+@test "a variant's new name is sent as its file's name, which an older host knows" {
+  renamed_env
+  game_host
+  mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country.hd"
+  gotg stream request desk "$GAME" remaster
+  [ "$status" -eq 0 ]
+  [ "$(request_record "$output" | jq -r .variant)" = hd ]
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == *"/gotg play $GAME hd" ]]
+}
+
+@test "a host takes a request in a variant's new name as its file's name" {
+  renamed_env
+  game_host
+  mkdir -p "$GOTG_STATE_DIR/games/gba.usa.donkey_kong_country.hd"
+  # As a newer client would send it, past the resolving above.
+  curl -fsS -H "Authorization: Bearer $DAN_TOKEN" -X POST "$GOTG_SERVICE_URL/stream/requests" \
+    -d "{\"host\": \"desk\", \"game\": \"$GAME\", \"variant\": \"remaster\", \"client\": \"t\"}" >/dev/null
+  sway_run stream game
+  [ "$status" -eq 0 ]
+  [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == *"/gotg play $GAME hd" ]]
+}
+
 @test "while a game streams the host says it is busy; closing the stream ends it by its kill switch" {
   game_host
   gotg stream request desk "$GAME"
