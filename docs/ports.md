@@ -148,16 +148,29 @@ crash guard) and `spd-say` (the screen reader). `ttt-server` and `ttt-sign` are
 not installed. A bump should re-check this.
 
 It reads the disc on every start (`TEKKEN.BIN` by sector) from a folder, an
-`.iso` or a `.bin`/`.cue`, not from a CHD. The game is a CD title (its boot code
-asks for CD media), so the catalog's CHD should be a `createcd` one (not
-checked on the real file). The first launch
-runs `chdman extractcd` into `{state}/assets/disc.cue` + `disc.bin`, or
-`extractdvd` to `disc.iso` if the CHD says it is a DVD. Then it runs
-`ttt --setup` on the image, which checks it against the USA v2.00 release
-(SLUS-20001) and writes its 2 MB `ttt.dat` beside it. About 0.73 GB is kept:
-the disc's 640 MB at 2352-byte raw sectors, estimated from upstream's figures,
-not measured. Memory cards (`user/saves`) and `user/settings.ini` are outside
-the derived tree.
+`.iso` or a `.bin`/`.cue`, not from a CHD. The catalog's CHD is a CD
+(`Tag='CHT2'`, MODE2_RAW, 309,585 frames; measured on the owner's desktop).
+The first launch asks `chdman info` and runs `chdman extractcd` into
+`{state}/assets/disc.cue` + `disc.bin`, which the port reads as they are, or
+`extractdvd` to `disc.iso` for a DVD CHD; `extractdvd` on a CD "succeeds" and
+writes a file nothing reads. Then it runs `ttt --setup` on the image, which
+checks it against the USA v2.00 release (SLUS-20001) and writes its 2 MB
+`ttt.dat` beside it. Memory cards (`user/saves`) and `user/settings.ini` are
+outside the derived tree.
+
+Sizes, measured: the CHD is 370,931,453 bytes and its bin 728,143,920 (owner's
+desktop); `assets/` is 697 MB after the first run (sandbox QA run), kept, with
+no larger peak since nothing is copied twice. The first-run time was not
+measured on its own; in the QA run it and the boot fitted in the 180 s boot
+wait (video and audio graded after it passed).
+
+Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
+`~/Games`), the unpacked image under the environment's state,
+`$GOTG_ENV_STATE_DIR/<env>` (default `$GOTG_STATE_DIR/env`, and
+`GOTG_STATE_DIR` defaults to `~/.local/state/gotg`). `gotg qa` puts a run's
+state under `$GOTG_STATE_DIR/qa/runs` whatever `GOTG_ENV_STATE_DIR` says, so
+for QA it is `GOTG_STATE_DIR` that moves it. The port writes nothing else;
+the GL driver's shader cache (`~/.cache`) is the driver's.
 
 ### Not ports, not checked here
 
