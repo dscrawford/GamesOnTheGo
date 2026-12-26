@@ -85,6 +85,7 @@ that moves or changes a save is a migration, not a bump.
 | Anchor server (no releases) | OoT `2p/3p/4p` | bf7b43c (2026-08-19) | 5597190 (2026-11-15) | Bumped with SoH, #169 |
 | PaperBoat | `usa.paper_mario` (`paperboat`) | 1.0.3 | 1.0.3 (2026-10-11) | Current |
 | BattleShip | `usa.super_smash_bros` | v1.6 | v1.6 (2026-08-12) | Current |
+| SpaghettiKart | `usa.mario_kart_64` | 1.0.0 | 1.0.0 (2026-02-25) | Current; added, upstream's Linux AppImage plus Torch at its submodule pin |
 | Smash Remix | `usa.super_smash_bros` (`remix`) | 2.0.1 | 2.0.1 (2026-03-08) | Current |
 | melee-pc | `usa.super_smash_bros_melee_rev2` | 0.2.2-beta | v0.4.2 (2026-10-21) | Bumped, #166 |
 | Open Nectar | `usa.pikmin_rev1` | 0.9.2 | 1.4 (2026-11-30) | Bumped, #165 |
