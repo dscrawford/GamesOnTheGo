@@ -1329,9 +1329,8 @@ and it is never run here. A bump should re-check this.
 
 The first launch unpacks the CHD to a temporary ISO, has the extractor write
 the disc's files (about the disc's size: 4.2 GB for Ratchet & Clank, 3.8 GB
-for Going Commando v2.00, upstream's figures) and the levels (about 1 GB for
-Ratchet & Clank, "a few GB" for Going Commando, upstream's figures; not
-measured here), then drops the ISO. Peak use is about twice the disc plus
+for Going Commando v2.00, upstream's figures) and the levels, then drops the
+ISO. Peak use is about twice the disc plus
 the levels. Upstream's optional enhanced-lighting bake is not run. Its
 extractor refuses a disc whose boot executable is not the one it knows:
 `SCUS_971.99` v1.00 for Ratchet & Clank and `SCUS_972.68` v2.00 for Going
@@ -1340,11 +1339,12 @@ Commando. The CHD is read back by its own track type: `extractdvd` for a DVD,
 games are DVDs; `extractdvd` on a CD's CHD makes an image the extractor
 cannot read).
 
-First run, not measured (no QA run yet): a few minutes, an estimate from
-upstream's "a few minutes", and about 5-6 GB kept per game with a peak near
-10 GB while the ISO exists. To keep that off a small root drive: the disc
-goes under `GOTG_GAMES_DIR` (default `~/Games`); the unpacked copy, cards and
-settings under `GOTG_ENV_STATE_DIR` (default `$GOTG_STATE_DIR/env`), or move
+First run, from the real discs: 4.8 GB kept for Ratchet & Clank and 4.9 GB
+for Going Commando, measured; the peak while the ISO exists, near 10 GB, is
+an estimate. Going Commando's unpack was done within 142 s on a desktop, and
+nothing is on screen while it runs. To keep that off a small root drive: the
+disc goes under `GOTG_GAMES_DIR` (default `~/Games`); the unpacked copy, cards
+and settings under `GOTG_ENV_STATE_DIR` (default `$GOTG_STATE_DIR/env`), or move
 everything with `GOTG_STATE_DIR` (default `~/.local/state/gotg`). `gotg qa`
 puts a run's state under `$GOTG_STATE_DIR/qa/runs`, so for QA it is
 `GOTG_STATE_DIR` that moves it. The game's crash reports go into the
