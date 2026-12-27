@@ -79,6 +79,7 @@ that moves or changes a save is a migration, not a bump.
 | ↳ Tag Anywhere mod | `usa.donkey_kong_64` | v1.0.3 | v1.0.3 | Current |
 | ↳ Fixed Beaver Bother mod | `usa.donkey_kong_64` | 1.0.1 | 1.0.1 | Current |
 | Snowboard Kids 2: Recompiled | `usa.snowboard_kids_2` | 2.0.2 | v2.0.2 (2026-10-17) | Current |
+| Banjo: Recompiled | `usa.banjo_kazooie` (USA 1.0 only; `usa.banjo_kazooie_rev1` stays on ares) | v1.0.2 | v1.0.2 (2026-07-31) | Current |
 | Mario Party Trinity: Recompiled | `usa.mario_party_trinity` (composite of MP1/2/3) | 0.2.0 | v0.2.0 (2026-12-25) | Current |
 | 2 Ship 2 Harkinian (nixpkgs `_2ship2harkinian`) | `usa.legend_of_zelda_majoras_mask` (+`rando`) | 5.0.1 | 5.0.1 (2026-08-25) | Current; nixpkgs is on it |
 | Ship of Harkinian | `usa.legend_of_zelda_ocarina_of_time_rev2` (+`rando`, `2p/3p/4p`), `…_master_quest` | 9.3.0 | 9.3.3 (2026-12-19) | Bumped, #169 |
@@ -118,6 +119,10 @@ What changed upstream for the ones that moved:
 - Model viewer and MSAA are gone. The 0.9.3 backend lives on in upstream's `legacy-v0.9.3` branch.
 
 Needs: a `pkgs/nookery` (AppImage, patched like melee-pc), a new environment, the save migration, and QA on a Deck.
+
+### Banjo: Recompiled (Banjo-Kazooie): what it is trusted with
+
+A prebuilt binary from upstream's own release (BanjoRecomp/BanjoRecomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It contacts nothing by itself: checked in v1.0.2, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/banjo-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of a launch shows no inet socket. Mods are files in its `mods` folder; there is no updater.
 
 ### SafeHouse (Sly 1-3): what it is trusted with
 
