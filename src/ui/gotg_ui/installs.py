@@ -56,10 +56,16 @@ class Installs:
         preparer = self._running.get(key)
         return preparer.progress if preparer is not None else None
 
-    def take(self, key: tuple[str, str]) -> Preparer | None:
-        """Hand a running install to whoever wants to watch it; it is no
-        longer this object's to poll."""
-        return self._running.pop(key, None)
+    def take(self, key: tuple[str, str], variant: str | None = None, version: str | None = None) -> Preparer | None:
+        """Hand a running install to a Play that wants to watch it; it is no
+        longer this object's to poll.
+
+        It becomes the build that Play chose, which is what starts when it
+        ends: the install may be of another (an Update, the plain game)."""
+        preparer = self._running.pop(key, None)
+        if preparer is not None:
+            preparer.variant, preparer.version = variant, version
+        return preparer
 
     def cancel(self, key: tuple[str, str]) -> None:
         preparer = self._running.pop(key, None)
