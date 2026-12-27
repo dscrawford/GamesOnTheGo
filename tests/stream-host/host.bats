@@ -60,6 +60,7 @@ stub() {
 # The stub service on a port it binds itself: a port picked first can be bound
 # by a parallel test before the stub gets to it.
 service() {
+  : >"$T/service.port"
   python3 "$STUB" "$LOG" service 0 >"$T/service.port" &
   PIDS+=($!)
   local i

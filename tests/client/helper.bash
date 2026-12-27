@@ -184,6 +184,8 @@ start_saves_service() {
     split=(GOTG_ADMIN_PORT="$SERVICE_ADMIN_PORT" GOTG_ADMIN_URL="http://127.0.0.1:$SERVICE_ADMIN_PORT"
       GOTG_PUBLIC_URL="http://127.0.0.1:$port")
   fi
+  # There before the poll reads it: sed on a missing file exits 2, and errexit ends setup.
+  : >"$TEST_TMP/service.log"
   env "${split[@]}" PYTHONUNBUFFERED=1 GOTG_PROXY_TOKEN="test-token" GOTG_SAVES_DIR="$SAVES_DATA_DIR" \
     GOTG_FILES_DIR="$SERVICE_FILES_DIR" \
     GOTG_LIBRARY_ROOTS="$SERVICE_LIBRARY_DIR" \
@@ -206,7 +208,7 @@ start_saves_service() {
 
   local i said lender
   for ((i = 0; i < 100; i++)); do
-    said="$(sed -n 's/^gotg service on :\([0-9]*\),.*/\1/p' "$TEST_TMP/service.log" 2>/dev/null)"
+    said="$(sed -n 's/^gotg service on :\([0-9]*\),.*/\1/p' "$TEST_TMP/service.log")"
     [[ -z "$said" ]] || break
     kill -0 "$SERVICE_PID" 2>/dev/null || break
     sleep 0.1
