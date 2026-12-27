@@ -114,6 +114,7 @@ that moves or changes a save is a migration, not a bump.
 | fzero-gx-pc (F-Zero GX) | `usa.f_zero_gx` (`pc`) | 0.1.3 | v0.1.3 (2026-12-27) | Current; new; prerelease upstream |
 | sfa-recomp (Star Fox: Assault static recompilation) | `usa.star_fox_assault` (`pc`) | 0.2.33 | v0.2.33 (2026-12-23) | Current; new; releases almost daily |
 | fepor-recomp (static recomp) | `usa.fire_emblem_path_of_radiance` (`pc`) | 0.3.5 | v0.3.5 (2026-12-14) | Current; new; built from source |
+| SA2B Recompiled (Sonic Adventure 2: Battle) | `usa.sonic_adventure_2_battle` (`pc`) | 1.1.0 | v1.1.0 (2026-10-23) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -694,6 +695,93 @@ health-and-safety screen, then draws nothing more after about 20 s while
 its guest keeps running; QA grades audio and video FAIL. Run offscreen
 (`FEPOR_HEADLESS=1`) on the same disc with presses scripted by its own
 `FEPOR_PAD`, it plays at 60 frames a second into the memory-card prompts.
+
+### SA2B Recompiled (Sonic Adventure 2: Battle): what it is trusted with
+
+A prebuilt Linux tarball from one GitHub account
+(sonsegajp/Sonic-Adventure-2-Battle-Recompiled), run natively: a static
+recompilation of the USA GameCube disc (GSNE8P), not Dolphin and not the
+2012 PC release. The project's code is PolyForm Noncommercial 1.0.0, hence
+`unfree`. Its source at the tag builds only for Windows, so the Linux
+binaries are taken as published. `isolate = true` is not a sandbox: the game
+runs as you, with network, your whole home, the GPU, audio and input devices.
+
+The release holds no game code. The first launch has upstream's launcher
+(`SA2BLauncher --build-only`, hidden window) recompile the disc's `main.dol`
+and 95 modules to about 270 MB of C++ and build `sa2b_game.so` with the
+bundled LLVM 19.1.5 clang and ld.lld; the runtime `sa2b` loads it from
+beside itself. So both programs are copied into `{state}/assets/bin` (renewed,
+and the module rebuilt, when the package's store path moves) and `bin/sa2b`
+starts the copy `SA2B_DIR` names. The launcher checks the disc itself: the
+catalog's NKit image is not the Redump dump, but its program SHA-1 is the one
+upstream accepts (`e23d2e3b…`), and it builds. It reads ISO/GCM only, so the
+first launch also turns the RVZ back into `{state}/assets/disc.iso` with
+`dolphin-tool`, which the game reads from as it plays.
+
+What can reach a server, read from the v1.1.0 binaries (imports, strings)
+and the source at the tag:
+
+- The launcher, at every start, asks the GitHub API for the latest release by
+  running `curl` from `PATH`, and offers UPDATE, which downloads and installs
+  over its own folder. Here it only ever runs for the build, with
+  `PATH=/var/empty`: no curl, so no check and no update. Observed: strace of
+  the whole first-run build shows no curl exec and no AF_INET/AF_INET6 socket.
+- Online co-op: UDP to the author's relay (the source's default address;
+  `relay=` in `coop.ini` overrides it), only when the player hosts or joins from the
+  co-op menu (F1 in the game); the runtime then starts itself again with
+  `--coop-host`/`--coop-join` (its `execv`). Read, not exercised.
+- Discord rich presence over the local `discord-ipc-N` socket, at boot when
+  `discord=1`. The first launch writes `coop.ini` with `discord=0`; after
+  that the file is the player's. Observed: no `discord-ipc` connect from the
+  game in a QA run.
+- Its imgui can open a link in the browser (`SDL_OpenURL`) only on a click.
+- No crash reporting: a crash is a stack written to `sa2b.log`.
+- Steam: the bundled SDL 3.4.10 can dlopen `libsteam_api.so` for its Steam
+  storage backend, reached only through `SDL_OpenUserStorage`, which `sa2b`
+  does not import; the card is a plain file. Observed: `libsteam_api.so` not
+  mapped in the running game. Not run under Steam here.
+
+Observed in a 120 s QA run under strace (socket/connect/sendto/bind/execve):
+after the game started, no AF_INET or AF_INET6 socket from anything; its
+sockets were X11, Wayland, PulseAudio and udev's netlink. In the first-run
+build's strace the one thing that probed Discord's socket was `dolphin-tool`,
+during the RVZ conversion, as it does for every GameCube environment.
+
+Its bundled SDL has the PipeWire, PulseAudio, ALSA and JACK audio backends
+(JACK not provided here); QA heard it through PulseAudio.
+
+What it writes, all under `{state}`:
+
+- `user/` (its working directory): `saves/MemoryCardA.raw` (the card; a new
+  one starts formatted, `SA2_CARD_FORMATTED`, since the game's format prompt
+  defaults to playing without saving), `saves/coop/MemoryCardA.raw` (co-op's
+  own card), `saves/pc/SAVEDATA/` (the saves of PC code mods, only with
+  `--mods`, which the env does not pass), `coop.ini`, `settings.ini` (the F1
+  menu's), `launcher.ini` if the F1 menu writes one, `sa2b.log`. Saved:
+  `user/saves/**`; settings: `user/settings.ini`, `user/coop.ini`.
+  `launcher.ini` and `sa2b.log` stay local.
+- `assets/` (`.gotg-derived`): `disc.iso` and its stamp, `bin/` (the two
+  programs, `sa2b_game.so`, `sa2b_game.txt`, stamps), `launcher.ini` and
+  `setup.log` for the build, and `cache/` while it builds.
+- `data/SA2B Recompiled/`: aurora's Dawn and pipeline caches and `imgui.ini`,
+  per machine, not saved.
+
+Seen after a 300 s QA run: `user/coop.ini`, `user/sa2b.log`,
+`user/saves/MemoryCardA.raw` and the `data/` caches; the co-op card,
+`saves/pc`, `settings.ini` and `launcher.ini` are read from the source and
+the binary (relative paths, so in `user/`), not exercised.
+
+Sizes: the download is 1,025,294,314 bytes (7z), installed as a
+1,173,387,836-byte RVZ; the package is 393 MB in the store; the first launch
+keeps 1.6 GB in `assets/` (the 1,381,541,888-byte ISO and a 286 MB module)
+and, upstream's figure, about 1 GB more while it compiles. Upstream gives the
+build as about 10 minutes on 8 threads; in a loaded sandbox on 4 shared cores
+it took 60 minutes. It runs before the game, so a `gotg qa` run cannot include
+it: play once (`gotg play gamecube/usa.sonic_adventure_2_battle pc`), quit,
+and QA reuses `assets/`. To keep it off a small root drive, `GOTG_GAMES_DIR`
+moves the disc and `GOTG_ENV_STATE_DIR` (or `GOTG_STATE_DIR`) moves
+`{state}`. The GPU driver's shader cache goes to `~/.cache` as for any game.
+A bump should re-check all of this.
 
 ### Not ports, not checked here
 
