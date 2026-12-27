@@ -10,6 +10,7 @@ let
     gotgPkgs.redthree = port;
   };
   options = builtins.filter (a: builtins.match "--.*" a != null) game.args;
+  preLaunch = pkgs.writeText "redthree-prelaunch.sh" game.preLaunch;
   exports = pkgs.lib.concatStrings (
     pkgs.lib.mapAttrsToList (k: v: "export ${k}=${pkgs.lib.escapeShellArg v}\n") game.env
   );
@@ -80,6 +81,7 @@ pkgs.runCommand "check-redthree"
       args=("''${args[@]//\{target\}/$target}")
       args=("''${args[@]//\{fullscreen\}/$2}")
       [ -n "$2" ] || args=("''${args[@]:0:''${#args[@]}-1}")
+      ( set -euo pipefail; source ${preLaunch} )
       env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy \
         timeout -k 2 60 "''${run[@]}" "$bin" "''${args[@]}" >run.log 2>&1 || true
       log="$(ls "$state"/redthree/logs/redthree_*.log 2>/dev/null | tail -1)"
@@ -99,5 +101,17 @@ pkgs.runCommand "check-redthree"
       if grep -E " update *\]" "$log"; then fail "an update check ran"; fi
     done
     [ ! -e "$HOME/.local/share/Red Three" ] || fail "it wrote to ~/.local/share/Red Three"
+
+    # The game is handed a formatted card, not the unformatted one Red Three
+    # makes (the game stops there asking to format), and a card is never replaced.
+    card=$TMPDIR/state/redthree/saves/GLRE64_A.raw
+    [ "$(stat -c %s "$card")" = 524288 ] || fail "the card is not a Memory Card 59"
+    [ "$(od -An -tx1 -j32 -N4 "$card" | tr -d " ")" = 00000004 ] || fail "the card is not formatted"
+    if grep -F "(unformatted)" "$TMPDIR"/state*/redthree/logs/*.log; then fail "Red Three made its own card"; fi
+    grep -hF "GLRE64_A.raw (4 Mbit, 59 blocks)" "$TMPDIR"/state*/redthree/logs/*.log >/dev/null ||
+      echo "note: no card line in the logs; the binary did not get as far as the card here"
+    echo mine >"$card"
+    ( state=$TMPDIR/state; set -euo pipefail; source ${preLaunch} )
+    [ "$(cat "$card")" = mine ] || fail "an existing card was replaced"
     touch $out
   ''

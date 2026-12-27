@@ -834,7 +834,10 @@ through PulseAudio, so it needs no ALSA device of its own.
 
 Everything it writes goes under `{state}/redthree` (`RECOMPLAUNCHER_DATA`):
 `saves/GLRE64_A.raw` (the card, pinned by `R2_CARD_A`, because otherwise a
-`saves/` folder in the working directory wins), `settings.ini` (written when a setting
+`saves/` folder in the working directory wins; the first launch puts a
+formatted, empty 59-block card there, made by upstream's own formatter,
+because Red Three creates a new card unformatted and the game then stops to
+ask for a format), `settings.ini` (written when a setting
 changes; it also keeps the cheats tab's passcodes and any RetroAchievements
 token), `input.json`, `codes.ini` (cheats, if made), `imgui.ini`, `states/`
 (F5 save states), `logs/` (session logs, `freeze_*.txt`), `cache/` (Dawn and

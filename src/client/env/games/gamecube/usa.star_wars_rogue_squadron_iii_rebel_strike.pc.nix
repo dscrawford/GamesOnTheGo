@@ -35,6 +35,19 @@
     R2_CPU_GPU = "1";
   };
 
+  # Red Three makes a new card unformatted, and the game then stops at
+  # "corrupted data and needs to be formatted": Format / Retry / Continue
+  # without save. A first launch gets a formatted, empty card instead.
+  preLaunch = ''
+    card="''${state:?}/redthree/saves/GLRE64_A.raw"
+    if [ ! -e "$card" ]; then
+      mkdir -p "''${card%/*}"
+      cp ${gotgPkgs.redthree}/share/redthree/blank-card.raw "$card.new"
+      chmod u+w "$card.new"
+      mv "$card.new" "$card"
+    fi
+  '';
+
   # The memory card; settings.ini also keeps the cheats tab's passcodes.
   saves = [ "redthree/saves/**" ];
   saveSettings = [
