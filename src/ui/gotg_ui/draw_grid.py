@@ -14,9 +14,10 @@ import pygame
 from . import display, spinner
 from .browser import SHELF
 from .gridview import GridView, row_under_text, status_line
-from .layout import corner, details, grid, mark, shelf, shelf_at, shelf_details, tile_at
+from .layout import MARGIN_FRACTION, corner, details, grid, mark, shelf, shelf_at, shelf_details, tile_at
 from .menu import ASKING, MODS, Menu
 from .recent import Recent
+from .select_menu import SelectMenu
 from .theme import ATTENTION, BACKGROUND, TEXT, TEXT_DIM, TEXT_GREYED, TILE, TILE_SELECTED
 
 
@@ -456,6 +457,35 @@ def draw_menu(screen, menu: Menu, tiles, font_at) -> None:
             behind = TILE_SELECTED if index == menu.selected else TILE
             centre = (rx + 16 + text.get_width() + spinner_room(font_at) // 2, ry + (rh - 4) // 2)
             draw_spinner(screen, centre, font_at(22).get_height() * 0.5, behind, colour, time.monotonic())
+
+
+def select_rects(menu: SelectMenu, font_at, size) -> list[tuple[int, int, int, int]]:
+    """One rect per row of Select's drop-down, hung from the top right under
+    the chip's strip; the drawing and the pointer both read these."""
+    width, height = size
+    row_h = font_at(22).get_height() + 14
+    panel_w = max(font_at(22).size(row.label)[0] for row in menu.rows) + 32
+    x = width - int(width * MARGIN_FRACTION) - panel_w
+    y = grid(width, height)[0].y
+    return [(x, y + 4 + i * row_h, panel_w, row_h) for i in range(len(menu.rows))]
+
+
+def draw_select_menu(screen, menu: SelectMenu, font_at) -> None:
+    rows = select_rects(menu, font_at, screen.get_size())
+    x, y = rows[0][0], rows[0][1] - 4
+    height = rows[-1][1] + rows[-1][3] - y + 4
+    pygame.draw.rect(screen, TILE, (x, y, rows[0][2], height), border_radius=8)
+    pygame.draw.rect(screen, TEXT_DIM, (x, y, rows[0][2], height), width=1, border_radius=8)
+    for index, row in enumerate(menu.rows):
+        rx, ry, rw, rh = rows[index]
+        if index == menu.selected and row.action is not None:
+            pygame.draw.rect(screen, TILE_SELECTED, (rx + 4, ry, rw - 8, rh - 4), border_radius=6)
+        if row.action is None:
+            colour = TEXT_GREYED
+        else:
+            colour = TEXT if index == menu.selected else TEXT_DIM
+        text = font_at(22).render(row.label, True, colour)
+        screen.blit(text, (rx + 16, ry + (rh - text.get_height()) // 2 - 2))
 
 
 def spinner_room(font_at) -> int:
