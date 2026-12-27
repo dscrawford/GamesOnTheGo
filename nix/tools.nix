@@ -105,6 +105,8 @@ in
       (pkgs._2ship2harkinian.override { _2ship2harkinian = { inherit src; }; }).overrideAttrs {
         inherit src;
       };
+    # nixpkgs' Perfect Dark port, at upstream's last code commit, on the ports' SDL.
+    perfect_dark = pkgs.perfect_dark.override { sdl2-compat = sdl3s.sdl2; };
     # The relay Ship of Harkinian's co-op talks through, run locally so four
     # copies of Ocarina of Time on one sofa need no internet.
     anchor-server = pkgs.callPackage ../pkgs/anchor-server { };
