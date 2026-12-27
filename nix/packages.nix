@@ -250,6 +250,7 @@ envs
     strikers
     open-nectar
     battleship
+    bm64recomp
     paperboat
     paperboat-torch
     spaghettikart
