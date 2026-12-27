@@ -57,10 +57,21 @@ stub() {
   return 1
 }
 
+# The stub service on a port it binds itself: a port picked first can be bound
+# by a parallel test before the stub gets to it.
 service() {
-  SERVICE_PORT=$((20000 + RANDOM % 9000))
-  export GOTG_SERVICE_URL="http://127.0.0.1:$SERVICE_PORT"
-  stub service "$SERVICE_PORT"
+  python3 "$STUB" "$LOG" service 0 >"$T/service.port" &
+  PIDS+=($!)
+  local i
+  for i in $(seq 100); do
+    # read fails until the whole line, newline included, is there.
+    if read -r SERVICE_PORT <"$T/service.port" && [[ "$SERVICE_PORT" =~ ^[0-9]+$ ]]; then
+      export GOTG_SERVICE_URL="http://127.0.0.1:$SERVICE_PORT"
+      return 0
+    fi
+    sleep 0.05
+  done
+  return 1
 }
 
 # fake_sysfs <name> <major:minor> ...: /sys/class/input as the kernel would have it.

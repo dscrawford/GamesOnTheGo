@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path[:0] = [str(ROOT / "tests" / "service"), str(ROOT / "src" / "bridge")]
 import gotg_stream_bridge as bridge  # noqa: E402
-from harness import free_port, send, serve, serve_stub  # noqa: E402
+from harness import refusing_port, send, serve, serve_stub  # noqa: E402
 
 from gotg.hosts import HostStore  # noqa: E402
 from gotg.service import routes_stream_play as routes  # noqa: E402
@@ -112,7 +112,7 @@ def register(svc, token, **fields):
 def make_gate(service: str, token: str, name: str, bridge_port: int) -> ThreadingHTTPServer:
     handler = type("TestGate", (bridge.Gate,), {"log_message": lambda *a: None})
     handler.name, handler.service, handler.token, handler.bridge = name, service, token, bridge.Bridge(bridge_port)
-    server = ThreadingHTTPServer(("127.0.0.1", free_port()), handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=lambda: server.serve_forever(poll_interval=0.05), daemon=True).start()
     return server
 
@@ -238,13 +238,13 @@ def test_the_relay_passes_on_signalling_and_nothing_else(world, method, path, ki
 
 def test_a_gate_nobody_answers_on_is_said_plainly_in_a_status_cloudflare_passes(world):
     svc, minted, _ = world
-    port = free_port()
-    register(svc, minted["alice-pc"], gate=port)
-    status, headers, body = offer(svc, minted["alice-pc"])
-    # Cloudflare replaces an origin 502 or 504 with its own HTML page.
-    assert status == 503 and headers["Content-Type"].startswith("application/json")
-    assert f"127.0.0.1:{port}" in json.loads(body)["error"] and b"open in its firewall" in body
-    status, _, body = svc.call("GET", "/stream/play/desk/reach", token=minted["alice-pc"])
+    with refusing_port() as port:
+        register(svc, minted["alice-pc"], gate=port)
+        status, headers, body = offer(svc, minted["alice-pc"])
+        # Cloudflare replaces an origin 502 or 504 with its own HTML page.
+        assert status == 503 and headers["Content-Type"].startswith("application/json")
+        assert f"127.0.0.1:{port}" in json.loads(body)["error"] and b"open in its firewall" in body
+        status, _, body = svc.call("GET", "/stream/play/desk/reach", token=minted["alice-pc"])
     said = json.loads(body)
     assert status == 200 and said["reachable"] is False and f"TCP {port}" in said["error"]
 
@@ -578,7 +578,8 @@ def test_a_launch_the_host_refused_is_answered_with_its_sentence(tmp_path, peopl
 
 
 def test_a_bridge_that_is_down_is_said_by_the_gate():
-    status, body, _ = bridge.Bridge(free_port()).call("GET", "/hosts")
+    with refusing_port() as port:
+        status, body, _ = bridge.Bridge(port).call("GET", "/hosts")
     assert status == 503 and b"moonlight-web-stream is not answering" in body
 
 
@@ -813,10 +814,11 @@ def test_pair_json_says_already_paired_and_why_it_failed():
         child = run_bridge("pair", "--json", "--bridge-port", str(fake.port))
         assert json.loads(child.stdout.read()) == {"paired": True, "already": True}
         assert child.wait(10) == 0
-    child = run_bridge("pair", "--json", "--bridge-port", str(free_port()))
-    said = json.loads(child.stdout.read())
+    with refusing_port() as port:
+        child = run_bridge("pair", "--json", "--bridge-port", str(port))
+        said = json.loads(child.stdout.read())
+        assert child.wait(10) == bridge.NOT_RUNNING
     assert said["paired"] is False and "not running" in said["error"]
-    assert child.wait(10) == bridge.NOT_RUNNING
 
 
 @pytest.mark.parametrize(("paired", "code"), [("Paired", 0), ("NotPaired", 1)])
@@ -824,7 +826,8 @@ def test_paired_answers_with_its_exit_code(paired, code):
     SunshinePairingBridge.hosts = [{"host_id": 1, "paired": paired}]
     with serve_stub(SunshinePairingBridge) as fake:
         assert run_bridge("paired", "--bridge-port", str(fake.port)).wait(10) == code
-    assert run_bridge("paired", "--bridge-port", str(free_port())).wait(10) == bridge.NOT_RUNNING
+    with refusing_port() as port:
+        assert run_bridge("paired", "--bridge-port", str(port)).wait(10) == bridge.NOT_RUNNING
 
 
 class SessionsWolf(BaseHTTPRequestHandler):

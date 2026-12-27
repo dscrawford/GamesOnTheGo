@@ -1,6 +1,7 @@
 """The service's /stream routes, Wolf's serverinfo and Wolf's API socket, as stubs.
 
-    stub.py <log> service <port>     /stream/sessions and /stream/hosts
+    stub.py <log> service 0          /stream/sessions and /stream/hosts, on a
+                                     port of its own, printed as its first line
     stub.py <log> serverinfo <port>  Wolf's HTTP port answering /serverinfo
     stub.py <log> wolf <socket>      Wolf's API: pair/pending, pair/client, clients, sessions, events
 
@@ -126,4 +127,7 @@ class UnixServer(socketserver.UnixStreamServer):
 if KIND == "wolf":
     UnixServer(WHERE, Handler).serve_forever()
 else:
-    HTTPServer(("127.0.0.1", int(WHERE)), Handler).serve_forever()
+    server = HTTPServer(("127.0.0.1", int(WHERE)), Handler)
+    if WHERE == "0":
+        print(server.server_port, flush=True)
+    server.serve_forever()

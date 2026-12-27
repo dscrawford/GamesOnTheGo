@@ -123,33 +123,66 @@ make_stub() {
   chmod +x "$path"
 }
 
-# A free port, so tests can run in parallel.
-pick_port() {
-  python3 - <<'EOF'
-import socket
+# start_mock <command...>: a background stand-in that binds port 0 and prints
+# its port; sets MOCK_PID and MOCK_PORT. A port picked before the bind can be
+# taken by a parallel test first (#395). Not in $(...): stop_mock waits on it.
+start_mock() {
+  local out i
+  out="$(mktemp "$TEST_TMP/mock.XXXXXX")"
+  # Its stdout to a file: a mock left holding the test's stdout hangs bats.
+  "$@" >"$out" &
+  MOCK_PID=$!
+  MOCK_PORT=""
+  for ((i = 0; i < 100; i++)); do
+    # read fails until the whole line, newline included, is there.
+    if read -r MOCK_PORT <"$out" && [[ "$MOCK_PORT" =~ ^[0-9]+$ ]]; then return 0; fi
+    if ! kill -0 "$MOCK_PID" 2>/dev/null; then break; fi
+    sleep 0.1
+  done
+  echo "$1 did not say its port" >&2
+  return 1
+}
+
+# The old one gone before anything new starts, so no two run at once.
+stop_mock() {
+  [[ -n "${1:-}" ]] || return 0
+  kill "$1" 2>/dev/null || true
+  wait "$1" 2>/dev/null || true
+}
+
+# hold_port [--lend]: a port bound but never listened on while MOCK_PID lives.
+# Bare, it refuses everything: an upstream that is down. --lend lets a
+# SO_REUSEADDR server (http.server) listen there, for a port named up front.
+hold_port() {
+  start_mock python3 -c '
+import signal, socket, sys
 s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
-EOF
+if sys.argv[1:] == ["--lend"]:
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("0.0.0.0", 0))
+print(s.getsockname()[1], flush=True)
+signal.pause()
+' "$@"
 }
 
 # The GOTG service itself, real rather than mocked: the saves conflict rules
 # live server-side now, and a stand-in would only ever test a copy of them.
-_start_saves_service_once() {
+start_saves_service() {
   export SAVES_DATA_DIR="$TEST_TMP/service-saves"
   export SERVICE_FILES_DIR="$TEST_TMP/service-files"
   export SERVICE_LIBRARY_DIR="$TEST_TMP/library"
   mkdir -p "$SERVICE_FILES_DIR" "$SERVICE_LIBRARY_DIR" "$TEST_TMP/service-state"
   export SERVICE_PORT SERVICE_ADMIN_PORT=""
-  SERVICE_PORT="$(pick_port)"
   # SERVICE_SPLIT_ADMIN=1: administration on a listener of its own, as the
-  # deployment has it (the tailnet's), and none on the public one.
-  local split=()
+  # deployment has it. Both ports are named up front, so both are lent.
+  local split=() lenders=() port=0
   if [[ -n "${SERVICE_SPLIT_ADMIN:-}" ]]; then
-    SERVICE_ADMIN_PORT="$(pick_port)"
+    hold_port --lend || return 1
+    lenders+=("$MOCK_PID") port=$MOCK_PORT
+    hold_port --lend || { stop_mock "${lenders[0]}"; return 1; }
+    lenders+=("$MOCK_PID") SERVICE_ADMIN_PORT=$MOCK_PORT
     split=(GOTG_ADMIN_PORT="$SERVICE_ADMIN_PORT" GOTG_ADMIN_URL="http://127.0.0.1:$SERVICE_ADMIN_PORT"
-      GOTG_PUBLIC_URL="http://127.0.0.1:$SERVICE_PORT")
+      GOTG_PUBLIC_URL="http://127.0.0.1:$port")
   fi
   env "${split[@]}" PYTHONUNBUFFERED=1 GOTG_PROXY_TOKEN="test-token" GOTG_SAVES_DIR="$SAVES_DATA_DIR" \
     GOTG_FILES_DIR="$SERVICE_FILES_DIR" \
@@ -167,44 +200,29 @@ _start_saves_service_once() {
     GOTG_PLAYED_DB="$TEST_TMP/service-state/played.db" \
     GOTG_STREAM_TOKEN="stream-token" \
     GOTG_STREAM_ALLOW_NETWORKS="127.0.0.0/8,::1/128" \
-    PORT="$SERVICE_PORT" \
+    PORT="$port" \
     "${GOTG_SERVICE_BIN:-gotg-proxy}" >"$TEST_TMP/service.log" 2>&1 &
   export SERVICE_PID=$!
-  export GOTG_SERVICE_URL="http://127.0.0.1:$SERVICE_PORT"
 
-  local i
-  for i in $(seq 1 50); do
-    # A parallel job can win the port between pick_port and the bind; a dead
-    # pid with a live healthz would be that other job's service.
-    if ! kill -0 "$SERVICE_PID" 2>/dev/null; then
-      return 1
-    fi
-    # Its own word that it holds the port: a healthz could be another job's
-    # service that won the port, and this one dies on the bind a moment later.
-    if grep -q "^gotg service on :$SERVICE_PORT," "$TEST_TMP/service.log" 2>/dev/null; then return 0; fi
+  local i said lender
+  for ((i = 0; i < 100; i++)); do
+    said="$(sed -n 's/^gotg service on :\([0-9]*\),.*/\1/p' "$TEST_TMP/service.log" 2>/dev/null)"
+    [[ -z "$said" ]] || break
+    kill -0 "$SERVICE_PID" 2>/dev/null || break
     sleep 0.1
   done
-  echo "the gotg service did not start" >&2
+  for lender in "${lenders[@]}"; do stop_mock "$lender"; done
+  if [[ -n "$said" ]]; then
+    SERVICE_PORT=$said
+    export GOTG_SERVICE_URL="http://127.0.0.1:$SERVICE_PORT"
+    return 0
+  fi
+  echo "the gotg service did not start:" >&2
+  cat "$TEST_TMP/service.log" >&2
   return 1
 }
 
-start_saves_service() {
-  local attempt
-  for attempt in 1 2 3; do
-    _start_saves_service_once && return 0
-    stop_saves_service
-  done
-  echo "the gotg service did not start after 3 attempts" >&2
-  return 1
-}
-
-stop_saves_service() {
-  # `|| true` on the kill as well: a service that lost the port race is
-  # already dead, and under bats' errexit a failing kill here aborts the
-  # caller — which turned start_saves_service's retry loop into a single try.
-  [[ -n "${SERVICE_PID:-}" ]] && kill "$SERVICE_PID" 2>/dev/null || true
-  wait "${SERVICE_PID:-}" 2>/dev/null || true
-}
+stop_saves_service() { stop_mock "${SERVICE_PID:-}"; }
 
 # What `gotg saves setup` writes: the one config that carries both artwork
 # and saves to the one service.

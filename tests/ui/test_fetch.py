@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -94,10 +93,8 @@ def art_service(tmp_path, monkeypatch):
     _Art.index = {"version": 1, "art": {}, "misses": []}
     _Art.pictures = {}
     _Art.seen = []
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    server = HTTPServer(("127.0.0.1", port), _Art)
+    server = HTTPServer(("127.0.0.1", 0), _Art)
+    port = server.server_port
     threading.Thread(target=lambda: server.serve_forever(poll_interval=0.02), daemon=True).start()
     config = tmp_path / "api.json"
     config.write_text(json.dumps({"url": f"http://127.0.0.1:{port}", "token": "client-token"}))
