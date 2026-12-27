@@ -87,6 +87,8 @@ in
     strikers = pkgs.callPackage ../pkgs/strikers { };
     # F-Zero GX -- fzero-gx-pc, the native port off the fzero-gx-decomp decomp.
     fzero-gx-pc = pkgs.callPackage ../pkgs/fzero-gx-pc { };
+    # Star Fox: Assault -- the static recompilation of the GameCube disc.
+    sfa-recomp = pkgs.callPackage ../pkgs/sfa-recomp { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };

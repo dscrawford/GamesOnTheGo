@@ -112,6 +112,7 @@ that moves or changes a save is a migration, not a bump.
 | Strikers | `usa.super_mario_strikers` (`pc`) | 2.0.0 | v2.0.0 (2026-11-09) | Current; new |
 | Perfect Dark port (nixpkgs `perfect_dark`; no releases) | `usa.perfect_dark_rev1` | 32a1cb9 (2026-08-13) | a4b58e6 (2026-10-27, CI only) | Current: last code commit; new |
 | fzero-gx-pc (F-Zero GX) | `usa.f_zero_gx` (`pc`) | 0.1.3 | v0.1.3 (2026-12-27) | Current; new; prerelease upstream |
+| sfa-recomp (Star Fox: Assault static recompilation) | `usa.star_fox_assault` (`pc`) | 0.2.33 | v0.2.33 (2026-12-23) | Current; new; releases almost daily |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -561,6 +562,66 @@ telemetry. Upstream calls it a prerelease.
 
 The package is 32 MB (206 MB with what it loads, Python included). A bump
 should re-check this.
+
+### sfa-recomp (Star Fox: Assault): what it is trusted with
+
+A prebuilt binary from one GitHub account (Elroy1995/starfox-assault-recomp),
+built by the maintainer, not by CI (the repo's workflows are only examples).
+It is a static recompilation: the disc's PowerPC code translated to C. The
+repo says CC0, but the code is recompiled game code, so the package says
+`unfree`. The same `isolate` caveat applies: it runs as you, with network,
+your home, the GPU, audio and input. Only the USA program is installed;
+`sfa-eu` and the room server in the tarball are not.
+
+From the v0.2.33 source (`recomp/runtime`) and the binary (imports, strings):
+
+- At start, nothing goes on the network. The GitHub update check
+  (`api.github.com`, then a download with `curl` or `wget` that replaces the
+  program's own files) runs only from the start screen. A disc on the
+  command line skips that screen, and the launch always passes one.
+  `SFA_NO_UPDATE_CHECK=1` and `check_updates=0` in `launcher.cfg` are also
+  set, for a start screen the player opens. An update could not write into
+  the store anyway.
+- Online VS (beta) connects over TCP to the project's room server (an
+  address compiled in; `room_server=` in `user/online.cfg` names another)
+  only after the player picks VS Mode > Online. A joining player gets a copy
+  of the host's memory card. That is left as upstream ships it and was not
+  exercised here. Netplay by address (`SFA_NETPLAY_HOST`/`_JOIN`) is for
+  testing only and is never set.
+- Its other child processes: `zenity`/`kdialog` for file dialogs and the
+  fatal-error box, `xdg-open` for the mods folder, and `mkdir`/`rm`/`ls` for
+  the netplay card copy. No crash report leaves the machine: a crash is
+  appended to `user/crash.log`.
+- It links only libc, libm and SDL2, which here is nixpkgs' sdl2-compat over
+  SDL 3.4. It calls no `dlopen` of its own. SDL3 can dlopen `libsteam_api.so`
+  for its Steam storage backend, but the SDL2 API it uses has no storage
+  calls, so that is never reached. The card is plain GCI files.
+
+Observed: an strace of a 270 s full-screen launch through the built launcher
+(`trace=network,execve`) showed no AF_INET or AF_INET6 socket (unix sockets only: X11,
+Wayland, D-Bus, PipeWire, Pulse, nscd) and no `curl`, `wget` or
+dialog child. A 90 s windowed one (`openat`) showed no `libsteam_api.so`
+open.
+
+Audio: SDL3 has PipeWire, PulseAudio, ALSA and JACK backends (it tried
+PipeWire, then Pulse, then ALSA). The QA run played through its pulseaudio,
+so the bundled-ALSA workaround of other ports is not needed.
+
+It reads only an ISO or GCM. The first launch converts the catalog's RVZ to
+`{state}/assets/disc.iso` with `dolphin-tool` (which is marked
+`.gotg-derived`). The disc is NKit (`GF7E01`, revision 0), and the ISO stays NKit.
+The game checks the disc's `main.dol` against its build and plays it. Measured in a sandbox QA run: 1,326,088,192
+bytes, 14 s and 26 s in two runs, beside the 1,110,731,524-byte RVZ. An ISO install is
+linked, not copied. It writes only to `user/` under its working directory,
+which the launch sets to `{state}`:
+`user/GF7E01/card_a/*.gci` (the card) is saved, and `launcher.cfg`,
+`story_pilot.cfg`, `mods.cfg` and `online.cfg` sync as settings. Mods do not
+move the card. Not saved: `sfa.log`, `crash.log`, `shaders.bin`, `mods/`,
+`GF7E01/textures` and `dump/`, `netplay/card_a` (a host's card) and `update/`.
+Installed: 35 MB. A first run's `user/` was 50 KB. With the disc given on the
+command line its graphics settings (resolution, 60 fps, 16:9, MSAA) come from
+`user/launcher.cfg`, which the player edits. A bump should re-check all of
+this.
 
 ### Not ports, not checked here
 
