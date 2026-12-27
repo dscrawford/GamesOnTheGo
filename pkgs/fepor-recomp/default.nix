@@ -6,6 +6,8 @@
   lib,
   rustPlatform,
   clangStdenv,
+  runCommand,
+  python3,
   fetchFromGitHub,
   pkg-config,
   makeWrapper,
@@ -66,6 +68,18 @@ in
       wrapProgram $out/bin/$b --suffix LD_LIBRARY_PATH : ${lib.makeLibraryPath dlopened}
     done
   '';
+
+  # An empty, formatted card for a first launch: fepor-game creates a missing
+  # card unformatted, and the game then stops to ask for a format (No selected).
+  passthru.blankCard =
+    runCommand "fepor-blank-card.raw" { nativeBuildInputs = [ python3 ]; }
+      ''
+        python3 -I ${./blank-card.py} card.raw
+        ${finalAttrs.finalPackage}/bin/fepor-recomp card-info card.raw | tee info
+        grep -qx "16 Mbit (251 blocks), formatted" info
+        grep -qx "header ok; directory \[true, true\]; BAT \[true, true\]; 251 free blocks" info
+        install -m444 card.raw $out
+      '';
 
   meta = {
     description = "Static recompilation of Fire Emblem: Path of Radiance (GameCube) into a native program";

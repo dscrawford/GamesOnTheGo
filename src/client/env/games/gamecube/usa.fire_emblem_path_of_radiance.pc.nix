@@ -36,6 +36,17 @@
       [ -e "$data/$d" ] || ln -s "$assets/$d" "$data/$d"
     done
 
+    # A missing card would be made unformatted: the game calls it corrupted,
+    # asks to format with No selected, then offers only "Start without saving".
+    # A first launch gets an empty formatted one; an existing card is never touched.
+    card="$data/memcards/MemoryCardA.USA.raw"
+    if [ ! -e "$card" ]; then
+      mkdir -p "''${card%/*}"
+      cp ${gotgPkgs.fepor-recomp.blankCard} "$card.new"
+      chmod u+w "$card.new"
+      mv "$card.new" "$card"
+    fi
+
     # Full screen as launched; Discord presence off; pads heard without focus,
     # which a game started from Game Mode may never get. The rest is the player's.
     settings="$data/settings.toml"

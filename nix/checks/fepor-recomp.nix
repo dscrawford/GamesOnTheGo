@@ -75,5 +75,17 @@ pkgs.runCommand "check-fepor-recomp"
     grep -qF "disc: opening $TMPDIR/game.rvz" run.log || fail "--game not honoured: $(head -20 run.log)"
     grep -qF "FST: missing root directory" run.log || fail "the RVZ was not read: $(head -20 run.log)"
     [ -f "$state/assets/logs/fepor-game.log" ] || fail "the game's log is not under assets"
+
+    # A first launch hands the game a formatted card, not the unformatted one
+    # fepor-game makes (the game calls it corrupted and asks to format), and
+    # a card is never replaced.
+    for root in "$TMPDIR/probetrue" "$state"; do
+      card=$root/data/memcards/MemoryCardA.USA.raw
+      ${port}/bin/fepor-recomp card-info "$card" >info || fail "card-info: $(cat info)"
+      grep -qx "16 Mbit (251 blocks), formatted" info || fail "the card is not formatted: $(cat info)"
+    done
+    echo mine >"$card"
+    (state=$state gotg_fullscreen=""; source "$preLaunchPath") || fail "rerun failed"
+    [ "$(cat "$card")" = mine ] || fail "an existing card was replaced"
     touch $out
   ''

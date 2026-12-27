@@ -660,8 +660,8 @@ the PulseAudio, Wayland, X11 and D-Bus sockets of the session.
 
 Files, all under `{state}`: `data/` is its `--data` folder. It wrote
 `settings.toml` and `input.toml` (synced as settings),
-`memcards/MemoryCardA.USA.raw` (a 16 Mbit raw card, Dolphin's format, made
-unformatted for the game to format), `playtime.toml` and `logs/session.toml`;
+`memcards/MemoryCardA.USA.raw` (a 16 Mbit raw card, Dolphin's format),
+`playtime.toml` and `logs/session.toml`;
 it also keeps `memcards/backups/`, `states/` (its F5-F8 save states),
 `cheats/`, `mods/` and `screenshots/`. Saves are `memcards/**`, `states/**`,
 `playtime.toml`, `cheats*` and `mods/**`. Mods change disc files and memory
@@ -669,6 +669,16 @@ only, never where saves go, and the card is per region, so there is no
 profile folder to add. `logs/` and `bug-reports/` are links into
 `{state}/assets`, marked `.gotg-derived`, so `gotg uninstall` removes them and
 saves never carry them.
+
+fepor-game creates a missing card unformatted. The game then calls it
+corrupted and asks to format it with the cursor on No; declined, it offers
+only "Start without saving" and loops back to the title. So when the
+card does not exist yet, the launch puts an empty formatted one there
+(`blank-card.py`, the SDK's `CARDFormat` layout; fepor derives the console
+flash ID from the card, so any serial is accepted, and its own `card-info`
+checks it at build time). An existing card is never touched. Seen here: the
+game asked to create its file on that card, wrote `GFEE01 FIREEMBLEM8J`
+(19 blocks) and saved the new game.
 
 It reads the catalog's RVZ as it is (GFEE01, revision 0, NKit-scrubbed;
 it logs "version: verified" for its `main.dol`), so nothing is unpacked or
