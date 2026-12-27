@@ -113,6 +113,39 @@ make_rom_zip() {
   done
 }
 
+@test "a game installed as its zip before it gained an unzip override is fetched again as its tree" {
+  # Mario Kart 64 was a zip the platform emulator read; its native port's
+  # override makes the install a directory named by the id. A machine holding
+  # the zip is then not installed: the next download (a play runs one) fetches
+  # and unpacks it by itself. The old zip is left where it was.
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  local id=usa.kart
+  publish_unzip_game "$id" no_intro_set
+  mv "$GOTG_CONFIG_DIR/overrides.json" "$TEST_TMP/overrides.later"
+  echo '{}' >"$GOTG_CONFIG_DIR/overrides.json"
+
+  gotg refresh
+  gotg download "$id"
+  [ "$status" -eq 0 ]
+  [ -f "$GOTG_GAMES_DIR/n64/$id.zip" ]
+
+  mv "$TEST_TMP/overrides.later" "$GOTG_CONFIG_DIR/overrides.json"
+  : >"$GOTG_ENV_DIR/games/n64/$id.nix"
+  fake_env env-n64-usa_kart
+  stub_unzip_recipe env-n64-usa_kart
+
+  gotg download "$id"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"already installed"* ]]
+  [ -f "$GOTG_GAMES_DIR/n64/$id/Zelda (USA).z64" ]
+  [ -f "$GOTG_GAMES_DIR/n64/$id.zip" ]
+
+  gotg download "$id"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"already installed"* ]]
+}
+
 @test "an unzip game whose environment declares a different handler set is refused" {
   export GOTG_ENV_DIR="$TEST_TMP/env"
   mkdir -p "$GOTG_ENV_DIR/games/n64"

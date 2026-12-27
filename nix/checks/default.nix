@@ -63,6 +63,7 @@ clientTests.shards
   dusklight = import ./dusklight.nix { inherit pkgs packages; };
   marioPartyTrinity = import ./mario-party-trinity.nix { inherit pkgs packages; };
   banjoRecomp = import ./banjo-recomp.nix { inherit pkgs packages; };
+  spaghettikart = import ./spaghettikart.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };

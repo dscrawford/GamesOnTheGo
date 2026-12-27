@@ -86,6 +86,7 @@ that moves or changes a save is a migration, not a bump.
 | Anchor server (no releases) | OoT `2p/3p/4p` | bf7b43c (2026-08-19) | 5597190 (2026-11-15) | Bumped with SoH, #169 |
 | PaperBoat | `usa.paper_mario` (`paperboat`) | 1.0.3 | 1.0.3 (2026-10-11) | Current |
 | BattleShip | `usa.super_smash_bros` | v1.6 | v1.6 (2026-08-12) | Current |
+| SpaghettiKart | `usa.mario_kart_64` | 1.0.0 | 1.0.0 (2026-02-25) | Current; added, upstream's Linux AppImage plus Torch at its submodule pin |
 | Smash Remix | `usa.super_smash_bros` (`remix`) | 2.0.1 | 2.0.1 (2026-03-08) | Current |
 | melee-pc | `usa.super_smash_bros_melee_rev2` | 0.2.2-beta | v0.4.2 (2026-10-21) | Bumped, #166 |
 | Open Nectar | `usa.pikmin_rev1` | 0.9.2 | 1.4 (2026-11-30) | Bumped, #165 |
@@ -126,6 +127,10 @@ Needs: a `pkgs/nookery` (AppImage, patched like melee-pc), a new environment, th
 ### Banjo: Recompiled (Banjo-Kazooie): what it is trusted with
 
 A prebuilt binary from upstream's own release (BanjoRecomp/BanjoRecomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It contacts nothing by itself: checked in v1.0.2, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/banjo-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of a launch shows no inet socket. Mods are files in its `mods` folder; there is no updater.
+
+### SpaghettiKart (Mario Kart 64): what it is trusted with
+
+A prebuilt binary from Harbour Masters' own release (HarbourMasters/SpaghettiKart 1.0.0), run natively as you, with network, home, GPU, audio and input. It can open connections: the binary imports `socket`/`connect`/`getaddrinfo` and carries OpenSSL. It was not seen to: an strace of a 75 s launch of the real ROM into the game (`socket`/`connect`/`bind`/`sendto`/`listen`) shows no inet socket, only the display, sound and D-Bus. Which feature the client code serves was not traced to source; a bump should repeat the trace.
 
 ### SafeHouse (Sly 1-3): what it is trusted with
 
