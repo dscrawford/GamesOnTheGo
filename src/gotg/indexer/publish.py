@@ -160,7 +160,17 @@ def _members(op: pl.Op) -> list[_Member]:
     return []
 
 
-def _rows_match(stored: dict | None, handler: str, title: str, files: list[dict]) -> bool:
+# What an entry says about which game it is a release of. Sent only when the
+# planner knows; the catalog then falls back on the id (catalog.release_of).
+RELEASE_FIELDS = ("group", "revision", "languages")
+
+
+def _release_fields(source) -> dict:
+    get = source.get if isinstance(source, dict) else lambda k: getattr(source, k, "")
+    return {k: get(k) for k in RELEASE_FIELDS if get(k)}
+
+
+def _rows_match(stored: dict | None, handler: str, title: str, files: list[dict], release: dict | None = None) -> bool:
     """Whether the catalog already holds exactly this entry.
 
     Compared field by field rather than by a hash of the payload: the stored
@@ -170,6 +180,8 @@ def _rows_match(stored: dict | None, handler: str, title: str, files: list[dict]
     if stored is None:
         return False
     if stored.get("handler") != handler or stored.get("title") != title:
+        return False
+    if release is not None and any((stored.get(k) or "") != release.get(k, "") for k in RELEASE_FIELDS):
         return False
 
     def key(rows) -> list[tuple]:
@@ -288,6 +300,7 @@ class Publisher:
                 # source claiming a release is the other, so it is said.
                 log.warning("%s: %s now comes from %s, replacing %s", op.entry_id, prefix, op.src, sorted(before)[0])
             payload = {
+                **_release_fields(stored),
                 "handler": stored["handler"],
                 "title": stored["title"],
                 "files": [f for f in stored["files"] if not is_extra(f["name"])]
@@ -295,9 +308,15 @@ class Publisher:
                 + files,
             }
         else:
-            payload = {"handler": op.handler, "title": op.title or op.entry_id, "files": files + _kept_extras(stored)}
+            payload = {
+                **_release_fields(op),
+                "handler": op.handler,
+                "title": op.title or op.entry_id,
+                "files": files + _kept_extras(stored),
+            }
 
-        if _rows_match(stored, payload["handler"], payload["title"], payload["files"]):
+        release = {k: payload[k] for k in RELEASE_FIELDS if k in payload}
+        if _rows_match(stored, payload["handler"], payload["title"], payload["files"], release):
             # Identical to what is stored. Nothing to write; it still has to be
             # said to have been seen, which happens once for all of these.
             self.unchanged.add(key)

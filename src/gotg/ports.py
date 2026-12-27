@@ -19,6 +19,7 @@ does, so the web app lists exactly the ports and variants `nix run` has.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -175,6 +176,27 @@ def _label(directory: Path, game_id: str, builds: list[dict]) -> None:
             entry["label"] = f"{entry['group']} · {entry['member']}"
         else:
             entry["label"] = labels[variant]
+
+
+@functools.cache
+def native_ids(games_dir: Path | None) -> frozenset[tuple[str, str]]:
+    """Every (platform, id) the flake can build as a native port, the release a group offers first.
+
+    Cached for the process: the environment files ship inside the image."""
+    if games_dir is None or not games_dir.is_dir():
+        return frozenset()
+    out = set()
+    for directory in sorted(p for p in games_dir.iterdir() if p.is_dir() and PLATFORM_RE.match(p.name)):
+        ids = {m["id"] for path in directory.glob("*.nix") if (m := _ID_OF_FILE.match(path.name))}
+        for game_id in sorted(ids):
+            if ENTRY_ID_RE.match(game_id) and any(
+                b["label"] == "native" for b in available(games_dir, directory.name, game_id)
+            ):
+                out.add((directory.name, game_id))
+    return frozenset(out)
+
+
+_ID_OF_FILE = re.compile(r"^(?P<id>[a-z]{3,5}\.[a-z0-9][a-z0-9_]*)(?:\.[a-z0-9][a-z0-9_-]*)?\.nix$")
 
 
 def plain_runs_and_default(games_dir: Path | None, platform: str, game_id: str) -> tuple[bool, str]:
