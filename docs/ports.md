@@ -113,6 +113,7 @@ that moves or changes a save is a migration, not a bump.
 | Perfect Dark port (nixpkgs `perfect_dark`; no releases) | `usa.perfect_dark_rev1` | 32a1cb9 (2026-08-13) | a4b58e6 (2026-10-27, CI only) | Current: last code commit; new |
 | fzero-gx-pc (F-Zero GX) | `usa.f_zero_gx` (`pc`) | 0.1.3 | v0.1.3 (2026-12-27) | Current; new; prerelease upstream |
 | sfa-recomp (Star Fox: Assault static recompilation) | `usa.star_fox_assault` (`pc`) | 0.2.33 | v0.2.33 (2026-12-23) | Current; new; releases almost daily |
+| fepor-recomp (static recomp) | `usa.fire_emblem_path_of_radiance` (`pc`) | 0.3.5 | v0.3.5 (2026-12-14) | Current; new; built from source |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -622,6 +623,67 @@ Installed: 35 MB. A first run's `user/` was 50 KB. With the disc given on the
 command line its graphics settings (resolution, 60 fps, 16:9, MSAA) come from
 `user/launcher.cfg`, which the player edits. A bump should re-check all of
 this.
+
+### fepor-recomp (Path of Radiance): what it is trusted with
+
+Built here from the tagged source (haegemonia76/fepor-recomp, a read-only
+GitHub mirror of the author's Gitea; GPL-2.0-or-later), not a prebuilt
+binary. It is a static recompilation: the disc's `main.dol` is lifted and
+compiled to native code in process with Cranelift, on a Rust runtime, with
+wgpu for GX and SDL3 for pads and sound. No Dolphin code. `isolate = true`
+is not a sandbox: it runs as you, with network, your home, the GPU, audio
+and input devices.
+
+Read in the v0.3.5 source (`crates/`):
+
+- Network: none. No HTTP client crate, no URL but documentation ones, no
+  update check and no updater. The one socket of its own is Discord rich
+  presence, a local `discord-ipc-N` Unix socket, off by default and inert
+  without a `presence.client_id` (upstream ships none); the env pins
+  `presence.enabled = false` at every launch.
+- Crash reports and bug reports are local files (`logs/`, `bug-reports/`
+  zips made only from its menu); nothing is sent.
+- It spawns `ffmpeg` only to record a video from its menu; the package has
+  none, so that fails. The `fepor-recomp` launcher GUI (which can run
+  `xdg-open`) is not built.
+- Steam: our SDL3 (GOTG's game cut, 3.4.16, sound through PulseAudio and
+  ALSA, both linked) can `dlopen` `libsteam_api.so` for its Steam user
+  storage, reached only through `SDL_OpenUserStorage`, which fepor never
+  calls: cards and settings are plain files under `--data`. With a
+  PulseAudio backend in it (the QA log says "driver pulseaudio") it needs
+  no ALSA device of its own; there is no pipewire or JACK backend.
+
+Observed: strace of one 300 s sandbox QA run (execve, socket, connect,
+bind, sendto, sendmsg, openat; menus only, see below) showed no AF_INET or AF_INET6 socket from the
+game, no `discord-ipc` and no `libsteam_api.so` open; its connects were
+the PulseAudio, Wayland, X11 and D-Bus sockets of the session.
+
+Files, all under `{state}`: `data/` is its `--data` folder. It wrote
+`settings.toml` and `input.toml` (synced as settings),
+`memcards/MemoryCardA.USA.raw` (a 16 Mbit raw card, Dolphin's format, made
+unformatted for the game to format), `playtime.toml` and `logs/session.toml`;
+it also keeps `memcards/backups/`, `states/` (its F5-F8 save states),
+`cheats/`, `mods/` and `screenshots/`. Saves are `memcards/**`, `states/**`,
+`playtime.toml`, `cheats*` and `mods/**`. Mods change disc files and memory
+only, never where saves go, and the card is per region, so there is no
+profile folder to add. `logs/` and `bug-reports/` are links into
+`{state}/assets`, marked `.gotg-derived`, so `gotg uninstall` removes them and
+saves never carry them.
+
+It reads the catalog's RVZ as it is (GFEE01, revision 0, NKit-scrubbed;
+it logs "version: verified" for its `main.dol`), so nothing is unpacked or
+converted: upstream's `prepare` step only copies the disc out and is not
+run. Each launch analyses the program (about 5 s) and compiles it in the
+background (about 30 s on two threads here), which is not cached. It needs
+no AVX2 (it logs the CPU's features and ran here without). Installed: 37 MB
+(369 MiB closure with SDL3 and Vulkan/GL loaders).
+
+Not yet seen working in a window. In the sandbox (cage, software GL or
+lavapipe Vulkan) it boots, verifies the disc and draws the logos and the
+health-and-safety screen, then draws nothing more after about 20 s while
+its guest keeps running; QA grades audio and video FAIL. Run offscreen
+(`FEPOR_HEADLESS=1`) on the same disc with presses scripted by its own
+`FEPOR_PAD`, it plays at 60 frames a second into the memory-card prompts.
 
 ### Not ports, not checked here
 

@@ -252,6 +252,7 @@ envs
     strikers
     fzero-gx-pc
     sfa-recomp
+    fepor-recomp
     open-nectar
     battleship
     bm64recomp

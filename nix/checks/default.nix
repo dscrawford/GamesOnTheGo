@@ -61,6 +61,7 @@ clientTests.shards
   marioPartyCombo = import ./mario-party-combo.nix { inherit pkgs packages; };
   marioParty4Pc = import ./mario-party-4-pc.nix { inherit pkgs packages; };
   dusklight = import ./dusklight.nix { inherit pkgs packages; };
+  feporRecomp = import ./fepor-recomp.nix { inherit pkgs packages; };
   marioPartyTrinity = import ./mario-party-trinity.nix { inherit pkgs packages; };
   banjoRecomp = import ./banjo-recomp.nix { inherit pkgs packages; };
   spaghettikart = import ./spaghettikart.nix { inherit pkgs packages; };
