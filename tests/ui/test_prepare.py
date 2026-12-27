@@ -53,6 +53,14 @@ def test_a_preparer_with_no_game_runs_the_verb_bare_and_is_about_gotg(bin_env, t
     assert preparer.game is None
 
 
+def test_an_install_is_written_where_steam_keeps_the_log(bin_env, capfd):
+    bin_env("exit 0")
+    preparer = Preparer(game(), variant="english")
+    while preparer.running:
+        pass
+    assert "gotg-ui runs: gotg install n64/usa.zelda english\n" in capfd.readouterr().err
+
+
 # --- is_ready -----------------------------------------------------------------
 
 
