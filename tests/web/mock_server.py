@@ -45,7 +45,41 @@ def games():
             }
         )
     out += [
-        {"id": "eur.zelda", "platform": "n64", "handler": "mupen", "title": "Zelda (EUR)", "files": []},
+        # One game in three releases, as the service labels and ranks them: one tile, a Release choice.
+        {
+            "id": "usa.zelda",
+            "platform": "n64",
+            "handler": "mupen",
+            "title": "Zelda",
+            "files": [],
+            "group": "zelda",
+            "release": "USA · native",
+            "preferred": True,
+            "release_rank": 0,
+        },
+        {
+            "id": "eur.zelda",
+            "platform": "n64",
+            "handler": "mupen",
+            "title": "Zelda (EUR)",
+            "files": [],
+            "group": "zelda",
+            "languages": "En,Fr,De",
+            "release": "Europe (En,Fr,De) — Zelda (EUR)",
+            "preferred": False,
+            "release_rank": 1,
+        },
+        {
+            "id": "jpn.zelda_no_densetsu",
+            "platform": "n64",
+            "handler": "mupen",
+            "title": "Zelda No Densetsu",
+            "files": [],
+            "group": "zelda",
+            "release": "Japan — Zelda No Densetsu",
+            "preferred": False,
+            "release_rank": 2,
+        },
         {"id": "jpn.mario", "platform": "snes", "handler": "snes9x", "title": "Mario (JPN)", "files": []},
         {"id": "world.tetris", "platform": "gb", "handler": "sameboy", "title": "Tetris", "files": []},
         {

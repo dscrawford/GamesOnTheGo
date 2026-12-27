@@ -7,13 +7,35 @@ export const regionOf = (game) => game.id.split(".", 1)[0];
 export const platforms = (games) => [...new Set(games.map((g) => g.platform))].sort();
 export const regions = (games) => [...new Set(games.map(regionOf))].sort();
 
-/** World releases ride through every region filter except region=world itself. */
+/** The game an entry is a release of; the service names one for every entry. */
+export const groupKey = (g) => `${g.platform}/${g.group ?? g.id}`;
+
+/** A game's releases, the one the service offers first at the head. */
+export const releasesOf = (games, game) =>
+  games.filter((g) => groupKey(g) === groupKey(game)).sort((a, b) => (a.release_rank ?? 0) - (b.release_rank ?? 0));
+
+/** One entry per game: the release last played, else the preferred one, carrying `releases` when there are several. */
+export function grouped(games, played = []) {
+  const when = new Map(played.map((p) => [`${p.platform}/${p.id}`, p.last_played]));
+  const at = (g) => when.get(`${g.platform}/${g.id}`) ?? -1;
+  const groups = new Map();
+  for (const g of games) (groups.get(groupKey(g)) ?? groups.set(groupKey(g), []).get(groupKey(g))).push(g);
+  return [...groups.values()].map((members) => {
+    members.sort((a, b) => (a.release_rank ?? 0) - (b.release_rank ?? 0));
+    const head = members.reduce((best, g) => (at(g) > at(best) ? g : best), members[0]);
+    return members.length > 1 ? { ...head, releases: members } : head;
+  });
+}
+
+/** World releases ride through every region filter except region=world itself; a game matches by any release. */
 export function filter(games, { platform = "", region = "", search = "" } = {}) {
   const q = search.trim().toLowerCase();
-  return games.filter((g) =>
-    (!platform || g.platform === platform) &&
-    (!region || regionOf(g) === region || regionOf(g) === "world") &&
-    (!q || g.title.toLowerCase().includes(q) || g.id.includes(q)));
+  return games.filter((game) => {
+    const all = game.releases ?? [game];
+    return (!platform || game.platform === platform) &&
+      (!region || all.some((g) => regionOf(g) === region || regionOf(g) === "world")) &&
+      (!q || all.some((g) => g.title.toLowerCase().includes(q) || g.id.includes(q)));
+  });
 }
 
 /** The library's orders; the first is what it opens on. */
@@ -24,7 +46,7 @@ export function sorted(games, sort = "recent", played = []) {
   if (sort === "title") return [...games].sort((a, b) => a.title.localeCompare(b.title) || a.platform.localeCompare(b.platform));
   const when = new Map(played.map((p) => [`${p.platform}/${p.id}`, p.last_played]));
   if (!when.size) return games;
-  const at = (g) => when.get(`${g.platform}/${g.id}`) ?? -1;
+  const at = (game) => Math.max(...(game.releases ?? [game]).map((g) => when.get(`${g.platform}/${g.id}`) ?? -1));
   return [...games].sort((a, b) => at(b) - at(a)); // stable: the unplayed keep the catalog's order
 }
 
