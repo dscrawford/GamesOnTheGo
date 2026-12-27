@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from gotg_ui.catalog import Game
-from gotg_ui.launch import LaunchError, command_for, play
+from gotg_ui.launch import LaunchError, command_for, play, run_and_wait
 
 SRC_UI = Path(__file__).resolve().parents[2] / "src" / "ui"
 
@@ -119,3 +119,14 @@ def test_no_variant_is_the_command_it_always_was():
     game = Game(id="usa.zelda", platform="n64", title="Z", handler="single_file")
     assert command_for(game, "play") == command_for(game, "play", None)
     assert len(command_for(game, "play")) == 3
+
+
+def test_a_play_from_the_grid_is_written_where_steam_keeps_the_log(tmp_path, monkeypatch, capfd):
+    # On a Deck in Game Mode, 2026-12-26: a mod chosen and the plain game
+    # started, and nothing on the machine said which build the picker asked for.
+    client = tmp_path / "gotg"
+    client.write_text("#!/bin/sh\nexit 0\n")
+    client.chmod(0o755)
+    monkeypatch.setenv("GOTG_BIN", str(client))
+    run_and_wait(Game(id="usa.super_mario_64", platform="n64", title="A Game", handler="single_file"), "play", "pc-3p")
+    assert "gotg-ui runs: gotg play n64/usa.super_mario_64 pc-3p\n" in capfd.readouterr().err
