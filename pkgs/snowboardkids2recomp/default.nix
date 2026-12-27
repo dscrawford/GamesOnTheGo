@@ -13,8 +13,7 @@
 # It ships no game assets. The ROM is the player's, and gotg stages it — see
 # src/client/env/games/n64/usa.snowboard_kids_2.nix.
 #
-# Note the sequel, not the original: Snowboard Kids 1 is decompiled
-# (tenry92/sbk-decomp) but has no port, so it still runs under ares.
+# The first game is pkgs/snowboardkidsrecomp beside it.
 {
   lib,
   stdenv,

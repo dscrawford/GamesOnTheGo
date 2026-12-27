@@ -257,6 +257,7 @@ envs
     spaghettikart-torch
     mariopartytrinityrecomp
     snowboardkids2recomp
+    snowboardkidsrecomp
     vodka
     wiimms-szs-tools
     pyisotools

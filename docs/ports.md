@@ -81,6 +81,7 @@ that moves or changes a save is a migration, not a bump.
 | Snowboard Kids 2: Recompiled | `usa.snowboard_kids_2` | 2.0.2 | v2.0.2 (2026-10-17) | Current |
 | Banjo: Recompiled | `usa.banjo_kazooie` (USA 1.0 only; `usa.banjo_kazooie_rev1` stays on ares) | v1.0.2 | v1.0.2 (2026-07-31) | Current |
 | BM64Recompiled | `usa.bomberman_64` | 1.0.0 | v1.0.0 (2026-03-22) | Current; new |
+| Snowboard Kids: Recompiled | `usa.snowboard_kids` | 1.0.10 | v1.0.10 (2026-12-04) | Current; new |
 | Mario Party Trinity: Recompiled | `usa.mario_party_trinity` (composite of MP1/2/3) | 0.2.0 | v0.2.0 (2026-12-25) | Current |
 | 2 Ship 2 Harkinian (nixpkgs `_2ship2harkinian`) | `usa.legend_of_zelda_majoras_mask` (+`rando`) | 5.0.1 | 5.0.1 (2026-08-25) | Current; nixpkgs is on it |
 | Ship of Harkinian | `usa.legend_of_zelda_ocarina_of_time_rev2` (+`rando`, `2p/3p/4p`), `…_master_quest` | 9.3.0 | 9.3.3 (2026-12-19) | Bumped, #169 |
@@ -136,6 +137,10 @@ A prebuilt binary from Harbour Masters' own release (HarbourMasters/SpaghettiKar
 ### BM64Recompiled (Bomberman 64): what it is trusted with
 
 A prebuilt binary from upstream's own release (RevoSucks/BM64Recomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state. It contacts nothing by itself: checked in v1.0.0, the binary imports no `socket`/`connect`/`getaddrinfo` and links no curl (`nix/checks/bm64-recomp.nix` fails if a bump adds one), it holds no update or mod-browser URL (the only URLs are in font licences and image metadata), and an strace of a launch through its launcher to the title screen (about 100 s) showed no inet socket, only local ones (X server, D-Bus, nscd). Play past the title was not traced. Mods are files in its `mods` folder; there is no updater.
+
+### Snowboard Kids: Recompiled (Snowboard Kids): what it is trusted with
+
+A prebuilt binary from upstream's own release (cdlewis/snowboardkids-recomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It contacts nothing by itself: checked in v1.0.10, the binary imports no `socket`/`connect`/`getaddrinfo` and does not link curl (`nix/checks/snowboardkids-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are font licences and Dear ImGui's docs), and an strace of a launch through the built launcher, from start through the intro, title screen and attract race (about 260 s), shows no inet socket. Mods are files in its `mods` folder; there is no updater. Its crash reporter (crashpad) is built for Windows only.
 
 ### SafeHouse (Sly 1-3): what it is trusted with
 

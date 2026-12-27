@@ -49,6 +49,7 @@ let
     gotgPkgs = {
       dk64recomp = pkgs.coreutils;
       snowboardkids2recomp = pkgs.coreutils;
+      snowboardkidsrecomp = pkgs.coreutils;
       mariopartytrinityrecomp = pkgs.coreutils;
     };
   };
