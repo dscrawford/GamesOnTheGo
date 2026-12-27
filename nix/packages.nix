@@ -255,6 +255,7 @@ envs
     paperboat-torch
     spaghettikart
     spaghettikart-torch
+    starship
     mariopartytrinityrecomp
     snowboardkids2recomp
     snowboardkidsrecomp

@@ -87,6 +87,7 @@ that moves or changes a save is a migration, not a bump.
 | Ship of Harkinian | `usa.legend_of_zelda_ocarina_of_time_rev2` (+`rando`, `2p/3p/4p`), `…_master_quest` | 9.3.0 | 9.3.3 (2026-12-19) | Bumped, #169 |
 | Anchor server (no releases) | OoT `2p/3p/4p` | bf7b43c (2026-08-19) | 5597190 (2026-11-15) | Bumped with SoH, #169 |
 | PaperBoat | `usa.paper_mario` (`paperboat`) | 1.0.3 | 1.0.3 (2026-10-11) | Current |
+| Starship (nixpkgs `starship-sf64`) | `usa.star_fox_64_rev1` | 2.0.0 | v2.0.0 (2025-05-25) | Current; nixpkgs is on it |
 | BattleShip | `usa.super_smash_bros` | v1.6 | v1.6 (2026-08-12) | Current |
 | SpaghettiKart | `usa.mario_kart_64` | 1.0.0 | 1.0.0 (2026-02-25) | Current; added, upstream's Linux AppImage plus Torch at its submodule pin |
 | Smash Remix | `usa.super_smash_bros` (`remix`) | 2.0.1 | 2.0.1 (2026-03-08) | Current |
