@@ -24,8 +24,10 @@ and _RAW both pointed here):
     GET /libretro-thumbnails/<repo>/master/<kind>/<name>.png       -> a PNG, or
         for a symlink the name it points at, as raw.githubusercontent.com does
 
-Usage: mock_libretro.py <port> [--empty] [--no-logos] [--no-boxes]
-                               [--down] [--no-github] [--github-truncated]
+Usage: mock_libretro.py [--empty] [--no-logos] [--no-boxes]
+                        [--down] [--no-github] [--github-truncated]
+
+It binds a port of its own and prints it as its first line (start_mock).
 
 --down is the server as it was on 2026-12-17: a 404 for every listing and box.
 """
@@ -181,14 +183,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
-    port = int(sys.argv[1])
     Handler.empty = "--empty" in sys.argv
     Handler.no_logos = "--no-logos" in sys.argv
     Handler.no_boxes = "--no-boxes" in sys.argv
     Handler.down = "--down" in sys.argv
     Handler.no_github = "--no-github" in sys.argv
     Handler.github_truncated = "--github-truncated" in sys.argv
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    print(server.server_port, flush=True)
+    server.serve_forever()
     return 0
 
 

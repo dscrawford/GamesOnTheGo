@@ -36,16 +36,12 @@ teardown() {
 }
 
 start_sgdb() {
-  SGDB_PORT="$(pick_port)"
-  python3 "$BATS_TEST_DIRNAME/mock_steamgriddb.py" "$SGDB_PORT" "$@" &
-  SGDB_PID=$!
-  export SGDB_URL="http://127.0.0.1:$SGDB_PORT"
-  wait_for 5 curl -s -o /dev/null "$SGDB_URL/img/probe" && return 0
-  echo "mock steamgriddb did not start" >&2
-  return 1
+  start_mock python3 "$BATS_TEST_DIRNAME/mock_steamgriddb.py" "$@" || return 1
+  SGDB_PID=$MOCK_PID
+  export SGDB_URL="http://127.0.0.1:$MOCK_PORT"
 }
 
-stop_sgdb() { [[ -n "${SGDB_PID:-}" ]] && kill "$SGDB_PID" 2>/dev/null || true; }
+stop_sgdb() { stop_mock "${SGDB_PID:-}"; }
 restart_sgdb() {
   stop_sgdb
   start_sgdb "$@"

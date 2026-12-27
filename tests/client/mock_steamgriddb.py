@@ -15,7 +15,9 @@ Endpoints, matching the v2 shapes:
 Assets come back highest score first, because that ordering is what "the top
 pick" means and a test should not have to know we sort.
 
-Usage: mock_steamgriddb.py <port> [--no-match] [--no-assets] [--reject-key] [--match-only=<substr>]
+Usage: mock_steamgriddb.py [--no-match] [--no-assets] [--reject-key] [--match-only=<substr>]
+
+It binds a port of its own and prints it as its first line (start_mock).
 """
 
 from __future__ import annotations
@@ -111,14 +113,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
-    port = int(sys.argv[1])
     Handler.no_match = "--no-match" in sys.argv
     Handler.no_assets = "--no-assets" in sys.argv
     Handler.reject_key = "--reject-key" in sys.argv
     for arg in sys.argv:
         if arg.startswith("--match-only="):
             Handler.match_only = arg[len("--match-only=") :]
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    print(server.server_port, flush=True)
+    server.serve_forever()
     return 0
 
 

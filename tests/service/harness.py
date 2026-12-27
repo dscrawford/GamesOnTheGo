@@ -40,11 +40,12 @@ from gotg.tokens import TokenStore
 CLIENT_TOKEN = "client-token"
 
 
-def free_port() -> int:
-    """Only for a port a child process must be told before it starts; anything bound here uses 0."""
+@contextmanager
+def refusing_port() -> Iterator[int]:
+    """A port that refuses every connection until exit: bound and never listened on, so nothing else can take it."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        yield s.getsockname()[1]
 
 
 def send(
