@@ -257,6 +257,7 @@ envs
     spaghettikart-torch
     starship
     mariopartytrinityrecomp
+    snap64recomp
     snowboardkids2recomp
     snowboardkidsrecomp
     vodka
