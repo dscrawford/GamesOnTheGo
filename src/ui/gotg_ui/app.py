@@ -710,6 +710,7 @@ def run(
             last_variant=(installs.variant(game.key) or "") if installs.running(game.key) else builds.last(game),
             checking_mods=check,
             shown=describe(game, variants),
+            releases=game.releases,
         )
         trace.say("menu-open", game=game.key, ms=round((time.perf_counter() - opened) * 1000, 1))
         return opening
@@ -879,7 +880,10 @@ def run(
     def confirm_menu() -> None:
         nonlocal menu
         verb = menu.confirm()
-        if verb is not None:
+        release = menu.picked_release(verb) if verb is not None else None
+        if release is not None:
+            menu = menu_for(release)
+        elif verb is not None:
             picked, menu = menu, None
             pick(picked.game, verb, picked.variant, picked.version)
         else:
