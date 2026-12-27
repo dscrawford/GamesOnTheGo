@@ -14,7 +14,7 @@ import pygame
 from . import display, spinner
 from .browser import SHELF
 from .gridview import GridView, row_under_text, status_line
-from .layout import corner, grid, mark, shelf, shelf_at, tile_at
+from .layout import corner, details, grid, mark, shelf, shelf_at, shelf_details, tile_at
 from .menu import ASKING, MODS, Menu
 from .recent import Recent
 from .theme import ATTENTION, BACKGROUND, TEXT, TEXT_DIM, TEXT_GREYED, TILE, TILE_SELECTED
@@ -208,6 +208,19 @@ def hovering(browser, pos, size) -> int | None:
     return finder(*pos, *size)
 
 
+def draw_details(screen, font_at, band, lines: tuple[str, ...]) -> None:
+    """The selected game's details, a line each, shrunk to the band's width rather than cut."""
+    y = band.y
+    for index, text in enumerate(lines[:2]):
+        size = 22 if index == 0 else 20
+        font = _fit(font_at, text, band.width, size)
+        label = font.render(text, True, TEXT if index == 0 else TEXT_DIM)
+        if y + label.get_height() > band.y + band.height:
+            break
+        screen.blit(label, (band.x, y))
+        y += label.get_height() + 6
+
+
 def draw_row(
     screen,
     font_at,
@@ -295,6 +308,7 @@ def draw_shelf(screen, font_at, view: GridView):
         )
         draw_row(screen, font_at, row, game, art.get(game.key) if art else None, index == state.selected, under, ring)
 
+    draw_details(screen, font_at, shelf_details(width, height), view.details)
     if view.status:
         shown = font_at(22).render(view.status, True, TEXT_DIM)
         screen.blit(shown, (rows[0].x, height - shown.get_height() - 10))
@@ -380,6 +394,8 @@ def draw(screen, font_at, view: GridView, typing: str | None = None, menu=None):
         room = width - 48 - 2 * beside
         label = _fit(font_at, text, max(120, room), 26).render(text, True, TEXT)
         screen.blit(label, ((width - label.get_width()) // 2, (tiles[0].y - label.get_height()) // 2))
+
+    draw_details(screen, font_at, details(width, height), view.details)
 
     # While typing, the search box replaces the status: see status_line.
     status, bright = status_line(state, view.status, typing)

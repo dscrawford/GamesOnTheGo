@@ -77,15 +77,48 @@ def test_a_tile_keeps_the_box_art_shape(size):
 
 
 @pytest.mark.parametrize("size", [DECK, DESKTOP, (800, 600)])
-def test_the_grid_is_centred(size):
+def test_the_grid_is_centred_across_with_the_details_band_below(size):
+    from gotg_ui.layout import details
+
     width, height = size
     tiles = grid(width, height)
     left = min(t.x for t in tiles)
     right = max(t.x + t.width for t in tiles)
-    top = min(t.y for t in tiles)
     bottom = max(t.y + t.height for t in tiles)
     assert left == pytest.approx(width - right, abs=2)
-    assert top == pytest.approx(height - bottom, abs=2)
+    band = details(width, height)
+    assert bottom < band.y
+    assert band.y + band.height <= height
+
+
+@pytest.mark.parametrize("size", [DECK, DESKTOP, (3840, 2160)])
+def test_the_details_band_is_as_wide_as_the_grid_and_holds_two_lines(size):
+    from gotg_ui.layout import details
+
+    width, height = size
+    tiles = grid(width, height)
+    band = details(width, height)
+    assert band.x == tiles[0].x
+    assert band.x + band.width == tiles[4].x + tiles[4].width
+    assert band.height >= 48, "two lines of the 22px font"
+
+
+def test_a_point_in_the_details_band_is_on_no_tile():
+    from gotg_ui.layout import details
+
+    band = details(*DECK)
+    assert tile_at(band.x + band.width // 2, band.y + band.height // 2, *DECK) is None
+
+
+def test_the_shelf_details_sit_under_the_art_right_of_the_list():
+    from gotg_ui.layout import shelf, shelf_details
+
+    hero, rows = shelf(*DECK)
+    band = shelf_details(*DECK)
+    assert band.y >= hero.y + hero.height
+    assert band.x >= rows[0].x + rows[0].width
+    assert band.y + band.height <= DECK[1]
+    assert band.height >= 48
 
 
 def test_tiles_come_back_in_reading_order():
