@@ -85,6 +85,8 @@ in
     dusklight = pkgs.callPackage ../pkgs/dusklight { };
     # Super Mario Strikers -- Strikers, the native port off the smstrikers decomp.
     strikers = pkgs.callPackage ../pkgs/strikers { };
+    # F-Zero GX -- fzero-gx-pc, the native port off the fzero-gx-decomp decomp.
+    fzero-gx-pc = pkgs.callPackage ../pkgs/fzero-gx-pc { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };
