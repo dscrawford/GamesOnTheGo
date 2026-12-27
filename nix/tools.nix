@@ -83,6 +83,11 @@ in
     partyboard = pkgs.callPackage ../pkgs/partyboard { };
     # Paper Mario: The Thousand-Year Door -- Paper Cut, the native port off the TTYD decomp.
     papercut = pkgs.callPackage ../pkgs/papercut { };
+    # Diddy Kong Racing -- DKR-R, an N64Recomp port with its own launcher.
+    dkr-r = pkgs.callPackage ../pkgs/dkr-r {
+      SDL2 = sdl3s.sdl2;
+      sdl3 = sdl3s.game;
+    };
     # Twilight Princess -- Dusklight, the native port off the zeldaret/tp decomp.
     dusklight = pkgs.callPackage ../pkgs/dusklight { };
     # Super Mario Strikers -- Strikers, the native port off the smstrikers decomp.

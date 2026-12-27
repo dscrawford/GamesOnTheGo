@@ -19,7 +19,8 @@ Super Smash Bros. (BattleShip), Pikmin and Pikmin 2 `pc` (Open Nectar), Super Ma
 (SafeHouse), Rampage: Total Destruction `pc` (RampageRE), Paper Mario: The
 Thousand-Year Door `pc` (Paper Cut), ICO `pc`
 (ico-pc), Burnout 3: Takedown `pc` (burnout3-native), Twilight Princess `pc`
-(Dusklight), Tekken Tag Tournament `pc` (TekkenTagDecomp), Crash Bandicoot:
+(Dusklight), Diddy Kong Racing (DKR-R, offline; `online` for its lobbies),
+Tekken Tag Tournament `pc` (TekkenTagDecomp), Crash Bandicoot:
 The Wrath of Cortex `pc` (CrashWOC: NuWorld), Super Mario Strikers `pc`
 (Strikers), F-Zero GX `pc` (fzero-gx-pc), Star Fox: Assault `pc`
 (sfa-recomp), Fire Emblem: Path of Radiance `pc` (fepor-recomp), Sonic
