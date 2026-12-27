@@ -29,6 +29,7 @@
     "src/client/env/games/n64/usa.donkey_kong_64.nix."
   ],
 
+  "n64/usa.bomberman_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.donkey_kong_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.snowboard_kids_2": { "unzip": true, "target": "*.z64" },
   "n64/usa.super_smash_bros": { "unzip": true, "target": "*.z64" },

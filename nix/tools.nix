@@ -27,6 +27,8 @@ in
     snowboardkids2recomp = pkgs.callPackage ../pkgs/snowboardkids2recomp { SDL2 = sdl3s.sdl2; };
     # Banjo: Recompiled -- the same N64Recomp/RT64 stack; USA 1.0 only.
     banjorecomp = pkgs.callPackage ../pkgs/banjorecomp { SDL2 = sdl3s.sdl2; };
+    # BM64Recompiled (Bomberman 64) -- the same N64Recomp/RT64 stack; USA only.
+    bm64recomp = pkgs.callPackage ../pkgs/bm64recomp { SDL2 = sdl3s.sdl2; };
     # Mario Party Trinity: Recompiled -- MP1, MP2 and MP3 as one game, on the same stack.
     mariopartytrinityrecomp = pkgs.callPackage ../pkgs/mariopartytrinityrecomp { SDL2 = sdl3s.sdl2; };
     # Super Smash Bros. (N64) -- the libultraship port, not a recomp.
