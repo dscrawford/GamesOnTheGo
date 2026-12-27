@@ -28,6 +28,10 @@
 #     the DAT path) unzip and place the tree. The matching half is
 #     data/overrides.json marking the entry `unzip`, which is what makes
 #     {target} the .z64 inside it.
+#   * SIGTERM ends it. In a game the frontend answers SIGTERM with a "quit?"
+#     prompt, so the kill switch had to SIGKILL it after its grace;
+#     recomp-quit.sh ends it once the saves have settled (an N64ModernRuntime
+#     save is on disk ~10 ms after the game writes it).
 #   * What travels between machines: saves, the settings beside them and
 #     mod_config (which mods are switched on is a choice, not a derived
 #     file). Not the mods -- the store refetches them -- and not the ROM
@@ -81,6 +85,26 @@ let
       controllers = [ ];
     }
   );
+
+  # Not writeShellApplication: its errexit would end the script at the
+  # first wait that returns a port's non-zero status. shellcheck.nix lints it.
+  quitScript = pkgs.writeScript "recomp-quit" ''
+    #!${pkgs.runtimeShell}
+    PATH=${
+      pkgs.lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.findutils
+      ]
+    }:$PATH
+    ${builtins.readFile ./recomp-quit.sh}
+  '';
+
+  # The port, under the same name, behind recomp-quit.sh.
+  quitsOnTerm =
+    emulator: bin: dir:
+    pkgs.writeShellScriptBin bin ''
+      exec ${quitScript} ${pkgs.lib.escapeShellArg dir} ${emulator}/bin/${bin} "$@"
+    '';
 in
 {
   # Seeds a port's controls under $state/.config/<dir> when it has none yet:
@@ -110,7 +134,8 @@ in
       ];
     in
     {
-      inherit emulator bin;
+      inherit bin;
+      emulator = quitsOnTerm emulator bin dir;
       nativePort = true;
       controlDefaults = true;
       padIdentity = "xbox360";
