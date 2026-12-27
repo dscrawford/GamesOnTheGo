@@ -746,7 +746,7 @@ def run(
         elif plan.action == plans.CANCEL_INSTALL:
             installs.cancel(game.key)
         elif plan.action == plans.ADOPT:
-            preparer = installs.take(game.key)
+            preparer = installs.take(game.key, plan.variant, plan.version)
         elif plan.action == plans.START:
             start(game, verb, variant, version)
         elif plan.action == plans.HOST_INSTALL:

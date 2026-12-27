@@ -14,7 +14,7 @@ import pytest
 
 from gotg_ui.catalog import Game
 from gotg_ui.installs import Installs
-from gotg_ui.prepare import Progress
+from gotg_ui.prepare import Preparer, Progress
 
 
 def game(id="usa.zelda", platform="n64"):
@@ -124,6 +124,21 @@ def test_take_hands_a_running_install_to_the_foreground(bin_env):
     while taken.running and time.monotonic() < deadline:
         time.sleep(0.02)
     assert taken.ok
+
+
+def test_a_taken_install_is_the_build_its_play_chose_and_no_other_loader_is(bin_env):
+    # An Update has no variant; the Play adopting it chose a mod. A loader
+    # started afterwards (a saves restore, `update self`) is its own build.
+    bin_env("sleep 0.2; exit 0")
+    installs = Installs()
+    installs.start(game(), verb="update")
+    taken = installs.take(game().key, "rando", "v2")
+    assert (taken.variant, taken.version) == ("rando", "v2")
+    later = Preparer(game(), ["saves", "restore", "s1"])
+    assert (later.variant, later.version) == (None, None)
+    assert (taken.variant, taken.version) == ("rando", "v2")
+    later.cancel()
+    taken.cancel()
 
 
 def test_cancel_ends_it_and_leaves_no_mark(bin_env):

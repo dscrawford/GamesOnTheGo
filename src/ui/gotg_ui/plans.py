@@ -100,8 +100,9 @@ def plan_pick(
         return Pick(START, variant=variant, version=version, after=verb, sets_after=True)
     # A game already on its way: the loader adopts that install rather than
     # starting a second one to queue behind the client's lock.
+    # The build is the menu's: the install running may be of another one.
     if verb == "play" and installing:
-        return Pick(ADOPT, after=verb, sets_after=True)
+        return Pick(ADOPT, variant=variant, version=version, after=verb, sets_after=True)
     # Readiness is per variant: a mod is its own environment, and the one
     # built for the plain game says nothing about whether this one is.
     if ready():
