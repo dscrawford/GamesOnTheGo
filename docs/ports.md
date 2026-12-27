@@ -99,6 +99,7 @@ that moves or changes a save is a migration, not a bump.
 | burnout3-native | `usa.burnout_3_takedown` (`pc`) | 1.5.2 | v1.5.2 (2026-12-10) | Current; new |
 | Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
 | TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
+| CrashWOC: NuWorld (Crash Bandicoot: The Wrath of Cortex) | `usa.crash_bandicoot_the_wrath_of_cortex_v1_01` (`pc`) | 0.12.0 | v0.12.0 (2026-12-25) | Current; new; beta upstream |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -400,6 +401,76 @@ game's state, marked `.gotg-derived`). It links `socket`/`getaddrinfo`; under
 strace to the title screen it opened only Unix sockets (pulse, X, nscd), and
 its Discord presence is off (`OPEN_NECTAR_NO_DISCORD`). A crash writes
 `pikmin2_crash.log` and hands it to `NECTAR_LAUNCHER`, which is never set.
+
+### CrashWOC: NuWorld (The Wrath of Cortex): what it is trusted with
+
+A prebuilt binary from one GitHub account (denzi-gh/crashwoc-nuworld), built
+by its release workflow on Ubuntu 22.04 from the tagged source, with a GitHub
+build-provenance attestation and a signed `SHA256SUMS` (the tarball matches
+the sums; neither signature was verified here); GPL-3.0. It is the game's own
+code rebuilt from the decompilation, with SDL3 linked in. Run natively:
+`isolate = true` is not a sandbox, it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME`. The game runs as you, with network, your
+whole home, the GPU, audio and input devices.
+
+Checked in v0.12.0, statically and in its source: it imports `socket` and
+`connect` for Discord Rich Presence, a local socket (`discord-ipc-N` under
+`$XDG_RUNTIME_DIR`), upstream's default on; this environment seeds `[discord] enabled = false`. Its only network
+code is libcurl, dlopened by soname, for a GitHub release check, a download of
+menu preview images from its own repository (pinned by sha256) and the
+updater. The package puts no libcurl on its RUNPATH, the environment sets
+`RECOMPLAUNCHER=1` (upstream's switch that turns the update check off) and
+`NuWorldUpdater`, which replaces the install in place, is not shipped. It
+`fork`/`exec`s only to open a URL or folder the player clicks. A bump should
+re-check this.
+
+The preview download has no off switch. On every launch, once the game is
+running, it checks `{state}/user/previews/` for each of the 50 pictures its
+built-in table names (name, size, sha256) and fetches any that are missing from
+`raw.githubusercontent.com` (this build's commit, then `v0.12.0`, then
+`main`). Without libcurl that fails at once, but a libcurl the launch can
+reach some other way (a Steam launch's `LD_LIBRARY_PATH`, as on a Deck) would
+let it fetch on every launch. So the package ships the 50 pictures from the
+repository at the release tag (GPL-3.0, pinned by hash, 57.5 MB). The build
+reads the table from the binary and fails unless each picture matches its size
+and sha256. Before each launch, the environment links each picture into
+`user/previews/`. The game only `stat`s an existing file, and a download would
+replace the link rather than write into the store, so nothing is missing and
+it never fetches. A picture the player put there is left alone.
+
+It imports an ISO or bin/cue, not a CHD, so the first launch turns the
+catalog's CHD back into the image it was, in `{state}/assets/iso`. It asks
+`chdman info` what the CHD is: a CD (this disc is one, MODE2/2352) goes through
+`chdman extractcd` to a cue and raw bin that NuWorld reads as they are, a DVD
+through `extractdvd` to an ISO. `extractdvd` on a CD "succeeds" and writes a
+file NuWorld refuses as "not an ISO9660 image"; the first real run failed on
+exactly that. Then `NuWorld --import` checks every file against its manifest
+and copies them into `{state}/assets/disc`, and the image goes.
+
+Sizes: the catalog's CHD is 350,573,676 bytes and its bin 538,161,120 bytes
+(measured on the owner's desktop). On a real-disc run there, 441 MB was kept
+and about 540 MB more (the bin) used during the import; the whole run came to
+657 MB. The package carries 57.5 MB of preview pictures. The first-run time is not measured; reading 538 MB and hashing
+and copying 441 MB should take about a minute (an estimate).
+
+Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
+`~/Games`), the imported copy and the bin under the environment's state,
+`$GOTG_ENV_STATE_DIR/<env>` (default `$GOTG_STATE_DIR/env`, and
+`GOTG_STATE_DIR` defaults to `~/.local/state/gotg`). `gotg qa` puts a run's
+state under `$GOTG_STATE_DIR/qa/runs` whatever `GOTG_ENV_STATE_DIR` says, so
+for QA it is `GOTG_STATE_DIR` that moves it. The preview links take no
+space; the pictures are in the package. The port writes nothing else;
+the GL driver's shader cache (`~/.cache`) is the driver's.
+
+It takes PAL v1.03/v2.01 (SLES-50386) and USA v1.00/v1.01 (SLUS-20238),
+Greatest Hits included. Settings, saves and movement profiles are in
+`{state}/user`, outside the derived tree; the game finds the disc through a
+`user/disc` link. Each launch writes `[video] window` in `settings.toml`
+(`borderless` when GOTG wants full screen, else `windowed`), since the port
+has no flag for it, so the in-game window choice lasts one session. Discord
+presence starts off: a `settings.toml` with no `[discord] enabled` gets
+`enabled = false`; once the player turns it on, the game saves `true` and it
+stays on.
 
 ### Not ports, not checked here
 
