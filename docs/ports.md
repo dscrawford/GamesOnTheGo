@@ -96,6 +96,7 @@ that moves or changes a save is a migration, not a bump.
 | ico-pc | `usa.ico` (`pc`) | 0.12.8 | v0.12.8 (2026-12-26) | Current; new |
 | burnout3-native | `usa.burnout_3_takedown` (`pc`) | 1.5.2 | v1.5.2 (2026-12-10) | Current; new |
 | Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
+| TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -334,6 +335,52 @@ name, probed for a migration and left empty.
 It reads the catalog's RVZ (GZ2E01, revision 0) directly, logging it "not
 verified" and playing it anyway: no unpack, nothing derived. Installed:
 106 MB; saves and caches after a first run: 14 MB.
+
+### TekkenTagDecomp (Tekken Tag Tournament): what it is trusted with
+
+A prebuilt binary from one GitHub account (adanft/TekkenTagDecomp). Its
+`.comment` names Ubuntu 24.04's GCC and clang, which fits the repository's
+release workflow, but the build was not reproduced. The port's own code is
+AGPL-3.0-only; the decompiled game code linked into the same binary is not
+licensed by the project, so the package is also marked unfree. Run natively:
+`isolate = true` is not a sandbox, it moves only
+`XDG_CONFIG_HOME`/`XDG_DATA_HOME`. The game runs as you, with network, your
+whole home, the GPU, audio and input devices.
+
+Checked in v0.2.1, statically: `ttt` needs only libc and `dlopen`s SDL3 (and
+libspeechd for its screen reader, which is not supplied here). It does import
+`socket`/`connect`/`getaddrinfo`/`sendto`/`recvfrom`/`bind`, for rollback
+netplay over UDP and a matchmaking server. No server is built in, so nothing is
+contacted until one is set (`net.server`). The "update check" asks that server
+for an Ed25519-signed manifest and only reports it: nothing is downloaded and
+nothing updates itself. It holds no http(s) URL. It `posix_spawn`s itself (a
+crash guard) and `spd-say` (the screen reader). `ttt-server` and `ttt-sign` are
+not installed. A bump should re-check this.
+
+It reads the disc on every start (`TEKKEN.BIN` by sector) from a folder, an
+`.iso` or a `.bin`/`.cue`, not from a CHD. The catalog's CHD is a CD
+(`Tag='CHT2'`, MODE2_RAW, 309,585 frames; measured on the owner's desktop).
+The first launch asks `chdman info` and runs `chdman extractcd` into
+`{state}/assets/disc.cue` + `disc.bin`, which the port reads as they are, or
+`extractdvd` to `disc.iso` for a DVD CHD; `extractdvd` on a CD "succeeds" and
+writes a file nothing reads. Then it runs `ttt --setup` on the image, which
+checks it against the USA v2.00 release (SLUS-20001) and writes its 2 MB
+`ttt.dat` beside it. Memory cards (`user/saves`) and `user/settings.ini` are
+outside the derived tree.
+
+Sizes, measured: the CHD is 370,931,453 bytes and its bin 728,143,920 (owner's
+desktop); `assets/` is 697 MB after the first run (sandbox QA run), kept, with
+no larger peak since nothing is copied twice. The first-run time was not
+measured on its own; in the QA run it and the boot fitted in the 180 s boot
+wait (video and audio graded after it passed).
+
+Off a small root drive: the disc goes where `GOTG_GAMES_DIR` says (default
+`~/Games`), the unpacked image under the environment's state,
+`$GOTG_ENV_STATE_DIR/<env>` (default `$GOTG_STATE_DIR/env`, and
+`GOTG_STATE_DIR` defaults to `~/.local/state/gotg`). `gotg qa` puts a run's
+state under `$GOTG_STATE_DIR/qa/runs` whatever `GOTG_ENV_STATE_DIR` says, so
+for QA it is `GOTG_STATE_DIR` that moves it. The port writes nothing else;
+the GL driver's shader cache (`~/.cache`) is the driver's.
 
 ### Not ports, not checked here
 

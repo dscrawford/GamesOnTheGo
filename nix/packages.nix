@@ -239,6 +239,7 @@ envs
     rampagere
     ico-pc
     burnout3
+    tekkentag
     nookery
     acgc-mp
     partyboard
