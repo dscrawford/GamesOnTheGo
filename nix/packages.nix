@@ -247,6 +247,7 @@ envs
     partyboard
     papercut
     dusklight
+    strikers
     open-nectar
     battleship
     paperboat

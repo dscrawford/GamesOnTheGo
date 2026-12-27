@@ -61,6 +61,8 @@ in
     papercut = pkgs.callPackage ../pkgs/papercut { };
     # Twilight Princess -- Dusklight, the native port off the zeldaret/tp decomp.
     dusklight = pkgs.callPackage ../pkgs/dusklight { };
+    # Super Mario Strikers -- Strikers, the native port off the smstrikers decomp.
+    strikers = pkgs.callPackage ../pkgs/strikers { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };

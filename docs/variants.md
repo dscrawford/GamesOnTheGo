@@ -20,7 +20,8 @@ Super Smash Bros. (BattleShip), Pikmin and Pikmin 2 `pc` (Open Nectar), Super Ma
 Thousand-Year Door `pc` (Paper Cut), ICO `pc`
 (ico-pc), Burnout 3: Takedown `pc` (burnout3-native), Twilight Princess `pc`
 (Dusklight), Tekken Tag Tournament `pc` (TekkenTagDecomp), Crash Bandicoot:
-The Wrath of Cortex `pc` (CrashWOC: NuWorld).
+The Wrath of Cortex `pc` (CrashWOC: NuWorld), Super Mario Strikers `pc`
+(Strikers).
 
 A port that replaces the whole game has an `.emulate` attribute that puts it
 back on the emulator -- a port is younger than what it replaces, and that is
