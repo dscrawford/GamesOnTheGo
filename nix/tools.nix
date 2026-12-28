@@ -108,6 +108,8 @@ in
     colo-port = pkgs.callPackage ../pkgs/colo-port { SDL2 = sdl3s.sdl2; };
     # Luigi's Mansion -- Luigi's Mansion Recompiled, the static recomp built from the disc.
     lmrecomp = pkgs.callPackage ../pkgs/lmrecomp { };
+    # The Wind Waker -- BlueWake, the static recompilation.
+    bluewake = pkgs.callPackage ../pkgs/bluewake { };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };

@@ -121,6 +121,7 @@ that moves or changes a save is a migration, not a bump.
 | TSSM Dehydrated (The SpongeBob SquarePants Movie) | `usa.nickelodeon_spongebob_squarepants_the_movie_rev1` (`pc`) | 0.9.10 | v0.9.10 (2026-12-12) | Current; new |
 | Pokémon Colosseum port (Orre Launcher v0.7.1) | `usa.pokemon_colosseum` (`pc`) | 2026.12.11.1 (efbf022) | v0.7.1 (2026-12-11) | Current; new, built from source |
 | Luigi's Mansion Recompiled | `usa.luigis_mansion` (`pc`) | 1.1.8 | v1.1.8 (2026-12-17) | Current; new |
+| BlueWake | `usa.legend_of_zelda_the_wind_waker` (`pc`) | 0.14.0 | v0.14.0 (2026-12-13) | Current; new; needs AVX2 |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -1162,6 +1163,49 @@ Full screen is `window_mode` in `dkr-port-settings.ini` (0 windowed,
 1 full screen), written from `$gotg_fullscreen`. There is no command-line
 flag; the binary takes only `--rom`, `--config`, `--timeout` and test-only
 options (`Usage:` in its own output).
+
+### BlueWake (The Wind Waker): what it is trusted with
+
+A prebuilt AppImage from chrissotraidis/bluewake: a static recompilation (DolRecomp)
+on RecompCore, a Dolphin-derived runtime, drawn by aurora. The host is GPL-3.0.
+`gGZLE01_recomp.so` is code translated from the game, so the package is unfree,
+and it cannot be built here without a disc. It runs natively with the same
+`isolate` caveat: as you, with network, your home, the GPU, audio and input.
+It needs AVX2: even `--help` dies with SIGILL without it, and the preLaunch says so.
+
+Read from the v0.14.0 binary (imports, strings, `objdump`) and its source zip:
+
+- Network: neither the host nor the module imports `socket`, `connect` or
+  `getaddrinfo`, and no curl or TLS library is linked or dlopened. There is no
+  update check, telemetry or crash uploader: crash reports are local
+  (`logs/crash-<pid>.log`). `SDL_OpenURL` only opens a local folder, from the
+  settings menu. Observed: strace of one run (under qemu-user, as far as window
+  creation) showed two AF_UNIX sockets and no inet socket. No full play session was traced.
+- Steam: `BLUEWAKE_STEAM=0` only turns off its Game Mode detection, which offers
+  "Add to Steam" (writing `shortcuts.vdf`) in the setup window and behind
+  `--add-to-steam`. Neither runs with `--disc`. It has nothing to do with
+  `libsteam_api.so`: SDL3 dlopens that only through `SDL_OpenUserStorage`,
+  which nothing in the binary calls. In the strace above, `libsteam_api.so` was never opened.
+- Audio: its SDL3 has PulseAudio, ALSA, disk and dummy drivers, and no native
+  PipeWire or JACK driver. A PipeWire desktop needs pipewire-pulse or the ALSA
+  plugin. In the sandbox QA (under qemu-user, about a tenth of full speed)
+  it opened a PulseAudio stream, and the title sequence reached the recording
+  with sound (peaks of -13 dB).
+- A launch killed in its first 600 frames leaves `launch.pending`. The next
+  launch then starts in safe mode (Fast sound, 4:3, a window, no mods) for that session.
+
+The catalog's RVZ is GZLE01 revision 0, NTSC-U (`dolphin-tool header`), and
+NKit-processed. BlueWake refuses compressed Dolphin images. So the first launch
+converts the RVZ to ISO with dolphin-tool into `assets/disc.iso` (1.09 GB, still NKit),
+stamped with the RVZ's size and mtime only after the conversion succeeds.
+BlueWake checks the id and main.dol's SHA-1, accepts that ISO, and unpacks main.dol and
+its 415 RELs (11 MB) into `assets/data/disc-import-*`. `assets/data` is its
+data folder (also logs and the launch marker). The card (`user/GZLE01.card`,
+a raw 4 Mbit image of its own, not Dolphin's) and `user/sram.bin` are named
+into `user/` and saved. `settings.ini` and aurora's bindings sync as settings,
+and save states stay on the machine. `gotg uninstall` removes `assets/`.
+Sizes: 755 MB download, 881 MB RVZ, 743 MiB package (891 MiB closure), and
+about 1.1 GB under `assets/` after the first run.
 
 ### Not ports, not checked here
 

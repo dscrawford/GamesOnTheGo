@@ -260,6 +260,7 @@ envs
     colo-port
     lmrecomp
     dkr-r
+    bluewake
     open-nectar
     battleship
     bm64recomp
