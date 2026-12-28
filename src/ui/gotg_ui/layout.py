@@ -23,6 +23,12 @@ TILE_ASPECT = float(config.get("theme.grid.tile_aspect", 900 / 600))
 # 1280x800 Deck to a 4K television without a second set of numbers.
 GAP_FRACTION = float(config.get("theme.grid.gap_fraction", 0.02))
 MARGIN_FRACTION = float(config.get("theme.grid.margin_fraction", 0.04))
+# The band under the tiles for the selected game's details (details.py): two lines.
+DETAILS_FRACTION = float(config.get("theme.grid.details_fraction", 0.08))
+# The strip above the first row for the title, logo and chip.
+STRIP_FRACTION = float(config.get("theme.grid.strip_fraction", 0.06))
+# What the status line keeps at the very bottom, under the details.
+STATUS_FRACTION = 0.04
 
 
 @dataclass(frozen=True)
@@ -38,7 +44,11 @@ class Tile:
         return (self.x, self.y, self.width, self.height)
 
 
-def grid(width: int, height: int, reserved: int = 0) -> list[Tile]:
+def details_height(height: int) -> int:
+    return int(height * DETAILS_FRACTION)
+
+
+def grid(width: int, height: int, reserved: int = 0, below: int | None = None) -> list[Tile]:
     """Ten tiles, in reading order, centred in the window.
 
     `reserved` is a band along the top that belongs to something else -- the
@@ -53,15 +63,20 @@ def grid(width: int, height: int, reserved: int = 0) -> list[Tile]:
 
     Sized to whichever axis runs out first, so a wide window gets bars at the
     sides rather than tiles cropped off the bottom.
+
+    `below` is the band along the bottom for the details, details_height by default.
     """
     reserved = max(0, min(reserved, height - 1))
-    height = height - reserved
+    below = details_height(height) if below is None else below
+    below = max(0, min(below, height - reserved - 1))
+    height = height - reserved - below
     short = max(1, min(width, height))
     gap = max(1, int(short * GAP_FRACTION))
     margin = max(1, int(short * MARGIN_FRACTION))
+    strip = max(margin, int((height + reserved + below) * STRIP_FRACTION))
 
     usable_width = max(1, width - 2 * margin - gap * (COLUMNS - 1))
-    usable_height = max(1, height - 2 * margin - gap * (ROWS - 1))
+    usable_height = max(1, height - strip - margin - gap * (ROWS - 1))
 
     tile_width = usable_width // COLUMNS
     # The height the width implies, and the width the height implies; the
@@ -78,7 +93,7 @@ def grid(width: int, height: int, reserved: int = 0) -> list[Tile]:
     span_x = tile_width * COLUMNS + gap * (COLUMNS - 1)
     span_y = tile_height * ROWS + gap * (ROWS - 1)
     left = (width - span_x) // 2
-    top = reserved + (height - span_y) // 2
+    top = reserved + strip + max(0, (height - strip - margin - span_y) // 2)
 
     return [
         Tile(
@@ -90,6 +105,15 @@ def grid(width: int, height: int, reserved: int = 0) -> list[Tile]:
         for row in range(ROWS)
         for column in range(COLUMNS)
     ]
+
+
+def details(width: int, height: int, reserved: int = 0) -> Tile:
+    """The details band: under the last row, as wide as the grid, clear of the status line."""
+    tiles = grid(width, height, reserved)
+    top = tiles[-1].y + tiles[-1].height + max(1, int(height * GAP_FRACTION / 2))
+    bottom = max(top + 1, height - int(height * STATUS_FRACTION))
+    left = tiles[0].x
+    return Tile(left, top, tiles[COLUMNS - 1].x + tiles[COLUMNS - 1].width - left, bottom - top)
 
 
 def corner(width: int, height: int, text_width: int, text_height: int, pad: int = 10) -> Tile:
@@ -168,7 +192,7 @@ def shelf(width: int, height: int, reserved: int = 0) -> tuple[Tile, list[Tile]]
     # Everything to the right of the list, with the art centred in it.
     band_x = margin + list_width + margin
     band_width = max(1, width - band_x - margin)
-    band_height = max(1, height - 2 * margin)
+    band_height = max(1, height - 2 * margin - details_height(height))
     art_height = band_height
     art_width = max(1, int(art_height / TILE_ASPECT))
     if art_width > band_width:
@@ -181,6 +205,15 @@ def shelf(width: int, height: int, reserved: int = 0) -> tuple[Tile, list[Tile]]
         height=art_height,
     )
     return hero, rows
+
+
+def shelf_details(width: int, height: int, reserved: int = 0) -> Tile:
+    """The details band of the shelf: under the art, across the space to the right of the list."""
+    hero, rows = shelf(width, height, reserved)
+    margin = rows[0].x
+    left = rows[0].x + rows[0].width + margin
+    top = hero.y + hero.height + max(1, int(height * GAP_FRACTION / 2))
+    return Tile(left, top, max(1, width - left - margin), max(1, height - margin - top))
 
 
 def shelf_at(x: int, y: int, width: int, height: int, reserved: int = 0) -> int | None:

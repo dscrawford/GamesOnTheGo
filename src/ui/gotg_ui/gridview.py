@@ -24,7 +24,7 @@ class GridView:
 
     `art` is the picker's cover store (`.get(key)`), `rings` the installs in
     flight by game key as (fraction or None, failed), `chip` the words of the
-    "Update available" chip. Every one is optional, as it was in the
+    "Update available" chip, `details` the selected game's lines. Every one is optional, as it was in the
     signatures: nothing installed, nothing installing, no chip.
     """
 
@@ -35,6 +35,8 @@ class GridView:
     rings: dict[tuple[str, str], Ring] | None = None
     outdated: Keys | None = None
     chip: str | None = None
+    # The selected game's details (details.lines), drawn in the band under the tiles.
+    details: tuple[str, ...] = ()
 
 
 def row_under_text(game: Game, ring: Ring | None, installed: bool, outdated: bool) -> str:

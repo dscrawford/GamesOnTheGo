@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 CATALOG_VERSION = 2
@@ -30,6 +30,10 @@ class Game:
     platform: str
     title: str
     handler: str
+    # The catalog's file names and their total size, for the details band. Not compared, so a Game
+    # built from a key alone (a stream, a remembered build) still equals the catalog's.
+    files: tuple[str, ...] = field(default=(), compare=False)
+    size_bytes: int | None = field(default=None, compare=False)
 
     @property
     def region(self) -> str:
@@ -96,11 +100,20 @@ def load(path: Path | str | None = None) -> list[Game]:
                     platform=str(row["platform"]),
                     title=str(row["title"]),
                     handler=str(row.get("handler", "")),
+                    **_files_of(row),
                 )
             )
         except (KeyError, TypeError):
             continue
     return games
+
+
+def _files_of(row: dict) -> dict:
+    """The file names and their total size; a size the row does not give leaves the total None."""
+    files = [f for f in row.get("files") or () if isinstance(f, dict) and isinstance(f.get("name"), str)]
+    sizes = [f.get("size_bytes") for f in files]
+    total = sum(sizes) if files and all(isinstance(s, int) for s in sizes) else None
+    return {"files": tuple(f["name"] for f in files), "size_bytes": total}
 
 
 class Library:

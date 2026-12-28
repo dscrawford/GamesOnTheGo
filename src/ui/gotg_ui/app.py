@@ -33,6 +33,7 @@ import pygame
 from . import (
     beside,
     config,
+    details,
     display,
     filters,
     intents,
@@ -1114,7 +1115,11 @@ def run(
 
     def grid_view() -> GridView:
         words = chip.words(learned.report, updates.self_root(), time.monotonic())
-        return GridView(state, art, browser.status, browser.installed, installs.rings(), browser.outdated, words)
+        game = state.game
+        shown = details.lines(game, game.key in browser.installed, game.key in browser.outdated) if game else ()
+        return GridView(
+            state, art, browser.status, browser.installed, installs.rings(), browser.outdated, words, shown
+        )
 
     def paint_prepare() -> None:
         draw_prepare(
