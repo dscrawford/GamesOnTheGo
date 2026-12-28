@@ -280,6 +280,7 @@ envs
     hybridheavenrecomp
     banjotooierecomp
     conkerbfdreloaded
+    halberd
     mariopartytrinityrecomp
     snap64recomp
     snowboardkids2recomp

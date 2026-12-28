@@ -37,6 +37,8 @@ in
     banjotooierecomp = pkgs.callPackage ../pkgs/banjotooierecomp { SDL2 = sdl3s.sdl2; };
     # Conker's Bad Fur Day: Reloaded -- the same N64Recomp/RT64 stack; USA only.
     conkerbfdreloaded = pkgs.callPackage ../pkgs/conkerbfdreloaded { SDL2 = sdl3s.sdl2; };
+    # HALBERD (Kirby 64) -- N64Recomp/RT64, recompiled from the ROM at start; USA only.
+    halberd = pkgs.callPackage ../pkgs/halberd { SDL2 = sdl3s.sdl2; };
     # Snowboard Kids: Recompiled -- the first game, same author and stack.
     snowboardkidsrecomp = pkgs.callPackage ../pkgs/snowboardkidsrecomp { SDL2 = sdl3s.sdl2; };
     # Harvest Moon 64: Recompiled, on the same stack.
