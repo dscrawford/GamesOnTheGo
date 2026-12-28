@@ -35,6 +35,8 @@ in
     hybridheavenrecomp = pkgs.callPackage ../pkgs/hybridheavenrecomp { SDL2 = sdl3s.sdl2; };
     # Banjo-Tooie: Recompiled -- the same N64Recomp/RT64 stack; USA only.
     banjotooierecomp = pkgs.callPackage ../pkgs/banjotooierecomp { SDL2 = sdl3s.sdl2; };
+    # DinoTale (Yoshi's Story) -- the same N64Recomp/RT64 stack; USA (En,Ja) only.
+    dinotale = pkgs.callPackage ../pkgs/dinotale { SDL2 = sdl3s.sdl2; };
     # Conker's Bad Fur Day: Reloaded -- the same N64Recomp/RT64 stack; USA only.
     conkerbfdreloaded = pkgs.callPackage ../pkgs/conkerbfdreloaded { SDL2 = sdl3s.sdl2; };
     # HALBERD (Kirby 64) -- N64Recomp/RT64, recompiled from the ROM at start; USA only.

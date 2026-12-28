@@ -280,6 +280,7 @@ envs
     megaman64recomp
     hybridheavenrecomp
     banjotooierecomp
+    dinotale
     conkerbfdreloaded
     halberd
     fzeroxrecomp
