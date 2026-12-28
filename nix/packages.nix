@@ -261,6 +261,7 @@ envs
     lmrecomp
     dkr-r
     bluewake
+    sms-pc-port
     open-nectar
     battleship
     bm64recomp
