@@ -253,6 +253,7 @@ envs
     fzero-gx-pc
     sfa-recomp
     fepor-recomp
+    sa2b-recompiled
     open-nectar
     battleship
     bm64recomp
