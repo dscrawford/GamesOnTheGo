@@ -33,6 +33,7 @@
   "n64/usa.blast_corps_rev1": { "unzip": true, "target": "*.z64" },
   "n64/usa.diddy_kong_racing_rev1": { "unzip": true, "target": "*.z64" },
   "n64/usa.mega_man_64": { "unzip": true, "target": "*.z64" },
+  "n64/usa.hybrid_heaven": { "unzip": true, "target": "*.z64" },
   "n64/usa.donkey_kong_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.rocket_robot_on_wheels": { "unzip": true, "target": "*.z64" },
   "n64/usa.snowboard_kids": { "unzip": true, "target": "*.z64" },
