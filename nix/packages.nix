@@ -281,6 +281,7 @@ envs
     banjotooierecomp
     conkerbfdreloaded
     halberd
+    fzeroxrecomp
     mariopartytrinityrecomp
     snap64recomp
     snowboardkids2recomp
