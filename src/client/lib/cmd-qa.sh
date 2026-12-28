@@ -634,7 +634,7 @@ _qa_start_pad() {
   local padlog="$rundir/pad.log"
   gotg-qa-python "$GOTG_ROOT/qa/pad.py" --ready-file "$rundir/pad-ready" \
     --boot-wait-file "$rundir/boot-wait" --recording-start-file "$rundir/recording.start" \
-    --mash-buttons-file "$rundir/mash-buttons" \
+    --mash-buttons-file "$rundir/mash-buttons" --stick-hold-file "$rundir/stick-hold" \
     --chord-file "$rundir/chord" >"$padlog" 2>&1 &
   QA_PAD_PID=$!
   local waited=0
@@ -731,12 +731,15 @@ _qa_build_game() {
 }
 
 # The game's extra buttons for the pad's mash (qaMashButtons, in its built
-# share/gotg/qa.json), one per line in the file the pad reads. Written before
-# the boot wait, whose file is what the pad waits for. $1 the run directory.
+# share/gotg/qa.json), one per line in the file the pad reads, and its stick
+# hold (qaStickHold). Written before the boot wait, whose file is what the pad
+# waits for. $1 the run directory.
 _qa_resolve_mash() {
   local rundir="$1" qa="${GOTG_PINNED_ENV:-/nonexistent}/share/gotg/qa.json" unknown
   : >"$rundir/mash-buttons"
+  : >"$rundir/stick-hold"
   [[ -f "$qa" ]] || return 0
+  jq -r '.stickHold // empty' "$qa" >"$rundir/stick-hold" || die "unreadable $qa"
   unknown="$(jq -r --slurpfile known "$GOTG_ROOT/qa/buttons.json" \
     '(.mashButtons // []) - ($known[0] | keys) | join(", ")' "$qa")" ||
     die "unreadable $qa"

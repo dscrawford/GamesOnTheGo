@@ -1037,6 +1037,21 @@ stub_pgrep() {
   [ "$(cat "$TEST_TMP/r/mash-buttons")" = "$(printf 'b\ny')" ]
 }
 
+@test "stick hold: empty unless the game names one" {
+  mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
+  export GOTG_PINNED_ENV="$TEST_TMP/env"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ -f "$TEST_TMP/r/stick-hold" ] && [ ! -s "$TEST_TMP/r/stick-hold" ]
+
+  echo '{"bootWait": 25}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ ! -s "$TEST_TMP/r/stick-hold" ]
+
+  echo '{"stickHold": 0.08}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ "$(cat "$TEST_TMP/r/stick-hold")" = 0.08 ]
+}
+
 @test "mash buttons: a name the pad lacks stops the run, naming it" {
   mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
   export GOTG_PINNED_ENV="$TEST_TMP/env"

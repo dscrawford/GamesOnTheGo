@@ -66,12 +66,16 @@ the session, `qa-analyze.sh` grades it, `src/client/qa/` holds the pad and the
 in-session script. It runs locally, in your own session; there is no
 cluster QA. `docs/qa-platform-plan.md` records what it can and cannot judge.
 
-The pad waits 15 s, presses Start three times and A three times, then loops:
+The pad waits 15 s from the start of the recording, presses Start three times and A three times, then loops:
 the left stick round and A, with Start twice every fifth time round. A game
 whose start does not fit that says so in its env file, and the build carries
 it to QA in `share/gotg/qa.json`:
 
 - `qaBootWait = 25;` seconds before the first press (`--boot-wait` overrides).
+- `qaStickHold = 0.08;` seconds per stick direction (default 0.4), for a
+  menu that repeats a held stick: under its repeat delay each push moves one
+  row, so the A after it doesn't confirm an Exit item further down (Star Fox
+  Adventures' GAME SELECT repeats every 6 frames).
 - `qaMashButtons = [ "b" ];` buttons also pressed, once each per loop after
   A, for a first prompt that A and Start never answer (a PlayStation port's
   Circle is `b`). SDL's names: `a b x y back guide start leftshoulder

@@ -156,6 +156,10 @@
   # game whose first prompt the plain mash never answers. SDL names, from
   # src/client/qa/buttons.json: [ "b" ] is a PlayStation port's Circle.
   qaMashButtons ? [ ],
+  # Seconds `gotg qa`'s pad holds each stick direction (default 0.4), for a
+  # menu that repeats a held stick: under its repeat delay one push moves one
+  # row, so the A after it does not land on an Exit item further down.
+  qaStickHold ? null,
   # A port that seeds its own controller mapping once (lusPads, recompControls,
   # sm64-binds): the overlay's whole reset then offers GOTG's back, and the
   # launch it restarts runs preLaunch with GOTG_CONTROL_DEFAULTS set.
@@ -383,9 +387,10 @@ let
     in
     assert lib.assertMsg (unknown == [ ])
       "${name}: qaMashButtons names ${lib.concatStringsSep ", " unknown}, which QA's pad does not have (it has ${lib.concatStringsSep ", " known})";
-    if qaBootWait != null || qaMashButtons != [ ] then
+    if qaBootWait != null || qaMashButtons != [ ] || qaStickHold != null then
       lib.optionalAttrs (qaBootWait != null) { bootWait = qaBootWait; }
       // lib.optionalAttrs (qaMashButtons != [ ]) { mashButtons = qaMashButtons; }
+      // lib.optionalAttrs (qaStickHold != null) { stickHold = qaStickHold; }
     else
       null;
   # The overlay's settings table: gamescope's rows, then the emulator's.
