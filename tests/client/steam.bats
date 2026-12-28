@@ -877,3 +877,81 @@ assert_picker_art() {
   done
   [ -f "$(grid)/12345p.png" ]
 }
+
+# `gotg steam sync`: Steam's list made to match what is installed.
+
+install_here() {
+  mkdir -p "$GOTG_GAMES_DIR/$1"
+  printf 'rom' >"$GOTG_GAMES_DIR/$1/$2"
+}
+
+@test "sync adds every installed game and nothing that is not here" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  install_here n64 usa.legend_of_zelda_majoras_mask.z64
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Steam sync: 1 added, 0 removed."* ]]
+  [ "$(helper list | jq -r '[.[].name] | join(",")')" = "Majora's Mask" ]
+  [ -x "$GOTG_GAMES_DIR/n64/play-usa.legend_of_zelda_majoras_mask.sh" ]
+}
+
+@test "sync takes out gotg's games that are gone, and nothing else" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  fake_picker
+  seed_existing
+  gotg steam picker
+  install_here n64 usa.legend_of_zelda_majoras_mask.z64
+  install_here gamecube usa.super_mario_sunshine.rvz
+  gotg steam add usa.legend_of_zelda_majoras_mask
+  gotg steam add usa.super_mario_sunshine
+  # Gone without its uninstall reaching Steam: Steam was open at the time.
+  rm "$GOTG_GAMES_DIR/gamecube/usa.super_mario_sunshine.rvz" \
+    "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine.sh"
+
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Steam sync: 0 added, 1 removed."* ]]
+  run helper list
+  [ "$(jq 'length' <<<"$output")" -eq 3 ]
+  [ "$(jq '[.[] | select(.name == "Super Mario Sunshine")] | length' <<<"$output")" -eq 0 ]
+  [ "$(jq '[.[] | select(.exe == "/opt/other/game.sh")] | length' <<<"$output")" -eq 1 ]
+}
+
+@test "sync leaves a launcher somebody else wrote alone" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  mkdir -p "$GOTG_GAMES_DIR/n64"
+  printf '#!/bin/sh\n# mine\n' >"$GOTG_GAMES_DIR/n64/play-usa.not_a_game_here.sh"
+  helper add --name "Mine" --exe "$GOTG_GAMES_DIR/n64/play-usa.not_a_game_here.sh" \
+    --start-dir "$GOTG_GAMES_DIR/n64" >/dev/null
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"already matches"* ]]
+  [ "$(helper list | jq 'length')" -eq 1 ]
+}
+
+@test "a game in Steam as one of its mods is not added again" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  install_here gamecube usa.super_mario_sunshine.rvz
+  gotg steam add usa.super_mario_sunshine bse
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"already matches the 1 game installed"* ]]
+  [ "$(helper list | jq 'length')" -eq 1 ]
+}
+
+@test "sync while Steam runs queues one sync, worked out again when it closes" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  install_here n64 usa.legend_of_zelda_majoras_mask.z64
+  GOTG_STEAM_RUNNING=1 gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"1 game to add, 0 to remove, once Steam closes"* ]]
+  [ ! -f "$SHORTCUTS" ]
+  [ "$(jq -c '[.[] | [.op, .id]]' "$(pending_file)")" = '[["sync","all"]]' ]
+
+  # Installed while it waited: the queued sync sees it.
+  install_here gamecube usa.super_mario_sunshine.rvz
+  GOTG_STEAM_RUNNING=0 gotg steam list
+  [ "$status" -eq 0 ]
+  [ "$(helper list | jq 'length')" -eq 2 ]
+  [ ! -f "$(pending_file)" ]
+}

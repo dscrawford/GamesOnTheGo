@@ -60,7 +60,17 @@ from .catalog import Game, Library, load
 from .chip import TOLD_SECONDS, ChipState
 from .danstick import DaemonWatch, Danstick, ensure_daemon
 from .decode import PENDING, Decoder
-from .draw_grid import draw, draw_leaving, draw_menu, draw_shelf, hovering, menu_rects, view_rects
+from .draw_grid import (
+    draw,
+    draw_leaving,
+    draw_menu,
+    draw_select_menu,
+    draw_shelf,
+    hovering,
+    menu_rects,
+    select_rects,
+    view_rects,
+)
 from .draw_keyboard import draw_keyboard, key_at
 from .draw_screens import draw_filters, draw_machines, draw_prepare, draw_saves_choice, draw_storage
 from .fetch import Loader
@@ -85,6 +95,8 @@ from .saves_draw import draw_saves
 from .saves_list import Saves, has_own_saves
 from .saves_list import fetch as fetch_saves
 from .screens import Screen, grid_press, screen_of
+from .select_menu import SYNC_STEAM, SelectMenu
+from .select_menu import UPDATE as SELECT_UPDATE
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
 from .theme import WINDOW
@@ -255,6 +267,8 @@ def run(
     # Select's catalog refresh and update check (refreshing.py); `reload`
     # reads the cache as the caller filtered it.
     refresh: refreshing.Refresh | None = None
+    # Select's drop-down, while it is open (select_menu.py).
+    select: SelectMenu | None = None
     refresh_titles: tuple[str, ...] = ()
     saves_sync: syncing.Sync | None = None
     sync_cadence = syncing.Cadence.start(time.monotonic())
@@ -489,7 +503,12 @@ def run(
             say_chip(plan.chip)
 
     def on_select() -> None:
-        """Select on the grid (refreshing.select_action)."""
+        """Select on the grid: its drop-down, with the update row's words for now."""
+        nonlocal select
+        select = SelectMenu.open(refreshing.select_action(learned.report, updates.self_root(), refresh is not None))
+
+    def run_update() -> None:
+        """The drop-down's Update row (refreshing.select_action)."""
         nonlocal refresh, chip
         action = refreshing.select_action(learned.report, updates.self_root(), refresh is not None)
         if action == refreshing.UPDATE:
@@ -502,6 +521,17 @@ def run(
                 wait=check.wait if check is not None else None,
             )
             chip = chip.tell(refreshing.REFRESHING, time.monotonic(), refreshing.WORKING_SECONDS)
+
+    def sync_steam() -> None:
+        """The drop-down's Sync Steam row: `gotg steam sync` on the loader, which
+        shows what it adds and removes; its summary is left on the chip."""
+        nonlocal preparer, after_prepare, prepare_failed
+        if preparer is not None:
+            return
+        trace.say("steam-sync")
+        preparer = Preparer(None, ["steam", "sync"])
+        after_prepare = "steam-sync"
+        prepare_failed = False
 
     def land_refresh() -> None:
         nonlocal refresh, refresh_titles, chip
@@ -763,6 +793,7 @@ def run(
             saves=saves is not None,
             storage=storage is not None,
             machines=offer is not None,
+            select=select is not None,
             menu=menu is not None,
             panel=panel is not None,
             typing=typing is not None,
@@ -875,6 +906,41 @@ def run(
         if names:
             trace.say("machines-ask", names=list(names))
             machines_asker.submit(machines.request, names)
+
+    def select_rows_at(pos) -> list[int]:
+        rows = select_rects(select, font_at, screen.get_size())
+        return [i for i, (rx, ry, rw, rh) in enumerate(rows) if rx <= pos[0] < rx + rw and ry <= pos[1] < ry + rh]
+
+    def confirm_select(chosen: SelectMenu) -> None:
+        nonlocal select
+        action = chosen.confirm()
+        if action is None:
+            return
+        select = None
+        if action == SELECT_UPDATE:
+            run_update()
+        elif action == SYNC_STEAM:
+            sync_steam()
+
+    def on_select_menu(event) -> None:
+        # Select's drop-down: up and down, A to choose, B or Select again to close.
+        nonlocal select
+        said, pressed = _heard(event)
+        if said == BACK or pressed == pads.BACK:
+            select = None
+        elif said.dy:
+            select = select.move(said.dy)
+        elif said.confirms(space=True):
+            confirm_select(select)
+        elif event.type == pygame.MOUSEMOTION:
+            for i in select_rows_at(event.pos):
+                select = select.at(i)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            hits = select_rows_at(event.pos)
+            if not hits:
+                select = None
+            else:
+                confirm_select(select.at(hits[-1]))
 
     def confirm_menu() -> None:
         nonlocal menu
@@ -1106,6 +1172,7 @@ def run(
         Screen.SAVES: on_saves,
         Screen.STORAGE: on_storage,
         Screen.MACHINES: on_machines,
+        Screen.SELECT: on_select_menu,
         Screen.MENU: on_menu,
         Screen.PANEL: on_panel,
         Screen.PANEL_TYPING: on_typing,
@@ -1144,6 +1211,10 @@ def run(
 
     def paint_machines() -> None:
         draw_machines(screen, font_at, offer)
+
+    def paint_select() -> None:
+        paint_grid()
+        draw_select_menu(screen, select, font_at)
 
     def paint_panel() -> None:
         # The grid behind it, so changing a filter is visibly changing the
@@ -1189,6 +1260,7 @@ def run(
         Screen.SAVES: paint_saves,
         Screen.STORAGE: paint_storage,
         Screen.MACHINES: paint_machines,
+        Screen.SELECT: paint_select,
         Screen.PANEL: paint_panel,
         Screen.PANEL_TYPING: paint_panel,
         Screen.MENU: paint_grid,
@@ -1198,7 +1270,7 @@ def run(
 
     def apply_prepare_done(done: plans.PrepareDone) -> None:
         """Carry out what a finished loader leaves to do (plans.on_prepare_done)."""
-        nonlocal preparer, prepare_failed, after_prepare, restoring, chosen, running, prepared_again
+        nonlocal preparer, prepare_failed, after_prepare, restoring, chosen, running, prepared_again, chip
         if done.prepare_again:
             trace.say("prepare-again", game=preparer.game.key if preparer.game else None)
             preparer = Preparer(preparer.game, None, preparer.variant, preparer.version)
@@ -1220,6 +1292,8 @@ def run(
             finish_restart(done.restart_root)
         if done.chip:
             say_chip(done.chip)
+        if done.tell:
+            chip = chip.tell(done.tell, time.monotonic())
         if done.begin is not None:
             start(*done.begin)
         if done.launch is not None:
