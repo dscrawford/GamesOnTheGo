@@ -100,6 +100,7 @@ clientTests.shards
   lmrecompPrelaunch = import ./lmrecomp-prelaunch.nix { inherit pkgs packages; };
   smsPrelaunch = import ./sms-prelaunch.nix { inherit pkgs; };
   openracPrelaunch = import ./openrac-prelaunch.nix { inherit pkgs packages; };
+  opengoalPrelaunch = import ./opengoal-prelaunch.nix { inherit pkgs packages; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;
