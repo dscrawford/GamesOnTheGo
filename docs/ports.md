@@ -86,6 +86,7 @@ that moves or changes a save is a migration, not a bump.
 | Goemon 64: Recompiled | `usa.mystical_ninja_starring_goemon` (USA only) | 0.2.0-dev | v0.2.0-dev (2026-01-31) | Current; new, dev-tagged |
 | Mega Man 64: Recompiled | `usa.mega_man_64` (USA 1.0 only) | 0.9.1 | v0.9.1 (2026-04-30) | Current; new |
 | Hybrid Heaven: Recompiled | `usa.hybrid_heaven` (USA only) | 1.0.1 | v1.0.1 (2026-10-04) | Current; new |
+| Banjo-Tooie: Recompiled | `usa.banjo_tooie` (USA only) | 1.0.2 | v1.0.2 (2026-12-11) | Current; new |
 | Mario Party Trinity: Recompiled | `usa.mario_party_trinity` (composite of MP1/2/3) | 0.2.0 | v0.2.0 (2026-12-25) | Current |
 | Snap64 Recomp | `usa.pokemon_snap` | 1.1.9 | v1.1.9 (2026-11-30) | Current; new |
 | Harvest Moon 64: Recompiled | `usa.harvest_moon_64` | 1.2.3 | v1.2.3 (2026-12-24) | Current; new |
@@ -165,6 +166,10 @@ A prebuilt binary from upstream's own release (RevoSucks/BM64Recomp, GPL-3.0), r
 ### Hybrid Heaven: Recompiled (Hybrid Heaven): what it is trusted with
 
 A prebuilt binary from upstream's own release (ogdanimal/HybridHeaven-Recomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there, none in the store or the working directory. It contacts nothing by itself: checked in v1.0.1, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/hybridheaven-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of two launches through the built launcher, from start through the intro to the title screen and its attract loop (about 200 s and 140 s), showed no inet socket, only local ones (X server, D-Bus, nscd) and netlink. Play past the title was not traced. GOTG sets upstream's `HH_AUTOSTART` so it skips its launcher; settings open in game on Esc or Back. Mods are files in its `mods` folder; there is no updater.
+
+### Banjo-Tooie: Recompiled (Banjo-Tooie): what it is trusted with
+
+A prebuilt binary from upstream's own release (Vidanox/BanjoTooieRecompiled, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there, none in the store or the working directory. It contacts nothing by itself: checked in v1.0.2, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/banjotooie-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of a 40 s launch to its launcher showed no inet socket, only local ones and netlink. Play past the launcher was not traced. It opens on its launcher; one A or Enter on Start Game starts the game. Mods are files in its `mods` folder; there is no updater.
 
 ### Snowboard Kids: Recompiled (Snowboard Kids): what it is trusted with
 

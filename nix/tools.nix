@@ -33,6 +33,8 @@ in
     megaman64recomp = pkgs.callPackage ../pkgs/megaman64recomp { SDL2 = sdl3s.sdl2; };
     # Hybrid Heaven: Recompiled -- the same N64Recomp/RT64 stack; USA only.
     hybridheavenrecomp = pkgs.callPackage ../pkgs/hybridheavenrecomp { SDL2 = sdl3s.sdl2; };
+    # Banjo-Tooie: Recompiled -- the same N64Recomp/RT64 stack; USA only.
+    banjotooierecomp = pkgs.callPackage ../pkgs/banjotooierecomp { SDL2 = sdl3s.sdl2; };
     # Snowboard Kids: Recompiled -- the first game, same author and stack.
     snowboardkidsrecomp = pkgs.callPackage ../pkgs/snowboardkidsrecomp { SDL2 = sdl3s.sdl2; };
     # Harvest Moon 64: Recompiled, on the same stack.

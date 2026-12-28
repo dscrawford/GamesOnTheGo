@@ -276,6 +276,7 @@ envs
     hm64recomp
     megaman64recomp
     hybridheavenrecomp
+    banjotooierecomp
     mariopartytrinityrecomp
     snap64recomp
     snowboardkids2recomp
