@@ -1,0 +1,68 @@
+{
+ "ci": [
+  [
+   "Port PR",
+   {
+    "min": 12.3,
+    "queued": 0,
+    "pr": "feat/n64-harvest-moon-64"
+   },
+   {
+    "min": 5.233333333333333,
+    "queued": 0,
+    "pr": "dryrun/port-ci"
+   }
+  ],
+  [
+   "Picker PR",
+   {
+    "min": 7.933333333333334,
+    "queued": 0,
+    "pr": "fix/ui-stick-rest-reads-as-push"
+   },
+   {
+    "min": 5.1,
+    "queued": 0,
+    "pr": "dryrun/ui-ci"
+   }
+  ]
+ ],
+ "e2e": [
+  [
+   "Port PR",
+   {
+    "min": 58.43333333333333,
+    "queued": 29.483333333333334,
+    "pr": "feat/n64-harvest-moon-64"
+   },
+   {
+    "min": 0.7333333333333333,
+    "queued": 0,
+    "pr": "dryrun/port-ci"
+   }
+  ],
+  [
+   "Picker PR",
+   {
+    "min": 135.9,
+    "queued": 107.4,
+    "pr": "fix/ui-stick-rest-reads-as-push"
+   },
+   {
+    "min": 89.86666666666666,
+    "queued": 59.8,
+    "pr": "dryrun/ui-ci"
+   }
+  ]
+ ],
+ "py": [
+  {
+   "min": 3.6,
+   "pr": 52223336617
+  },
+  {
+   "min": 1.9333333333333333,
+   "pr": 52224533744
+  }
+ ]
+}
