@@ -95,6 +95,20 @@ with sync_playwright() as p:
     expect(page.locator("h1")).to_have_text("Tetris")
     page.screenshot(path=out / "2-detail.png")
 
+    # One tile for a game in three releases, found by any of their titles; its page offers the others.
+    page.goto(f"{base}/ui/")
+    page.fill("input[aria-label=search]", "densetsu")
+    expect(page.locator("#count")).to_have_text("1 game")
+    page.locator(".tile").first.click()
+    expect(page.locator("h1")).to_have_text("Zelda")
+    expect(page.locator("#release option")).to_have_text(
+        ["USA · native", "Europe (En,Fr,De) — Zelda (EUR)", "Japan — Zelda No Densetsu"]
+    )
+    page.screenshot(path=out / "2-release.png")
+    page.select_option("#release", "jpn.zelda_no_densetsu")
+    expect(page.locator("h1")).to_have_text("Zelda No Densetsu")
+    expect(page.locator("#release")).to_have_value("jpn.zelda_no_densetsu")
+
     # A game of many files: one Download for all of it, the files folded away.
     page.goto(f"{base}/ui/#/game/xboxseries/world.grand_theft_auto_vi")
     expect(page.locator("#download")).to_have_count(1)

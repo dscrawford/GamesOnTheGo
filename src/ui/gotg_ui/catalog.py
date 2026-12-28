@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 CATALOG_VERSION = 2
@@ -34,12 +35,27 @@ class Game:
     # built from a key alone (a stream, a remembered build) still equals the catalog's.
     files: tuple[str, ...] = field(default=(), compare=False)
     size_bytes: int | None = field(default=None, compare=False)
+    # Which game this is a release of, how the service names the release, and
+    # where it ranks among them (0 is the one offered first).
+    group: str = field(default="", compare=False)
+    release: str = field(default="", compare=False)
+    rank: int = field(default=0, compare=False)
+    # The game's releases, best first, on the one tile that stands for them all.
+    releases: tuple[Game, ...] = field(default=(), compare=False, repr=False)
 
     @property
     def region(self) -> str:
         """The id's own prefix — usa, eur, jpn, world — per the entry-id
         contract. Not stored separately because the id is the contract."""
         return self.id.split(".", 1)[0]
+
+    @property
+    def group_key(self) -> tuple[str, str]:
+        return (self.platform, self.group or self.id.partition(".")[2])
+
+    @property
+    def all_releases(self) -> tuple[Game, ...]:
+        return self.releases or (self,)
 
     @property
     def key(self) -> tuple[str, str]:
@@ -101,9 +117,12 @@ def load(path: Path | str | None = None) -> list[Game]:
                     title=str(row["title"]),
                     handler=str(row.get("handler", "")),
                     **_files_of(row),
+                    group=str(row.get("group") or ""),
+                    release=str(row.get("release") or ""),
+                    rank=int(row.get("release_rank") or 0),
                 )
             )
-        except (KeyError, TypeError):
+        except (KeyError, TypeError, ValueError):
             continue
     return games
 
@@ -114,6 +133,24 @@ def _files_of(row: dict) -> dict:
     sizes = [f.get("size_bytes") for f in files]
     total = sum(sizes) if files and all(isinstance(s, int) for s in sizes) else None
     return {"files": tuple(f["name"] for f in files), "size_bytes": total}
+
+
+def grouped(games: list[Game], lead: Callable[[Game], object] = lambda g: 0) -> list[Game]:
+    """One tile per game, where the catalog first had any of it: the release `lead` ranks highest, ties to the best.
+
+    The rest ride along as `releases`, so a search or a filter finds the game by any of them."""
+    groups: dict[tuple[str, str], list[Game]] = {}
+    for game in games:
+        groups.setdefault(game.group_key, []).append(game)
+    out = []
+    for members in groups.values():
+        if len(members) == 1:
+            out.append(members[0])
+            continue
+        members.sort(key=lambda g: g.rank)
+        head = max(members, key=lead)  # max keeps the first of equals: the best ranked
+        out.append(replace(head, releases=tuple(members)))
+    return out
 
 
 class Library:
@@ -173,8 +210,12 @@ class Library:
         if platform:
             found = [g for g in found if g.platform == platform]
         if region:
-            found = [g for g in found if g.region == region or g.region == "world"]
+            found = [g for g in found if any(r.region in (region, "world") for r in g.all_releases)]
         if search:
             needle = search.casefold()
-            found = [g for g in found if needle in g.id.casefold() or needle in g.title.casefold()]
+            found = [
+                g
+                for g in found
+                if any(needle in r.id.casefold() or needle in r.title.casefold() for r in g.all_releases)
+            ]
         return Library(found, self.per_page)

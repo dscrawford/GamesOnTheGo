@@ -196,7 +196,7 @@ def test_scene_region_override_pins_the_region(roots):
     assert ops[0].dst.endswith("/switch/usa.legend_of_zelda_skyward_sword_hd.nsp")
 
 
-def test_no_intro_set_curates_to_one_rom_per_title(roots):
+def test_no_intro_set_keeps_one_rom_per_title_and_region(roots):
     src, games = roots
     make_dir(
         src,
@@ -215,7 +215,9 @@ def test_no_intro_set_curates_to_one_rom_per_title(roots):
     kept = [op for op in ops if op.action == ACTION_HARDLINK]
     skipped = [op for op in ops if op.action == ACTION_SKIP]
 
-    assert {op.entry_id for op in kept} == {"usa.body_harvest", "jpn.aerogauge_rev1"}
+    assert {op.entry_id for op in kept} == {"usa.body_harvest", "eur.body_harvest", "jpn.aerogauge_rev1"}
+    assert {op.group for op in kept} == {"body_harvest", "aerogauge"}
+    assert {op.revision for op in kept if op.group == "aerogauge"} == {"rev1"}
     assert len(skipped) == 1  # the proto-only title has no retail dump
     assert all(op.dst.startswith(f"{games}/n64/") for op in kept)
 
@@ -468,6 +470,7 @@ def test_an_archive_set_plans_one_conversion_per_kept_game(roots):
         (o.entry_id, o.action, o.handler, o.src.rsplit("/", 1)[-1]) for o in ops if o.action == ACTION_CONVERT
     )
     assert kept == [
+        ("eur.007_nightfire", ACTION_CONVERT, "single_archive", "007 - Nightfire (Europe).7z"),
         ("usa.007_nightfire", ACTION_CONVERT, "single_archive", "007 - Nightfire (USA).7z"),
         ("usa.1080_avalanche_rev1", ACTION_CONVERT, "single_archive", "1080 Avalanche (USA) (Rev 1).7z"),
         ("usa.luigis_mansion", ACTION_CONVERT, "single_archive", "Luigi's Mansion (USA).7z"),
@@ -502,7 +505,11 @@ def test_the_ps2_redump_set_plans_chd_conversions(roots):
 
     ops = plan_source(src / "Sony - PlayStation 2", games, load())
     kept = sorted((o.platform, o.dst.rsplit("/", 1)[-1]) for o in ops if o.action == ACTION_CONVERT)
-    assert kept == [("ps2", "usa.ico.chd"), ("ps2", "usa.shadow_of_the_colossus.chd")]
+    assert kept == [
+        ("ps2", "eur.shadow_of_the_colossus.chd"),
+        ("ps2", "usa.ico.chd"),
+        ("ps2", "usa.shadow_of_the_colossus.chd"),
+    ]
 
 
 def test_the_zipped_3ds_set_is_one_archive_per_game_unpacked_on_the_client(roots):
@@ -522,6 +529,7 @@ def test_the_zipped_3ds_set_is_one_archive_per_game_unpacked_on_the_client(roots
     ops = plan_source(src / "Nintendo - Nintendo 3DS (Decrypted)", games, load())
     kept = sorted((o.action, o.platform, o.dst.rsplit("/", 1)[-1]) for o in ops if o.action != ACTION_SKIP)
     assert kept == [
+        (ACTION_EXTRACT, "3ds", "eur.pokemon_x.zip"),
         (ACTION_EXTRACT, "3ds", "usa.kid_icarus_uprising.zip"),
         (ACTION_EXTRACT, "3ds", "usa.pokemon_x.zip"),
     ]
@@ -648,6 +656,7 @@ def test_a_3ds_set_attaches_its_updates_and_dlc_instead_of_curating_them(roots):
 
     kept = {(o.entry_id, o.dst) for o in ops if o.action == ACTION_HARDLINK}
     assert kept == {
+        ("eur.fire_emblem_awakening", f"{games}/3ds/eur.fire_emblem_awakening.3ds"),
         ("usa.fire_emblem_awakening", f"{games}/3ds/usa.fire_emblem_awakening.3ds"),
         ("usa.kid_icarus_uprising", f"{games}/3ds/usa.kid_icarus_uprising.cia"),
     }
@@ -676,3 +685,44 @@ def test_every_3ds_form_is_a_3ds_game(roots, ext):
     assert [(o.action, o.platform, o.dst) for o in ops] == [
         (ACTION_HARDLINK, "3ds", f"{games}/3ds/usa.super_mario_3d_land.{ext}")
     ]
+
+
+def test_localised_titles_of_one_game_share_a_group(roots):
+    src, games = roots
+    make_dir(
+        src,
+        "Nintendo - Nintendo 64 (BigEndian)",
+        files=(
+            "Magical Tetris Challenge (USA).zip",
+            "Defi au Tetris Magique (Europe) (Fr,De).zip",
+            "Magical Tetris Challenge featuring Mickey (Japan).zip",
+            "Bomberman 64 (USA).zip",
+            "Bomberman 64 (Japan).zip",
+        ),
+    )
+
+    ops = plan_source(src / "Nintendo - Nintendo 64 (BigEndian)", games, RULES)
+    groups = {o.entry_id: o.group for o in ops if o.action == ACTION_HARDLINK}
+
+    # Retool's clone list joins the renamed releases and splits Japan's Bomberman 64, a different game.
+    assert groups == {
+        "usa.magical_tetris_challenge": "magical_tetris_challenge",
+        "eur.defi_au_tetris_magique": "magical_tetris_challenge",
+        "jpn.magical_tetris_challenge_featuring_mickey": "magical_tetris_challenge",
+        "usa.bomberman_64": "bomberman_64",
+        "jpn.bomberman_64": "bomberman_64_japan",
+    }
+    assert {o.languages for o in ops if o.entry_id == "eur.defi_au_tetris_magique"} == {"Fr,De"}
+
+
+def test_a_region_keeps_its_english_release(roots):
+    src, games = roots
+    make_dir(
+        src,
+        "Nintendo - Game Boy",
+        files=("Tetris (Germany) (De).zip", "Tetris (Europe) (En,Fr).zip", "Tetris (France) (Fr).zip"),
+    )
+
+    ops = plan_source(src / "Nintendo - Game Boy", games, RULES)
+
+    assert [o.src.rsplit("/", 1)[-1] for o in ops if o.action == ACTION_HARDLINK] == ["Tetris (Europe) (En,Fr).zip"]

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..catalog import Conflict, SweepRefused
 from ..contract import ENTRY_ID_RE, PLATFORM_RE
+from ..ports import native_ids
 from . import catalog_query
 
 
@@ -135,6 +136,8 @@ class CatalogRoutes:
             self._problem(403, "server paths need the library token")
             return
         view = self.catalog.view(full=full, paths=paths)
+        if not full:
+            view = {**view, "games": catalog_query.annotate(view["games"], native_ids(self.games_dir))}
         params = catalog_query.parse_query("&".join(query))
         if catalog_query.is_paged(params):
             page = catalog_query.select(view["games"], params)
@@ -152,7 +155,7 @@ class CatalogRoutes:
 
     def _catalog_game(self, platform: str, game_id: str) -> None:
         """`GET /catalog/<platform>/<id>`: one game, as the list shows it."""
-        for game in self.catalog.view()["games"]:
+        for game in catalog_query.annotate(self.catalog.view()["games"], native_ids(self.games_dir)):
             if game["platform"] == platform and game["id"] == game_id:
                 self._json(200, catalog_query.summarize(game))
                 return
