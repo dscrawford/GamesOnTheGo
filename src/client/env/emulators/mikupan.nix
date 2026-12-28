@@ -105,6 +105,10 @@
         # Through Xwayland, its SDL 3.4.12 loses an NVIDIA GPU at start (Xid 32).
         # SDL takes the first that starts, so a session without Wayland gets X11.
         export SDL_VIDEO_DRIVER="''${SDL_VIDEO_DRIVER:-wayland,x11}"
+        # On Wayland a window has keyboard focus only from a keyboard, and SDL
+        # drops a pad's presses without it: a seat with no keyboard (gotg qa's
+        # cage) never got past the title. gotg play sets this too (danstick.sh).
+        export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="''${SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS:-1}"
       '';
 
       # The memory card folders (BASLUS-20388zero0, BASLES-50821zero0) and settings;

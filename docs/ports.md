@@ -1536,6 +1536,10 @@ MikuPan's built-in SDL 3.4.12 otherwise picks X11 under a compositor without
 the fifo protocol, and through Xwayland it lost an NVIDIA GPU at start on the
 owner's desktop (kernel Xid 32, then a crash); on Wayland the same run played.
 SDL takes the first driver that starts, so an X11 session still gets X11.
+On Wayland a window is focused only through a keyboard, and SDL drops a pad's
+presses while unfocused, so the launch also sets
+`SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`, as `gotg play` does. Under `gotg qa`'s
+cage, which has no keyboard, the title never took Start without it.
 
 ### Not ports, not checked here
 

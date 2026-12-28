@@ -51,6 +51,7 @@ let
     env.preLaunch
     + ''
       printf %s "$SDL_VIDEO_DRIVER" >"$TMPDIR/video"
+      printf %s "$SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS" >"$TMPDIR/background"
     ''
   );
 
@@ -134,6 +135,7 @@ pkgs.runCommand "check-mikupan-prelaunch" { } ''
   grep -qx "is_fullscreen = 1" "$ini" || { cat "$ini"; echo "full screen not set"; exit 1; }
   grep -qx "vsync = 0" "$ini" || { echo "a setting of the player's was lost"; exit 1; }
   [ "$(cat "$TMPDIR/video")" = wayland,x11 ] || { echo "Wayland is not tried before X11"; exit 1; }
+  [ "$(cat "$TMPDIR/background")" = 1 ] || { echo "a pad is not heard without keyboard focus"; exit 1; }
   SDL_VIDEO_DRIVER=x11 run
   [ "$(cat "$TMPDIR/video")" = x11 ] || { echo "the player's video driver was overridden"; exit 1; }
   [ "$(grep -c '^\[paths\]' "$ini")" = 1 ] || { cat "$ini"; echo "a section was doubled"; exit 1; }
