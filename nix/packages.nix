@@ -263,6 +263,7 @@ envs
     snap64recomp
     snowboardkids2recomp
     snowboardkidsrecomp
+    waverace64recomp
     vodka
     wiimms-szs-tools
     pyisotools
