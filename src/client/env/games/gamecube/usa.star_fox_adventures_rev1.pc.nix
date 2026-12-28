@@ -12,6 +12,9 @@
   padIdentity = "xbox360";
   padEmulator = null;
   saveStates = null;
+  # GAME SELECT repeats a held stick every 6 frames: QA's 0.4 s push walked
+  # from the first slot to Exit To Desktop, and its next A quit the game.
+  qaStickHold = 0.08;
   legacyPaths = [ ];
   savesOf = "env-gamecube";
 
