@@ -255,6 +255,7 @@ envs
     fepor-recomp
     sa2b-recompiled
     redthree
+    mkdd-nx
     open-nectar
     battleship
     bm64recomp

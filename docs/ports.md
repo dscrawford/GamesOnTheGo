@@ -116,6 +116,7 @@ that moves or changes a save is a migration, not a bump.
 | fepor-recomp (static recomp) | `usa.fire_emblem_path_of_radiance` (`pc`) | 0.3.5 | v0.3.5 (2026-12-14) | Current; new; built from source |
 | SA2B Recompiled (Sonic Adventure 2: Battle) | `usa.sonic_adventure_2_battle` (`pc`) | 1.1.0 | v1.1.0 (2026-10-23) | Current; new |
 | Red Three (Rebel Strike) | `usa.star_wars_rogue_squadron_iii_rebel_strike` (`pc`) | 0.3.2 | v0.3.2 (2026-12-11) | Current; new; needs AVX2 |
+| MKDD-NX | `usa.mario_kart_double_dash` (`pc`) | 2.1.4 | v2.1.4 (2026-12-22) | Current; new; upstream calls Linux new, not heavily tested |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -861,6 +862,65 @@ GLES (llvmpipe), opened PulseAudio and started the game's SDK. At the DSP ucode
 boot it died with SIGSEGV in `musyxDspMail`, at the same point in each of
 three runs. Whether that is qemu or the game is unknown, so nothing here has
 seen it play. A bump should re-check all of this.
+
+### MKDD-NX (Mario Kart: Double Dash!!): what it is trusted with
+
+A prebuilt binary from one GitHub account (digdat0/mkdd-nx, MIT for its own
+code; upstream calls it AI-assisted). It is a static recompilation: the
+recompiled game is generated from the disc and is not in the source, so it
+cannot be built here, and the package says `unfree`. The Linux AppImage's one
+binary is patched onto nixpkgs' SDL2 (sdl2-compat on SDL3) and libusb. `isolate = true` is not a
+sandbox: the game runs as you, with network, your whole home, the GPU, audio
+and input devices.
+
+Its network, from the v2.1.4 binary (not stripped; read with objdump) and an
+strace of a 120 s run to the title and the attract races (`trace=network`: no
+`AF_INET`/`AF_INET6` socket at all, only X11, D-Bus and netlink):
+
+- At boot, nothing in the strace. There is no DNS (`getaddrinfo` is not imported), no TLS
+  library, no URL but the release page's text. On Linux `update_init` and
+  `update_start` are empty and `update_status` returns a fixed "new AppImage
+  on GitHub" message; `auto_update=0` is still written to `windows.ini`.
+- Only when the player starts it from a menu (read, not exercised): LAN play
+  (`-` > Multiplayer > LAN play, then Restart now and Wi-Fi mode; the
+  GameCube's BBA LAN game tunnelled over UDP) and Online party (a lobby one
+  machine on the same network hosts). Both are UDP sockets with
+  `SO_BROADCAST`, found by broadcast on the local network or sent to a
+  `lan_peer` address the player sets; `onl_local_ip` `connect`s a UDP socket to
+  192.0.2.1 to learn the local address, which sends nothing.
+  `onl_open` is also reachable from `env_init` (not traced back to what
+  gates it); it opened no socket in the boot strace.
+- Crash reports are local (`logs/crash.log`). It `execv`s only `$APPIMAGE`
+  (the LAN "Restart now"), and `dlopen`s only libusb, for Nintendo's GameCube
+  adapter.
+- Steam: no `libsteam_api` use of its own. SDL3 under sdl2-compat carries its
+  Steam storage backend, but that is SDL3's storage API, which SDL2 has no
+  call for; no `steam` path was opened in the strace. Not run under Steam here.
+
+It takes only the USA disc, GM4E01 (it checks `main.dol`'s SHA-1), and reads
+the catalog's NKit RVZ as it is: `dolphin-tool header` on the 7z's
+`.nkit.iso` says GM4E01, revision 0, and the RVZ GOTG makes from it booted in
+QA. The game keeps its folders beside `$APPIMAGE` and `chdir`s there, so the
+launch points `$APPIMAGE` at a link to the game in `{state}/user`. What it
+writes there: `logs/` (`mkdd.log`, `stderr.log`, `boot.txt`,
+`mkdd_trace.log`, their `.prev` copies, `crash.log`), `config/glprog.bin` and
+`shaders.bin` (shader caches, about 1.3 MB), `config/windows.ini` (rewritten
+whole), `config/settings.ini` and `color.ini` once something is changed in
+its menu, and `save/card_a/*.gci` with `save/backup/` once the game saves.
+Saves are `user/save/**`; `settings.ini`, `color.ini` and `windows.ini` ride
+along as settings; logs and shader caches stay local. `mods/` is a link to
+`{state}/assets/mods`, marked `.gotg-derived`: the game writes its trick
+tracks and coin layouts there on every start (26 MB, from itself and the disc),
+and any mods the player adds there go with `gotg uninstall` too. It does not
+share Dolphin's card. The GPU driver's shader cache goes to `~/.cache` as for
+any game, and on a machine with no session bus SDL's D-Bus autolaunch writes
+`~/.dbus`.
+
+The package is 62 MB in the store; the download is the 330 MB 7z, kept as a
+401 MB RVZ. Full screen is `fullscreen=` in `config/windows.ini`, written each
+launch. Under software GL (QA here) the first start spends tens of seconds in
+llvmpipe compiling shaders, during which the picture is black or still. A bump
+should re-check all of this.
 
 ### Not ports, not checked here
 
