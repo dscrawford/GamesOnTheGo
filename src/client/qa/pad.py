@@ -122,8 +122,12 @@ def main():
     ap.add_argument("--ready-file", required=True)
     ap.add_argument("--boot-wait", type=float, default=15.0)
     # Seconds in a file written once the game is built: its own wait, when it
-    # has one, is known only then. Counted from the pad's creation either way.
+    # has one, is known only then.
     ap.add_argument("--boot-wait-file")
+    # The session's start (`date +%s.%N`), which the boot wait counts from.
+    # Counted from the pad's creation it also spent the build: 150 s after a
+    # 97 s build mashed Star Fox Adventures onto Exit To Desktop.
+    ap.add_argument("--recording-start-file")
     # Button names, one per line, written before the boot-wait file.
     ap.add_argument("--mash-buttons-file")
     ap.add_argument("--chord-file")
@@ -165,7 +169,13 @@ def main():
         extra = mash_buttons(names)
         if names:
             print(f"pad: also mashing {' '.join(names)}", flush=True)
-    pause(ui, boot_wait - (time.monotonic() - created))
+    start_file = pathlib.Path(args.recording_start_file) if args.recording_start_file else None
+    while start_file and running and not (start_file.exists() and start_file.read_text().strip()):
+        pause(ui, 0.1)
+    if start_file and running:
+        pause(ui, float(start_file.read_text()) + boot_wait - time.time())
+    else:
+        pause(ui, boot_wait - (time.monotonic() - created))
 
     for _ in range(3):
         if not running:

@@ -407,8 +407,8 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
                    ~/.local/state/gotg/qa/runs, or `latest`. Flags after it
                    still win, so a rerun can be longer than the original.
     --duration N   seconds to run the game for (default 60)
-    --boot-wait N  seconds before the pad starts pressing (default: the
-                   game's qaBootWait, else 15)
+    --boot-wait N  seconds into the recording before the pad starts pressing
+                   (default: the game's qaBootWait, else 15)
     --allow-steam  run even where Steam can see the virtual pad (Game Mode,
                    SteamOS): its presses then also drive Steam's own UI
     --bless        store this run's reference frame as the golden image
@@ -633,7 +633,8 @@ _qa_start_pad() {
   # `python3` resolves to depends on how the two got onto PATH.
   local padlog="$rundir/pad.log"
   gotg-qa-python "$GOTG_ROOT/qa/pad.py" --ready-file "$rundir/pad-ready" \
-    --boot-wait-file "$rundir/boot-wait" --mash-buttons-file "$rundir/mash-buttons" \
+    --boot-wait-file "$rundir/boot-wait" --recording-start-file "$rundir/recording.start" \
+    --mash-buttons-file "$rundir/mash-buttons" \
     --chord-file "$rundir/chord" >"$padlog" 2>&1 &
   QA_PAD_PID=$!
   local waited=0
