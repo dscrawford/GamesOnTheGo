@@ -112,6 +112,7 @@ that moves or changes a save is a migration, not a bump.
 | Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
 | DKR-R | `usa.diddy_kong_racing_rev1` (+`online`) | Version1.0.25 | Version1.0.25 (2026-12-26) | Current; new; offline by default, see below |
 | Rocket-R (Rocket: Robot on Wheels) | `usa.rocket_robot_on_wheels` | v.1.0.1 | v.1.0.1 (2026-09-27) | Current; new; no network code, see below |
+| Project Midas (GoldenEye 007) | `usa.goldeneye_007` | v1.1.0 | v1.1.0 (2026-12-24) | Current; new; no network code, see below |
 | TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
 | CrashWOC: NuWorld (Crash Bandicoot: The Wrath of Cortex) | `usa.crash_bandicoot_the_wrath_of_cortex_v1_01` (`pc`) | 0.12.0 | v0.12.0 (2026-12-25) | Current; new; beta upstream |
 | Strikers | `usa.super_mario_strikers` (`pc`) | 2.0.0 | v2.0.0 (2026-11-09) | Current; new |
@@ -1232,6 +1233,64 @@ Game) and `rocket-r/mod-saves/<profile>/` (each mod profile).
 
 The package is 26 MiB, and its closure is 358 MiB (mostly GTK), from a 21 MiB
 download.
+
+### Project Midas (GoldenEye 007): what it is trusted with
+
+**Who builds it.** murkantor publishes and uploads the release
+(murkantor/Project-Midas). The repo has a build workflow, but its runs for the
+v1.1.0 tag failed, so the Linux zip was built off-CI on Ubuntu 24.04
+(`.comment`: GCC 13.3.0-6ubuntu2~24.04.2). Its README says "built from
+9930e8cc9", which is the tag's commit; that is the maintainer's word. The
+package uses the `linux` zip (sha256 `334d18aa…f87f`, which matches GitHub's
+asset digest). The `steamdeck` zip is the same build for the Deck; it is not
+used.
+
+**Source and licence.** The repo's `LICENSE` is MIT, but only for the Project
+Midas code: the port layer (`port/`), its scripts and tools, and its own changes
+to the game source. It says the decompiled game code (`src/`, `include/`,
+`assets/`) comes from the GoldenEye decompilation, which has no licence, and it
+grants no rights to it. That split is why GitHub shows NOASSERTION. The binary
+holds that game code, so the package says `unfree`. It needs the stock USA cart
+(12 MiB, SHA-1 abe01e4a…), which is the catalog's file.
+
+**What it is trusted with.** The binary is patched onto nixpkgs' SDL3, and the
+bundled `libSDL3.so.0` is dropped. `isolate = true` is not a sandbox: the game
+runs as you, with your home, the GPU, audio and input. It reads the ROM
+(`--rom-file`) and writes only `{state}/midas`, which `GE_ROOT` makes its root
+in place of the binary's folder (the store): `midas.ini`, and in `Data/` the
+save (`Saves/midas.sav`), profiles, weapon sets, match settings, per-device
+settings, logs and `shaders.txt`. The read-only files it looks for in its root
+(the controller databases, `ProjectMidas.syms`, `Data/shaders_base.txt`) are
+linked there from the store. Mesa's shader cache goes to `{state}/.cache`. An
+strace of a real launch showed writes only under `{state}` (and PulseAudio's
+runtime directory): nothing in the store and nothing relative to the working
+directory.
+
+**Network: none.** The release notes list netplay as in development; v1.1.0 has
+no network code:
+
+- `nm -D` lists no `socket`, `connect`, `getaddrinfo`, curl or `dlopen`
+  imports. It links only SDL3, libstdc++, libm, libgcc_s and libc.
+- Its only `https://` string is the log sanitiser's (it masks URLs in logs).
+- The v1.1.0 port source has no socket, curl or HTTP code, and no update check.
+- An strace of a real 150 s launch through `gotg-play` (from a fresh state,
+  through the intro and the attract mode) showed no `AF_INET`/`AF_INET6`
+  socket. The only sockets were local: X11, PulseAudio, D-Bus, nscd and
+  netlink.
+
+So it runs plainly, with no offline wrapper and no `online` variant. It has no
+self-updater and no update check to turn off. `nix/checks/project-midas.nix`
+fails if a bump starts importing network calls.
+
+Full screen is `fullscreen` in `midas.ini`'s `[display]` (`windowed`,
+`fullscreen` for a borderless window over the display, `exclusive`), written
+from `$gotg_fullscreen`. Full screen is the game's default, so a fresh full-screen
+start leaves `midas.ini` for the game to write with its defaults. Checked
+under openbox on 1920x1080: windowed gave a 640x480 decorated window, full
+screen a 1920x1080+0+0 one. The only command-line option it takes is
+`--rom-file` (`romdata.c`); the rest are `GE_*` variables.
+
+The package is 33 MiB, and its closure is 364 MiB, from a 14 MiB download.
 
 ### BlueWake (The Wind Waker): what it is trusted with
 

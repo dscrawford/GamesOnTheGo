@@ -98,6 +98,8 @@ in
     };
     # Rocket: Robot on Wheels -- Rocket-R, an N64Recomp port with its own launcher.
     rocket-r = pkgs.callPackage ../pkgs/rocket-r { SDL2 = sdl3s.sdl2; };
+    # GoldenEye 007 -- Project Midas, the native port off the GE decomp.
+    project-midas = pkgs.callPackage ../pkgs/project-midas { sdl3 = sdl3s.game; };
     # Twilight Princess -- Dusklight, the native port off the zeldaret/tp decomp.
     dusklight = pkgs.callPackage ../pkgs/dusklight { };
     # Super Mario Strikers -- Strikers, the native port off the smstrikers decomp.

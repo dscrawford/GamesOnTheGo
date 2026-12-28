@@ -262,6 +262,7 @@ envs
     lmrecomp
     dkr-r
     rocket-r
+    project-midas
     bluewake
     sms-pc-port
     foxhollow
