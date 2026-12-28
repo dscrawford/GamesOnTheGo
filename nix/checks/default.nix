@@ -77,6 +77,7 @@ clientTests.shards
   banjotooieRecomp = import ./banjotooie-recomp.nix { inherit pkgs packages; };
   conkerRecomp = import ./conker-recomp.nix { inherit pkgs packages; };
   halberd = import ./halberd.nix { inherit pkgs packages; };
+  fzeroxRecomp = import ./fzerox-recomp.nix { inherit pkgs packages; };
   snowboardkidsRecomp = import ./snowboardkids-recomp.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
