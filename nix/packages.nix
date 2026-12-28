@@ -250,6 +250,7 @@ envs
     papercut
     dusklight
     strikers
+    fzero-gx-pc
     open-nectar
     battleship
     bm64recomp

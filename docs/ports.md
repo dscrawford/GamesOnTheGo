@@ -111,6 +111,7 @@ that moves or changes a save is a migration, not a bump.
 | CrashWOC: NuWorld (Crash Bandicoot: The Wrath of Cortex) | `usa.crash_bandicoot_the_wrath_of_cortex_v1_01` (`pc`) | 0.12.0 | v0.12.0 (2026-12-25) | Current; new; beta upstream |
 | Strikers | `usa.super_mario_strikers` (`pc`) | 2.0.0 | v2.0.0 (2026-11-09) | Current; new |
 | Perfect Dark port (nixpkgs `perfect_dark`; no releases) | `usa.perfect_dark_rev1` | 32a1cb9 (2026-08-13) | a4b58e6 (2026-10-27, CI only) | Current: last code commit; new |
+| fzero-gx-pc (F-Zero GX) | `usa.f_zero_gx` (`pc`) | 0.1.3 | v0.1.3 (2026-12-27) | Current; new; prerelease upstream |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -531,6 +532,35 @@ Its network, from the v2.0.0 source (`src/platform/online`, `discord.cpp`,
   `default` elsewhere.
 
 The package is 29 MB (104 MB with what it loads). A bump should re-check this.
+
+### fzero-gx-pc (F-Zero GX): what it is trusted with
+
+A prebuilt binary from one GitHub account (karamzov123/fzero-gx-pc, built on
+its matching decomp karamzov123/fzero-gx-decomp; CC0 for the port code,
+though the reconstructed game code in it cannot be licensed). It runs natively
+with the same `isolate` caveat as SafeHouse: as you, with network, home, GPU,
+audio and input. It has no self-update, update check, crash reporter or
+telemetry. Upstream calls it a prerelease.
+
+- Network, from the v0.1.3 source (`src/platform/online.cpp`): a UDP socket
+  only for online VS Battle, which starts from `--online`, `--host`, `--join`
+  or the F1 menu's "Play online" page. Nothing at start; no Discord, no UPnP.
+  Observed: an strace of a 50 s headless run through the title and menus shows
+  no inet socket, only two failed nscd lookups. Online play was not exercised.
+- Steam: its static SDL3 lists `libsteam_api.so` for SDL's storage backend,
+  which only `SDL_OpenUserStorage` loads; the port's saves are plain files.
+- Disc: given the RVZ, its first start unpacks it (nod) and runs the bundled
+  `tools/import_disc.py`, which rewrites the files for a 64-bit host into
+  `assets/disc` (1.6 GB, about 100 s here), then deletes the unpacked image.
+  The catalog's NKit disc works. `gotg uninstall` removes `assets/`; a new
+  release prepares it again.
+- Its card is a GCI folder per slot under `saves/`, not Dolphin's: Dolphin's
+  saves are not shared.
+- Sound: its SDL tries PipeWire first; the launch names PulseAudio when a
+  pulse server answers, and the package leaves PipeWire out.
+
+The package is 32 MB (206 MB with what it loads, Python included). A bump
+should re-check this.
 
 ### Not ports, not checked here
 
