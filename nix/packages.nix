@@ -236,6 +236,7 @@ envs
     banjorecomp
     blastcorpsrecomp
     dk64recomp
+    goemon64recomp
     melee-pc
     safehouse
     rampagere

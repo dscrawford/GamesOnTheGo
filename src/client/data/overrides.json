@@ -35,6 +35,7 @@
   "n64/usa.snowboard_kids": { "unzip": true, "target": "*.z64" },
   "n64/usa.pokemon_snap": { "unzip": true, "target": "*.z64" },
   "n64/usa.harvest_moon_64": { "unzip": true, "target": "*.z64" },
+  "n64/usa.mystical_ninja_starring_goemon": { "unzip": true, "target": "*.z64" },
   "n64/usa.snowboard_kids_2": { "unzip": true, "target": "*.z64" },
   "n64/usa.super_smash_bros": { "unzip": true, "target": "*.z64" },
   "n64/usa.mario_kart_64": { "unzip": true, "target": "*.z64" },
