@@ -62,6 +62,7 @@ BUTTONS = {
 }
 
 running = True
+stick_hold = 0.4
 chord = None  # (path, seconds) until the chord has been held, then None
 
 
@@ -102,7 +103,9 @@ def press(ui, button, hold=0.15):
     ui.syn()
 
 
-def stick(ui, x, y, hold=0.4):
+def stick(ui, x, y, hold=None):
+    if hold is None:
+        hold = stick_hold
     ui.write(e.EV_ABS, e.ABS_X, x)
     ui.write(e.EV_ABS, e.ABS_Y, y)
     ui.syn()
@@ -122,14 +125,21 @@ def main():
     ap.add_argument("--ready-file", required=True)
     ap.add_argument("--boot-wait", type=float, default=15.0)
     # Seconds in a file written once the game is built: its own wait, when it
-    # has one, is known only then. Counted from the pad's creation either way.
+    # has one, is known only then.
     ap.add_argument("--boot-wait-file")
+    # The session's start (`date +%s.%N`), which the boot wait counts from.
+    # Counted from the pad's creation it also spent the build: 150 s after a
+    # 97 s build mashed Star Fox Adventures onto Exit To Desktop.
+    ap.add_argument("--recording-start-file")
     # Button names, one per line, written before the boot-wait file.
     ap.add_argument("--mash-buttons-file")
+    # Seconds per stick direction, written with the mash buttons; empty for
+    # the default.
+    ap.add_argument("--stick-hold-file")
     ap.add_argument("--chord-file")
     ap.add_argument("--chord-seconds", type=float, default=3.0)
     args = ap.parse_args()
-    global chord
+    global chord, stick_hold
     if args.chord_file:
         chord = (args.chord_file, args.chord_seconds)
 
@@ -165,7 +175,17 @@ def main():
         extra = mash_buttons(names)
         if names:
             print(f"pad: also mashing {' '.join(names)}", flush=True)
-    pause(ui, boot_wait - (time.monotonic() - created))
+    hold_file = pathlib.Path(args.stick_hold_file) if args.stick_hold_file else None
+    if hold_file and hold_file.exists() and hold_file.read_text().strip():
+        stick_hold = float(hold_file.read_text())
+        print(f"pad: stick held {stick_hold:g}s", flush=True)
+    start_file = pathlib.Path(args.recording_start_file) if args.recording_start_file else None
+    while start_file and running and not (start_file.exists() and start_file.read_text().strip()):
+        pause(ui, 0.1)
+    if start_file and running:
+        pause(ui, float(start_file.read_text()) + boot_wait - time.time())
+    else:
+        pause(ui, boot_wait - (time.monotonic() - created))
 
     for _ in range(3):
         if not running:

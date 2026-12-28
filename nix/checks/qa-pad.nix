@@ -1,5 +1,5 @@
 # `gotg qa`'s virtual pad: its script against a recorder (tests/qa), and what
-# an environment's qaBootWait and qaMashButtons put in its qa.json, unbuilt.
+# an environment's qaBootWait, qaMashButtons and qaStickHold put in its qa.json, unbuilt.
 { pkgs, packages }:
 let
   inherit (pkgs) lib;
@@ -37,6 +37,9 @@ let
       qaBootWait = 30;
       qaMashButtons = [ "b" ];
     })) ''{"bootWait":30,"mashButtons":["b"]}'';
+    assert expect "a stick hold alone" (qaJson (probe {
+      qaStickHold = 0.08;
+    })) ''{"stickHold":0.08}'';
     assert lib.assertMsg (
       !(builtins.tryEval (probe { qaMashButtons = [ "circle" ]; }).drvPath).success
     ) "qa-pad: an unknown qaMashButtons name evaluated";
