@@ -28,7 +28,21 @@ sed -E 's|^/nix/store/([a-z0-9]{32}).*|\1 &|' "$dir.all" |
     >"$dir.ours"
 echo "$(wc -l <"$dir.ours") of $(wc -l <"$dir.all") paths are not on cache.nixos.org"
 rm -rf "$dir"
-# One path at a time: a path that will not copy is a miss, not a failed job.
-# shellcheck disable=SC2016 # expanded by the inner sh
-xargs -P 8 -I{} sh -c 'nix copy --no-recursive --to "file://$0?compression=zstd" {} || echo "not cached: {}"' "$dir" <"$dir.ours"
+mkdir -p "$dir/nar"
+printf 'StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 10\n' >"$dir/nix-cache-info"
+# A NAR and a narinfo per path, written here because `nix copy` refuses a path
+# whose references (bash, python) the cache lacks; a job takes those from
+# cache.nixos.org as it would anyway.
+xargs nix path-info --json <"$dir.ours" >"$dir.json"
+jq -r 'if type == "array" then .[] else to_entries[] | .value + {path: .key} end
+       | [.path, .narHash, (.narSize | tostring), ((.references // []) | map(split("/")[-1]) | join(" "))] | @tsv' \
+  "$dir.json" | while IFS=$'\t' read -r path narhash narsize refs; do
+  hash="$(basename "$path" | cut -c1-32)"
+  nix-store --dump "$path" | zstd -q -T0 >"$dir/nar/$hash.nar.zst"
+  filehash="$(nix hash file --type sha256 --base32 "$dir/nar/$hash.nar.zst")"
+  mv "$dir/nar/$hash.nar.zst" "$dir/nar/$filehash.nar.zst"
+  printf 'StorePath: %s\nURL: nar/%s.nar.zst\nCompression: zstd\nFileHash: sha256:%s\nFileSize: %s\nNarHash: %s\nNarSize: %s\nReferences: %s\n' \
+    "$path" "$filehash" "$filehash" "$(stat -c %s "$dir/nar/$filehash.nar.zst")" "$narhash" "$narsize" "$refs" \
+    >"$dir/$hash.narinfo"
+done
 du -sh "$dir"
