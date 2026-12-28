@@ -1,0 +1,9 @@
+$ sim.py pad-before.py
+first press  BTN_START  at   53.2 s into the recording
+stick down   held 0.40 s = 24 frames at 60 Hz
+$ sim.py pad-after.py
+first press  BTN_START  at  150.0 s into the recording
+stick down   held 0.40 s = 24 frames at 60 Hz
+$ sim.py pad-after.py 0.08
+first press  BTN_START  at  150.0 s into the recording
+stick down   held 0.08 s = 5 frames at 60 Hz
