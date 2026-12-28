@@ -20,6 +20,7 @@ Super Smash Bros. (BattleShip), Pikmin and Pikmin 2 `pc` (Open Nectar), Super Ma
 Thousand-Year Door `pc` (Paper Cut), ICO `pc`
 (ico-pc), Burnout 3: Takedown `pc` (burnout3-native), Twilight Princess `pc`
 (Dusklight), Diddy Kong Racing (DKR-R, offline; `online` for its lobbies),
+Rocket: Robot on Wheels (Rocket-R),
 Tekken Tag Tournament `pc` (TekkenTagDecomp), Crash Bandicoot:
 The Wrath of Cortex `pc` (CrashWOC: NuWorld), Super Mario Strikers `pc`
 (Strikers), F-Zero GX `pc` (fzero-gx-pc), Star Fox: Assault `pc`
