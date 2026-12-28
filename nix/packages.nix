@@ -251,6 +251,7 @@ envs
     dusklight
     strikers
     fzero-gx-pc
+    sfa-recomp
     open-nectar
     battleship
     bm64recomp
