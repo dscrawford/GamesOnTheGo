@@ -32,7 +32,8 @@ SpongeBob SquarePants Movie `pc` (TSSM Dehydrated), Pokémon Colosseum `pc`
 Wind Waker `pc` (BlueWake), Super Mario Sunshine `pc` (sms-pc-port),
 Star Fox Adventures `pc` (Foxhollow),
 Ratchet & Clank and Going Commando `pc` (OpenRAC), Jak
-and Daxter, Jak II and Jak 3 `pc` (OpenGOAL).
+and Daxter, Jak II and Jak 3 `pc` (OpenGOAL), Dragon Ball Z:
+Budokai Tenkaichi 3 `pc` (Tenkaichi3Decomp).
 
 A port that replaces the whole game has an `.emulate` attribute that puts it
 back on the emulator -- a port is younger than what it replaces, and that is

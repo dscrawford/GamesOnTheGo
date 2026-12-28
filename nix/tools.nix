@@ -87,6 +87,8 @@ in
     openrac = pkgs.callPackage ../pkgs/openrac { };
     # Jak and Daxter, Jak II and Jak 3 -- OpenGOAL, the native ports off jak-project.
     opengoal = pkgs.callPackage ../pkgs/opengoal { };
+    # Dragon Ball Z: Budokai Tenkaichi 3 -- Tenkaichi3Decomp, the native port off its decomp.
+    tenkaichi3 = pkgs.callPackage ../pkgs/tenkaichi3 { SDL3 = sdl3s.game; };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
