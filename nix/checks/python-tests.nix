@@ -44,7 +44,8 @@ pkgs.runCommand "check-python-tests" {
   echo "pytest-randomly seed: $seed"
   # And how the controller suite is split across the cluster's nodes: pure,
   # beside a suite that otherwise needs real devices.
+  # A worker per core: 168 s on one was python-tests' whole run.
   python -m pytest tests/service tests/indexer tests/ui tests/web tests/contract tests/e2e/test_shards.py -q \
-    -p no:cacheprovider -p randomly --randomly-seed="$seed"
+    -p no:cacheprovider -p randomly --randomly-seed="$seed" -n "$NIX_BUILD_CORES"
   touch $out
 ''
