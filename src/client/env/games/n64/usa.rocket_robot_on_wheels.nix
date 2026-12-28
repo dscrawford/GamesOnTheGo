@@ -49,7 +49,10 @@ in
     fi
   '';
 
-  saves = [ "rocket-r/saves/**" ];
+  # EEPROM of Original Game, and of each mod profile (mod_library.cpp).
+  saves = [
+    "rocket-r/saves/**"
+    "rocket-r/mod-saves/**"
+  ];
   saveSettings = [ "rocket-r/rocket-r-settings.ini" ];
-  saveExcludes = [ "rocket-r/**/*.lock" ];
 }
