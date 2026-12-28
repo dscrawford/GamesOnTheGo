@@ -1,4 +1,5 @@
 # Harvest Moon 64 on Harvest Moon 64: Recompiled, the N64Recomp/RT64 static recompilation, in place of ares.
+# CI dry run (#465): a port-only change. Not for merging.
 #
 # The port accepts the USA ROM alone (XXH3 68b2c3755c527305), which is this
 # catalog entry. It travels zipped, so data/overrides.json marks it unzip.
