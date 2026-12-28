@@ -88,6 +88,7 @@ clientTests.shards
   strikersPrelaunch = import ./strikers-prelaunch.nix { inherit pkgs packages; };
   fzeroGxPcPrelaunch = import ./fzero-gx-pc-prelaunch.nix { inherit pkgs packages; };
   sfaRecompPrelaunch = import ./sfa-recomp-prelaunch.nix { inherit pkgs packages; };
+  tssmPrelaunch = import ./tssm-prelaunch.nix { inherit pkgs packages; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;

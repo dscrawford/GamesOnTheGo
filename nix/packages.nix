@@ -238,6 +238,7 @@ envs
     dk64recomp
     goemon64recomp
     melee-pc
+    tssm-dehydrated
     safehouse
     rampagere
     ico-pc
