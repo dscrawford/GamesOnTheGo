@@ -273,6 +273,7 @@ envs
     starship
     hm64recomp
     megaman64recomp
+    hybridheavenrecomp
     mariopartytrinityrecomp
     snap64recomp
     snowboardkids2recomp
