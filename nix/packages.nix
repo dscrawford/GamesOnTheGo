@@ -271,6 +271,7 @@ envs
     spaghettikart-torch
     starship
     hm64recomp
+    megaman64recomp
     mariopartytrinityrecomp
     snap64recomp
     snowboardkids2recomp
