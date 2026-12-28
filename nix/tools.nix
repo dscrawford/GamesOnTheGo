@@ -31,6 +31,8 @@ in
     bm64recomp = pkgs.callPackage ../pkgs/bm64recomp { SDL2 = sdl3s.sdl2; };
     # Snowboard Kids: Recompiled -- the first game, same author and stack.
     snowboardkidsrecomp = pkgs.callPackage ../pkgs/snowboardkidsrecomp { SDL2 = sdl3s.sdl2; };
+    # Harvest Moon 64: Recompiled, on the same stack.
+    hm64recomp = pkgs.callPackage ../pkgs/hm64recomp { SDL2 = sdl3s.sdl2; };
     # Mario Party Trinity: Recompiled -- MP1, MP2 and MP3 as one game, on the same stack.
     mariopartytrinityrecomp = pkgs.callPackage ../pkgs/mariopartytrinityrecomp { SDL2 = sdl3s.sdl2; };
     # Pokémon Snap: Snap64 Recomp, on the same stack.
