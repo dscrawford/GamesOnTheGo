@@ -259,6 +259,7 @@ envs
     mkdd-nx
     colo-port
     lmrecomp
+    dkr-r
     open-nectar
     battleship
     bm64recomp

@@ -107,6 +107,7 @@ that moves or changes a save is a migration, not a bump.
 | ico-pc | `usa.ico` (`pc`) | 0.12.8 | v0.12.8 (2026-12-26) | Current; new |
 | burnout3-native | `usa.burnout_3_takedown` (`pc`) | 1.5.2 | v1.5.2 (2026-12-10) | Current; new |
 | Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
+| DKR-R | `usa.diddy_kong_racing_rev1` (+`online`) | Version1.0.25 | Version1.0.25 (2026-12-26) | Current; new; offline by default, see below |
 | TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
 | CrashWOC: NuWorld (Crash Bandicoot: The Wrath of Cortex) | `usa.crash_bandicoot_the_wrath_of_cortex_v1_01` (`pc`) | 0.12.0 | v0.12.0 (2026-12-25) | Current; new; beta upstream |
 | Strikers | `usa.super_mario_strikers` (`pc`) | 2.0.0 | v2.0.0 (2026-11-09) | Current; new |
@@ -1066,6 +1067,101 @@ ride along with it. Dolphin's card is not shared: the port keeps its own.
 
 The package is 474 MB in the store (clang and ld.lld are most of it), from a
 153 MB download. A bump should re-check this.
+
+### DKR-R (Diddy Kong Racing): what it is trusted with
+
+**Who builds it.** One GitHub account, ThatGuyMcd, publishes and uploads the
+release (ThatGuyMcd/DKR-R). It ships a self-contained AppImage built off-CI
+on Ubuntu 24.04 (`.comment`: GCC 13.3.0-6ubuntu2~24.04.2) by the repo's
+`scripts/Package-Linux-AppImage.sh`. The repo's CI only runs tests: no
+workflow builds or uploads a release, and no build is reproducible. So the
+binary is the maintainer's word that it was built from the tag.
+
+**Source and licence.** The tag `Version1.0.25` (5209b02) is public. Its
+commit time, 2026-12-26 22:22Z, matches the binary's file time of 22:24.
+`main` is ahead of the tag only by `.github/tidy-skip.txt`. The project's
+own code is MIT. The executable links N64ModernRuntime, so the README puts
+the combined binary under GPL-3.0 and points to the tag plus its prepare
+scripts as the corresponding source. The recompiled game code is generated
+from the ROM and is not in the repo, so the package says `unfree`.
+
+**What it is trusted with.** It is pinned by sha256 (`429a867c…c0bc408`,
+which matches upstream's `SHA256SUMS.txt` and GitHub's asset digest). It is
+unpacked with `appimageTools.extract` and patched onto nixpkgs SDL2
+(sdl2-compat), SDL3, curl and GTK. The bundled Ubuntu libraries, its own
+SDL3 and the 160 MiB "classic" runtime are dropped; that runtime only serves
+online Compatibility Mode with v1.0.20–21 players. `isolate = true` is not a
+sandbox: the game runs as you, with your home, the GPU, audio and input. It
+reads the ROM and writes `{state}/dkr-r` (`--config`), plus a copy of the ROM
+there. Nothing is written to its store directory or the working directory:
+strace and a listing after the runs show writes only under `{state}`.
+
+**Network: what it contacts by itself, and when.** The binary imports
+`socket`/`connect`/`getaddrinfo` and links libcurl. An strace of a real
+`--rom` launch **with** network showed two connections within 1.3 s, with no
+launcher on screen and no input:
+
+- The Mod Store fetched its catalogue from
+  `dkr-mod-library-api.ross-macgregorbars.workers.dev`, three requests.
+- Friend presence opened a PeerJS WebSocket (`0.peerjs.com`) and kept it
+  alive with a heartbeat every 5 s.
+
+Both are started unconditionally in `runtime_ui.cpp` (`store::service().configure`,
+`friend_service().configure`), and no setting or variable stops them;
+`appear_offline` only hides you. So the default launch runs DKR-R through
+`dkr-r-offline` (pkgs/dkr-r/offline.sh). That wrapper uses a user namespace
+that owns a network namespace with only loopback up. Loopback is kept for
+the input helper, which talks to the game on 127.0.0.1. The player is mapped
+back to their own uid.
+
+- Checked over 4 min 19 s of a real launch: the title, then the attract
+  races. The trace had 256 outward `connect`s, every one `ENETUNREACH`, and
+  no other traffic.
+- If a machine refuses user namespaces, the wrapper refuses to start the
+  game and names the `online` variant; it never falls back to network.
+- `nix/checks/dkr-r.nix` holds both paths to that.
+
+**Network the player asks for.** `gotg play n64/usa.diddy_kong_racing_rev1
+online` runs the same binary with network and opens its launcher, for
+lobbies, on the same saves. Starting it is the player choosing the network.
+From then on it can contact:
+
+- the two hosts above, at start;
+- `dkr-mod-library-api…workers.dev` and its `wss://…/v1/online/connect`, for
+  the lobby directory, the Mod Library, leaderboards and profile pictures;
+- `dkrr-portable.ross-macgregorbars.workers.dev`, for rooms and friends;
+- `positron-portal.com`: the invite-link page, opened in a browser, and the Origin the Mod Store names;
+- other racers directly (WebRTC/UDP; the code also has LAN discovery and
+  port mapping), in a lobby;
+- cloud saves, after a Discord sign-in, through the Mod Library API.
+
+**Updates.**
+
+- The signed self-updater (Ed25519 over `DKR-R-update.json`/`.sig`) checks
+  `api.github.com/repos/ThatGuyMcd/DKR-R/releases` and downloads from
+  `github.com/…/releases/download/`.
+- Its only automatic check runs when the launcher's first frame is drawn
+  (`update_service.cpp`, `Service::startup`). It is skipped when
+  `{config}/updates/preferences.json` says `"automatic": false`, which the
+  preLaunch writes at every launch.
+- The default launch never draws the launcher (`--rom`), and it has no
+  network anyway. In `online`, the check runs only when the player presses
+  "Check for updates".
+- An install could not replace a read-only store path in any case.
+- A pinned old version keeps starting: the checked launch had no network at
+  all and went into the game, and upstream says a failed check "does not
+  stop offline play" (docs/UPDATES.md).
+  Upstream releases often (28 in four months), so a bump means re-reading the
+  list of hosts above.
+
+**Crash reports** go to `dkr-crash-reports.ross-macgregorbars.workers.dev`
+only after a "yes" to the port's question. `DKR_CRASH_REPORTS=decline`
+answers "no" at every launch.
+
+Full screen is `window_mode` in `dkr-port-settings.ini` (0 windowed,
+1 full screen), written from `$gotg_fullscreen`. There is no command-line
+flag; the binary takes only `--rom`, `--config`, `--timeout` and test-only
+options (`Usage:` in its own output).
 
 ### Not ports, not checked here
 

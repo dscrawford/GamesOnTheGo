@@ -31,6 +31,7 @@
 
   "n64/usa.bomberman_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.blast_corps_rev1": { "unzip": true, "target": "*.z64" },
+  "n64/usa.diddy_kong_racing_rev1": { "unzip": true, "target": "*.z64" },
   "n64/usa.donkey_kong_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.snowboard_kids": { "unzip": true, "target": "*.z64" },
   "n64/usa.pokemon_snap": { "unzip": true, "target": "*.z64" },
