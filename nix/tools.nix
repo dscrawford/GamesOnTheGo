@@ -35,6 +35,8 @@ in
     mariopartytrinityrecomp = pkgs.callPackage ../pkgs/mariopartytrinityrecomp { SDL2 = sdl3s.sdl2; };
     # Pokémon Snap: Snap64 Recomp, on the same stack.
     snap64recomp = pkgs.callPackage ../pkgs/snap64recomp { SDL2 = sdl3s.sdl2; };
+    # Blast Corps: Recompiled -- the same N64Recomp/RT64 stack; USA v1.1 only.
+    blastcorpsrecomp = pkgs.callPackage ../pkgs/blastcorpsrecomp { SDL2 = sdl3s.sdl2; };
     # Super Smash Bros. (N64) -- the libultraship port, not a recomp.
     battleship = pkgs.callPackage ../pkgs/battleship { SDL2 = sdl3s.sdl2; };
     # Paper Mario -- PaperBoat, Harbour Masters' libultraship port.
