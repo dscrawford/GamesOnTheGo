@@ -109,6 +109,7 @@ that moves or changes a save is a migration, not a bump.
 | burnout3-native | `usa.burnout_3_takedown` (`pc`) | 1.5.2 | v1.5.2 (2026-12-10) | Current; new |
 | Dusklight | `usa.legend_of_zelda_twilight_princess` (`pc`) | 2.0.4 | v2.0.4 (2026-12-18) | Current; new |
 | DKR-R | `usa.diddy_kong_racing_rev1` (+`online`) | Version1.0.25 | Version1.0.25 (2026-12-26) | Current; new; offline by default, see below |
+| Rocket-R (Rocket: Robot on Wheels) | `usa.rocket_robot_on_wheels` | v.1.0.1 | v.1.0.1 (2026-09-27) | Current; new; no network code, see below |
 | TekkenTagDecomp (Tekken Tag Tournament) | `usa.tekken_tag_tournament_v2_00` (`pc`) | 0.2.1 | v0.2.1 (2026-12-13) | Current; new |
 | CrashWOC: NuWorld (Crash Bandicoot: The Wrath of Cortex) | `usa.crash_bandicoot_the_wrath_of_cortex_v1_01` (`pc`) | 0.12.0 | v0.12.0 (2026-12-25) | Current; new; beta upstream |
 | Strikers | `usa.super_mario_strikers` (`pc`) | 2.0.0 | v2.0.0 (2026-11-09) | Current; new |
@@ -1165,6 +1166,60 @@ Full screen is `window_mode` in `dkr-port-settings.ini` (0 windowed,
 1 full screen), written from `$gotg_fullscreen`. There is no command-line
 flag; the binary takes only `--rom`, `--config`, `--timeout` and test-only
 options (`Usage:` in its own output).
+
+### Rocket-R (Rocket: Robot on Wheels): what it is trusted with
+
+**Who builds it.** ThatGuyMcd, who also makes DKR-R, publishes and uploads
+the release (ThatGuyMcd/Rocket-R). The AppImage was built off-CI on Ubuntu
+22.04 (`.comment`: GCC 11.4.0-1ubuntu1~22.04.3). The repo has no workflows,
+so no build is reproducible, and the binary is the maintainer's word that it
+was built from the tag. The tag is spelt `v.1.0.1` (d64e42a, 2026-09-27 22:40Z);
+the binary's file time is 20:39Z the same day. The portable Linux tar only
+wraps the same AppImage, byte for byte.
+
+**Source and licence.** GPL-3.0, and the tag is public. The recompiled game
+code is generated from the ROM and is not in the repo, so the package says
+`unfree`. It accepts only the US ROM (`NSUE`, 12 MiB, SHA-1 622d71a4…); the
+catalog's file is that ROM.
+
+**What it is trusted with.** It is pinned by sha256 (`82048c0d…18ee`, which
+matches GitHub's asset digest). It is unpacked with `appimageTools.extract`
+and patched onto nixpkgs SDL2 (sdl2-compat), GTK and GLib. The 70 bundled
+Ubuntu libraries are dropped. `isolate = true` is not a sandbox: the game runs
+as you, with your home, the GPU, audio and input. It reads the ROM and writes
+`{state}/rocket-r` (`--config`): settings, logs, mod bookkeeping, saves and a
+12 MiB copy of the ROM. Mesa's shader cache goes to `{state}/.cache`. An
+strace of a real launch showed writes only under `{state}`: nothing in the
+store and nothing relative to the working directory.
+
+**Network: none.** Unlike DKR-R, Rocket-R has no network code:
+
+- `nm -D` lists no `socket`, `connect`, `getaddrinfo` or curl imports. It
+  links only SDL2, GTK/GDK, GLib and libstdc++, and dlopens only `libvulkan`.
+- It holds no `http`/`wss` URLs.
+- The v.1.0.1 source has no socket, curl or HTTP code. The Mods tab's
+  Browse list is bundled, and the README says the catalogue is offline.
+- An strace of two real launches (130 s, and about 110 s that went on through
+  the 3D title to the file select) showed no `AF_INET`/`AF_INET6` socket at
+  all. The only sockets were local: X11, PulseAudio, nscd and a netlink
+  uevent socket.
+
+So it runs plainly, with no offline wrapper and no `online` variant. It has
+no self-updater and no update check to turn off. `nix/checks/rocket-r.nix`
+fails if a bump starts importing network calls, so this paragraph gets
+re-read then.
+
+Full screen is `window_mode` in `rocket-r-settings.ini` (0 windowed,
+1 full screen), written from `$gotg_fullscreen`. Checked under openbox: 1 gave
+a 1920x1080+0+0 window, 0 a 1440x900 decorated one. The binary takes only
+`--rom`, `--config`, `--launch`, `--install-mod` and `--without-mods` (its
+`--help`). `--launch` starts the game past its launcher.
+
+Saves are N64ModernRuntime's EEPROM under `rocket-r/saves/` (Original
+Game) and `rocket-r/mod-saves/<profile>/` (each mod profile).
+
+The package is 26 MiB, and its closure is 358 MiB (mostly GTK), from a 21 MiB
+download.
 
 ### BlueWake (The Wind Waker): what it is trusted with
 

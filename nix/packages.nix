@@ -260,6 +260,7 @@ envs
     colo-port
     lmrecomp
     dkr-r
+    rocket-r
     bluewake
     sms-pc-port
     open-nectar
