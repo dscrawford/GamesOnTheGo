@@ -87,6 +87,7 @@ that moves or changes a save is a migration, not a bump.
 | Mega Man 64: Recompiled | `usa.mega_man_64` (USA 1.0 only) | 0.9.1 | v0.9.1 (2026-04-30) | Current; new |
 | Hybrid Heaven: Recompiled | `usa.hybrid_heaven` (USA only) | 1.0.1 | v1.0.1 (2026-10-04) | Current; new |
 | Banjo-Tooie: Recompiled | `usa.banjo_tooie` (USA only) | 1.0.2 | v1.0.2 (2026-12-11) | Current; new |
+| Conker's Bad Fur Day: Reloaded | `usa.conkers_bad_fur_day` (USA only) | 1.4.12 | v1.4.12 (2026-12-27) | Current; new, releases almost daily |
 | Mario Party Trinity: Recompiled | `usa.mario_party_trinity` (composite of MP1/2/3) | 0.2.0 | v0.2.0 (2026-12-25) | Current |
 | Snap64 Recomp | `usa.pokemon_snap` | 1.1.9 | v1.1.9 (2026-11-30) | Current; new |
 | Harvest Moon 64: Recompiled | `usa.harvest_moon_64` | 1.2.3 | v1.2.3 (2026-12-24) | Current; new |
@@ -171,6 +172,10 @@ A prebuilt binary from upstream's own release (ogdanimal/HybridHeaven-Recomp, GP
 ### Banjo-Tooie: Recompiled (Banjo-Tooie): what it is trusted with
 
 A prebuilt binary from upstream's own release (Vidanox/BanjoTooieRecompiled, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there, none in the store or the working directory. It contacts nothing by itself: checked in v1.0.2, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/banjotooie-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of a 40 s launch to its launcher showed no inet socket, only local ones and netlink. Play past the launcher was not traced. It opens on its launcher; one A or Enter on Start Game starts the game. Mods are files in its `mods` folder; there is no updater.
+
+### Conker's Bad Fur Day: Reloaded (Conker's Bad Fur Day): what it is trusted with
+
+A prebuilt binary from upstream's own release (DahSidiAbdallah/ConkerBFDReloaded, MIT), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state. An strace of a launch through the built launcher showed every write there and none in the store or the working directory. It contacts nothing by itself. Checked in v1.4.12: the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/conker-recomp.nix` fails if a bump adds one), and it holds no update or mod-browser URL (the only URLs are in font licences). Its `popen`/`system` start zenity or kdialog for the "Load ROM" picker, which GOTG never needs, and `xdg-open` for RecompFrontend's link buttons. An strace of a launch through the built launcher, from start through the launcher and Start Game into the intro (about 170 s on lavapipe), showed no inet socket, only local ones (X server, D-Bus, PulseAudio, nscd) and netlink. Play past the intro was not traced. GOTG starts it with `--seconds 31536000`, upstream's only switch past its silent launcher menu: it goes straight into the game and quits only after a year of play. Texture packs are `.rtz` files in its `mods` folder; there is no updater.
 
 ### Snowboard Kids: Recompiled (Snowboard Kids): what it is trusted with
 
