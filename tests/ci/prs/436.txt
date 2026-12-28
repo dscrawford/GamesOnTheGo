@@ -1,0 +1,8 @@
+docs/ports.md
+nix/packages.nix
+nix/tools.nix
+pkgs/goemon64recomp/default.nix
+src/client/data/overrides.json
+src/client/env/games/n64/usa.mystical_ninja_starring_goemon.nix
+tests/client/golden/pads/env-n64-usa_mystical_ninja_starring_goemon-ares.txt
+tests/client/golden/pads/env-n64-usa_mystical_ninja_starring_goemon.txt

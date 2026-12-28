@@ -1,0 +1,9 @@
+docs/ports.md
+docs/variants.md
+nix/checks/default.nix
+nix/checks/fzero-gx-pc-prelaunch.nix
+nix/packages.nix
+nix/tools.nix
+pkgs/fzero-gx-pc/default.nix
+src/client/env/games/gamecube/usa.f_zero_gx.pc.nix
+tests/client/golden/pads/env-gamecube-usa_f_zero_gx-pc.txt

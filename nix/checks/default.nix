@@ -31,6 +31,7 @@ clientTests.shards
   python-tests = import ./python-tests.nix { inherit pkgs py; };
   shellcheck = import ./shellcheck.nix { inherit pkgs; };
   client-tests = clientTests.all;
+  client-tests-ports = clientTests.ports;
   recipes = import ./recipes.nix { inherit pkgs packages; };
   switchContent = import ./switch-content.nix { inherit pkgs; };
   melondsConfig = import ./melonds-config.nix { inherit pkgs; };
@@ -89,6 +90,7 @@ clientTests.shards
   ruff = import ./ruff.nix { inherit pkgs; };
   web-e2e = import ./web-e2e.nix { inherit pkgs packages; };
   test-waits = import ./test-waits.nix { inherit pkgs; };
+  ci-scripts = import ./ci-scripts.nix { inherit pkgs; };
   qa-pad = import ./qa-pad.nix { inherit pkgs packages; };
   stream-session = import ./stream-session.nix { inherit pkgs; };
   stream-host = import ./stream-host.nix { inherit pkgs; };

@@ -20,18 +20,40 @@ inputs:
   cache:
     description: "false: Nix and fallback only (plan builds nothing of ours, and a cache's upload step would hold its outputs back)"
     default: "true"
+  init:
+    description: "nix-installer's init: none on the cluster runner, an unprivileged pod"
+    default: systemd
+  extra-conf:
+    description: More nix.conf lines
+    default: ""
 runs:
   using: composite
   steps:
+    # ci.yml's deps-cache: our outputs cache.nixos.org lacks, as one entry.
+    # magic-nix-cache's thousands were throttled (418) and evicted each other.
+    - name: Restore our outputs
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: /tmp/nix-deps
+        key: nix-deps-v1-${{ github.sha }}
+        restore-keys: nix-deps-v1-
+    - shell: bash
+      run: mkdir -p /tmp/nix-deps
     - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       with:
+        init: ${{ inputs.init }}
         # fallback: a narinfo the cache served but whose NAR it then refused
         # (GitHub's 418 "rate limit exceeded") was a failed job; now it is a
         # local build. The timeouts keep an unreachable cache from stalling.
+        # The file cache is unsigned: only pushes, and a PR for itself, write it.
         extra-conf: |
           fallback = true
           connect-timeout = 5
           stalled-download-timeout = 60
+          extra-substituters = file:///tmp/nix-deps?trusted=true&priority=10
+          ${{ inputs.extra-conf }}
     - name: Use the Attic cache
       if: inputs.cache == 'true' && inputs.attic-endpoint != '' && inputs.attic-token != ''
       uses: ryanccn/attic-action@dc99f5eb1d5c0495aa26f7b56337b30011fa153e # v0.5.2
@@ -42,10 +64,3 @@ runs:
         cache: ${{ inputs.attic-cache }}
         token: ${{ inputs.attic-token }}
         skip-push: ${{ inputs.attic-push != 'true' }}
-    # Until the cluster cache exists (and for a fork's PR, which gets no
-    # secrets): GitHub's cache, whose throttling the fallback above absorbs.
-    - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
-      if: inputs.cache == 'true' && (inputs.attic-endpoint == '' || inputs.attic-token == '')
-      continue-on-error: true
-      with:
-        use-flakehub: false
