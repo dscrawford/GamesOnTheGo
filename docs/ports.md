@@ -84,6 +84,7 @@ that moves or changes a save is a migration, not a bump.
 | Snowboard Kids: Recompiled | `usa.snowboard_kids` | 1.0.10 | v1.0.10 (2026-12-04) | Current; new |
 | Blast Corps: Recompiled | `usa.blast_corps_rev1` (USA v1.1 only) | 1.1.1 | 1.1.1 (2026-10-29) | Current; new |
 | Goemon 64: Recompiled | `usa.mystical_ninja_starring_goemon` (USA only) | 0.2.0-dev | v0.2.0-dev (2026-01-31) | Current; new, dev-tagged |
+| Mega Man 64: Recompiled | `usa.mega_man_64` (USA 1.0 only) | 0.9.1 | v0.9.1 (2026-04-30) | Current; new |
 | Mario Party Trinity: Recompiled | `usa.mario_party_trinity` (composite of MP1/2/3) | 0.2.0 | v0.2.0 (2026-12-25) | Current |
 | Snap64 Recomp | `usa.pokemon_snap` | 1.1.9 | v1.1.9 (2026-11-30) | Current; new |
 | Harvest Moon 64: Recompiled | `usa.harvest_moon_64` | 1.2.3 | v1.2.3 (2026-12-24) | Current; new |
