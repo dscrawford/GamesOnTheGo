@@ -90,6 +90,8 @@ in
       SDL2 = sdl3s.sdl2;
       sdl3 = sdl3s.game;
     };
+    # Rocket: Robot on Wheels -- Rocket-R, an N64Recomp port with its own launcher.
+    rocket-r = pkgs.callPackage ../pkgs/rocket-r { SDL2 = sdl3s.sdl2; };
     # Twilight Princess -- Dusklight, the native port off the zeldaret/tp decomp.
     dusklight = pkgs.callPackage ../pkgs/dusklight { };
     # Super Mario Strikers -- Strikers, the native port off the smstrikers decomp.
