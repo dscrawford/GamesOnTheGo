@@ -1,4 +1,5 @@
 """Which button a pad event is, as a name rather than a number.
+# CI dry run (#465): a picker-only change. Not for merging.
 
 Every screen here used to compare `event.button` to a number, and the numbers
 were an Xbox pad's: 4 and 5 for the shoulders, 7 for Start. That is the raw

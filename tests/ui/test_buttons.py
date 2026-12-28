@@ -1,4 +1,5 @@
 """Which button was pressed, whatever pad it was pressed on.
+# CI dry run (#465): a picker-only change. Not for merging.
 
 The bug this exists for: every screen compared `event.button` to a number, and
 the numbers were an Xbox pad's. On the Steam Controller this was built beside,
