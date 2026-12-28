@@ -1,0 +1,5 @@
+# env-gamecube-usa_star_wars_rogue_squadron_iii_rebel_strike-pc {"identity":"xbox360","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

@@ -254,6 +254,7 @@ envs
     sfa-recomp
     fepor-recomp
     sa2b-recompiled
+    redthree
     open-nectar
     battleship
     bm64recomp
