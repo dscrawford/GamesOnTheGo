@@ -79,6 +79,8 @@ in
     tekkentag = pkgs.callPackage ../pkgs/tekkentag { };
     # Crash Bandicoot: The Wrath of Cortex -- NuWorld, the native port off its decomp.
     crashwoc = pkgs.callPackage ../pkgs/crashwoc { };
+    # Ratchet & Clank and Going Commando -- OpenRAC, the native ports off the R&C decomps.
+    openrac = pkgs.callPackage ../pkgs/openrac { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.

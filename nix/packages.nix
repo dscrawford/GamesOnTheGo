@@ -245,6 +245,7 @@ envs
     burnout3
     tekkentag
     crashwoc
+    openrac
     nookery
     acgc-mp
     partyboard
