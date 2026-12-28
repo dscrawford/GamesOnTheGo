@@ -79,3 +79,35 @@ def test_only_the_four_directions_repeat():
     assert cardinal((1, -1)) is None
     assert cardinal((0, 0)) is None
     assert cardinal(None) is None
+
+
+def test_a_raw_axis_of_one_is_a_stick_at_rest_not_a_full_push():
+    # The Deck's selection stepped left and right on its own: a resting stick
+    # wobbles through raw -1, 0 and 1, and only ints past 1 were scaled.
+    assert abs(buttons.axis_fraction(1)) < 0.001
+    assert abs(buttons.axis_fraction(-1)) < 0.001
+    assert buttons.axis_fraction(0) == 0.0
+
+
+def test_a_raw_axis_at_its_end_is_a_full_push():
+    assert buttons.axis_fraction(32767) == 1.0
+    assert buttons.axis_fraction(-32767) == -1.0
+    assert buttons.axis_fraction(16384) > 0.5
+
+
+def test_a_fraction_is_taken_as_it_is():
+    assert buttons.axis_fraction(0.75) == 0.75
+    assert buttons.axis_fraction(-1.0) == -1.0
+
+
+def test_a_resting_stick_does_not_step_the_selection():
+    # The readings the Deck's pad sent while nobody touched it, through the
+    # picker's own stick model.
+    from gotg_ui.nav import Nav
+
+    nav, steps = Nav(), []
+    for i, raw in enumerate([0, 1, -1, 1, 0, -1, -337, 131, 1, -1]):
+        nav, step = nav.stick(0, i % 2, buttons.axis_fraction(raw), now=i * 0.01)
+        steps.append(step)
+    assert steps == [None] * 10
+    assert not nav.holding()
