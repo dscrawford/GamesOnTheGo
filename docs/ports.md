@@ -119,6 +119,7 @@ that moves or changes a save is a migration, not a bump.
 | MKDD-NX | `usa.mario_kart_double_dash` (`pc`) | 2.1.4 | v2.1.4 (2026-12-22) | Current; new; upstream calls Linux new, not heavily tested |
 | TSSM Dehydrated (The SpongeBob SquarePants Movie) | `usa.nickelodeon_spongebob_squarepants_the_movie_rev1` (`pc`) | 0.9.10 | v0.9.10 (2026-12-12) | Current; new |
 | Pokémon Colosseum port (Orre Launcher v0.7.1) | `usa.pokemon_colosseum` (`pc`) | 2026.12.11.1 (efbf022) | v0.7.1 (2026-12-11) | Current; new, built from source |
+| Luigi's Mansion Recompiled | `usa.luigis_mansion` (`pc`) | 1.1.8 | v1.1.8 (2026-12-17) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -1008,6 +1009,63 @@ The port reads only ISO/GCM, so the first launch converts the RVZ with
 dolphin-tool into `{state}/assets/GC6E01.iso` (631 MB from the NKit dump),
 again when the install changes. The in-game Settings screen
 is not kept between launches: the launcher keeps it, and it is not here.
+
+### Luigi's Mansion Recompiled: what it is trusted with
+
+A prebuilt binary from one GitHub account (rob646464/luigis-mansion-recompiled),
+run natively: a static recompilation on aurora, not a Dolphin core. The port
+itself carries no licence; its lm-decomp and dusklight parts are CC0, aurora
+MIT, the bundled LLVM Apache-2.0 WITH LLVM-exception. `isolate` is not a
+sandbox: the game runs as you, with network, home, GPU, audio and input.
+
+It also runs a compiler. The first start recompiles the disc's `main.dol` to
+source and builds it with the clang and ld.lld in the package into
+`assets/game/GLME01/module.so`, which it then `dlopen`s: 311 s on 8 shared
+sandbox cores, about a minute on a desktop by upstream's account. It rebuilds
+by itself when the program's version moves. Only the USA disc (GLME01 rev 0,
+`main.dol` SHA-1 checked) is passed; its own check found all 847 files of
+the catalog's NKit RVZ matching the retail disc.
+
+Its network, from the v1.1.8 source (`src/port/update.cpp`, `src/recomp/dsu.cpp`)
+and its imports (`socket`, `connect`, `getaddrinfo`, `bind`, `dlopen`):
+
+- At boot, with no player action: the update check, one GET to GitHub's
+  releases API through a `dlopen`ed libcurl. Turned off for the run
+  (`LM_UPDATE_CHECK=0`, never written to settings.ini). The package also
+  ships no libcurl, so the F1 > Game > Updates button reports it missing; the
+  store could not take an update anyway. Steam's `LD_LIBRARY_PATH` could
+  provide one, which is why the variable is set.
+- Only from a menu: that Updates button, and the DSU (cemuhook) pad client,
+  UDP to 127.0.0.1:26760 or hosts the player types, off by default
+  (F1 > Controls). Mod and texture-pack pages open in the browser.
+- Observed: an strace (`network`, `execve`, `openat`) of a 200 s launch through
+  the built environment saw no inet socket (unix sockets only: Wayland,
+  nscd, D-Bus) and no libcurl or `libsteam_api.so` opened; the game was still
+  preparing shaders then. Without the variable the same binary looked for
+  `libcurl.so.4` at start and found none. The menu paths were read, not run.
+- Crash reports are local (the log and `last_run_state.ini`). It `execv`s only
+  itself (a data-folder move), and spawns clang, ld.lld and `tar` (updates).
+- Steam: SDL3 inside can `dlopen` `libsteam_api.so` for its Steam storage
+  backend, but neither the port nor its aurora calls SDL's storage API.
+
+What it writes under `{state}`:
+
+- `assets/` (`.gotg-derived`, never saved): `game/` (the module, 31 MB),
+  `hidden_mansion/` (empty with one disc), `mods_cache/` and `cache/` (Dawn's
+  and aurora's pipeline caches, 25 MB). The first three are links from the
+  data folder.
+- `data/Luigi's Mansion Recompiled/`: `last_run.log` and `previous_run.log`
+  (the launcher), `disc_check_GLME01.txt`, and screenshots and mods if made.
+- `config/Luigi's Mansion Recompiled/`: `install.ini` (the disc's path),
+  `last_run_state.ini`, and `settings.ini` once F1 changes anything.
+- `user/` (`LM_CARD_DIR`): `USA/Card A/` (the memory card), `imgui.ini`,
+  and aurora's `controller_ports.dat` / `keyboard_bindings.dat` once pads are bound.
+
+The save set is `user/USA/**`; `config/*/settings.ini` and `user/*.dat`
+ride along with it. Dolphin's card is not shared: the port keeps its own.
+
+The package is 474 MB in the store (clang and ld.lld are most of it), from a
+153 MB download. A bump should re-check this.
 
 ### Not ports, not checked here
 
