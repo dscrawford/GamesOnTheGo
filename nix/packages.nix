@@ -263,6 +263,7 @@ envs
     rocket-r
     bluewake
     sms-pc-port
+    foxhollow
     open-nectar
     battleship
     bm64recomp

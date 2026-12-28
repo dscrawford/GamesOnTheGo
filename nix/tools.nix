@@ -118,6 +118,8 @@ in
     bluewake = pkgs.callPackage ../pkgs/bluewake { };
     # Super Mario Sunshine -- sms-pc-port's source and its first-launch builder.
     sms-pc-port = pkgs.callPackage ../pkgs/sms-pc-port { };
+    # Star Fox Adventures -- Foxhollow, the native port off SFA-Decomp.
+    foxhollow = pkgs.callPackage ../pkgs/foxhollow { sdl3 = sdl3s.game; };
     # nixpkgs' Ryubing with the JIT cache size upstream Ryujinx shipped; see
     # the package for the crash the 1.3.3 default has.
     ryubing = pkgs.callPackage ../pkgs/ryubing { };

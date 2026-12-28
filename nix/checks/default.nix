@@ -67,6 +67,7 @@ clientTests.shards
   redthree = import ./redthree.nix { inherit pkgs packages; };
   dkrR = import ./dkr-r.nix { inherit pkgs packages; };
   rocketR = import ./rocket-r.nix { inherit pkgs packages; };
+  starFoxAdventuresPc = import ./star-fox-adventures-pc.nix { inherit pkgs packages; };
   marioPartyTrinity = import ./mario-party-trinity.nix { inherit pkgs packages; };
   banjoRecomp = import ./banjo-recomp.nix { inherit pkgs packages; };
   spaghettikart = import ./spaghettikart.nix { inherit pkgs packages; };
