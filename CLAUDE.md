@@ -145,7 +145,8 @@ nix run .#controllers-cluster -- -k "full_room"                                 
 - After changing what the e2e exercises (the picker, `danstick.sh`,
   `killswitch.sh`, `cmd-play.sh`, gotg-killswitch, gotg-pads, the danstick
   pin; `.github/scripts/e2e-paths.sh` traces the full list from tests/e2e):
-  run the e2e. CI runs it on such a PR or push too (status `e2e ok`), on the cluster's
+  run the e2e. CI runs it on such a PR or push too when the image or its runner
+  moved (`e2e-needed.sh`: a port's line in `nix/packages.nix` does not; status `e2e ok`), on the cluster's
   `gotg-cluster` runner once the repository variable `E2E_RUNNER` is
   `gotg-cluster` (until then `e2e ok` only warns: run it yourself); `E2E alarm`
   fails when development has had no green controller run in 24 h.

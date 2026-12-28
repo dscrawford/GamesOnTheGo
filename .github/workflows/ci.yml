@@ -104,6 +104,7 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.base }}
           TIER: ${{ steps.tier.outputs.tier }}
+          PORT_SCOPE: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           nej="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#nix-eval-jobs)"
           export NIX_EVAL_JOBS="$nej/bin/nix-eval-jobs"
@@ -207,6 +208,37 @@ jobs:
           # shellcheck disable=SC2086
           nix build --no-link $NIX_FLAGS .#gotg .#gotg-ui .#gotg-killswitch .#gotg-pads 2>&1 | tee build.log ||
             { .github/scripts/nix-verdict.sh build.log; exit 1; }
+
+  # The file cache .github/actions/nix restores. A push saves one per commit;
+  # a PR one of its own, which GitHub lets only that PR read. Not a gate.
+  deps-cache:
+    name: deps cache
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEY: nix-deps-v2-${{ github.event_name == 'pull_request' && format('pr{0}', github.event.pull_request.number) || github.sha }}
+    steps:
+      - name: Saved already?
+        id: have
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/nix-deps
+          key: ${{ env.KEY }}
+          lookup-only: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.have.outputs.cache-hit != 'true'
+      - uses: ./.github/actions/nix
+        if: steps.have.outputs.cache-hit != 'true'
+      - if: steps.have.outputs.cache-hit != 'true'
+        shell: bash
+        # shellcheck disable=SC2086 # NIX_FLAGS is a list
+        run: .github/scripts/deps-cache.sh /tmp/nix-deps $NIX_FLAGS
+      - if: steps.have.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/nix-deps
+          key: ${{ env.KEY }}
 
   picker-lint:
     name: ruff (picker + e2e)

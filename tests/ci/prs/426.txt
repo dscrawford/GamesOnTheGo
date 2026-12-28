@@ -1,0 +1,9 @@
+docs/ports.md
+nix/checks/recipes.nix
+nix/packages.nix
+nix/tools.nix
+pkgs/snap64recomp/default.nix
+src/client/data/overrides.json
+src/client/env/games/n64/usa.pokemon_snap.nix
+tests/client/golden/pads/env-n64-usa_pokemon_snap-ares.txt
+tests/client/golden/pads/env-n64-usa_pokemon_snap.txt

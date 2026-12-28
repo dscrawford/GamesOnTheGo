@@ -1,0 +1,7 @@
+docs/ports.md
+docs/variants.md
+nix/checks/default.nix
+nix/checks/pikmin2-prelaunch.nix
+pkgs/open-nectar/default.nix
+src/client/env/games/gamecube/usa.pikmin_2.pc.nix
+tests/client/golden/pads/env-gamecube-usa_pikmin_2-pc.txt

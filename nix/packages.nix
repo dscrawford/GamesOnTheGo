@@ -330,7 +330,6 @@ envs
       fileset = pkgs.lib.fileset.unions [
         ../tests/e2e
         ../src/ui
-        ../src/client/data
         # test_leaving.py's stub client sources danstick.sh and killswitch.sh.
         ../src/client/lib
         ../config

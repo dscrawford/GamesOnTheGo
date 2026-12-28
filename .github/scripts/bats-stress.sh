@@ -23,6 +23,8 @@ scope="${STRESS_SCOPE:-files}"
 plan() {
   local file
   git diff --name-only --diff-filter=AM "$base" HEAD -- 'tests/*.bats' | while read -r file; do
+    # tests/ci has no timing to flake on; ci-scripts runs it.
+    [[ "$file" != tests/ci/* ]] || continue
     [[ -n "${runner[$(dirname "$file")]:-}" ]] || { echo "no runner for $file" >&2; exit 1; }
     git diff -U0 "$base" HEAD -- "$file" |
       sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' |

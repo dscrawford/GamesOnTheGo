@@ -1,0 +1,8 @@
+docs/ports.md
+nix/packages.nix
+nix/tools.nix
+pkgs/harbourmasters-src.nix
+pkgs/starship/default.nix
+src/client/env/games/n64/usa.star_fox_64_rev1.nix
+tests/client/golden/pads/env-n64-usa_star_fox_64_rev1-ares.txt
+tests/client/golden/pads/env-n64-usa_star_fox_64_rev1.txt
