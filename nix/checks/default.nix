@@ -75,6 +75,7 @@ clientTests.shards
   bm64Recomp = import ./bm64-recomp.nix { inherit pkgs packages; };
   bmheroRecomp = import ./bmhero-recomp.nix { inherit pkgs packages; };
   bm64u2Recomp = import ./bm64u2-recomp.nix { inherit pkgs packages; };
+  quest64Recomp = import ./quest64-recomp.nix { inherit pkgs packages; };
   megaman64Recomp = import ./megaman64-recomp.nix { inherit pkgs packages; };
   hybridheavenRecomp = import ./hybridheaven-recomp.nix { inherit pkgs packages; };
   banjotooieRecomp = import ./banjotooie-recomp.nix { inherit pkgs packages; };

@@ -89,6 +89,7 @@ that moves or changes a save is a migration, not a bump.
 | Mega Man 64: Recompiled | `usa.mega_man_64` (USA 1.0 only) | 0.9.1 | v0.9.1 (2026-04-30) | Current; new |
 | Hybrid Heaven: Recompiled | `usa.hybrid_heaven` (USA only) | 1.0.1 | v1.0.1 (2026-10-04) | Current; new |
 | Banjo-Tooie: Recompiled | `usa.banjo_tooie` (USA only) | 1.0.2 | v1.0.2 (2026-12-11) | Current; new |
+| Quest64Tale Recompiled (Codex-assisted) | `usa.quest_64` (USA only) | 1.1.6 | v1.1.6 (2026-11-02) | Current; new |
 | Conker's Bad Fur Day: Reloaded | `usa.conkers_bad_fur_day` (USA only) | 1.4.12 | v1.4.12 (2026-12-27) | Current; new, releases almost daily |
 | HALBERD (Kirby 64: The Crystal Shards) | `usa.kirby_64_the_crystal_shards` (USA only) | 0.3.7 | v0.3.7 (2026-12-28) | Current; new; beta upstream; online only from its menu, see below |
 | F-Zero X: Recompiled (n64hub, AI-written) | `usa.f_zero_x` (USA only) | 0.1.17 | v0.1.17 (2026-12-24) | Current; new. G-Diffuser (decomp) was passed over: every release needs the 64DD Expansion Kit disk and IPL |
@@ -193,6 +194,10 @@ A prebuilt binary from upstream's own release (ogdanimal/HybridHeaven-Recomp, GP
 ### Banjo-Tooie: Recompiled (Banjo-Tooie): what it is trusted with
 
 A prebuilt binary from upstream's own release (Vidanox/BanjoTooieRecompiled, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there, none in the store or the working directory. It contacts nothing by itself: checked in v1.0.2, the binary imports no `socket`/`connect`/`getaddrinfo` (`nix/checks/banjotooie-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and an strace of a 40 s launch to its launcher showed no inet socket, only local ones and netlink. Play past the launcher was not traced. It opens on its launcher; one A or Enter on Start Game starts the game. Mods are files in its `mods` folder; there is no updater.
+
+### Quest64Tale Recompiled (Quest 64): what it is trusted with
+
+A prebuilt binary from upstream's own release (boricuapab/quest64tale-recompiled, GPL-3.0, written with Codex's help), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there, none in the store or the working directory. It contacts nothing by itself: checked in v1.1.6, the binary imports no `socket`/`connect`/`getaddrinfo` and links no curl (`nix/checks/quest64-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and `system` runs `xdg-open` only for the Mods menu's "open folder". An strace of a launch with a virtual pad through its launcher, the title and the opening dialogue into play (lavapipe, about 400 s) showed no inet socket, only local ones (X server, D-Bus, nscd) and netlink. Saving and the Mods menu were not traced. It opens on its launcher; one A on Start game starts the game, as upstream ignores its command line and has no autostart. Its controls are the port's own defaults (it keeps the older Zelda64Recomp controls.json, which GOTG's RecompFrontend seed does not fit). Mods are files in its `mods` folder; there is no updater.
 
 ### Conker's Bad Fur Day: Reloaded (Conker's Bad Fur Day): what it is trusted with
 

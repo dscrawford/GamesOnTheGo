@@ -33,6 +33,8 @@ in
     bmherorecomp = pkgs.callPackage ../pkgs/bmherorecomp { SDL2 = sdl3s.sdl2; };
     # BM64U2Recompiled (Bomberman 64: The Second Attack!) -- the same stack; US 2.0 only.
     bm64u2recomp = pkgs.callPackage ../pkgs/bm64u2recomp { SDL2 = sdl3s.sdl2; };
+    # Quest64Tale Recompiled (Quest 64) -- the same N64Recomp/RT64 stack; USA only.
+    quest64recomp = pkgs.callPackage ../pkgs/quest64recomp { SDL2 = sdl3s.sdl2; };
     # Mega Man 64: Recompiled -- the same N64Recomp/RT64 stack; USA 1.0 only.
     megaman64recomp = pkgs.callPackage ../pkgs/megaman64recomp { SDL2 = sdl3s.sdl2; };
     # Hybrid Heaven: Recompiled -- the same N64Recomp/RT64 stack; USA only.
