@@ -1,5 +1,5 @@
 # A real bundle, end to end under Wine (windows-bundle.sh): the fixture
-# library's gb.usa.tetris_2 zip, as `gotg port push --windows` builds it,
+# library's gb.usa.tetris_2.ares zip (RetroArch has no Windows build), as `gotg port push --windows` builds it,
 # taken by the server's port store, signed in, downloaded, its command line
 # rendered, and its ares.exe running a game on Xvfb.
 {
@@ -14,7 +14,7 @@ let
     catalog = ../../tests/fixtures/catalog.json;
     library = ../../tests/fixtures;
   };
-  bundle = library.legacyPackages.${pkgs.stdenv.hostPlatform.system}.gb.usa.tetris_2.gotgWindows;
+  bundle = library.legacyPackages.${pkgs.stdenv.hostPlatform.system}.gb.usa.tetris_2.ares.gotgWindows;
 in
 pkgs.runCommand "check-windows-bundle"
   {

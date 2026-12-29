@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # A real bundle under Wine (checks.windowsBundle): the fixture library's
-# gb.usa.tetris_2 zip, as `nix build <library>#gb.usa.tetris_2.gotgWindows`
+# gb.usa.tetris_2.ares zip, as `nix build <library>#gb.usa.tetris_2.ares.gotgWindows`
 # makes it, accepted by the server's port store, unzipped, signed in, its
 # game downloaded from the real service, its command line rendered, and its
 # ares.exe started under Xvfb on a generated Game Boy ROM, seen running it.it.
 #   $1 the zip   $2 gotg-proxy   $3 wine   $4 scratch directory
 set -euo pipefail
 zip="$1" proxy="$2" wine="$3" work="$4"
-output=gb.usa.tetris_2 top=gotg-gb.usa.tetris_2
+output=gb.usa.tetris_2.ares top=gotg-gb.usa.tetris_2.ares
 
 export WINEPREFIX="$work/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
 mkdir -p "$WINEPREFIX"
@@ -86,7 +86,7 @@ GOTG_CONFIG_DIR="$(winpath "$work/appdata")" GOTG_LOCAL_DIR="$(winpath "$work/lo
 export GOTG_CONFIG_DIR GOTG_LOCAL_DIR
 echo test-token | gotg login --token || fail "login"
 
-state="$(winpath "$work/local/env/env-gb")"
+state="$(winpath "$work/local/env/env-gb-ares")"
 target="$(winpath "$work/local/games/gb/$name")"
 out="$(gotg --dry-run | tr -d '\r')" || fail "dry run"
 echo "$out"
@@ -121,7 +121,7 @@ loaded || fail "ares.exe stopped early"
 cmp "$rom" "$work/local/games/gb/$name" || fail "the download differs"
 pkill -f 'ares.exe' || true
 wait "$launch" || true
-[[ -f "$work/local/env/env-gb/settings.bml" ]] || fail "ares did not write {state}/settings.bml"
+[[ -f "$work/local/env/env-gb-ares/settings.bml" ]] || fail "ares did not write {state}/settings.bml"
 tr -d '\r' <"$work/stderr" | grep -q "starting Tetris 2" || fail "gotg.exe never said it started the game"
 tr -d '\r' <"$work/stderr" | grep -q "ares.exe exited with" || fail "gotg.exe did not outlive ares"
 echo "ok: ares.exe loaded the game under Wine and ran it for 10 s"
