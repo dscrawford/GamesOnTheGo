@@ -1,4 +1,4 @@
-# CI's own decisions, on the files real PRs changed: tests/ci.
+# CI's own decisions (tests/ci): on the files real PRs changed, and gone-sources.
 { pkgs }:
 let
   # What e2e-paths.sh reads to trace the suite, so the tests trace the real tree.
@@ -18,6 +18,7 @@ let
       ../../flake.lock
       ../../nix/packages.nix
       ../../rust
+      ../../.github/gone-sources.txt
     ];
   };
 in
@@ -32,6 +33,7 @@ pkgs.runCommand "check-ci-scripts"
       gnused
       gawk
       findutils
+      shellcheck
     ];
   }
   ''
@@ -40,6 +42,11 @@ pkgs.runCommand "check-ci-scripts"
     chmod -R u+w $TMPDIR/tree
     patchShebangs --build $TMPDIR/tree/.github/scripts >/dev/null
     export GOTG_CI_TREE=$TMPDIR/tree
-    bats --print-output-on-failure ${../../tests/ci}
+    # gone-sources.bats finds its script and stand-in nix beside it, shebangs patched.
+    cp -r ${../../tests/ci} $TMPDIR/tree/tests/ci
+    chmod -R u+w $TMPDIR/tree/tests/ci
+    patchShebangs --build $TMPDIR/tree/tests/ci >/dev/null
+    shellcheck $TMPDIR/tree/.github/scripts/gone-sources.sh $TMPDIR/tree/tests/ci/stub-nix
+    bats --print-output-on-failure $TMPDIR/tree/tests/ci
     touch $out
   ''
