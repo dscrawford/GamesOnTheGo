@@ -290,6 +290,7 @@ envs
     fzeroxrecomp
     mariogolfrecomp
     excitebike64recomp
+    rayman2recomp
     mariopartytrinityrecomp
     snap64recomp
     snowboardkids2recomp

@@ -93,6 +93,7 @@ that moves or changes a save is a migration, not a bump.
 | F-Zero X: Recompiled (n64hub, AI-written) | `usa.f_zero_x` (USA only) | 0.1.17 | v0.1.17 (2026-12-24) | Current; new. G-Diffuser (decomp) was passed over: every release needs the 64DD Expansion Kit disk and IPL |
 | Mario Golf: Recompiled (n64hub, AI-written) | `usa.mario_golf` (USA only) | 0.1.81 | v0.1.81 (2026-12-07) | Current; new |
 | Excitebike 64: Recompiled (n64hub, AI-written) | `usa.excitebike_64_rev1` (USA Rev 1 only) | 0.1.35 | v0.1.35 (2026-12-11) | Current; new |
+| Rayman 2: Recompiled (n64hub, AI-written) | `usa.rayman_2_the_great_escape` (USA only) | 0.1.23 | v0.1.23 (2026-12-11) | Current; new |
 | DinoTale | `usa.yoshis_story` (USA (En,Ja) only) | 0.1.11 | 0.1.11 (2026-12-27) | Current; new, beta |
 | Jet Force Gemini: Recompiled (AI-assisted) | `usa.jet_force_gemini` (USA only) | 1.3.2 | v1.3.2 (2026-10-30) | Current; new. Its GitHub update check is turned off at every launch, see below |
 | Mario Party Trinity: Recompiled | `usa.mario_party_trinity` (composite of MP1/2/3) | 0.2.0 | v0.2.0 (2026-12-25) | Current |
@@ -219,6 +220,10 @@ A prebuilt binary from upstream's own portable release (VibinToast/JetForceGemin
 ### Snowboard Kids: Recompiled (Snowboard Kids): what it is trusted with
 
 A prebuilt binary from upstream's own release (cdlewis/snowboardkids-recomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It contacts nothing by itself: checked in v1.0.10, the binary imports no `socket`/`connect`/`getaddrinfo` and does not link curl (`nix/checks/snowboardkids-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are font licences and Dear ImGui's docs), and an strace of a launch through the built launcher, from start through the intro, title screen and attract race (about 260 s), shows no inet socket. Mods are files in its `mods` folder; there is no updater. Its crash reporter (crashpad) is built for Windows only.
+
+### Rayman 2: Recompiled (Rayman 2: The Great Escape): what it is trusted with
+
+A prebuilt binary from upstream's own release (n64hub/rayman-2-recomp, GPL-3.0; upstream says almost all of its code was written by AI agents), run natively as you, with network, home, GPU, audio and input. It keeps its ROM copy, settings, Controller Pak saves and mods in `.config/Rayman2Recompiled` under the game's state. An strace of a 15-minute launch through the built launcher showed every write there and none in the store or the working directory. It contacts nothing by itself. Checked in v0.1.23: the binary imports no `socket`/`connect`/`getaddrinfo` and links no curl (`nix/checks/rayman2-recomp.nix` fails if a bump adds one), and it holds no update or mod-browser URL (the only URLs are in font licences). Its `system` runs `xdg-open` for RecompFrontend's link buttons. The same strace, from start through the intro and menus into play, showed no inet socket, only local ones and netlink. GOTG starts it with upstream's `--boot`, which presses Start Game on the launcher's first frame, so it opens on the game. Mods are files in its `mods` folder; there is no updater.
 
 ### SafeHouse (Sly 1-3): what it is trusted with
 
