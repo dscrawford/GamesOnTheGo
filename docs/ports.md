@@ -81,6 +81,7 @@ that moves or changes a save is a migration, not a bump.
 | Snowboard Kids 2: Recompiled | `usa.snowboard_kids_2` | 2.0.2 | v2.0.2 (2026-10-17) | Current |
 | Banjo: Recompiled | `usa.banjo_kazooie` (USA 1.0 only; `usa.banjo_kazooie_rev1` stays on ares) | v1.0.2 | v1.0.2 (2026-07-31) | Current |
 | BM64Recompiled | `usa.bomberman_64` | 1.0.0 | v1.0.0 (2026-03-22) | Current; new |
+| BMHeroRecompiled | `usa.bomberman_hero` (USA only) | 0.7.1 | v0.7.1 (2026-05-03, prerelease) | Current; new, beta. Upstream's master is at 0.7.3 with no release |
 | Snowboard Kids: Recompiled | `usa.snowboard_kids` | 1.0.10 | v1.0.10 (2026-12-04) | Current; new |
 | Blast Corps: Recompiled | `usa.blast_corps_rev1` (USA v1.1 only) | 1.1.1 | 1.1.1 (2026-10-29) | Current; new |
 | Goemon 64: Recompiled | `usa.mystical_ninja_starring_goemon` (USA only) | 0.2.0-dev | v0.2.0-dev (2026-01-31) | Current; new, dev-tagged |
@@ -171,6 +172,10 @@ A prebuilt binary from Harbour Masters' own release (HarbourMasters/SpaghettiKar
 ### BM64Recompiled (Bomberman 64): what it is trusted with
 
 A prebuilt binary from upstream's own release (RevoSucks/BM64Recomp, GPL-3.0), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state. It contacts nothing by itself: checked in v1.0.0, the binary imports no `socket`/`connect`/`getaddrinfo` and links no curl (`nix/checks/bm64-recomp.nix` fails if a bump adds one), it holds no update or mod-browser URL (the only URLs are in font licences and image metadata), and an strace of a launch through its launcher to the title screen (about 100 s) showed no inet socket, only local ones (X server, D-Bus, nscd). Play past the title was not traced. Mods are files in its `mods` folder; there is no updater.
+
+### BMHeroRecompiled (Bomberman Hero): what it is trusted with
+
+A prebuilt binary from upstream's own release (RevoSucks/BMHeroRecomp, GPL-3.0, a beta prerelease), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there, none in the store or the working directory. It contacts nothing by itself: checked in v0.7.1, the binary imports no `socket`/`connect`/`getaddrinfo` and links no curl (`nix/checks/bmhero-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences and image metadata), and `system` runs `xdg-open` only for the Mods menu's "open folder". An strace of a launch with a virtual pad through its launcher into the first level and about five minutes of play (lavapipe) showed no inet socket, only local ones (X server, D-Bus, nscd) and netlink. Saving and the Mods menu were not traced. It opens on its launcher; one A on Start Game starts the game, as upstream ignores its command line and has no autostart. Mods are files in its `mods` folder; there is no updater.
 
 ### Hybrid Heaven: Recompiled (Hybrid Heaven): what it is trusted with
 
