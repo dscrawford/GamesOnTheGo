@@ -1,10 +1,11 @@
 # vodka: upstream Xbox Series D3D12 compatibility layer, run under Proton
-# (umu-run). Packaged directly from skuza-oss/vodka's portable ZIP, which
-# ships its own linux/ wrapper scripts from 0.7.0 onward.
+# (umu-run), from its portable ZIP with its own linux/ wrapper scripts. The
+# GitHub releases are gone (HTTP 451); the ZIP comes from the gotg Attic cache.
 {
   lib,
   stdenvNoCC,
-  fetchzip,
+  requireFile,
+  unzip,
   makeWrapper,
   bash,
   coreutils,
@@ -14,17 +15,23 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "vodka";
-  version = "0.8.1";
+  version = "0.9.2";
 
-  src = fetchzip {
-    url =
-      "https://github.com/skuza-oss/vodka/releases/download/"
-      + "v${finalAttrs.version}/vodka-win64.zip";
-    hash = "sha256-xv1Me8NEw8DrWiqz9vH//8cHf+ywLa+ztxhZAOEr56Q=";
-    stripRoot = false;
+  src = requireFile {
+    name = "vodka-win64_${finalAttrs.version}.zip";
+    hash = "sha256-hmFzTXKX7PMvKVyIL4Hxk9DtWyCKoqhAYIEz1GqS+zw=";
+    message = ''
+      vodka ${finalAttrs.version}'s ZIP is substituted from https://nix-cache.dcraw.net/gotg.
+      Without that cache, add the release's vodka-win64.zip, renamed to that:
+        nix-store --add-fixed sha256 vodka-win64_${finalAttrs.version}.zip
+    '';
   };
+  sourceRoot = ".";
 
-  nativeBuildInputs = [ makeWrapper ];
+  nativeBuildInputs = [
+    makeWrapper
+    unzip
+  ];
   buildInputs = [ bash ];
 
   dontConfigure = true;
