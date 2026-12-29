@@ -273,6 +273,7 @@ envs
     open-nectar
     battleship
     bm64recomp
+    bmherorecomp
     paperboat
     paperboat-torch
     spaghettikart

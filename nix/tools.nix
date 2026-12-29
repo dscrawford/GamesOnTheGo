@@ -29,6 +29,8 @@ in
     banjorecomp = pkgs.callPackage ../pkgs/banjorecomp { SDL2 = sdl3s.sdl2; };
     # BM64Recompiled (Bomberman 64) -- the same N64Recomp/RT64 stack; USA only.
     bm64recomp = pkgs.callPackage ../pkgs/bm64recomp { SDL2 = sdl3s.sdl2; };
+    # BMHeroRecompiled (Bomberman Hero) -- the same N64Recomp/RT64 stack; USA only.
+    bmherorecomp = pkgs.callPackage ../pkgs/bmherorecomp { SDL2 = sdl3s.sdl2; };
     # Mega Man 64: Recompiled -- the same N64Recomp/RT64 stack; USA 1.0 only.
     megaman64recomp = pkgs.callPackage ../pkgs/megaman64recomp { SDL2 = sdl3s.sdl2; };
     # Hybrid Heaven: Recompiled -- the same N64Recomp/RT64 stack; USA only.
