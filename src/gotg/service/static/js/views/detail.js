@@ -80,12 +80,15 @@ export async function detail(root, ctx) {
     installRows(game, installs, pick.variant, changed);
     machinesAt.querySelector(".chooser")?.refresh();
   };
-  // The flake's native ports and variants of this game, filled in when the service answers.
+  // The flake's native ports and variants of this game, and its Windows builds,
+  // filled in when the service answers.
   const ports = h("div", { class: "ports" });
+  const windows = h("div", { class: "windows" });
   const offers = api.gameBuilds(platform, id).then((said) => {
     // A composite has no file of its own for the emulator to run.
     const list = said?.available?.filter((b) => !(game.handler === "composite" && b.variant === "emulate"));
     if (list && list.length && said.store !== false) ports.replaceChildren(...portsSection(game, list));
+    if (said && said.store !== false) windows.replaceChildren(...windowsSection(game, said.windows || []));
     // A game whose plain build does not run (its <id>.json, as GTA VI) offers its mods only, even one.
     const plainRuns = said?.plain_runs !== false;
     const offered = builds(list, plainRuns);
@@ -117,6 +120,7 @@ export async function detail(root, ctx) {
         h("a", { class: "row", href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
       machinesAt,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
+      windows,
       ports,
       game.files.length === 0 ? null : h("details", { class: "files" },
         h("summary", {}, `Files (${game.files.length} · ${bytes(total)})`),
@@ -285,6 +289,25 @@ function machineRow(row, game, variant, changed) {
 }
 
 const mib = (n) => `${Math.max(1, Math.round(n / 1048576))} MiB`;
+const pushedBy = (build) => `${build.device || "unknown machine"} · ${new Date(build.written_at).toLocaleDateString()}`;
+
+/** A Download for Windows per zip a client has pushed (`gotg port push --windows`),
+ * and otherwise how to push one. */
+export function windowsSection(game, list) {
+  if (!list.length) {
+    return [h("p", { class: "dim", id: "no-windows" }, "No Windows build yet. On a machine with Nix: ",
+      h("code", {}, `gotg port push --windows ${game.id}`))];
+  }
+  return [
+    ...list.map((w) => h("p", { class: "windows-build", "data-output": w.output },
+      h("a", { class: "button primary", href: api.windowsUrl(w.output), download: `gotg-${w.output}-win64.zip` },
+        `⬇ Download for Windows${w.variant ? ` (${w.variant})` : ""} · ${mib(w.build.size)}`),
+      " ", h("small", { class: "dim" }, pushedBy(w.build)))),
+    h("p", { class: "dim" }, "Unzip anywhere, run ", h("code", {}, "gotg.exe login"),
+      " once from a terminal, then double-click ", h("code", {}, "gotg.exe"),
+      ". The zip holds no game data: it downloads the game and keeps saves in sync."),
+  ];
+}
 
 /** One row per output the flake builds for this game: a Download when a client
  * has pushed it (`gotg port push`), and otherwise how to push one. */
@@ -300,7 +323,7 @@ export function portsSection(game, list) {
         h("td", {}, p.description, h("br"), h("small", { class: "dim" }, h("code", {}, `nix run gotg#${p.output}`))),
         h("td", {}, p.build
           ? [h("a", { class: "button primary", href: api.portUrl(p.output), download: `gotg-${p.output}.run` }, `⬇ ${mib(p.build.size)}`),
-             h("br"), h("small", { class: "dim" }, `${p.build.device || "unknown machine"} · ${new Date(p.build.written_at).toLocaleDateString()}`)]
+             h("br"), h("small", { class: "dim" }, pushedBy(p.build))]
           : [h("span", { class: "dim" }, "Not built yet. On a machine with Nix: "), h("code", {}, push(p.variant))])))),
   ];
 }

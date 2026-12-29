@@ -97,9 +97,13 @@ let
     ];
   };
 
+  # The emulators' Windows builds, for the facets (docs/windows.md). Only in
+  # passthru, so nothing here reaches a Linux derivation.
+  windowsEmulators = import ../../../../nix/windows/emulators { inherit pkgs; };
+
   # How a game is launched, one emulator per file.
   emulators = [
-    (import ../emulators/ares.nix { inherit pkgs lib; })
+    (import ../emulators/ares.nix { inherit pkgs lib windowsEmulators; })
     (import ../emulators/retroarch.nix { inherit pkgs lib; })
     (import ../emulators/dolphin.nix { inherit pkgs lib discArchiveRecipe; })
     (import ../emulators/ryujinx.nix { inherit pkgs lib; })
@@ -143,6 +147,7 @@ in
 {
   inherit
     steps
+    windowsEmulators
     sceneArchiveRecipe
     discArchiveRecipe
     discBundleRecipe

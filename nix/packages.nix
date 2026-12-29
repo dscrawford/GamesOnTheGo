@@ -42,6 +42,11 @@ let
     font = "${pkgs.freefont_ttf}/share/fonts/truetype/FreeSansBold.ttf";
   };
 
+  # gotg.exe, the Windows bundle's launcher (docs/windows.md), and the same
+  # crate built for this machine, which the tests run.
+  gotg-launch = pkgs.callPackage ../rust/windows/gotg-launch.nix { };
+  gotg-launch-windows = pkgs.pkgsCross.mingwW64.callPackage ../rust/windows/gotg-launch.nix { };
+
   # One launchable environment per platform, plus one per game that needs
   # its own settings -- see src/client/env. `gotg play` builds these by name.
   envs = import ../src/client/env {
@@ -70,8 +75,14 @@ let
         ./patches/sunshine-client-seat.patch
       ];
     });
+  # The emulators' Windows builds (docs/windows.md), as windows-<name>: what
+  # a bundle ships as emulator/. nix/windows/emulators lists them.
+  windowsEmulators = pkgs.lib.mapAttrs' (n: pkgs.lib.nameValuePair "windows-${n}") (
+    import ./windows/emulators { inherit pkgs; }
+  );
 in
 envs
+// windowsEmulators
 // rec {
   gotg-picker-art = pkgs.callPackage ../src/client/art { };
 
@@ -231,7 +242,13 @@ envs
   # The browser player's emulators, trimmed to the cores play_systems.json maps.
   emulatorjs = pkgs.callPackage ./emulatorjs.nix { };
   default = gotg;
-  inherit gotg-pads gotg-killswitch gotg-kwin-output;
+  inherit
+    gotg-pads
+    gotg-killswitch
+    gotg-kwin-output
+    gotg-launch
+    gotg-launch-windows
+    ;
   inherit (tools)
     banjorecomp
     blastcorpsrecomp

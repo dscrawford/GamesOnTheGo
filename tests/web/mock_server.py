@@ -231,6 +231,21 @@ MACHINES = [
     {"name": n, "owner": "admin", "rev": "a" * 40, "current": n not in ("htpc", "laptop"), "busy": "", "managed": False}
     for n in ("desk", "htpc", "laptop")
 ]
+# Its Windows zip, as the same response's "windows" says.
+WINDOWS = [
+    {
+        "output": "n64.usa.game_00",
+        "variant": "",
+        "build": {
+            "kind": "win",
+            "output": "n64.usa.game_00",
+            "sha256": "ef" * 32,
+            "size": 68157440,
+            "device": "deck",
+            "written_at": "2026-11-06T10:00:00Z",
+        },
+    },
+]
 
 
 class State:
@@ -365,15 +380,20 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/art/"):
             return self._send(200, PNG, "image/png") if "usa.game_0" in path else self._json(404, {"error": "none"})
         if path == "/ports/n64/usa.game_00":
-            return self._json(200, {"version": 1, "available": PORTS, "plain_runs": True, "default_variant": ""})
+            return self._json(
+                200, {"version": 1, "available": PORTS, "windows": WINDOWS, "plain_runs": True, "default_variant": ""}
+            )
         if path == "/ports/xboxseries/world.grand_theft_auto_vi":
             return self._json(
-                200, {"version": 1, "available": GTA_PORTS, "plain_runs": False, "default_variant": "vodka"}
+                200,
+                {"version": 1, "available": GTA_PORTS, "windows": [], "plain_runs": False, "default_variant": "vodka"},
             )
+        if path.startswith("/ports/") and path.endswith("/win/file"):
+            return self._send(200, b"PK\x03\x04", "application/zip")
         if path.startswith("/ports/") and path.endswith("/file"):
             return self._send(200, b"#!/bin/sh\n", "application/octet-stream")
         if path.startswith("/ports/"):
-            return self._json(200, {"version": 1, "available": []})
+            return self._json(200, {"version": 1, "available": [], "windows": []})
         m = re.fullmatch(r"/saves/(env-[a-z0-9_-]+)(?:/(meta|history|gen/(\d+)))?", path)
         if m:
             return self._saves(who, m, query, body)

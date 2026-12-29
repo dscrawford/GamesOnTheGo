@@ -188,6 +188,9 @@ in
         '') (lib.filter (m: !lib.hasSuffix "-external" m) machines);
     in
     {
+      # Its .srm saves are not ares' files, so a Windows ares would not share
+      # them; the ares alternative (`-ares`) is what has a Windows build.
+      windows.reason = "RetroArch has no Windows build yet; the ${platform} ares alternative has one";
       # RetroArch, between beforeRun and afterRun. A TERM (the kill switch, the
       # overlay's restart) is passed on, and afterRun still runs.
       emulator = pkgs.writeShellScriptBin "retroarch" ''
