@@ -39,6 +39,7 @@
   "n64/usa.kirby_64_the_crystal_shards": { "unzip": true, "target": "*.z64" },
   "n64/usa.f_zero_x": { "unzip": true, "target": "*.z64" },
   "n64/usa.yoshis_story": { "unzip": true, "target": "*.z64" },
+  "n64/usa.jet_force_gemini": { "unzip": true, "target": "*.z64" },
   "n64/usa.donkey_kong_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.rocket_robot_on_wheels": { "unzip": true, "target": "*.z64" },
   "n64/usa.goldeneye_007": { "unzip": true, "target": "*.z64" },
