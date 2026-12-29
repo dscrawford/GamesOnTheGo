@@ -43,6 +43,8 @@ in
     halberd = pkgs.callPackage ../pkgs/halberd { SDL2 = sdl3s.sdl2; };
     # F-Zero X: Recompiled -- the same N64Recomp/RT64 stack (n64hub); USA only.
     fzeroxrecomp = pkgs.callPackage ../pkgs/fzeroxrecomp { SDL2 = sdl3s.sdl2; };
+    # Mario Golf: Recompiled -- the same n64hub N64Recomp/RT64 stack; USA only.
+    mariogolfrecomp = pkgs.callPackage ../pkgs/mariogolfrecomp { SDL2 = sdl3s.sdl2; };
     # Snowboard Kids: Recompiled -- the first game, same author and stack.
     snowboardkidsrecomp = pkgs.callPackage ../pkgs/snowboardkidsrecomp { SDL2 = sdl3s.sdl2; };
     # Harvest Moon 64: Recompiled, on the same stack.
