@@ -30,11 +30,16 @@ ROUTES = {
     "auth/device/verify",
     "auth/device/approve",
     "auth/bearer",
+    "auth/install",
 }
 
 # A bearer minted for a signed-in browser, for byte hosts on another origin
 # (they never see this site's cookie). Short: a page load mints one.
 BEARER_TTL = 6 * 3600
+
+# A self-made install link: a day to reach the device, a few open at once.
+INSTALL_TTL = 24 * 3600
+MAX_OPEN_INSTALLS = 3
 
 
 class OAuthRoutes:
@@ -56,6 +61,7 @@ class OAuthRoutes:
             "auth/device/verify": ("GET",),
             "auth/device/approve": ("POST",),
             "auth/bearer": ("POST",),
+            "auth/install": ("POST",),
         }[clean]
         if self.command not in verbs and not (self.command == "HEAD" and "GET" in verbs):
             self._problem(405, f"{clean} takes {' or '.join(verbs)}", close=True)
@@ -69,6 +75,7 @@ class OAuthRoutes:
             "auth/device/verify": lambda: self._device_verify(query),
             "auth/device/approve": self._device_approve,
             "auth/bearer": self._session_bearer,
+            "auth/install": self._session_install,
         }[clean]
         handler()
 
@@ -246,6 +253,34 @@ class OAuthRoutes:
             return
         name, token = self._mint(user, "play", BEARER_TTL)
         self._json(200, {"token": token, "name": name, "expires_in": BEARER_TTL}, {"Cache-Control": "no-store"})
+
+    def _session_install(self) -> None:
+        """`POST /auth/install`: an install link for one of the signed-in person's
+        own devices -- the invite an admin would mint, for themselves alone.
+        Cookie session and this site's Origin only, as /auth/bearer."""
+        if self.headers.get("Origin") != self._origin():
+            self._problem(403, "make an install link from this site's own pages")
+            return
+        if self._read_small() is None:
+            return
+        if self._bearer():
+            self._problem(400, "this request already carries a bearer")
+            return
+        user = self._session_user()
+        if not user:
+            self._problem(401, "sign in first at /auth/login")
+            return
+        if self.token_store.open_machine_invites(user) >= MAX_OPEN_INSTALLS:
+            self._problem(429, f"{user} has {MAX_OPEN_INSTALLS} install links open; use one or wait a day")
+            return
+        code = self.token_store.mint_invite("", ttl=INSTALL_TTL, user=user)
+        # The API's own host: the installer's client talks to whatever server the link names.
+        base = self.config.public_url or self._origin() + self.config.base_path
+        self._json(
+            200,
+            {"user": user, "code": code, "expires_in": INSTALL_TTL, "install_url": f"{base}/install#{code}"},
+            {"Cache-Control": "no-store"},
+        )
 
     # --- device flow ---------------------------------------------------------
 

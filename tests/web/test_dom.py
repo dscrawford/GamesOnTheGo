@@ -141,3 +141,22 @@ def test_under_a_path_prefix_every_request_stays_under_it(page, base):
     page.goto(f"{base}{prefix}/ui/")
     playwright.expect(page.locator(".tile img").first).to_be_visible()
     assert strays == []
+
+
+def test_a_signed_in_person_makes_an_install_link(page, base):
+    page.goto(f"{base}/ui/#/install")
+    playwright.expect(page.locator('nav a[data-nav="install"]')).to_be_visible()
+    page.get_by_role("button", name="Make an install link").click()
+    playwright.expect(page.locator("#install-url")).to_have_text("http://mock/install#gotgi_MOCKINSTALL")
+    playwright.expect(page.locator("#install-here")).to_have_attribute("href", "http://mock/install#gotgi_MOCKINSTALL")
+    playwright.expect(page.locator("#install-made")).to_contain_text("admin-<machine>")
+
+
+def test_nobody_signed_in_sees_install_or_admin(browser, base):
+    context = browser.new_context()
+    page = context.new_page()
+    page.goto(f"{base}/ui/")
+    playwright.expect(page.locator("#login")).to_be_visible()
+    playwright.expect(page.locator('nav a[data-nav="install"]')).to_be_hidden()
+    playwright.expect(page.locator('nav a[data-nav="admin"]')).to_be_hidden()
+    context.close()

@@ -6,6 +6,7 @@ import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
 import { hosts } from "./views/hosts.js";
 import { device } from "./views/device.js";
+import { install } from "./views/install.js";
 import { padNav } from "./gamepad.js";
 
 const view = document.getElementById("view");
@@ -18,7 +19,7 @@ export function parse(hash) {
 }
 
 const routes = {
-  "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device,
+  "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device, install,
 };
 
 function notSignedIn() {
@@ -175,6 +176,7 @@ async function start() {
   ctx.admin = await api.isAdmin(ctx.who);
   document.getElementById("who").textContent = ctx.who.user || ctx.who.name;
   document.querySelector('[data-nav="admin"]').hidden = !ctx.admin;
+  document.querySelector('[data-nav="install"]').hidden = !ctx.who.user;
   addEventListener("hashchange", render);
   render();
 }

@@ -190,10 +190,11 @@ def admin_token_reaches(prefix: str, command: str, listener: str) -> bool:
     """Whether the admin token is taken for this route at all.
 
     /admin, and the read side of /logs -- but not on the public listener, which
-    must not answer to the admin token for anything.
+    must not answer to the admin token for anything (an admin session may use
+    /admin there; the token stays on the admin listener).
     """
     if prefix == "admin":
-        return True
+        return listener != "public"
     return prefix == "logs" and command in ("GET", "DELETE") and listener != "public"
 
 
@@ -651,7 +652,8 @@ class Handler(
         clean = path.split("?")[0]
 
         if (
-            self._listener_refuses(clean.split("/")[0])
+            self._serve_admin_tab(clean)
+            or self._listener_refuses(clean.split("/")[0])
             or self._serve_pre_auth(clean)
             or self._serve_stream_play_page(clean)
         ):
@@ -705,7 +707,7 @@ class Handler(
         nothing else: one more door to the saves and the upstream keys is not
         what a second listener is for. Decided before authentication, so
         neither answers differently for a token it should not take."""
-        if self.listener == "public" and top == "admin":
+        if self.listener == "public" and top == "admin" and not self._public_admin_session():
             where = f": it is at {self.config.admin_url}/admin/" if self.config.admin_url else ""
             self._problem(404, f"administration is not on this listener{where}", close=True)
             return True
@@ -713,6 +715,22 @@ class Handler(
             self._problem(404, "this listener serves administration only", close=True)
             return True
         return False
+
+    def _serve_admin_tab(self, clean: str) -> bool:
+        """<web>/admin on the public listener: the web UI's Admin tab, where admins
+        sign in rather than hold the token. Relative, so a path prefix stays."""
+        if not (self.listener == "public" and self.config.admin_users and self.command in ("GET", "HEAD")):
+            return False
+        if clean not in ("admin", "admin/"):
+            return False
+        self.close_connection = True
+        self._redirect(("../" if clean.endswith("/") else "") + "ui/#/admin")
+        return True
+
+    def _public_admin_session(self) -> bool:
+        """Whether /admin may be tried here: a cookie and no bearer, on a deployment
+        that names admin users. `_needs_admin` still decides who that session is."""
+        return bool(self.config.admin_users) and not self._bearer() and bool(self._cookie(self.config.cookie_name))
 
     def _serve_pre_auth(self, clean: str) -> bool:
         """The routes answered before anybody is authenticated: the admin and
