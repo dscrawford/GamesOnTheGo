@@ -47,6 +47,8 @@ in
     fzeroxrecomp = pkgs.callPackage ../pkgs/fzeroxrecomp { SDL2 = sdl3s.sdl2; };
     # Mario Golf: Recompiled -- the same n64hub N64Recomp/RT64 stack; USA only.
     mariogolfrecomp = pkgs.callPackage ../pkgs/mariogolfrecomp { SDL2 = sdl3s.sdl2; };
+    # Excitebike 64: Recompiled -- the same n64hub N64Recomp/RT64 stack; USA Rev 1 only.
+    excitebike64recomp = pkgs.callPackage ../pkgs/excitebike64recomp { SDL2 = sdl3s.sdl2; };
     # Snowboard Kids: Recompiled -- the first game, same author and stack.
     snowboardkidsrecomp = pkgs.callPackage ../pkgs/snowboardkidsrecomp { SDL2 = sdl3s.sdl2; };
     # Harvest Moon 64: Recompiled, on the same stack.

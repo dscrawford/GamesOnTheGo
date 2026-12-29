@@ -288,6 +288,7 @@ envs
     jetforcegeminirecomp
     fzeroxrecomp
     mariogolfrecomp
+    excitebike64recomp
     mariopartytrinityrecomp
     snap64recomp
     snowboardkids2recomp
