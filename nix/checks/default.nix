@@ -92,6 +92,7 @@ clientTests.shards
   jetforcegeminiRecomp = import ./jetforcegemini-recomp.nix { inherit pkgs packages; };
   snowboardkidsRecomp = import ./snowboardkids-recomp.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
+  wwhdCoop = import ./wwhd-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
@@ -99,6 +100,7 @@ clientTests.shards
   papercutPrelaunch = import ./papercut-prelaunch.nix { inherit pkgs packages; };
   mkddNxPrelaunch = import ./mkdd-nx-prelaunch.nix { inherit pkgs packages; };
   bluewakePrelaunch = import ./bluewake-prelaunch.nix { inherit pkgs packages; };
+  wwhdPrelaunch = import ./wwhd-prelaunch.nix { inherit pkgs packages; };
   icoPcPrelaunch = import ./ico-pc-prelaunch.nix { inherit pkgs packages; };
   burnout3Prelaunch = import ./burnout3-prelaunch.nix { inherit pkgs packages; };
   tekkentagPrelaunch = import ./tekkentag-prelaunch.nix { inherit pkgs packages; };
