@@ -35,8 +35,9 @@ function whenSeen(el, then) {
 }
 
 export async function browse(root, ctx) {
-  const [{ games }, played, keptRows] = await Promise.all([api.catalog(), api.played(),
+  const [{ games: releases }, played, keptRows] = await Promise.all([api.catalog(), api.played(),
     ctx.account ? api.Offline.list(ctx.account).catch(() => []) : []]);
+  const games = model.grouped(releases, played);
   const kept = new Set(keptRows.map((r) => `${r.platform}/${r.id}`));
   const sort = ctx.q.get("sort");
   const state = { platform: ctx.q.get("platform") ?? "", region: ctx.q.get("region") ?? "", search: ctx.q.get("q") ?? "",
@@ -56,7 +57,7 @@ export async function browse(root, ctx) {
   root.replaceChildren(
     ctx.offline ? await offlineBanner(games.length) : "",
     h("div", { class: "bar" }, h("h1", {}, ctx.offline ? "Games on this device" : "Games"), select("platform", "platform", model.platforms(games)),
-      select("region", "region", model.regions(games)), order, search),
+      select("region", "region", model.regions(releases)), order, search),
     results);
 
   function draw() {

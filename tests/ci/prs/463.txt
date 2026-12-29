@@ -1,0 +1,9 @@
+src/client/lib/cmd-steam.sh
+src/ui/gotg_ui/app.py
+src/ui/gotg_ui/draw_grid.py
+src/ui/gotg_ui/plans.py
+src/ui/gotg_ui/screens.py
+src/ui/gotg_ui/select_menu.py
+tests/client/steam.bats
+tests/ui/test_screens.py
+tests/ui/test_select_menu.py

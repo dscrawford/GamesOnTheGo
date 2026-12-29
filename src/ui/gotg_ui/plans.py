@@ -30,6 +30,16 @@ ADOPT = "adopt"
 HOST_INSTALL = "host-install"
 START = "start"
 
+# The line `gotg steam sync` ends on, and the chip's word when an older client says none.
+SAID_SYNC = "Steam sync: "
+SYNCED = "Steam synced"
+
+
+def said_sync(lines: Iterable[str]) -> str | None:
+    """The sync's last summary, without its prefix's colon: "Steam sync: 2 added, 0 removed." -> "Steam: …"."""
+    found = [line.strip() for line in lines if line.startswith(SAID_SYNC)]
+    return "Steam: " + found[-1][len(SAID_SYNC) :].rstrip(".") if found else None
+
 
 @dataclass(frozen=True)
 class Pick:
@@ -188,6 +198,8 @@ class PrepareDone:
     forget_versions: bool = False
     restart_root: str | None = None
     chip: str | None = None
+    # A sentence of the client's for the chip, as said (`gotg steam sync`).
+    tell: str | None = None
     begin: tuple | None = None
     launch: tuple | None = None
     prepare_again: bool = False
@@ -216,6 +228,8 @@ def on_prepare_done(
         return PrepareDone(failed=True, chip="failed" if after == "self-update" else None)
     if after is None:
         return PrepareDone(clear=True)  # steam add done -- back to the grid
+    if after == "steam-sync":
+        return PrepareDone(clear=True, clear_after=True, tell=said_sync(lines) or SYNCED)
     if after == "self-update":
         # An older client says nothing: the root, as it is.
         root = said_root(lines) or picker

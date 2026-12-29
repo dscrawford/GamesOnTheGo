@@ -855,3 +855,23 @@ def test_a_base_republished_keeps_its_mod(tmp_path, stub):
 
     _, payload = handler.puts[-1]
     assert [f["name"] for f in payload["files"]] == ["Paper Mario (USA).z64", "extras/mod_refolded/paperboat-hd.o2r"]
+
+
+def test_a_release_carries_its_group_and_a_regrouped_entry_is_written_again(stub, tmp_path):
+    base, handler = stub
+    result = link_result(tmp_path)
+    result.op.group, result.op.revision, result.op.languages = "zelda_oot", "rev2", ""
+    Publisher(CatalogAPI(base, "t")).publish(result)
+    _, payload = handler.puts[0]
+    assert (payload["group"], payload["revision"]) == ("zelda_oot", "rev2")
+    assert "languages" not in payload
+
+    handler.games = [{"platform": "n64", "id": "usa.zelda", **payload}]
+    publisher = Publisher(CatalogAPI(base, "t"))
+    publisher.publish(result)
+    assert len(handler.puts) == 1 and publisher.unchanged == {("n64", "usa.zelda")}
+
+    # Rows from before groups existed are rewritten once, so the catalog learns them.
+    handler.games = [{"platform": "n64", "id": "usa.zelda", **{k: v for k, v in payload.items() if k != "group"}}]
+    Publisher(CatalogAPI(base, "t")).publish(result)
+    assert len(handler.puts) == 2

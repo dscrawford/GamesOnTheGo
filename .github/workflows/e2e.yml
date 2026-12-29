@@ -36,17 +36,22 @@ jobs:
   changes:
     name: does this need the e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       needed: ${{ steps.paths.outputs.needed }}
       fork: ${{ steps.paths.outputs.fork }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # e2e-needed.sh evaluates the image at both ends when a traced path moved.
+      - uses: ./.github/actions/nix
+        with:
+          cache: false
       - id: paths
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BEFORE: ${{ github.event.before }}
         run: |
@@ -54,6 +59,7 @@ jobs:
             pull_request)
               echo "fork=$([[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
               gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' >files
+              base="$PR_BASE"
               ;;
             # The compare API lists at most 300 files; a bigger push, or a new
             # branch (no before), runs the suite.
@@ -67,18 +73,18 @@ jobs:
                 echo "needed=true" >>"$GITHUB_OUTPUT"
                 exit 0
               fi
+              base="$BEFORE"
               ;;
             *)
               echo "needed=true" >>"$GITHUB_OUTPUT"
               exit 0
               ;;
           esac
-          if .github/scripts/e2e-needed.sh <files; then
-            echo "needed=true" >>"$GITHUB_OUTPUT"
-          else
-            echo "needed=false" >>"$GITHUB_OUTPUT"
-            echo "No path the controller e2e covers changed." >>"$GITHUB_STEP_SUMMARY"
-          fi
+          rc=0
+          .github/scripts/e2e-needed.sh "$base" <files >verdict || rc=$?
+          tee -a "$GITHUB_STEP_SUMMARY" <verdict
+          # 1 is "not needed"; any other failure of the script runs the suite.
+          echo "needed=$([[ "$rc" == 1 ]] && echo false || echo true)" >>"$GITHUB_OUTPUT"
 
   controllers:
     name: controller e2e (cluster)
@@ -96,13 +102,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The runner is an unprivileged pod: no systemd, no user namespaces for
-      # Nix's sandbox.
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      # Nix's sandbox. The action restores ci.yml's deps cache: danstick, the
+      # overlay and the SDL3s were ~20 of this job's 28 minutes.
+      - uses: ./.github/actions/nix
         with:
           init: none
-          extra-conf: |
-            sandbox = false
-            fallback = true
+          extra-conf: sandbox = false
       - name: Run tests/e2e, a pod per node
         env:
           PYTEST_ARGS: ${{ inputs.pytest_args }}

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from .catalog import Game
 from .layout import COLUMNS
@@ -57,6 +58,10 @@ SAVES: tuple[str, str] = ("Saves", "saves")
 # verbs never leave this program: the menu handles them itself.
 MODS = "mods"
 VERSIONS = "versions"
+# The game's other regions and revisions: choosing one opens the menu again on it,
+# since each is its own install, saves and builds.
+RELEASES = "releases"
+RELEASE = "release:"
 BACK = "back"
 # One row for every machine: choosing it opens the machines that could run
 # the game, so the machine is chosen in a list that says what each is doing.
@@ -100,8 +105,10 @@ class Menu:
         checking_mods: bool = False,
         labels: dict[str | None, str] | None = None,
         shown: dict[str | None, Shown] | None = None,
+        releases: Sequence[Game] = (),
     ):
         self.game = game
+        self.releases = tuple(releases)
         self.tile_index = tile_index
         # The shape the menu was opened in. The grid's five by default, so
         # every existing caller is unchanged; the shelf passes its one.
@@ -157,6 +164,8 @@ class Menu:
         if self.expanded == GROUP:
             rows = [("Back", BACK)]
             return rows + [(self.of(n).member, f"variant:{n}") for n in self._members(self.group)]
+        if self.expanded == RELEASES:
+            return [("Back", BACK)] + [(self.release_label(g), f"{RELEASE}{i}") for i, g in enumerate(self.releases)]
         if self.expanded == VERSIONS:
             rows = [("Back", BACK), (AUTOMATIC, "version:")]
             return rows + [(name, f"version:{name}") for name in self.versions]
@@ -181,11 +190,24 @@ class Menu:
         if self.streamable:
             verbs.insert(1, STREAM_ROW)
         chooser = []
+        if len(self.releases) > 1:
+            chooser.append((f"Release: {self.release_label(self.game)}", RELEASES))
         if self.variants:
             chooser.append((f"Mods: {self.shown(self.variant)}", MODS))
         if len(self.versions) > 1:
             chooser.append((f"Version: {self.version or AUTOMATIC}", VERSIONS))
         return chooser + verbs
+
+    @staticmethod
+    def release_label(game: Game) -> str:
+        return game.release or game.region
+
+    def picked_release(self, verb: str) -> Game | None:
+        """The release a `release:` verb names, carrying the rest for the menu opened on it."""
+        if not verb.startswith(RELEASE):
+            return None
+        index = int(verb[len(RELEASE) :])
+        return replace(self.releases[index], releases=self.releases) if index < len(self.releases) else None
 
     def of(self, name: str | None) -> Shown:
         """How one build is shown (variants.describe)."""
@@ -369,6 +391,11 @@ class Menu:
         if verb.startswith(("stream:", INSTALL_ON)):
             picked = self.choice(self.selected)
             return verb if picked is not None and picked.able else None
+        if verb == RELEASES:
+            self.expanded = RELEASES
+            keys = [g.key for g in self.releases]
+            self.selected = keys.index(self.game.key) + 1 if self.game.key in keys else 1
+            return None
         if verb in (MODS, VERSIONS):
             self.open_list(verb)
             return None

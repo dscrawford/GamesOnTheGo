@@ -68,3 +68,25 @@ def test_an_install_running_says_its_build():
     assert installs.variant(game().key) is None
     installs._running[game().key] = SimpleNamespace(variant="rando")
     assert installs.variant(game().key) == "rando"
+
+
+def test_a_remembered_drop_down_member_reopens_in_its_drop_down():
+    from gotg_ui.variants import arrange
+
+    variants = ("mp", "mp-2p", "mp-3p", "mp-host")
+    said = {"names": {"mp": "online"}, "groups": {"online": {"mp": "join a town", "mp-host": "host your town"}}}
+    m = Menu(
+        game(),
+        0,
+        installed=True,
+        variants=variants,
+        shown=arrange(variants, said, plain_native=True),
+        plain_runs=True,
+        default_variant="mp",
+        last_variant="mp-3p",
+    )
+    assert m.variant == "mp-3p" and m.actions[0][0] == "Mods: online splitscreen · 3 screens"
+    m.confirm()
+    assert m.actions[m.selected] == ("online splitscreen …", "group:online splitscreen")
+    m.confirm()
+    assert m.actions[m.selected] == ("3 screens", "variant:mp-3p")

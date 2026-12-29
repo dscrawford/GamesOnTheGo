@@ -8,11 +8,13 @@ makes the whole pipeline testable off-cluster.
 
 from __future__ import annotations
 
-import collections
 import re as _re
 from dataclasses import dataclass
 
-from .slugify import ParsedRom, extra_role, parse, select_1g1r, split_extra, title_slug
+from .releases import by_game as _by_game
+from .releases import select_releases
+from .releases import stamp as _release
+from .slugify import ParsedRom, extra_role, parse, split_extra, title_slug
 
 # Source directory name (No-Intro DAT dirname) -> platform slug + handler.
 # Extend here to add platforms; this mirrors the ConfigMap `rules.yaml`.
@@ -78,6 +80,9 @@ class Op:
                                   # which recipe turns the raw source into a game
     role: str = ""                # "update" | "dlc" for an attach; entry_id is then the base game
     version: str = ""             # the update's version when its name says, e.g. "1.4.3"
+    group: str = ""               # the id every release of this game shares (releases.stamp)
+    revision: str = ""            # the release's revision as slugify spells it, e.g. "rev1"
+    languages: str = ""           # the No-Intro language tag, e.g. "En,Fr,De"
 
 
 def _extra_reason(role: str, version: str, entry: str) -> str:
@@ -110,24 +115,19 @@ def _display_title(p: ParsedRom) -> str:
 
 def plan_no_intro_set(platform: str, games_root: str, src_dir: str,
                       filenames: list[str], one_g_one_r: bool = True) -> list[Op]:
-    """Plan a No-Intro set: 1G1R-filter, slugify, hardlink retail keepers."""
+    """Plan a No-Intro set: one release per game and region, slugified, hardlinked."""
     parsed = [(fn, parse(fn)) for fn in filenames]
-    groups: dict[str, list[tuple[str, ParsedRom]]] = collections.defaultdict(list)
-    for fn, p in parsed:
-        groups[p.slug].append((fn, p))
-
     ops: list[Op] = []
-    for slug, members in groups.items():
-        candidates = [p for _, p in members]
+    for members in _by_game(platform, parsed).values():
         if one_g_one_r:
-            winner = select_1g1r(candidates)
-            if winner is None:
+            winners = select_releases(members)
+            if not winners:
                 # No retail dump for this title -> skip the whole group.
                 fn0, p0 = members[0]
                 ops.append(Op(ACTION_SKIP, platform, f"{src_dir}/{fn0}", "",
                               p0.entry_id, reason="no retail dump"))
                 continue
-            keep = [(fn, p) for fn, p in members if p is winner]
+            keep = [(fn, p) for fn, p in members if any(p is w for w in winners)]
         else:
             keep = members
 
@@ -137,8 +137,8 @@ def plan_no_intro_set(platform: str, games_root: str, src_dir: str,
                               p.entry_id, reason="invalid/low-confidence id"))
                 continue
             dst = f"{games_root}/{platform}/{p.entry_id}.{p.ext}"
-            ops.append(Op(ACTION_HARDLINK, platform, f"{src_dir}/{fn}", dst,
-                          p.entry_id, title=_display_title(p), type="file"))
+            ops.append(_release(Op(ACTION_HARDLINK, platform, f"{src_dir}/{fn}", dst,
+                                   p.entry_id, title=_display_title(p), type="file"), platform, fn, p))
     return ops
 
 
@@ -173,13 +173,13 @@ def plan_single_archive(platform: str, games_root: str, src_file: str,
         action, ext = ACTION_EXTRACT, inner_ext
 
     dst = f"{games_root}/{platform}/{parsed.entry_id}.{ext}"
-    return Op(action, platform, src_file, dst, parsed.entry_id,
-              title=_display_title(parsed), type="file")
+    return _release(Op(action, platform, src_file, dst, parsed.entry_id,
+                       title=_display_title(parsed), type="file"), platform, stem, parsed)
 
 
 def plan_archive_set(platform: str, games_root: str, src_dir: str,
                      filenames: list[str], target_ext: str = "") -> list[Op]:
-    """Plan a set of per-game archives: 1G1R across the set, one archive each.
+    """Plan a set of per-game archives: one per game and region, one archive each.
 
     The member names say nothing (a Redump .7z holds an .iso, an .rvz, or a
     .gcm — the client's recipe finds out), so no archive is listed: the
@@ -187,19 +187,15 @@ def plan_archive_set(platform: str, games_root: str, src_dir: str,
     platform with none keeps the archive's own name for the destination.
     """
     parsed = [(fn, parse(fn)) for fn in filenames]
-    groups: dict[str, list[tuple[str, ParsedRom]]] = collections.defaultdict(list)
-    for fn, p in parsed:
-        groups[p.slug].append((fn, p))
-
     ops: list[Op] = []
-    for slug, members in groups.items():
-        winner = select_1g1r([p for _, p in members])
-        if winner is None:
+    for members in _by_game(platform, parsed).values():
+        winners = select_releases(members)
+        if not winners:
             fn0, p0 = members[0]
             ops.append(Op(ACTION_SKIP, platform, f"{src_dir}/{fn0}", "", p0.entry_id, reason="no retail dump"))
             continue
         for fn, p in members:
-            if p is not winner:
+            if not any(p is w for w in winners):
                 continue
             if not p.valid:
                 ops.append(Op(ACTION_MANUAL, platform, f"{src_dir}/{fn}", "", p.entry_id,
@@ -207,8 +203,9 @@ def plan_archive_set(platform: str, games_root: str, src_dir: str,
                 continue
             action = ACTION_CONVERT if target_ext else ACTION_EXTRACT
             ext = target_ext or p.ext
-            ops.append(Op(action, platform, f"{src_dir}/{fn}", f"{games_root}/{platform}/{p.entry_id}.{ext}",
-                          p.entry_id, title=_display_title(p), type="file"))
+            dst = f"{games_root}/{platform}/{p.entry_id}.{ext}"
+            ops.append(_release(Op(action, platform, f"{src_dir}/{fn}", dst, p.entry_id,
+                                   title=_display_title(p), type="file"), platform, fn, p))
     return ops
 
 

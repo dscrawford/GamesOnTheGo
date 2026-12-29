@@ -1,13 +1,14 @@
 import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
-import { regionOf } from "../model.js";
+import { regionOf, releasesOf } from "../model.js";
 import { going, targets } from "../install.js";
 import { builds, choices, firstBuild, modsChoices } from "../stream.js";
 import { install, progress, runFor } from "./installing.js";
 
 export async function detail(root, ctx) {
   const [platform, id] = ctx.segs;
-  const game = (await api.catalog()).games.find((g) => g.platform === platform && g.id === id);
+  const { games } = await api.catalog();
+  const game = games.find((g) => g.platform === platform && g.id === id);
   if (!game) {
     root.replaceChildren(h("div", { class: "banner" }, `No game ${platform}/${id}.`), h("a", { href: "#/" }, "Back"));
     return;
@@ -106,6 +107,7 @@ export async function detail(root, ctx) {
       h("p", { class: "dim" }, `${game.platform} · ${regionOf(game)} · ${game.handler}`),
       // The picker's per-game menu: one row per thing to do with this game.
       h("div", { class: "menu" },
+        releaseRow(releasesOf(games, game), game),
         play,
         keep,
         mods,
@@ -145,6 +147,15 @@ export function downloadButton(game, total) {
     }
   };
   return button;
+}
+
+/** "Release: <region · revision>", the game's other regions and revisions; each is its own page, saves and installs. */
+export function releaseRow(releases, game) {
+  if (releases.length < 2) return null;
+  const select = h("select", { id: "release", "aria-label": "Release" },
+    releases.map((r) => h("option", { value: r.id, selected: r.id === game.id }, r.release ?? r.id)));
+  select.onchange = () => { location.hash = `#/game/${encodeURIComponent(game.platform)}/${encodeURIComponent(select.value)}`; };
+  return h("div", { class: "release" }, h("label", {}, "Release: ", select));
 }
 
 /** "Mods: <build>", one choice for the whole menu as in the picker; a drop-down's builds are a second select. */

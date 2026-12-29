@@ -73,3 +73,17 @@ def cardinal(step: tuple[int, int] | None) -> tuple[int, int] | None:
     nowhere instead, as the grid already treats a diagonal.
     """
     return step if step in STEPS.values() else None
+
+
+def axis_fraction(value: float) -> float:
+    """A stick axis reading as a fraction, -1 to 1.
+
+    pygame passes SDL2's raw axis value through for some events and a fraction
+    for others, and every int is the raw one. Only ints past 1 were scaled, so
+    a stick at rest, wobbling through raw -1, 0 and 1, read as pushed all the
+    way one way and then the other: the picker's selection stepped back and
+    forth with nobody touching it.
+    """
+    if isinstance(value, int):
+        return value / 32767.0
+    return float(value)

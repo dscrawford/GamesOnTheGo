@@ -1,0 +1,7 @@
+docs/ports.md
+nix/packages.nix
+nix/tools.nix
+src/client/data/overrides.json
+src/client/env/games/n64/usa.perfect_dark_rev1.nix
+tests/client/golden/pads/env-n64-usa_perfect_dark_rev1-ares.txt
+tests/client/golden/pads/env-n64-usa_perfect_dark_rev1.txt

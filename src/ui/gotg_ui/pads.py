@@ -25,6 +25,7 @@ from .buttons import (
     B,
     X,
     Y,
+    axis_fraction,
     cardinal,
     hat_step,
     name_for,
@@ -139,11 +140,7 @@ def axis_move(event) -> tuple[int, float] | None:
         return None
     if not _allowed(event):
         return None
-    value = event.value
-    if isinstance(value, int) and abs(value) > 1:
-        # SDL2's raw range, which pygame passes through for some events.
-        value = value / 32767.0
-    return (event.axis, float(value))
+    return (event.axis, axis_fraction(event.value))
 
 
 def direction(event) -> tuple[int, int] | None:

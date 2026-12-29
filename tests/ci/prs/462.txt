@@ -1,0 +1,9 @@
+nix/checks/python-tests.nix
+src/ui/gotg_ui/app.py
+src/ui/gotg_ui/catalog.py
+src/ui/gotg_ui/details.py
+src/ui/gotg_ui/draw_grid.py
+src/ui/gotg_ui/gridview.py
+src/ui/gotg_ui/layout.py
+tests/ui/test_details.py
+tests/ui/test_layout.py

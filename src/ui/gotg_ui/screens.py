@@ -4,7 +4,8 @@
 depends on nothing but which pieces of state are open.
 
 The order is the input chain's: the loader, the saves check and choice, the
-saves list, storage, your other machines after an update, the menu, the filter panel, typing, the grid. The panel
+saves list, storage, your other machines after an update, Select's drop-down,
+the menu, the filter panel, typing, the grid. The panel
 with a search being typed into is its own screen: its keys are text (the
 typing screen's), but it stays drawn over the grid, as it always was.
 """
@@ -22,6 +23,7 @@ class Screen(Enum):
     SAVES = "saves"
     STORAGE = "storage"
     MACHINES = "machines"
+    SELECT = "select"
     MENU = "menu"
     PANEL = "panel"
     PANEL_TYPING = "panel-typing"
@@ -36,6 +38,7 @@ def screen_of(
     saves: bool,
     storage: bool,
     machines: bool,
+    select: bool = False,
     menu: bool,
     panel: bool,
     typing: bool,
@@ -52,6 +55,8 @@ def screen_of(
         return Screen.STORAGE
     if machines:
         return Screen.MACHINES
+    if select:
+        return Screen.SELECT
     if menu:
         return Screen.MENU
     if panel:
@@ -76,7 +81,7 @@ _GRID_PRESSES = {
     # Start is the button somebody presses looking for options, so it opens the
     # filter panel, which is where everything that narrows the library lives.
     buttons.START: "panel",
-    # Select: the update the chip offers, else a catalog refresh and update check (refreshing.py).
+    # Select: a drop-down of Update and Sync Steam (select_menu.py).
     buttons.BACK: "select",
 }
 

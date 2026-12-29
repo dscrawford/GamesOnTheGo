@@ -1,0 +1,14 @@
+docs/ports.md
+docs/variants.md
+nix/checks/default.nix
+nix/checks/recipes.nix
+nix/checks/snowboardkids-recomp.nix
+nix/packages.nix
+nix/tools.nix
+pkgs/snowboardkids2recomp/default.nix
+pkgs/snowboardkidsrecomp/default.nix
+src/client/data/overrides.json
+src/client/env/games/n64/usa.snowboard_kids.nix
+src/client/env/games/n64/usa.snowboard_kids_2.nix
+tests/client/golden/pads/env-n64-usa_snowboard_kids-ares.txt
+tests/client/golden/pads/env-n64-usa_snowboard_kids.txt

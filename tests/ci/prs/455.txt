@@ -1,0 +1,5 @@
+nix/checks/default.nix
+nix/checks/recomp-quit.nix
+nix/checks/shellcheck.nix
+src/client/env/emulators/recomp-port.nix
+src/client/env/emulators/recomp-quit.sh
