@@ -1,0 +1,9 @@
+Before (GOTG development, danstick 7a9e478): pads goldens
+env-gamecube.txt  [GCPad1]:
+  Rumble/Motor lines: 0
+env-wii.txt  [WiimoteN]:
+  Rumble/Motor lines: 0
+env-wiiu.txt  Cemu controller0.xml:
+  <rumble>0</rumble>
+env-switch.txt  Ryujinx input_config:
+  "rumble":{"enable_rumble":false,"strong_rumble":1.0,"weak_rumble":1.0}

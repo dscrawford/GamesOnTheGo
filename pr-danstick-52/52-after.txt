@@ -1,0 +1,13 @@
+After (GOTG #492, danstick #52 4ed698e): pads goldens
+env-gamecube.txt  [GCPad1]:
++   Rumble/Motor = `Motor`
++   Rumble/Motor lines: 10
+env-wii.txt  [WiimoteN]:
++   Rumble/Motor lines: 10
+env-wiiu.txt  Cemu controller0.xml:
++   <rumble>1</rumble>
+env-switch.txt  Ryujinx input_config:
++   "rumble":{"enable_rumble":true,"strong_rumble":1.0,"weak_rumble":1.0}
+
+ares (N64 is on RetroArch here; no golden):
++ ares: `Rumble:` bound to the pad's first button, `<guid>/0/3/0`

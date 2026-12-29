@@ -1,0 +1,15 @@
+Before (development f1bfad9e): no game's rumble reached a pad
+n64.nix paks: 0 set (core: port 1 Memory Pak, 2-4 none)
+psx.nix input_libretro_device: 0 (SwanStation's digital pad, no motors)
+pads-dolphin.sh Rumble lines: 0
+harkinian.nix RumbleMappings: 0
+danstick pin: danstick/7a9e478
+goldens with rumble on: 0
+
+Overlay menu keys:
+  A  rebind
+  hold A  move
+  X  remove
+  Y  game on/off
+  Start  configure
+  hold B  close

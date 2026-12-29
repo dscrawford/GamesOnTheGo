@@ -1,0 +1,25 @@
+After (#492 ce335bd0): the game's rumble reaches the seat's pad
++ n64.nix mupen64plus-pak1 = "auto";
++ n64.nix mupen64plus-pak2 = "auto";
++ n64.nix mupen64plus-pak3 = "auto";
++ n64.nix mupen64plus-pak4 = "auto";
++ Star Fox 64: Controller 0 auto pak: rumble
++ Star Fox 64: Controller 1 auto pak: rumble
++ Star Fox 64: Controller 2 auto pak: rumble
++ Star Fox 64: Controller 3 auto pak: rumble
++ Mario Kart 64: Controller 0 auto pak: memory
++ Mario Kart 64: Controller 1 auto pak: none
++ psx.nix input_libretro_device_p1 = "261";
++ pads-dolphin.sh Rumble/Motor = `Motor`
++ harkinian.nix RumbleMappings: 1
++ danstick pin: danstick/4ed698e
++ goldens with rumble on: 21
+
+Overlay menu keys (and "no rumble" under a seat switched off):
+  A  rebind
+  hold A  move
+  X  remove
+  Y  game on/off
++   Select  rumble on/off
+  Start  configure
+  hold B  close

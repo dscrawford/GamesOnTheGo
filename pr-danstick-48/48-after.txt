@@ -1,0 +1,19 @@
+After (#48 26ebb3a): danstick plays the game's effects itself
+    pub fn feedback(&self) -> Option<Feedback> {
+        match self {
+            Source::Evdev(device) => feedback_of(device),
++             Source::Triton(_) | Source::Deck(_) => Some(Feedback::memless()),
+        }
+    }
+
+docs/STEAM-DECK.md "## Rumble":
++ 
++ A seat's clone advertises `FF_RUMBLE`, and danstick plays the game's effects
++ itself, as ff-memless would: summed, with their length, delay and count, sent
++ as SDL3's `HIDAPI_DriverSteamDeck_RumbleJoystick` sends them (feature report
++ `0xEB`) and resent every `SDL_RUMBLE_RESEND_MS` (2 s) while the motors run.
++ `tests/steam_deck.rs` checks the report byte for byte against SDL's struct.
+
+Report checks, byte for byte against SDL3:
++ steam_deck: the_rumble_report_is_sdls_byte_for_byte
++ triton_protocol: the_rumble_report_is_sdls_byte_for_byte

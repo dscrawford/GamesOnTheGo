@@ -1,0 +1,12 @@
+Before (#45 ffa029f): the Deck and Steam Controller have no FF
+    pub fn feedback(&self) -> Option<Feedback> {
+        match self {
+            Source::Evdev(device) => feedback_of(device),
+            Source::Triton(_) | Source::Deck(_) => None,
+        }
+    }
+
+Their clones advertise no FF_RUMBLE: danstick reads them
+over hidraw, and nothing writes a motor report back.
+
+docs/STEAM-DECK.md "## Rumble" sections: 0

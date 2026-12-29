@@ -1,0 +1,10 @@
+Before (#48 26ebb3a): no way to quiet one seat's rumble
+## A seat the game does not hear: `port`
+
+```json
+{"cmd": "port", "player": 3, "open": false}
+{"cmd": "port", "player": 3, "open": true}
+```
+...
+
+`rumble` commands documented: 0

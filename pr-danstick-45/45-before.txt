@@ -1,0 +1,13 @@
+Before (main 635565c): a clone is built with no force feedback
+pub fn reserve(player: u32, identity: Identity) -> Result<VirtualDevice, CloneError> {
+    build_clone_from(&xbox::KEYS, &xbox_axes(), player, identity)
+        .map_err(|error| CloneError::Build(player, error))
+}
+
+create_on's clones:
+None => build_clone_from(&xbox::KEYS, &xbox_axes(), player, identity),
+(identity, build_clone_from(&keys, &axes, player, identity))
+build_clone_from(&xbox::KEYS, &xbox_axes(), player, identity)
+
+A game asking danstick Player N for EV_FF gets nothing,
+so it never uploads a rumble.

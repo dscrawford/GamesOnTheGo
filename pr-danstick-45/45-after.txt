@@ -1,0 +1,29 @@
+After (#45 ffa029f): each clone carries the pad's FF_RUMBLE
++ pub fn reserve(player: u32, identity: Identity) -> Result<Reserved, CloneError> {
++     build_clone_from(
++         &xbox::KEYS,
++         &xbox_axes(),
++         player,
++         identity,
++         Some(&rumble::for_reserved()),
++     )
++     .map(|device| Reserved {
++         device,
++         effects: BTreeMap::new(),
++     })
++     .map_err(|error| CloneError::Build(player, error))
++ }
+
+create_on's clones:
++ rumble::for_clone(source.feedback().as_ref(), true).as_ref(),
++ let feedback = rumble::for_clone(source.feedback().as_ref(), false);
++ (identity, build_clone(device, player, identity))
++ rumble::for_clone(feedback_of(source).as_ref(), false).as_ref(),
+
+uinput journeys (CI, a skip fails):
++ a_mirror_clones_rumble_reaches_the_pad_behind_it
++ a_360_clones_rumble_reaches_the_pad_behind_it
++ a_pad_that_cannot_rumble_gets_a_clone_that_advertises_none
++ a_reserved_seat_takes_a_games_rumble_and_never_keeps_it_waiting
++ an_effect_given_to_an_empty_seat_plays_on_the_pad_that_takes_it
++ a_pad_with_fewer_slots_than_its_seat_still_plays_each_effect
