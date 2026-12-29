@@ -1,15 +1,17 @@
-# A game's library output as a zip that plays on Windows without Nix:
+# A game's library output as one exe that plays on Windows without Nix:
 # `nix build <library>#<output>.gotgWindows`, pushed by `gotg port push
 # --windows` and downloaded from the web app. See docs/windows.md.
 #
-# Built on Linux, from the environment's Windows facet (machinery/lib.nix,
-# passthru.gotgWindows): gotg.exe, the spec with its "windows" section, the
-# emulator's Windows build and the facet's seed files. Like a .run, no game
-# data: gotg.exe downloads the game and keeps saves in sync.
+# $out/gotg-<output>.exe is gotg.exe with the game's spec after it (the spec,
+# its length as a little-endian u64, GOTGSPEC; home.rs). $out/tools/<id>.zip
+# are the tools the spec names, the emulator first: pushed once each and
+# shared by every game, so a game's exe is a few MiB. Like a .run, no game data.
 {
   lib,
   runCommand,
   writeText,
+  jq,
+  python3,
   zip,
 }:
 {
@@ -28,37 +30,36 @@ else if launcher == null then
   throw "${name}: no Windows launcher in this flake yet (rust/gotg-launch.nix)"
 else
   let
-    dir = "gotg-${name}";
+    toolZip = tool: dir: runCommand "gotg-tool-${tool}.zip" { nativeBuildInputs = [ zip ]; } ''
+      cp -r --no-preserve=mode ${dir} t
+      cd t
+      # Reproducible: one mtime (zip's floor is 1980), sorted entries, no
+      # extra attributes. The same build is the same bytes, so the same id.
+      find . -exec touch -h -d @315532800 {} +
+      find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort | zip -X -q -D -@ "$out"
+    '';
+    zips = lib.mapAttrs toolZip facet.zips;
     spec = writeText "gotg-spec-${name}-windows.json" (
-      builtins.toJSON (removeAttrs fields [ "env" ] // { windows = facet.manifest; })
+      builtins.toJSON (removeAttrs fields [ "env" ] // { output = name; windows = facet.manifest; })
     );
-    copyFiles = lib.concatLines (
-      lib.mapAttrsToList (rel: src: ''
-        mkdir -p "$(dirname ${lib.escapeShellArg rel})"
-        cp --no-preserve=mode ${src} ${lib.escapeShellArg rel}
-      '') facet.files
-    );
+    zipArgs = lib.concatStrings (lib.mapAttrsToList (n: z: " --zip ${lib.escapeShellArg n} ${z}") zips);
+    fileArgs = lib.concatStrings (lib.mapAttrsToList (rel: src: " --file ${lib.escapeShellArg rel} ${src}") facet.files);
+    exe = lib.removePrefix "{emulator}/" facet.manifest.exe;
   in
-  runCommand "${dir}-win64.zip"
+  runCommand "gotg-${name}-windows"
     {
-      nativeBuildInputs = [ zip ];
-      passthru = { inherit spec facet; };
-      meta.description = "${name}, as a zip that plays on Windows";
+      nativeBuildInputs = [ jq python3 ];
+      passthru = { inherit spec facet zips; };
+      meta.description = "${name}, as one exe that plays on Windows";
     }
     ''
-      mkdir -p ${dir}
-      cd ${dir}
-      cp ${launcher}/bin/gotg.exe gotg.exe
-      cp ${spec} spec.json
-      cp -r --no-preserve=mode ${facet.emulator} emulator
-      [ -f ${lib.escapeShellArg facet.manifest.exe} ] || {
-        echo "bundle: ${facet.manifest.exe} is not in the emulator's Windows build" >&2
-        exit 1
-      }
-      ${copyFiles}
-      cd ..
-      # Reproducible: one mtime (zip's floor is 1980), sorted entries, no
-      # extra attributes.
-      find ${dir} -exec touch -h -d @315532800 {} +
-      find ${dir} -print | LC_ALL=C sort | zip -X -q -@ "$out"
+      ${lib.optionalString (lib.hasPrefix "{emulator}/" facet.manifest.exe) ''
+        [ -f ${lib.escapeShellArg "${facet.emulator}/${exe}"} ] || {
+          echo "bundle: ${exe} is not in the emulator's Windows build" >&2
+          exit 1
+        }
+      ''}
+      mkdir -p $out/tools
+      python3 ${./seal.py} --launcher ${launcher}/bin/gotg.exe --spec ${spec} \
+        --out $out/gotg-${name}.exe --tools $out/tools${zipArgs}${fileArgs}
     ''

@@ -130,3 +130,78 @@ pub fn lock(path: &Path, wait: Duration, what: &str) -> Result<File, String> {
 pub fn populated(dir: &Path) -> bool {
     fs::read_dir(dir).map(|mut d| d.next().is_some()).unwrap_or(false)
 }
+
+/// A zip's whole tree under `dir` (created). Every name is checked as a
+/// relative path first, and the total inflated size is capped.
+pub fn unzip_tree(zip_path: &Path, dir: &Path, cap: u64) -> Result<(), String> {
+    let file = File::open(zip_path).map_err(|e| format!("{}: {e}", zip_path.display()))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| format!("{}: not a zip: {e}", zip_path.display()))?;
+    let mut total = 0u64;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        let raw = entry.name().map_err(|e| e.to_string())?.replace('\\', "/");
+        let rel = raw.trim_end_matches('/');
+        if rel.is_empty() {
+            continue;
+        }
+        crate::validate::relative("a zip member", rel)?;
+        let out = crate::render::under(dir, rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+            continue;
+        }
+        if let Some(p) = out.parent() {
+            fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        let mut w = File::create(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+        let n = std::io::copy(&mut std::io::Read::take(&mut entry, cap - total + 1), &mut w)
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+        total += n;
+        if total > cap {
+            return Err(format!("{} inflates past {cap} bytes", zip_path.display()));
+        }
+        // Windows has no execute bit; elsewhere (the tests) a program must keep its own.
+        #[cfg(unix)]
+        if entry.unix_mode().is_some_and(|m| m & 0o111 != 0) {
+            use std::os::unix::fs::PermissionsExt;
+            drop(w);
+            fs::set_permissions(&out, fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("{}: {e}", out.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// `dst` as a link to the directory `src`: a junction on Windows, which needs
+/// no administrator, as a symbolic link would.
+pub fn link_dir(src: &Path, dst: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(dst)
+            .arg(src)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .map_err(|e| format!("mklink /J {}: {e}", dst.display()))?;
+        if !status.success() {
+            return Err(format!("mklink /J {} {} failed", dst.display(), src.display()));
+        }
+        Ok(())
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(src, dst).map_err(|e| format!("{}: {e}", dst.display()))
+    }
+}
+
+/// A directory and everything in it, never following a link out of it (a
+/// view's junctions point into other tools).
+pub fn remove_tree(path: &Path) -> Result<(), String> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}

@@ -3,9 +3,13 @@
 # each is exposed as the flake package windows-<name> (nix/packages.nix).
 { pkgs }:
 let
-  inherit (pkgs) callPackage;
+  inherit (pkgs) callPackage lib;
+  # Its name is its tool's in gotg.exe's store (tools\<name>-<version>-<hash>\).
+  named = lib.mapAttrs (
+    toolName: drv: drv.overrideAttrs (old: { passthru = (old.passthru or { }) // { inherit toolName; }; })
+  );
 in
-{
+named {
   ares = callPackage ./ares.nix { };
   dolphin = callPackage ./dolphin.nix { };
   shipwright = callPackage ./shipwright.nix { };

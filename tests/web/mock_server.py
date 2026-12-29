@@ -231,7 +231,7 @@ MACHINES = [
     {"name": n, "owner": "admin", "rev": "a" * 40, "current": n not in ("htpc", "laptop"), "busy": "", "managed": False}
     for n in ("desk", "htpc", "laptop")
 ]
-# Its Windows zip, as the same response's "windows" says.
+# Its Windows exe, as the same response's "windows" says.
 WINDOWS = [
     {
         "output": "n64.usa.game_00",
@@ -389,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
                 {"version": 1, "available": GTA_PORTS, "windows": [], "plain_runs": False, "default_variant": "vodka"},
             )
         if path.startswith("/ports/") and path.endswith("/win/file"):
-            return self._send(200, b"PK\x03\x04", "application/zip")
+            return self._send(200, b"MZ", "application/vnd.microsoft.portable-executable")
         if path.startswith("/ports/") and path.endswith("/file"):
             return self._send(200, b"#!/bin/sh\n", "application/octet-stream")
         if path.startswith("/ports/"):

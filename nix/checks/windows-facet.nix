@@ -77,19 +77,28 @@ let
     testManifest = {
       expr = {
         inherit (with'.gotgWindows.manifest)
+          version
           exe
+          emulator
           args
-          config_files
           saves_dirs
-          config_root
           ;
+        tool = map (t: { inherit (t) name kind; }) with'.gotgWindows.manifest.tools;
+        files = lib.attrNames with'.gotgWindows.files;
       };
       expected = {
-        exe = "emulator/emu.exe";
+        version = 2;
+        exe = "{emulator}/emu.exe";
+        emulator = lib.getName with'.gotgWindows.emulator;
         args = plain.args;
-        config_files."settings.ini" = "config/settings.ini";
         saves_dirs = [ "saves" ];
-        config_root = "state";
+        tool = [
+          {
+            name = lib.getName with'.gotgWindows.emulator;
+            kind = "zip";
+          }
+        ];
+        files = [ "settings.ini" ];
       };
     };
     testManifestIsJson = {

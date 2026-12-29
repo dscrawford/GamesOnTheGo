@@ -655,22 +655,38 @@ let
     else
       let
         winConfig = windows.configFiles or { };
-        bundlePath = rel: "config/${rel}";
+        # The emulator is a tool in gotg.exe's shared store, a zip of its
+        # Windows build; `tools` adds what else it runs from (vodka's runtimes).
+        # A zip's hash is its build's, so bundle.nix fills in sha256 and size.
+        emulatorTool = {
+          name = windows.emulator.toolName or (lib.getName windows.emulator);
+          version = windows.emulator.version or (lib.getVersion windows.emulator);
+          kind = "zip";
+          dir = windows.emulator;
+        };
+        tools = [ emulatorTool ] ++ windows.tools or [ ];
       in
       {
         supported = true;
         inherit (windows) emulator;
-        # bundle-relative path -> file, for the bundle builder to copy in.
-        files = lib.mapAttrs' (rel: v: lib.nameValuePair (bundlePath rel) (sourceOf v)) winConfig;
+        # tool name -> the directory its zip is made of.
+        zips = lib.listToAttrs (
+          map (t: lib.nameValuePair t.name t.dir) (lib.filter (t: t.kind == "zip") tools)
+        );
+        # {state}-relative path -> file; bundle.nix puts each one's text in the spec.
+        files = lib.mapAttrs (_: sourceOf) winConfig;
         manifest = {
-          version = 1;
+          version = 2;
           inherit name saves;
-          exe = "emulator/${windows.exe}";
+          settings = saveSettings;
+          saves_of = savesOf;
+          emulator = emulatorTool.name;
+          tools = map (t: removeAttrs t [ "dir" ]) tools;
+          # {emulator} unless the facet names its tool itself ({tool:vodka-play}/vodka.exe).
+          exe = if lib.hasPrefix "{" windows.exe then windows.exe else "{emulator}/${windows.exe}";
           args = windows.args or args;
           fullscreen_flag = windows.fullscreenFlag or fullscreenFlag;
           env = lib.mapAttrs (_: toString) (windows.env or { });
-          config_root = windows.configRoot or "state";
-          config_files = lib.mapAttrs (rel: _: bundlePath rel) winConfig;
           actions = windows.actions or [ ];
           # Where the exe starts, rendered; for a port whose data directory is
           # its working directory (docs/windows.md, "Ship of Harkinian").

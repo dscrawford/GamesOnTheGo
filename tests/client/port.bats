@@ -74,19 +74,23 @@ teardown() {
   [[ "$stderr" == *"run: gotg login"* ]]
 }
 
-@test "push --windows builds the Windows zip and puts it on the server beside the .run" {
+@test "push --windows builds the game's exe and puts it and its tools on the server" {
   gotg port push usa.zelda rando
   [ "$status" -eq 0 ]
   GOTG_DEVICE_NAME=the-deck gotg port push --windows usa.zelda rando
   [ "$status" -eq 0 ]
   grep -q "build $GOTG_LIBRARY#n64.usa.zelda.rando.gotgWindows -o" "$NIX_LOG"
   [[ "$stderr" == *"the Windows build of n64.usa.zelda.rando is on the server"* ]]
+  [[ "$stderr" == *"uploading the tool ares-v146-"* ]]
+  tool="$(basename "$TEST_TMP"/store/win-n64.usa.zelda.rando/tools/*.zip .zip)"
+  run curl -fsS -H "Authorization: Bearer test-token" "$GOTG_SERVICE_URL/ports/tools/$tool"
+  [ "$status" -eq 0 ]
 
   run curl -fsS -H "Authorization: Bearer test-token" "$GOTG_SERVICE_URL/ports/n64.usa.zelda.rando/win"
   [ "$status" -eq 0 ]
   [ "$(jq -r .kind <<<"$output")" = win ]
   [ "$(jq -r .device <<<"$output")" = the-deck ]
-  [[ "$(jq -r .sha256 <<<"$output")" == "$(sha256sum "$TEST_TMP/store/gotg-n64.usa.zelda.rando-win64.zip" | cut -d' ' -f1)" ]]
+  [[ "$(jq -r .sha256 <<<"$output")" == "$(sha256sum "$TEST_TMP/store/win-n64.usa.zelda.rando/gotg-n64.usa.zelda.rando.exe" | cut -d' ' -f1)" ]]
 
   gotg port list
   [ "$status" -eq 0 ]
@@ -94,7 +98,16 @@ teardown() {
   [[ "$output" == *n64.usa.zelda.rando$'\t'*$'\t'windows* ]]
 }
 
-@test "pull --windows and rm --windows touch only the zip" {
+@test "a second game's exe sends no tool the server has" {
+  gotg port push --windows usa.zelda rando
+  [ "$status" -eq 0 ]
+  gotg port push --windows usa.zelda
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"the server has the tool ares-v146-"* ]]
+  [[ "$stderr" != *"uploading the tool"* ]]
+}
+
+@test "pull --windows and rm --windows touch only the exe" {
   gotg port push usa.zelda
   [ "$status" -eq 0 ]
   gotg port push usa.zelda --windows
@@ -103,16 +116,16 @@ teardown() {
   cd "$TEST_TMP"
   gotg port pull --windows usa.zelda
   [ "$status" -eq 0 ]
-  cmp "$TEST_TMP/gotg-n64.usa.zelda-win64.zip" "$TEST_TMP/store/gotg-n64.usa.zelda-win64.zip"
-  [[ "$stderr" == *"gotg.exe login"* ]]
+  cmp "$TEST_TMP/gotg-n64.usa.zelda.exe" "$TEST_TMP/store/win-n64.usa.zelda/gotg-n64.usa.zelda.exe"
+  [[ "$stderr" == *"run it anywhere on Windows"* ]]
 
   gotg port rm --windows usa.zelda
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"dropped the Windows build of n64.usa.zelda"* ]]
-  gotg port pull --windows usa.zelda -o "$TEST_TMP/again.zip"
+  gotg port pull --windows usa.zelda -o "$TEST_TMP/again.exe"
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"nothing has been pushed for the Windows build of n64.usa.zelda; on a machine with Nix: gotg port push --windows usa.zelda"* ]]
-  [ ! -e "$TEST_TMP/again.zip" ]
+  [ ! -e "$TEST_TMP/again.exe" ]
   # The .run is still there.
   gotg port pull usa.zelda -o "$TEST_TMP/still.run"
   [ "$status" -eq 0 ]

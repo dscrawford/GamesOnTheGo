@@ -53,6 +53,37 @@ pub fn attr(s: &str) -> Result<(), String> {
     }
 }
 
+fn word(s: &str, extra: &[u8]) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty()
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter()
+            .all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || extra.contains(&c))
+}
+
+/// A library output, `platform.id[.variant]`, as the server's OUTPUT_RE has it.
+pub fn output(s: &str) -> Result<(), String> {
+    let parts: Vec<&str> = s.split('.').collect();
+    let ok = (3..=4).contains(&parts.len())
+        && platform(parts[0]).is_ok()
+        && id(&format!("{}.{}", parts[1], parts[2])).is_ok()
+        && parts.get(3).is_none_or(|v| word(v, b"-"));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("invalid output name: {s}"))
+    }
+}
+
+/// A tool's name or version: what a `tools\<name>-<version>-<hash>` directory is made of.
+pub fn tool_word(what: &str, s: &str) -> Result<(), String> {
+    if s.len() <= 64 && word(s, b".-+") && !s.contains("..") {
+        Ok(())
+    } else {
+        Err(format!("invalid tool {what}: {s:?}"))
+    }
+}
+
 /// Characters Windows reads as something other than a name: a separator, a
 /// drive or stream (`:`), a wildcard. Refused on every host, so a bundle that
 /// works in the Linux tests cannot traverse on Windows.

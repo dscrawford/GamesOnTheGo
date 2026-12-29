@@ -34,7 +34,7 @@
  *    plain_runs false: the plain game does not run (it needs a mod); default_variant "" when none is declared.
  *    With no ports store: the same list, every build null, windows [], and store: false.
  *  GET /ports/<output>/file -> the build's bytes (a download; the session cookie is the credential).
- *  GET /ports/<output>/win/file -> the output's Windows zip (`gotg port push --windows`).
+ *  GET /ports/<output>/win/file -> the output's Windows exe (`gotg port push --windows`).
  *
  *  Stream hosts (docs/streaming-plan.md, wire format v1; the registry owns it):
  *  GET /stream/hosts -> {version:1, heartbeat, hosts:[{name, backend, address, port, gpu,

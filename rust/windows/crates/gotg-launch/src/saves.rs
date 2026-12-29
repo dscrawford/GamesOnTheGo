@@ -21,6 +21,7 @@ pub struct SavesJob<'a> {
     /// `windows.saves`, `windows.excludes`, `windows.states`: the Linux
     /// saves.json fields, so a save moves between the two.
     pub saves: &'a [String],
+    pub settings: &'a [String],
     pub excludes: &'a [String],
     pub states: Option<&'a Value>,
     /// The service, token and device name from api.json; None when not logged in.
@@ -52,7 +53,7 @@ struct ServiceSync;
 
 fn env_of(job: &SavesJob) -> Result<Env, String> {
     let manifest = Manifest::from_json(&json!({
-        "saves": job.saves, "excludes": job.excludes, "states": job.states,
+        "saves": job.saves, "settings": job.settings, "excludes": job.excludes, "states": job.states,
     }))
     .map_err(|e| e.to_string())?;
     Env::new(job.env, job.state, manifest).map_err(|e| e.to_string())
@@ -346,6 +347,7 @@ mod tests {
             env: "env-snes",
             state: root,
             saves,
+            settings: &[],
             excludes: &[],
             states: None,
             api: None,

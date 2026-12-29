@@ -26,6 +26,7 @@ pub fn members(state: &Path, manifest: &Manifest) -> Vec<String> {
     let mut all: Vec<String> = manifest
         .saves
         .iter()
+        .chain(&manifest.settings)
         .flat_map(|g| glob::expand(state, g, true))
         .filter(|m| {
             fs::symlink_metadata(state.join(m))
@@ -85,7 +86,11 @@ fn mode_of(_: &fs::Metadata) -> u32 {
 /// the same bytes, so "has anything changed?" is a hash comparison.
 pub fn build(state: &Path, manifest: &Manifest, max_bytes: u64) -> Result<Option<Built>, Error> {
     let files = members(state, manifest);
-    if files.is_empty() {
+    // Settings alone are not a save set (cmd-saves.sh, saves_has_save).
+    if !files
+        .iter()
+        .any(|f| manifest.saves.iter().any(|g| glob::matches(g, f)))
+    {
         return Ok(None);
     }
     let mut sizes = Vec::new();
@@ -192,7 +197,12 @@ pub fn verify(bytes: &[u8], expect_hash: &str, manifest: &Manifest, cap: u64) ->
     let members = tar::read(&raw)?;
     for m in &members {
         safe_path(&m.path).map_err(|why| Error::bad(format!("it holds {why}")))?;
-        if !manifest.saves.iter().any(|g| glob::matches(g, &m.path)) {
+        if !manifest
+            .saves
+            .iter()
+            .chain(&manifest.settings)
+            .any(|g| glob::matches(g, &m.path))
+        {
             return Err(Error::bad(format!(
                 "it holds '{}', which is not something this environment declares as a save",
                 m.path

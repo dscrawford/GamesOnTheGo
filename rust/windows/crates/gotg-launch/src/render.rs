@@ -5,15 +5,19 @@
 //! as on Linux: alone it becomes the flag or vanishes; inside a longer
 //! argument it stays literal rather than half-working.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Placeholders {
     pub target: PathBuf,
     pub install: PathBuf,
     pub state: PathBuf,
-    pub bundle: PathBuf,
+    /// The save set's `{state}`: its own, or savesOf's environment's.
+    pub saves: PathBuf,
     pub emulator: PathBuf,
+    /// `{tool:<name>}`: each tool's directory in the shared store.
+    pub tools: BTreeMap<String, PathBuf>,
     /// The flag's words when fullscreen is on and the facet has one.
     pub fullscreen: Vec<String>,
 }
@@ -26,9 +30,9 @@ impl Placeholders {
             "target" => &self.target,
             "install" => &self.install,
             "state" => &self.state,
-            "bundle" => &self.bundle,
+            "saves" => &self.saves,
             "emulator" => &self.emulator,
-            _ => return None,
+            other => self.tools.get(other.strip_prefix("tool:")?)?,
         };
         Some(p.to_string_lossy().into_owned())
     }
@@ -153,8 +157,9 @@ mod tests {
             target: under(&root, "games/n64/Game (USA).z64"),
             install: under(&root, "games/n64"),
             state: under(&root, "env/env-n64"),
-            bundle: under(&root, "b"),
+            saves: under(&root, "s"),
             emulator: under(&root, "b/emulator"),
+            tools: [("vodka".to_string(), under(&root, "t/vodka-1-ab"))].into(),
             fullscreen: fullscreen_words(Some("--fullscreen"), fullscreen),
         }
     }
@@ -206,8 +211,14 @@ mod tests {
     fn every_placeholder_and_unknown_braces() {
         let p = ph(true);
         assert_eq!(
-            p.text("{install}|{bundle}|{emulator}"),
-            format!("{}|{}|{}", sep("/g/games/n64"), sep("/g/b"), sep("/g/b/emulator"))
+            p.text("{install}|{saves}|{emulator}|{tool:vodka}|{tool:nope}|{bundle}"),
+            format!(
+                "{}|{}|{}|{}|{{tool:nope}}|{{bundle}}",
+                sep("/g/games/n64"),
+                sep("/g/s"),
+                sep("/g/b/emulator"),
+                sep("/g/t/vodka-1-ab")
+            )
         );
         assert_eq!(p.text("{nope} {state"), "{nope} {state");
         assert_eq!(p.text("{{state}}"), format!("{{{}}}", sep("/g/env/env-n64")));

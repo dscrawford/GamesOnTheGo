@@ -1,28 +1,110 @@
 # Windows: games built by Nix, played without it
 
-Status: in progress on `feat/windows`. First milestone: the ares platforms,
-Dolphin (GameCube, Wii) and the Harkinian ports (Ship of Harkinian,
-2 Ship 2 Harkinian, BattleShip), as one zip per game.
+Status: the ares platforms' ares alternatives, Dolphin (GameCube, Wii) and
+the Harkinian ports (Ship of Harkinian, 2 Ship 2 Harkinian, BattleShip),
+as one exe per game.
 
 Nix stays where it is. A Linux machine with Nix builds a game's **Windows
-bundle**, pushes it to the server like a `.run`, and a Windows user downloads
-it from the game's page and runs `gotg.exe`. Nothing on the Linux path
+build** and pushes it to the server like a `.run`. A Windows user downloads
+one file from the game's page and runs it. Nothing on the Linux path
 changes: `nix run gotg#...`, the bash client, danstick and the overlay are
 untouched, and **every Linux derivation keeps its drvPath**. The Windows side
 rides in `passthru`, which is not part of a derivation, so this holds by
-construction; `checks.windowsFacet` holds it by test (a facet leaves drvPath alone).
+construction, and `checks.windowsFacet` tests it (a facet leaves drvPath alone).
 
 ```
-nix build <library>#n64.usa.donkey_kong_64.gotgWindows
-  -> gotg-n64.usa.donkey_kong_64-win64.zip
-       gotg.exe          the launcher (rust/windows/crates/gotg-launch, cross-built)
-       spec.json         the game's spec, with a "windows" section (below)
-       emulator/         the emulator or port's Windows build, portable mode
-       config/           the environment's seed files, by bundle-relative path
+nix build <library>#n64.usa.donkey_kong_64.ares.gotgWindows
+  -> result/
+       gotg-n64.usa.donkey_kong_64.ares.exe   gotg.exe + the game's spec (a trailer)
+       tools/ares-148-1a2b3c4d.zip            each tool the spec names, by id
 ```
 
-Like a `.run`, a bundle holds no game data: `gotg.exe login` stores a token
-once, and each run downloads the game, keeps saves in sync and starts it.
+`gotg port push --windows <id> [variant]` pushes each tool the server lacks
+(`HEAD`, then `PUT /ports/tools/<id>`), then the exe (`PUT /ports/<output>/win`).
+A tool goes up once per version, not once per game, so a game's exe stays a
+few MiB.
+
+## On the Windows machine
+
+```
+%LOCALAPPDATA%\gotg\
+  bin\gotg.exe                         the one gotg every game hands over to
+  specs\<output>.json, <output>.build  each installed game's spec, and the sha256 of its exe
+  tools\<name>-<version>-<hash>\       emulators, runtimes, helpers; shared, content-addressed
+  games\<platform>\...                 the game, downloaded once (and games\<platform>\.gotg\<id>.json)
+  env\<env name>\                      {state}: the emulator's settings and saves, per environment
+  saves\                               gotg-saves' journal and archives
+%APPDATA%\gotg\api.json                the token (the same format as Linux)
+```
+
+1. **The game's exe** (`gotg-<output>.exe`) runs from wherever it was saved,
+   Downloads included. It files its spec under `specs\` (unless a newer build
+   of that game is already there), installs `bin\gotg.exe` when missing or
+   older, and hands over to it: `bin\gotg.exe play <output>`. When `bin\` cannot
+   be written, it plays from where it is.
+2. **Not signed in:** at a terminal it signs in first (`gotg login`, the
+   device flow). Otherwise it says to run `gotg login`.
+3. **Update check** (each launch; `--no-update` or `GOTG_NO_UPDATE=1` skips it;
+   `gotg update` does it without playing). `GET /ports/<output>/win` names
+   the sha256 of the current exe. If that differs from `specs\<output>.build`,
+   the new exe is staged in `specs\.updates\`, verified, and its spec checked
+   (same output, a `windows.version` this gotg reads). Its tools are fetched
+   first; only then is its spec filed. A build that fails at any step leaves
+   the installed one in place and playing. The dump, the tools already here,
+   saves and `{state}` are never touched: a new build is a new spec, and its
+   `config_files` seed only what is absent. Unreachable, or a refused token:
+   a warning, and the installed build plays.
+4. **Self-update.** When the new build's gotg differs from `bin\gotg.exe`,
+   the new one is written as `gotg.exe.new` and asked `--version`. Then
+   `gotg.exe` is renamed `gotg.exe.old` (Windows renames a running exe but
+   will not overwrite one), `.new` takes its name and is asked again. Any
+   failure puts the old one back. The running gotg then starts the new one
+   with the same arguments (`GOTG_UPDATED=1`, so it does not check again),
+   and the next start deletes `.old`. After an update, a quiet `gc` removes
+   tools no installed spec names.
+5. **Tools** (`tools::ensure`): each one the spec names, unless its
+   directory is already complete (it has `.gotg-tool.json`). Made under
+   `tools\.partial\<id>\` with a lock, then renamed into place, so a
+   directory that exists is whole and an interrupted fetch is never half
+   used.
+6. **The game** (`download::ensure`), below.
+7. Keys and firmware, saves sync, `config_files`, `actions`, first run, then
+   the exe. While it runs, Ctrl+C and closing the console belong to the game.
+   Afterwards the saves are pushed.
+
+`gotg gc` removes every tool directory (one with a marker) that no installed
+game's spec names. `gotg verify [<game>]` reads the game back against its
+hashes and fetches what differs.
+
+### The game, downloaded once
+
+A dump can be ~200 GB (GTA VI: 127 files, 224 GB, no sha256 in the catalog,
+size and mtime only), so the download is kept apart from every build:
+
+- It lives in `games\<platform>\`, keyed by game id. `games\<platform>\.gotg\<id>.json`
+  records each catalog member's key (its sha256, else `size-mtime`, the
+  service's own ETag), each file's size and the sha256 hashed while it
+  streamed in.
+- **Installed** means the record names the same members as the spec's
+  catalog row and every file is there at its size. Then there is no network
+  and no hashing: a launch reads sizes only. A new build of the game names
+  the same catalog row, so it fetches nothing.
+- A member whose key changed, or a file that is gone or cut short, is fetched
+  again, that file only. Bytes already staged in `games\.gotg-partial\` are
+  resumed with `Range` and `If-Range` (the key), never restarted. A resumed
+  file is hashed once it is complete; a mismatch is deleted and fetched again.
+- `gotg verify` hashes every file against the catalog's sha256, else the
+  recorded one.
+- A game installed before records existed is adopted when every file is
+  there at its size.
+- Handlers: `single_file` and `no_intro_set` are a file; `wiiu_decrypted`,
+  `xbox_series_dump` and `ps4_tree` are a tree under `games\<platform>\<id>\`.
+  `scene_archive` is rar volumes: they are staged, their `.sfv` CRCs checked,
+  and they are unpacked once with the spec's `unrar` tool (`x -idq -o+ -p- -ol-`).
+  If the set holds one folder, gotg descends into it (as `unrarTree` does on
+  Linux). A tree with a link in it is refused. The tree is renamed into place,
+  and only then are the volumes removed, so an interrupted unpack starts again
+  from staged volumes, not from a download.
 
 ## The contract
 
@@ -35,21 +117,27 @@ bundle builder refuses the game with `reason` (or a generic sentence).
 ```nix
 windows = {
   # The emulator's Windows build: a derivation whose $out is the directory
-  # that ships as emulator/ (nix/windows/emulators/*.nix), and the exe in it.
-  emulator = windowsPkgs.ares;
-  exe = "ares.exe";
+  # it runs from (nix/windows/emulators/*.nix), and the exe in it. It ships
+  # as the zip tool <toolName>-<version>-<sha256[:8]>.
+  emulator = windowsEmulators.ares;
+  exe = "ares.exe";                    # or "{tool:<name>}/x.exe" for another tool
+  # More tools, after the emulator (vodka's runtimes; a game's unrar).
+  tools = [
+    { name = "unrar"; version = "7.1"; kind = "zip"; dir = unrarWindows; }
+    { name = "runtimes"; version = "1"; kind = "script";
+      exe = "powershell.exe"; args = [ "-File" "{tool:vodka}/get-runtimes.ps1" "-Destination" "{out}" ]; }
+    { name = "play"; version = "1"; kind = "view"; from = [ "vodka" "runtimes" ]; }
+  ];
   # Optional; each defaults to the Linux environment's own value, which is
   # right when the emulator takes the same command line on both.
   args = [ "{fullscreen}" "--setting" "Paths/Saves={state}/saves/" "{target}" ];
   fullscreenFlag = "--fullscreen";
   # Optional, empty by default. Same shapes and placeholders as on Linux.
   env = { };
-  configFiles = { "portable/settings.bml" = ./ares-settings.bml; };
+  # Seeded under {state} when absent; their text is carried in the spec.
+  configFiles = { "Ares/settings.bml" = ./ares-settings.bml; };
   # Every-launch edits, the data form of what a preLaunch does on Linux.
   actions = [ { ini = { file = "{state}/User/Config/Dolphin.ini"; section = "Core"; key = "SIMDisplay"; value = "False"; }; } ];
-  # Where configFiles land: "state" (default) or "emulator" (beside the exe,
-  # for an emulator whose portable mode reads its settings from there).
-  configRoot = "state";
   # Optional: the directory the exe starts in (default "{state}"), for a
   # port whose data directory is its working directory.
   cwd = "{state}/data/soh";
@@ -64,55 +152,78 @@ windows = {
 windows = { reason = "needs danstick's split-screen session, which is Linux only"; };
 ```
 
+Tool kinds:
+
+- `zip`: a directory built by Nix, shipped as a reproducible zip.
+  bundle.nix fills in its `sha256` and `size`. It is fetched from
+  `/ports/tools/<id>/file`, checked, and unpacked.
+- `script`: made once by running `exe args` with `{out}` (its directory) and
+  `{tool:<name>}` (an earlier tool) rendered. For an installer that fetches
+  and verifies what may not be redistributed.
+- `view`: earlier tools side by side in one directory. Files are hard-linked
+  and directories junctioned (`mklink /J`, which needs no administrator). For
+  a program that looks beside itself for what another tool holds.
+
+A zip's id is `<name>-<version>-<sha256[:8]>`. A script's or view's id hashes
+its recipe and the ids it uses, so changing either gives a new directory,
+and the same inputs always give the same one.
+
 Not carried: `preLaunch` (bash), `path`, `ownsSession`, the `pad*` fields
 (Windows uses each emulator's own XInput/SDL support until gotg-pads builds
 there), `recipes` (the importer's, server side).
 
 **Inheritance fails safe.** A game file merges over its platform shallowly
 (`env/default.nix`). It inherits the platform's facet only when the patch
-touches nothing about *how the game starts*: any of `emulator`, `bin`,
-`args`, `preLaunch`, `env`, `configFiles`, `path`, `isolate`, `ownsSession`,
-`nativePort`, `fullscreenFlag` in a patch without a `windows` of its own sets
-`windows = null` (with a reason naming the field). So a Ship of Harkinian
-game never ships ares, and Super Metroid's settings never get silently
-dropped on Windows; a game that is fine adds `windows = base.windows // ...`.
+changes nothing about *how the game starts*. A patch without a `windows` of
+its own that sets any of `emulator`, `bin`, `args`, `preLaunch`, `env`,
+`configFiles`, `path`, `isolate`, `ownsSession`, `nativePort` or
+`fullscreenFlag` to a value other than the base's sets `windows = null`, with
+a reason naming the field. A `base // { ... }` copy carries the base's facet,
+and only what it changed counts.
 
 ### Placeholders, rendered by gotg.exe
 
-| placeholder    | Windows value                                                       |
-|----------------|---------------------------------------------------------------------|
-| `{target}`     | the downloaded game file (or directory, for a multi-file install)   |
-| `{install}`    | the directory it was downloaded into                                |
-| `{state}`      | `%LOCALAPPDATA%\gotg\env\<env name>` (`GOTG_ENV_STATE` overrides)   |
-| `{bundle}`     | the directory gotg.exe is in                                        |
-| `{emulator}`   | `{bundle}\emulator`                                                 |
-| `{fullscreen}` | `fullscreenFlag` or no argument at all; whole-argument only         |
+| placeholder     | Windows value                                                       |
+|-----------------|---------------------------------------------------------------------|
+| `{target}`      | the downloaded game file (or directory, for a tree)                 |
+| `{install}`     | the directory it was downloaded into                                |
+| `{state}`       | `%LOCALAPPDATA%\gotg\env\<env name>` (`GOTG_ENV_STATE` overrides)   |
+| `{saves}`       | `{state}` of `saves_of`'s environment, else `{state}`               |
+| `{emulator}`    | the emulator's tool directory                                       |
+| `{tool:<name>}` | that tool's directory                                               |
+| `{fullscreen}`  | `fullscreenFlag` or no argument at all; whole-argument only         |
 
 Paths are rendered with backslashes. Inside a longer argument a placeholder
 is substituted as text (so `Paths/Saves={state}/saves/` stays one argument,
 trailing separator kept). `{fullscreen}` is on unless `GOTG_FULLSCREEN=0` or
 `--windowed`; there is no "terminal means desk" test on Windows.
 
-### In the bundle: `spec.json`
+### In the exe: the spec
 
-The library spec, unchanged (`version`, `server`, `files_urls`, `attr`,
-`variant`, `output`, `game`), minus `env` (a store path), plus:
+A game's exe is gotg.exe, then the spec's bytes, their length (u64,
+little-endian), and `GOTGSPEC`. Windows ignores bytes after a PE image. The
+server takes a `win` upload only with that trailer, a spec for the output it
+is pushed as, and `windows.version` 2. The spec is the library spec, unchanged
+(`version`, `server`, `files_urls`, `attr`, `variant`, `game`), minus `env`
+(a store path), plus `output` and:
 
 ```json
 "windows": {
-  "version": 1,
+  "version": 2,
   "name": "env-n64",
   "title": "...",                      // optional
-  "exe": "emulator/ares.exe",          // bundle-relative, forward slashes
+  "exe": "{emulator}/ares.exe",
+  "emulator": "ares",
+  "tools": [{"name": "ares", "version": "148", "kind": "zip", "sha256": "...", "size": 65000000}],
   "args": ["{fullscreen}", "--setting", "Paths/Saves={state}/saves/", "{target}"],
   "fullscreen_flag": "--fullscreen",
   "env": {},
-  "config_root": "state",
-  "config_files": { "config/Ares/settings.bml": "config/0/settings.bml" },
+  "config_files": { "Ares/settings.bml": "<the file's text>" },
   "actions": [],
   "cwd": "{state}",
   "first_run": null,
-  "saves": ["saves/**"], "excludes": ["saves/*.bs[0-9]"], "states": { ... },
+  "saves": ["saves/**"], "settings": [], "excludes": ["saves/*.bs[0-9]"], "states": { ... },
+  "saves_of": null,
   "saves_dirs": ["saves"],
   "keys": null, "firmware": null,
   "native_port": false,
@@ -120,10 +231,10 @@ The library spec, unchanged (`version`, `server`, `files_urls`, `attr`,
 }
 ```
 
-`config_files` maps a path under the config root to the file in the bundle.
-`saves`, `excludes`, `states` are exactly the Linux `saves.json` fields, so
-saves move between a Linux and a Windows machine (their emulators must agree
-on the format; ares and Dolphin memory saves do).
+`saves`, `settings`, `excludes`, `states` and `saves_of` are exactly the Linux
+`saves.json` fields, so saves move between a Linux and a Windows machine
+(their emulators must agree on the format; ares and Dolphin memory saves
+do). A set where only `settings` match is not pushed, as on Linux.
 
 ### Working directory and first run
 
@@ -139,8 +250,7 @@ it is `{state}`. `first_run` is null or `{unless_exists, stamp, args}`:
 
 For a port that must be handed its ROM once and never again: passing it
 every launch makes Ship of Harkinian ask "Confirm Re-extract" and
-2 Ship 2 Harkinian extract again. Both fields are new since d007731 and
-optional, so a manifest without them means what it did.
+2 Ship 2 Harkinian extract again.
 
 ### Unpack
 
@@ -149,12 +259,9 @@ download is a `.zip`, gotg.exe unpacks the members whose file name matches
 the glob (`*`, `?`, case-insensitive; paths inside the zip are dropped)
 into a directory beside it named for the zip, and `{target}` is the first
 match. Any other download is placed as it is. This is the Windows half of
-the Linux client's `unzip` override (`data/overrides.json`), whose
-unpacking is a Nix recipe there: the Harkinian ports read a bare `.z64`
-and the catalog ships Ocarina of Time, Master Quest and Majora's Mask as
-No-Intro zips.
+the Linux client's `unzip` override (`data/overrides.json`).
 
-### Actions (version 1)
+### Actions
 
 Each is an object with one key. gotg.exe applies them in order on every
 launch, after seeding config files.
@@ -162,69 +269,54 @@ launch, after seeding config files.
 - `ini`: `{file, section, key, value}`; set a key, creating the section and
   file as needed (Dolphin's `gotg_ini_set`). `key = value` with spaces.
 - `mkdir`: `{path}`.
-- `copy`: `{from, to, once}`; `from` a bundle path or `{install}` path.
-  `once`: only when `to` does not exist. `{target}` is an `{install}` path.
+- `copy`: `{from, to, once}`. `once`: only when `to` does not exist. A
+  relative `from` is under `{state}`; `{target}` is an `{install}` path.
 
-An unknown action is an error, not a skip: a bundle never half-applies.
-
-### What gotg.exe does, in order
-
-1. `gotg.exe login [--server URL]`: device flow against the spec's server,
-   token kept in `%APPDATA%\gotg\api.json` (same format as Linux).
-2. Resolve the game in the catalog, download it into
-   `%LOCALAPPDATA%\gotg\games\<platform>\` with resume and sha256 check
-   (the same files_urls, the same layout as `download.sh`).
-3. Fetch `keys` / `firmware` when declared (`keys.sh`, `firmware.sh`).
-4. `saves sync` (what a Linux launch does: pull what is newer on the
-   service, push what is newer here, leave a conflict for `saves keep`),
-   create `saves_dirs`, seed `config_files` (only if absent), apply `actions`.
-5. Start `exe` with the rendered args and env; wait for it.
-6. `saves push`; history as on Linux. Journal and archives in
-   `%LOCALAPPDATA%\gotg\saves` (Linux: `$GOTG_STATE_DIR/saves`). All of
-   it is `rust/windows/crates/gotg-saves` (`Saves::sync`, `push`, `pull`, `check`,
-   `keep`, `list`, `restore`, `states`); its lib.rs documents the API.
-
-Also: `gotg.exe saves list|push|pull|restore|keep`, `gotg.exe --version`.
+A relative `file`, `path` or `to` is under `{state}`. An unknown action is an
+error, not a skip: a launch never half-applies.
 
 ### gotg.exe, as built (rust/windows/crates/gotg-launch)
 
 - `gotg login [--server URL] [--token | --claim URL]`: the server defaults to
-  the spec's. At a terminal it is the device flow (`/auth/device`), falling
-  back to a pasted token where the deployment has no browser sign-in;
-  `--token`, or a token on a pipe, is the Linux client's typed-token login;
-  `--claim` is its claim link. Checked against the service before api.json
-  (`{url, token, name?}`, merged) is written. No netrc: that is Nix's.
-- `gotg [--spec PATH] [--windowed] [--dry-run] [-- ARGS...]`: `--dry-run`
-  prints `cwd:`, `env:` and `run:` (the command line, Windows-quoted) and
-  touches nothing (and `first run: yes|no` when the spec has a `first_run`).
-  The emulator starts in `cwd` (default `{state}`). While it runs, Ctrl+C
-  and closing the console are the emulator's: gotg.exe ignores them (a
-  console control handler) and pushes the saves once it exits.
-- Downloads: `single_file`/`no_intro_set` games are placed as
-  `games\<platform>\<member>`, `wiiu_decrypted` as `games\<platform>\<id>\`;
-  extras (updates, DLC) are not installed. Any other handler needs a Linux
-  recipe and is refused by name.
-- Action paths: a relative `file`, `path` or `to` is under `{state}`; a
-  relative `copy.from` is under `{bundle}`. `copy` takes a file or a tree;
-  without `once` it is copied every launch.
-- `GOTG_ENV_STATE` is `{state}` itself; `GOTG_GAMES`, `GOTG_CONFIG_DIR`,
-  `GOTG_API_FILE`, `GOTG_LOCAL_DIR` (the %LOCALAPPDATA%\gotg half),
-  `GOTG_FILES_URL`, `GOTG_FIRMWARE_DIR`, `GOTG_PROGRESS_LINES=1` and
-  `GOTG_NO_BROWSER` as their names say. Off Windows (tests) the defaults are
+  the spec's (the game exe's own, run as `gotg-<output>.exe login`). At a
+  terminal it is the device flow (`/auth/device`), falling back to a pasted
+  token; `--token`, or a token on a pipe, is the typed-token login. Checked
+  against the service before api.json is written.
+- `gotg play <game> [--windowed] [--dry-run] [--no-update] [-- ARGS...]`, or a
+  bare `gotg` with one game installed (or `--spec PATH`, which never updates):
+  `--dry-run` prints `cwd:`, `env:` and `run:` and changes nothing.
+- `gotg update [<game>]`, `gotg verify [<game>]`, `gotg gc`, `gotg --version`.
+- `gotg saves list | check | push [--force] | pull | restore <id> | keep here|remote`.
+  Before the game, `sync(Both)`. A conflict stops the launch and names
+  `gotg saves keep here|remote`. Not signed in, an unreachable service or a
+  refused token is a warning, and the game starts. After the game, a push;
+  if it fails, that is a warning and the game's exit code stands.
+- `GOTG_ENV_STATE` is `{state}` itself. `GOTG_GAMES`, `GOTG_TOOLS`,
+  `GOTG_CONFIG_DIR`, `GOTG_API_FILE`, `GOTG_LOCAL_DIR` (the
+  %LOCALAPPDATA%\gotg half), `GOTG_FILES_URL`, `GOTG_FIRMWARE_DIR`,
+  `GOTG_NO_UPDATE=1`, `GOTG_PROGRESS_LINES=1` and `GOTG_NO_BROWSER` do what
+  their names say. Off Windows (tests), the defaults are
   `$XDG_CONFIG_HOME/gotg` and `$XDG_DATA_HOME/gotg-launch`.
-- Saves (`src/saves.rs`, over gotg-saves): before the game `sync(Both)`; a
-  conflict stops the launch and names `gotg saves keep here|remote`; not
-  signed in, an unreachable service or a refused token is a warning and the
-  game starts (the Linux launch's behaviour). After it `push(false)`, whose
-  failure is a warning; the game's exit code stands. Journal and archives in
-  `GOTG_LOCAL_DIR\saves`; the device is api.json's `name`
-  (`GOTG_DEVICE_NAME` overrides). `gotg saves list | check | push [--force] |
-  pull | restore <id> | keep here|remote`, `<id>` as `list` prints it
-  (`remote:<n>`, `local:<archive>`). One environment's saves are synced by
-  one gotg.exe at a time (`locks\<env>.saves.lock`, 30 s wait).
-- `first_run.stamp.file` is compared as the Linux `$(cat)` reads it:
-  trailing newlines are not part of the value. An empty `unless_exists` is
-  refused (every launch would be a first one).
+
+### Tests
+
+- `cargo test` (unit tests): spec checks, tool ids, records, SFV, the
+  trailer, rendering.
+- `tests/service.rs`, against the real service (`checks.windowsLauncher`
+  sets `GOTG_TEST_PROXY`):
+  - a game's exe from a Downloads folder installs gotg and plays;
+  - offline, the installed build plays;
+  - an update keeps the dump, the tools, saves and settings (by inode and mtime);
+  - a new build with the same dump downloads nothing;
+  - self-update, and a broken gotg is never put in place;
+  - an interrupted update leaves the old build working;
+  - two games share a tool; a bump adds one directory; gc removes only the
+    unreferenced one;
+  - the xbox_series_dump tree, and rar volumes (SFV, unpacked once);
+  - saves between two machines.
+- `checks.windowsLauncher` and `checks.windowsBundle` run the same flow under
+  Wine, the latter with the real ares on Xvfb.
+- `.github/workflows/windows.yml` runs them on real Windows.
 
 ## Where the pieces live
 
@@ -233,13 +325,13 @@ Also: `gotg.exe saves list|push|pull|restore|keep`, `gotg.exe --version`.
 | the facet, its JSON           | `src/client/env/machinery/lib.nix`      |
 | inheritance rule              | `src/client/env/default.nix`            |
 | Windows emulator packages     | `nix/windows/emulators/<emu>.nix`       |
-| bundle builder                | `nix/windows/bundle.nix`                |
-| launcher                      | `rust/windows/crates/gotg-launch`      |
-| save sync                     | `rust/windows/crates/gotg-saves`       |
+| the build: exe and tool zips  | `nix/windows/bundle.nix`, `seal.py`     |
+| launcher                      | `rust/windows/crates/gotg-launch`       |
+| save sync                     | `rust/windows/crates/gotg-saves`        |
 | cross build of the launcher   | `rust/windows/gotg-launch.nix`          |
-| server/web: the `win` kind    | `src/gotg/ports.py`, `routes_ports.py`  |
+| server/web: `win` and tools   | `src/gotg/ports.py`, `routes_ports.py`  |
 | drvPath guard, inheritance    | `nix/checks/windows-facet.nix`          |
-| platforms that must have one  | `nix/checks/windows-platforms.nix`    |
+| platforms that must have one  | `nix/checks/windows-platforms.nix`      |
 
 ## ares
 
@@ -250,8 +342,9 @@ The official release (`nix/windows/emulators/ares.nix`, flake package
 facet passes `--settings-file {state}/settings.bml` so an installed ares'
 settings are never picked up and each environment has its own, and
 `Paths/Home={state}/Systems/` so its `<System>.sys` directories stay out of
-the bundle. `config_root` stays `"state"` with no seed files. ares still
-writes `hiro\windows.bml` (window geometry) beside the exe on exit.
+its tool directory. No seed files. ares still writes `hiro\windows.bml`
+(window geometry) beside the exe, so that one file in the shared tool
+directory is shared by every ares game. It is harmless.
 
 ## Ship of Harkinian, 2 Ship 2 Harkinian, BattleShip
 
@@ -290,8 +383,8 @@ The ports' official Windows releases (`nix/windows/emulators/shipwright.nix`,
 - Not a `run` action: Ship of Harkinian has no extract-only mode, so
   running it for the extraction would start the game, then start it again.
 - The official builds refuse a few places: Ship of Harkinian and 2 Ship
-  stop if their exe is under `%TEMP%` or a path containing `OneDrive`, so
-  the bundle must be unpacked somewhere else.
+  stop if their exe is under `%TEMP%` or a path containing `OneDrive`; the
+  tool store in `%LOCALAPPDATA%` is neither.
 - **Saves.** The globs are the Linux ones, so a save made on either system
   lands at the same path under {state}: Ship of Harkinian's `Save/**`
   (SaveManager.cpp writes `Save/file<n>.sav`), BattleShip's
