@@ -42,7 +42,7 @@ start unless the required ones are all present.
 | `GOTG_OIDC_CLIENT_ID` | yes | OAuth client id |
 | `GOTG_OIDC_CLIENT_SECRET_FILE` / `GOTG_OIDC_CLIENT_SECRET` | yes | secret; the `_FILE` form wins |
 | `GOTG_OIDC_REDIRECT_URL` | yes | the registered callback url |
-| `GOTG_OIDC_ALLOWLIST` | yes | comma/newline separated logins (GitHub usernames; emails for `oidc`), case-insensitive. Empty is refused, never "everyone" |
+| `GOTG_OIDC_ALLOWLIST` | yes | comma/newline separated logins (GitHub usernames; emails for `oidc`), case-insensitive. Empty is refused, never "everyone". Admins add more from the web (`docs/web-auth.md`) |
 | `GOTG_SESSION_SECRET_FILE` / `GOTG_SESSION_SECRET` | yes | signs the session cookie; ≥32 chars, distinct from every token |
 | `GOTG_OIDC_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL`, `GOTG_OIDC_SCOPES` | no | explicit provider endpoints / scopes (`docs/web-auth.md`) |
 | `GOTG_WEB_URL` | no | the UI's public url when it is mounted under a path prefix or on another host than `GOTG_PUBLIC_URL`, e.g. `https://dcraw.net/games` (`docs/web-auth.md`) |
@@ -111,4 +111,4 @@ the manifest). Build and push the image with `nix build .#web-image` then
   reverse proxy pass `OPTIONS` preflights through (`docs/browser-play.md`).
 - Run one replica unless the token/saves stores are on shared storage.
 - Rotating `GOTG_SESSION_SECRET` signs everyone out; changing the allowlist
-  takes effect on restart.
+  variable takes effect on restart, while the Admin tab's list applies at once.

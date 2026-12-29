@@ -51,6 +51,20 @@ STREAM_SESSION_RE = re.compile(r"-stream-[0-9a-f]{6}$")
 GRANTS = frozenset({"stream"})
 
 
+# A sign-in allowlist entry: a login, a verified email, or "@domain".
+SIGN_IN_RE = re.compile(r"^(?:[a-z0-9][a-z0-9_.-]{0,38}|[^@\s,]+@[^@\s,]+\.[^@\s,]+|@[^@\s,]+\.[^@\s,]+)$")
+# The tokens a sign-in mints (routes_oauth._mint), as opposed to invited devices'.
+SIGN_IN_KINDS = ("web", "cli", "play")
+
+
+def sign_in_entry(value: object) -> str:
+    """The stored form of an allowlist entry, or a ValueError whose message is the 400."""
+    entry = value.strip().lower() if isinstance(value, str) else ""
+    if len(entry) > 254 or not SIGN_IN_RE.match(entry):
+        raise ValueError("an entry is a GitHub username, a verified email, or @domain")
+    return entry
+
+
 class _Sentinel:
     def __init__(self, label: str):
         self._label = label
@@ -103,6 +117,15 @@ CREATE TABLE IF NOT EXISTS grants (
     revoked_at INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS grants_live ON grants(user, "grant") WHERE revoked_at IS NULL;
+-- Who may sign in, beside GOTG_OIDC_ALLOWLIST: what admins add from /admin.
+CREATE TABLE IF NOT EXISTS sign_ins (
+    id INTEGER PRIMARY KEY,
+    entry TEXT NOT NULL,
+    added_by TEXT NOT NULL DEFAULT '',
+    added_at INTEGER NOT NULL,
+    removed_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sign_ins_live ON sign_ins(entry) WHERE removed_at IS NULL;
 """
 
 
@@ -499,6 +522,52 @@ class TokenStore:
                 'SELECT user, "grant", granted_at FROM grants WHERE revoked_at IS NULL ORDER BY user, "grant"'
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def sign_ins(self) -> list[dict]:
+        """The allowlist entries admins added, oldest first."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT entry, added_by, added_at FROM sign_ins WHERE removed_at IS NULL ORDER BY added_at, id"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def allow_sign_in(self, entry: str, added_by: str = "") -> bool:
+        """Add an entry; False when it was already there."""
+        entry = sign_in_entry(entry)
+        with self._write_lock, self._write:
+            done = self._write.execute(
+                "INSERT OR IGNORE INTO sign_ins (entry, added_by, added_at) VALUES (?, ?, ?)",
+                (entry, added_by, int(self._clock())),
+            )
+            return done.rowcount > 0
+
+    def remove_sign_in(self, entry: str) -> bool:
+        """Remove an entry; False when it was not there."""
+        entry = sign_in_entry(entry)
+        with self._write_lock, self._write:
+            done = self._write.execute(
+                "UPDATE sign_ins SET removed_at = ? WHERE entry = ? AND removed_at IS NULL",
+                (int(self._clock()), entry),
+            )
+            return done.rowcount > 0
+
+    def revoke_sign_ins(self, user: str) -> list[str]:
+        """End every live token `user` got by signing in; invited devices keep theirs."""
+        pattern = re.compile(re.escape(user) + r"-(?:" + "|".join(SIGN_IN_KINDS) + r")-[0-9a-f]{6}")
+        now = int(self._clock())
+        with self._write_lock, self._write:
+            names = [
+                r["name"]
+                for r in self._write.execute(
+                    "SELECT name FROM tokens WHERE user = ? AND revoked_at IS NULL", (user,)
+                ).fetchall()
+                if pattern.fullmatch(r["name"])
+            ]
+            for name in names:
+                self._write.execute(
+                    "UPDATE tokens SET revoked_at = ? WHERE name = ? AND revoked_at IS NULL", (now, name)
+                )
+        return names
 
     def invites(self) -> list[dict]:
         """The invites still open: unclaimed, uncancelled, unexpired. Never a

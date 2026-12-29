@@ -25,7 +25,7 @@ accepted as aliases; the `GOTG_OIDC_*` name wins when both are set.
 | `GOTG_OIDC_ISSUER_URL` (`GOTG_OAUTH_ISSUER`) | oidc: endpoints found at `<issuer>/.well-known/openid-configuration`. |
 | `GOTG_OIDC_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL` (`GOTG_OAUTH_*`) | Explicit endpoints (override discovery / GitHub defaults); all three replace the issuer. |
 | `GOTG_OIDC_SCOPES` (`GOTG_OAUTH_SCOPES`) | Default `read:user user:email` (github), `openid profile email` (oidc). |
-| `GOTG_OIDC_ALLOWLIST` (`GOTG_OAUTH_ALLOW`) | Comma/newline list: usernames, verified emails, or `@domain`, case-insensitive. **Empty is refused.** |
+| `GOTG_OIDC_ALLOWLIST` (`GOTG_OAUTH_ALLOW`) | Comma/newline list: usernames, verified emails, or `@domain`, case-insensitive. **Empty is refused.** The fixed half of who may sign in; admins add the rest from the web (below). |
 | `GOTG_OIDC_REDIRECT_URL` (`GOTG_OAUTH_REDIRECT_URI`) | Register this at the provider. Through the aliases it defaults to `$GOTG_WEB_URL/auth/callback` (else `$GOTG_PUBLIC_URL`). |
 | `GOTG_SESSION_TTL` (`GOTG_OAUTH_SESSION_DAYS`, days) | Session / device token lifetime in seconds, default 604800. |
 | `GOTG_COOKIE_NAME`, `GOTG_COOKIE_SECURE`, `GOTG_COOKIE_SAMESITE` | The session cookie's name and flags (defaults `gotg_session`, Secure, Lax). The short-lived state cookie is always Lax. |
@@ -68,6 +68,22 @@ Providers are called with urllib only, redirects not followed.
 Tokens are named `<user>-web-<hex>` / `<user>-cli-<hex>`, one per login, so
 signing in elsewhere never logs anyone out. The user is the login lowercased
 (sanitized, with a hash suffix when it had to change).
+
+## Who may sign in
+
+Sign-in admits anyone in `GOTG_OIDC_ALLOWLIST` or in the token store's
+`sign_ins` table, which admins edit on the Admin tab ("Who can sign in"):
+
+- `GET /admin/sign-ins` -> `{"enabled": true, "sign_ins": [{"entry": "dscrawford", "fixed": true},
+  {"entry": "bob", "fixed": false, "added_by": "dscrawford", "added_at": 1767000000}]}`
+- `PUT /admin/sign-ins/<entry>` adds a username, verified email or `@domain`
+  (400 for anything else); `DELETE` removes it. Both 409 on a `fixed` entry:
+  the environment's list cannot be edited from the web, so no admin can lock
+  everyone out. The reply is `{"entry", "allowed", "changed", "revoked"}`.
+- Removing a username also revokes that user's sign-in tokens (`-web-`,
+  `-cli-`, `-play-`) unless another entry still admits them. Invited device
+  tokens stay; revoke those from the token list. Removing an email or
+  `@domain` revokes nothing by itself.
 
 ## Admin by session
 

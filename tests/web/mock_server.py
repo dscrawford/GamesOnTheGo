@@ -16,7 +16,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from gotg.saves import SavesStore
 from gotg.service import stream_play_page as play
@@ -243,6 +243,7 @@ class State:
         first = self.saves.save("admin", "env-n64-usa_game_00", b"deck save" * 114, "", "deck").meta
         self.saves_clock[0] += 86_400
         self.saves.save("admin", "env-n64-usa_game_00", b"desktop save" * 171, first["hash"], "desktop")
+        self.sign_ins = []
         self.tokens = [
             {
                 "name": "daniel-deck",
@@ -523,6 +524,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/invites":
             asked = json.loads(body)
             return self._json(200, {"name": asked["name"], "user": asked.get("user", ""), "code": "gotgi_MOCKCODE"})
+        if path == "/admin/sign-ins":
+            fixed = [{"entry": "admin", "fixed": True}]
+            return self._json(200, {"enabled": True, "sign_ins": fixed + [{**e, "fixed": False} for e in s.sign_ins]})
+        if path.startswith("/admin/sign-ins/"):
+            entry = unquote(path.rsplit("/", 1)[1]).lower()
+            had = any(e["entry"] == entry for e in s.sign_ins)
+            if self.command == "PUT":
+                if not had:
+                    s.sign_ins.append({"entry": entry, "added_by": "admin", "added_at": 1700003000})
+                return self._json(200, {"entry": entry, "allowed": True, "changed": not had, "revoked": []})
+            s.sign_ins = [e for e in s.sign_ins if e["entry"] != entry]
+            return self._json(200, {"entry": entry, "allowed": False, "changed": had, "revoked": []})
         if self.command == "DELETE" and path.startswith("/admin/tokens/"):
             name = path.rsplit("/", 1)[1]
             for t in s.tokens:

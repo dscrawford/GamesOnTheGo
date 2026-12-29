@@ -736,3 +736,73 @@ def test_web_url_config():
 
 def test_safe_next_default():
     assert safe_next(None, "/games/ui/") == "/games/ui/" and safe_next("//evil", "/games/ui/") == "/games/ui/"
+
+
+ORIGIN = {"Origin": "https://gotg.example"}
+
+
+def admin_call(url, method, path, cookie):
+    status, _, body = raw(f"{url}{path}", method=method, headers={**cookie, **ORIGIN})
+    return status, json.loads(body or b"null")
+
+
+def test_an_admin_lets_someone_sign_in_from_the_web(tmp_path, github):
+    _, profile, _ = github
+    with admin_app(tmp_path, github) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        admin = {"Cookie": session_of(headers)}
+        profile["userinfo"] = {"login": "Bob", "id": 8}
+        assert sign_in(server.url)[1][0] == 403
+        status, reply = admin_call(server.url, "PUT", "/admin/sign-ins/Bob", admin)
+        assert status == 200 and reply["entry"] == "bob" and reply["changed"] is True
+        assert sign_in(server.url)[1][0] == 302
+        listed = admin_call(server.url, "GET", "/admin/sign-ins", admin)[1]
+        assert listed["enabled"] is True
+        assert [(e["entry"], e["fixed"]) for e in listed["sign_ins"]] == [("alice", True), ("bob", False)]
+        assert listed["sign_ins"][1]["added_by"] == "alice"
+
+
+def test_removing_someone_ends_their_sign_ins_but_not_their_devices(tmp_path, github):
+    _, profile, _ = github
+    store = TokenStore(db=tmp_path / "t.db")
+    with serve(config_for(github[0], admin_users=("alice",)), token_store=store) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        admin = {"Cookie": session_of(headers)}
+        admin_call(server.url, "PUT", "/admin/sign-ins/bob", admin)
+        profile["userinfo"] = {"login": "bob", "id": 8}
+        _, (_, bob_headers, _) = sign_in(server.url)
+        bob = {"Cookie": session_of(bob_headers)}
+        store.issue("bob-deck", "bob")
+        assert raw(f"{server.url}/auth/whoami", headers=bob)[0] == 200
+        status, reply = admin_call(server.url, "DELETE", "/admin/sign-ins/bob", admin)
+        assert status == 200 and reply["changed"] is True and len(reply["revoked"]) == 1
+        assert raw(f"{server.url}/auth/whoami", headers=bob)[0] == 401
+        assert sign_in(server.url)[1][0] == 403
+        assert store.user_for("bob-deck") == "bob"
+
+
+def test_the_configured_allowlist_cannot_be_changed_from_the_web(tmp_path, github):
+    with admin_app(tmp_path, github) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        admin = {"Cookie": session_of(headers)}
+        assert admin_call(server.url, "DELETE", "/admin/sign-ins/ALICE", admin)[0] == 409
+        assert admin_call(server.url, "PUT", "/admin/sign-ins/alice", admin)[0] == 409
+        assert admin_call(server.url, "PUT", "/admin/sign-ins/not%20a%20login", admin)[0] == 400
+        assert admin_call(server.url, "POST", "/admin/sign-ins/bob", admin)[0] == 405
+
+
+def test_only_an_admin_edits_who_can_sign_in(tmp_path, github):
+    base, _, _ = github
+    store = TokenStore(db=tmp_path / "t.db")
+    with serve(config_for(base, admin_users=("carol",)), token_store=store) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        assert admin_call(server.url, "PUT", "/admin/sign-ins/bob", {"Cookie": session_of(headers)})[0] == 403
+        assert store.sign_ins() == []
+    with admin_app(tmp_path / "x", github) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        status, _, _ = raw(f"{server.url}/admin/sign-ins/bob", method="PUT", headers={"Cookie": session_of(headers)})
+        assert status == 403  # a session's write needs this site's Origin
+        status, _, _ = raw(
+            f"{server.url}/admin/sign-ins/bob", method="PUT", headers={"Authorization": f"Bearer {ADMIN}"}
+        )
+        assert status == 200

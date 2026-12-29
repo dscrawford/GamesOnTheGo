@@ -141,3 +141,17 @@ def test_under_a_path_prefix_every_request_stays_under_it(page, base):
     page.goto(f"{base}{prefix}/ui/")
     playwright.expect(page.locator(".tile img").first).to_be_visible()
     assert strays == []
+
+
+def test_an_admin_adds_and_removes_who_can_sign_in(page, base):
+    page.goto(f"{base}/ui/#/admin")
+    rows = page.locator("#sign-ins tr[data-entry]")
+    playwright.expect(rows).to_have_count(1)
+    playwright.expect(page.locator("#sign-ins tr[data-entry=admin]")).to_contain_text("fixed")
+    page.fill("#sign-in-add input[name=entry]", "Fatcatburglar1")
+    page.get_by_role("button", name="Allow sign-in").click()
+    playwright.expect(rows).to_have_count(2)
+    playwright.expect(page.locator("#sign-ins tr[data-entry=fatcatburglar1]")).to_contain_text("admin")
+    page.once("dialog", lambda d: d.accept())
+    page.locator("#sign-ins tr[data-entry=fatcatburglar1]").get_by_role("button", name="Remove").click()
+    playwright.expect(rows).to_have_count(1)

@@ -52,7 +52,9 @@
  *    {invites:[{name,user,created_at,expires_at}]}; POST /admin/invites
  *    {name,user?,ttl_days?} -> {name,code}; GET /admin/tokens
  *    {tokens:[{name,user,display,created_at,expires_at,revoked_at,last_used_at}]};
- *    DELETE /admin/tokens/<name> -> {revoked}. Times are epoch seconds.
+ *    DELETE /admin/tokens/<name> -> {revoked}. GET /admin/sign-ins
+ *    {enabled, sign_ins:[{entry,fixed,added_by?,added_at?}]}; PUT|DELETE
+ *    /admin/sign-ins/<entry> -> {entry,allowed,changed,revoked:[name]}. Times are epoch seconds.
  *    Users are not a resource: they are the distinct `user` of tokens/invites.
  */
 
@@ -284,4 +286,7 @@ export const admin = {
   info: () => call("/admin/info"),
   mint: (name, user, ttl_days) => call("/admin/invites", { method: "POST", body: { name, ...(user ? { user } : {}), ttl_days } }),
   revoke: (name) => call(`/admin/tokens/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  signIns: () => call("/admin/sign-ins"),
+  allowSignIn: (entry) => call(`/admin/sign-ins/${encodeURIComponent(entry)}`, { method: "PUT" }),
+  removeSignIn: (entry) => call(`/admin/sign-ins/${encodeURIComponent(entry)}`, { method: "DELETE" }),
 };

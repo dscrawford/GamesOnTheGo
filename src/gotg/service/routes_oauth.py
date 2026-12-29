@@ -161,6 +161,10 @@ class OAuthRoutes:
         user = self.token_store.user_for(name) if name else None
         return user if user and is_web_session(name, user) else None
 
+    def _sign_in_allowlist(self) -> tuple[str, ...]:
+        """GOTG_OIDC_ALLOWLIST and what admins added from /admin."""
+        return self.config.oidc_allowlist + tuple(e["entry"] for e in self.token_store.sign_ins())
+
     def _mint(self, user: str, kind: str, ttl: float) -> tuple[str, str]:
         name = f"{user}-{kind}-{secrets.token_hex(3)}"
         return name, self.token_store.issue(name, user, ttl)
@@ -209,7 +213,7 @@ class OAuthRoutes:
             print(f"sign-in failed: {error}", file=sys.stderr)
             self._problem(502, "the identity provider failed; try again")
             return
-        if not allowed(identity, self.config.oidc_allowlist):
+        if not allowed(identity, self._sign_in_allowlist()):
             print(f"sign-in refused: {identity.login or identity.subject}", file=sys.stderr)
             self._problem(403, "this account is not on the allowlist")
             return

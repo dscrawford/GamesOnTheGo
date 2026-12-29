@@ -4,7 +4,8 @@ import { users } from "../model.js";
 
 export async function adminView(root, ctx) {
   if (!ctx.admin) { root.replaceChildren(h("div", { class: "banner" }, "Administration needs an admin.")); return; }
-  const [tokens, invites, info] = await Promise.all([api.admin.tokens(), api.admin.invites(), api.admin.info().catch(() => ({}))]);
+  const [tokens, invites, info, signIns] = await Promise.all([api.admin.tokens(), api.admin.invites(),
+    api.admin.info().catch(() => ({})), api.admin.signIns().catch(() => null)]);
   const minted = h("div");
   const refresh = () => adminView(root, ctx);
 
@@ -25,6 +26,7 @@ export async function adminView(root, ctx) {
   h("button", { class: "primary" }, "Mint invite"));
 
   root.replaceChildren(h("h1", {}, "Admin"),
+    signInSection(signIns, refresh),
     h("h2", {}, "Users"),
     h("table", { id: "users" }, h("tr", {}, ["User", "Live tokens", "Tokens", "Open invites"].map((t) => h("th", {}, t))),
       users(tokens, invites).map((u) => h("tr", {}, h("td", {}, u.user), h("td", {}, u.live), h("td", {}, u.tokens), h("td", {}, u.invites)))),
@@ -38,4 +40,30 @@ export async function adminView(root, ctx) {
         h("td", {}, !t.revoked_at && h("button", { class: "danger", onclick: async () => {
           if (confirm(`Revoke ${t.name}?`)) { await api.admin.revoke(t.name); refresh(); }
         } }, "Revoke"))))));
+}
+
+// Who may sign in with GitHub. An older service has no /admin/sign-ins (null): show nothing.
+function signInSection(signIns, refresh) {
+  if (!signIns || !signIns.enabled) return null;
+  const said = h("div", { id: "sign-in-said" });
+  const form = h("form", { class: "bar", id: "sign-in-add", onsubmit: async (e) => {
+    e.preventDefault();
+    const entry = e.target.entry.value.trim();
+    if (!entry) return;
+    try { await api.admin.allowSignIn(entry); refresh(); } catch (err) { said.replaceChildren(h("div", { class: "banner" }, err.message)); }
+  } },
+  h("input", { name: "entry", placeholder: "GitHub username, email or @domain", "aria-label": "who may sign in" }),
+  h("button", { class: "primary" }, "Allow sign-in"));
+  const remove = async (entry) => {
+    if (!confirm(`Stop ${entry} signing in? Their browser and CLI sign-ins end now.`)) return;
+    try { await api.admin.removeSignIn(entry); refresh(); } catch (err) { said.replaceChildren(h("div", { class: "banner" }, err.message)); }
+  };
+  return h("section", {}, h("h2", {}, "Who can sign in"),
+    h("p", { class: "dim" }, "GitHub accounts allowed to sign in. Entries from GOTG_OIDC_ALLOWLIST are fixed."),
+    form, said,
+    h("table", { id: "sign-ins" }, h("tr", {}, ["Who", "Added by", "Added", ""].map((t) => h("th", {}, t))),
+      signIns.sign_ins.map((s) => h("tr", { "data-entry": s.entry }, h("td", {}, s.entry),
+        h("td", {}, s.fixed ? "server config" : (s.added_by || "—")), h("td", {}, s.fixed ? "—" : when(s.added_at)),
+        h("td", {}, s.fixed ? h("span", { class: "dim" }, "fixed")
+          : h("button", { class: "danger", onclick: () => remove(s.entry) }, "Remove"))))));
 }

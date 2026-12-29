@@ -425,3 +425,27 @@ def test_a_v1_store_migrates_without_losing_rows(tmp_path):
     code = store.mint_invite("old-timer")
     store.claim(code)
     assert len([r for r in store.tokens() if r["name"] == "old-timer"]) == 2
+
+
+def test_sign_in_entries_are_added_once_and_removed_once(tmp_path):
+    store = TokenStore(db=tmp_path / "t.db", clock=lambda: 1000)
+    assert store.allow_sign_in(" Bob ", "alice") is True
+    assert store.allow_sign_in("bob") is False
+    assert store.allow_sign_in("@Corp.test") is True
+    assert [e["entry"] for e in store.sign_ins()] == ["bob", "@corp.test"]
+    assert store.remove_sign_in("BOB") is True and store.remove_sign_in("bob") is False
+    assert store.allow_sign_in("bob") is True  # back again after removal
+
+
+@pytest.mark.parametrize("bad", ["", "a b", "a,b", "@", "x@", "@nodot", "-lead", 7, None, "a" * 300])
+def test_a_sign_in_entry_has_a_shape(tmp_path, bad):
+    with pytest.raises(ValueError):
+        TokenStore(db=tmp_path / "t.db").allow_sign_in(bad)
+
+
+def test_revoking_sign_ins_leaves_invited_devices(tmp_path):
+    store = TokenStore(db=tmp_path / "t.db")
+    for name in ("bob-web-abc123", "bob-cli-00ff00", "bob-play-123456", "bob-deck", "bobby-web-abc123"):
+        store.issue(name, name.split("-")[0])
+    assert sorted(store.revoke_sign_ins("bob")) == ["bob-cli-00ff00", "bob-play-123456", "bob-web-abc123"]
+    assert store.user_for("bob-deck") == "bob" and store.user_for("bobby-web-abc123") == "bobby"

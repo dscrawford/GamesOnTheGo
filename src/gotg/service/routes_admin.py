@@ -16,8 +16,9 @@ import sqlite3
 import sys
 import urllib.parse
 
-from ..tokens import Absent, Claimed, Taken, default_user, is_web_session
+from ..tokens import Absent, Claimed, Taken, default_user, is_web_session, sign_in_entry
 from . import admin_page
+from .oauth import Identity, allowed, user_slug
 
 # The one body read before anybody is authenticated: {"code": …, "machine"?: …}
 # around a 49-character code.
@@ -248,12 +249,58 @@ class AdminRoutes:
             self._admin_tokens()
         elif len(segments) == 2 and segments[0] == "tokens":
             self._admin_revoke(segments[1])
+        elif segments == ["sign-ins"]:
+            self._admin_sign_ins()
+        elif len(segments) == 2 and segments[0] == "sign-ins":
+            self._admin_sign_in(urllib.parse.unquote(segments[1]), principal)
         elif segments == ["grants"]:
             self._admin_grants()
         elif len(segments) == 3 and segments[0] == "grants":
             self._admin_grant(segments[1], segments[2])
         else:
-            self._problem(404, "nothing lives at /admin but info, invites, tokens, grants, hosts, machines and scan")
+            self._problem(
+                404, ("nothing lives at /admin but info, invites, tokens, grants, sign-ins, hosts, machines and scan")
+            )
+
+    def _admin_sign_ins(self) -> None:
+        """`GET /admin/sign-ins`: who may sign in. `fixed` entries come from
+        GOTG_OIDC_ALLOWLIST and cannot be removed here, so no admin can lock everyone out."""
+        if self.command not in ("GET", "HEAD"):
+            self._problem(405, "the sign-in list is a GET")
+            return
+        fixed = [{"entry": e.strip().lower(), "fixed": True} for e in self.config.oidc_allowlist if e.strip()]
+        added = [{**e, "fixed": False} for e in self.token_store.sign_ins()]
+        self._json(200, {"enabled": self.config.oidc_enabled, "sign_ins": fixed + added})
+
+    def _admin_sign_in(self, raw: str, principal: str) -> None:
+        """`PUT /admin/sign-ins/<entry>` lets a login, email or @domain sign in;
+        DELETE takes it away and ends that login's sign-in sessions."""
+        if self.command not in ("PUT", "DELETE"):
+            self._problem(405, "a sign-in is added with PUT and removed with DELETE")
+            return
+        try:
+            entry = sign_in_entry(raw)
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        if entry in {e.strip().lower() for e in self.config.oidc_allowlist}:
+            self._problem(409, f"{entry} is set by GOTG_OIDC_ALLOWLIST; change it there")
+            return
+        if self.command == "PUT":
+            by = self.token_store.user_for(principal) or principal
+            changed = self.token_store.allow_sign_in(entry, by)
+            self._json(200, {"entry": entry, "allowed": True, "changed": changed, "revoked": []})
+            return
+        changed = self.token_store.remove_sign_in(entry)
+        revoked: list[str] = []
+        # Only a login maps to a token-store user; an email or @domain's sessions
+        # are revoked by hand from the token list.
+        if changed and "@" not in entry:
+            person = Identity(login=entry, email="", subject="")
+            remaining = self.config.oidc_allowlist + tuple(e["entry"] for e in self.token_store.sign_ins())
+            if not allowed(person, remaining):
+                revoked = self.token_store.revoke_sign_ins(user_slug(person))
+        self._json(200, {"entry": entry, "allowed": False, "changed": changed, "revoked": revoked})
 
     def _admin_grants(self) -> None:
         if self.command not in ("GET", "HEAD"):
