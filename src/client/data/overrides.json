@@ -41,6 +41,7 @@
   "n64/usa.yoshis_story": { "unzip": true, "target": "*.z64" },
   "n64/usa.donkey_kong_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.rocket_robot_on_wheels": { "unzip": true, "target": "*.z64" },
+  "n64/usa.goldeneye_007": { "unzip": true, "target": "*.z64" },
   "n64/usa.snowboard_kids": { "unzip": true, "target": "*.z64" },
   "n64/usa.pokemon_snap": { "unzip": true, "target": "*.z64" },
   "n64/usa.harvest_moon_64": { "unzip": true, "target": "*.z64" },
