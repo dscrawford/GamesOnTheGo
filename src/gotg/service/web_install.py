@@ -18,7 +18,15 @@ from . import play_page
 from .routes_static import TYPES
 
 # The play page's own parts, served from the package whatever GOTG_WEB_DIR is.
-PLAY_SHELL = ("play/", "play/app.js", "play/stick.js", "play/patch.js", "play/offline.js", "play/app.css")
+PLAY_SHELL = (
+    "play/",
+    "play/app.js",
+    "play/stick.js",
+    "play/patch.js",
+    "play/offline.js",
+    "play/update.js",
+    "play/app.css",
+)
 
 # Directories a web root carries that are not the library's pages.
 _NOT_SHELL = {"play", "stream"}

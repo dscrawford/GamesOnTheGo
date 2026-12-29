@@ -436,6 +436,12 @@ _download_game_locked() {
     return 0
   fi
 
+  # Nothing of its own to fetch: its games are the environment's `requires`.
+  if [[ "$handler" == "composite" ]]; then
+    mkdir -p "$dest"
+    return 0
+  fi
+
   service_have || die "no service configured — run: gotg login"
 
   # With the library mounted, a cache fetched before it was carries no
@@ -525,8 +531,16 @@ _top_up_extras() {
   else
     legacy=""
     install="$(game_installed_path "$game")" || return 0
-    [[ -d "$install" ]] || return 0
-    missing="$(_extras_missing "$install" "$game")"
+    # A recipe's <id>.<ext> from before the catalog attached anything (an RVZ
+    # before its texture pack) is bundled in place like a legacy file.
+    if [[ -f "$install" && "$(basename "$install")" == "$id".* ]]; then
+      legacy="$install"
+      install="$(dirname "$install")/$id"
+      missing="$(game_extras_releases "$game")"
+    else
+      [[ -d "$install" ]] || return 0
+      missing="$(_extras_missing "$install" "$game")"
+    fi
   fi
   [[ -n "$missing" ]] || return 0
 

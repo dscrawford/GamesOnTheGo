@@ -11,7 +11,7 @@
 # than by a tag that could move under a game that was working yesterday.
 {
   lib,
-  stdenvNoCC,
+  stdenv,
   fetchFromGitHub,
   makeWrapper,
   python3,
@@ -23,6 +23,8 @@
 }:
 
 let
+  # Its own dbus-run-session would take a TERM for the nested sway and end it anyway.
+  nestedSway = sway.override { dbusSupport = false; };
   # i3ipc talks to the nested sway; evdev is the keyboard-to-gamepad path, which
   # session.py reaches through kbd2pad; numpy is the audio merge's. pygame is
   # the layout editor's, and the editor is not something a game launch has any
@@ -33,15 +35,15 @@ let
     ps.numpy
   ]);
 in
-stdenvNoCC.mkDerivation {
+stdenv.mkDerivation {
   pname = "splitscreen";
-  version = "0-unstable-2026-12-20";
+  version = "0-unstable-2026-12-25";
 
   src = fetchFromGitHub {
     owner = "dscrawford";
     repo = "SplitScreenWrapper";
-    rev = "c628f28d22ce24d9167347469ceea1f5de5a2477";
-    hash = "sha256-qQQ/+hFjcMgXDMVk416UOlmEsgGe+VA+twud2eb7a3w=";
+    rev = "bcfe548176a2f5f424caf6123f81606dfbcd3ab2";
+    hash = "sha256-GUuLlemO2uNNTcEWqJcR3B6S1Hn/TzsdafyDAIVwRIU=";
   };
 
   nativeBuildInputs = [ makeWrapper ];
@@ -51,6 +53,8 @@ stdenvNoCC.mkDerivation {
 
     mkdir -p $out/share/splitscreen
     cp -r splitscreen $out/share/splitscreen/
+    mkdir -p $out/lib
+    $CC -shared -fPIC -O2 -o $out/lib/libsplitscreen-sway-hold.so splitscreen/sway_hold.c -ldl
 
     # python3 on PATH as well as as the entry point: the session runs a config's
     # `pre_launch` commands as it finds them, and the one that binds controllers
@@ -59,10 +63,11 @@ stdenvNoCC.mkDerivation {
       makeWrapper ${lib.getExe python} $out/bin/splitscreen-''${entry#modes.} \
         --add-flags "-m splitscreen.$entry" \
         --set PYTHONPATH $out/share/splitscreen \
+        --set SPLITSCREEN_SWAY_PRELOAD $out/lib/libsplitscreen-sway-hold.so \
         --prefix PATH : ${
           lib.makeBinPath [
             python
-            sway
+            nestedSway
             gamescope
             bubblewrap
             xorg.xrandr # the frame asks the screen how big it is

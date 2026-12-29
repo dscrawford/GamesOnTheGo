@@ -14,12 +14,15 @@ admin_usage() {
   cat <<'EOF'
 usage: gotg admin <command> [args]
 
-  invite <name> [--ttl <days>] [--user <user>]
+  invite [<name>] [--ttl <days>] [--user <user>]
                                 mint a single-use claim link for a person and
-                                device — "alice-deck" — valid 7 days. The user
-                                (default: the part before the first hyphen) is
-                                whose saves the token reads and writes; every
-                                device of one user shares them.
+                                device — "alice-deck" — valid 7 days, and the
+                                install link that downloads an installer for
+                                it. The user (default: the part before the
+                                first hyphen) is whose saves the token reads
+                                and writes; every device of one user shares
+                                them. --user alone: they name the machine as
+                                they install, alice-<machine>.
   tokens                        every token: name, display, last use
   revoke <name>                 end one token now, and cancel any invite
                                 still outstanding for it; the person re-claims
@@ -136,9 +139,11 @@ admin_call() {
 }
 
 admin_invite() {
-  local name="${1:-}" ttl=7 user=""
-  [[ -n "$name" ]] || die "usage: gotg admin invite <name> [--ttl <days>] [--user <user>]"
-  shift
+  local name="" ttl=7 user=""
+  if [[ -n "${1:-}" && "$1" != --* ]]; then
+    name="$1"
+    shift
+  fi
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --ttl)
@@ -153,6 +158,7 @@ admin_invite() {
     esac
   done
   [[ "$ttl" =~ ^[1-9][0-9]{0,2}$ ]] || die "--ttl takes days, 1-999"
+  [[ -n "$name" || -n "$user" ]] || die "usage: gotg admin invite [<name>] [--ttl <days>] [--user <user>]"
 
   local reply code
   reply="$(admin_call POST /admin/invites "$(jq -n --arg n "$name" --arg u "$user" --argjson t "$ttl"     '{name: $n, ttl_days: $t} + (if $u != "" then {user: $u} else {} end)')")"
@@ -161,6 +167,8 @@ admin_invite() {
   printf '%s/claim/%s\n' "$(admin_url)" "$code"
   log ""
   log "they run: gotg login --claim <that url>"
+  log "or open the install link on the Deck, which downloads an installer for it:"
+  printf '%s/install#%s\n' "$(admin_url)" "$code"
   log "a claim that fails as already-used means someone else got there — revoke and re-invite"
 }
 

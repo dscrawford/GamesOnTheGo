@@ -4,6 +4,7 @@
 {
   pkgs,
   gotgPkgs,
+  helpers,
   ...
 }:
 let
@@ -25,7 +26,14 @@ in
     "{target}"
   ];
 
-  path = [ pkgs.jq ];
+  # The HD texture pack is a mod release on the server: a zip that travels
+  # beside the RVZ (`/Games/gamecube/mods/usa.animal_crossing/<release>/`).
+  recipes = helpers.discBundleRecipe [ "*.zip" ];
+
+  path = [
+    pkgs.jq
+    pkgs.unzip
+  ];
 
   preLaunch = ''
     data="$state/nookery"
@@ -48,6 +56,11 @@ in
 
     # 0.9.3's 1.4GB ISO and its Wine prefix; nothing 1.0 reads.
     rm -rf "$old/rom" "$state/prefix"
+
+    # A folder of its own, so a player's own textures stay. Newest release wins:
+    # a top-up adds one beside the last and removes none.
+    ${helpers.acHdPack}
+    gotg_hd_pack "$data/texture_pack/gotg-hd" "$data/.gotg-hd-pack"
 
     # Full screen follows the launch; the rest of config.json is the player's.
     # Background input is already on when gotg play exported

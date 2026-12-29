@@ -23,10 +23,13 @@
 //!   the whole drawing, or -- moved by the d-pad -- on one of its buttons.
 //!   On the whole drawing a tap of A walks every button of the owner's pad
 //!   again (`map`), A held for half a second starts a test, and X resets the
-//!   whole walk (`forget`). On a button a tap of A walks that button alone
-//!   (`bind`), Y adds a second input to it (`bind` with `add`), and X resets
-//!   it. In a test everything the owner presses is only theirs to try, B
-//!   included, until Select held for half a second hands the menu back.
+//!   whole walk (`forget`) -- and, over a port that keeps its own mapping,
+//!   asks whether that goes back to GOTG's too: A held for half a second
+//!   starts the game again on it, B leaves the port's as it is. On a button
+//!   a tap of A walks that button alone (`bind`), Y adds a second input to
+//!   it (`bind` with `add`), and X resets it. In a test everything the owner
+//!   presses is only theirs to try, B included, until Select held for half a
+//!   second hands the menu back.
 //! - **Load a save**, for a game that keeps its saves to itself: A lists them
 //!   (the client is asked, `gotg saves list --lines`), up and down choose, A
 //!   asks whether to load the one chosen, and A held for half a second loads
@@ -57,6 +60,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::bindings::Bound;
+use crate::configure::{Configure, Filed, Want};
 use crate::hover::{self, Hover, Target, Way};
 use crate::settings_menu::{Ask, Edges, Settings};
 
@@ -66,6 +71,8 @@ pub const GRAB_SECONDS: f64 = 0.5;
 pub const TRY_SECONDS: f64 = 0.5;
 /// How long the bar says a reset needs a newer danstick.
 pub const NOTICE_SECONDS: f64 = 2.0;
+/// Held this long when asked, A puts the port's mapping back.
+pub const DEFAULTS_SECONDS: f64 = 0.5;
 /// Held this long on Exit, A stops the game.
 pub const EXIT_SECONDS: f64 = 0.5;
 /// Held this long on the prompt, A loads the save chosen.
@@ -134,10 +141,30 @@ pub enum Action {
         at: usize,
         save: bool,
     },
+    /// The port's own controller mapping put back to GOTG's: the game starts
+    /// again on it.
+    Defaults,
     /// Carry out a setting (settings_apply); the menu stays down.
     Setting {
         id: String,
         value: String,
+    },
+    /// Configure asks danstick for `player`'s inputs.
+    ListBindings {
+        player: i32,
+        filed: Filed,
+    },
+    /// From Configure: one control walked again, or reset, under the scope chosen there.
+    ConfigureBind {
+        player: i32,
+        control: usize,
+        add: bool,
+        filed: Filed,
+    },
+    ConfigureForget {
+        player: i32,
+        control: usize,
+        filed: Filed,
     },
 }
 
@@ -234,6 +261,15 @@ pub struct Menu {
     y_armed: bool,
     /// Until when the bar says a reset needs a newer danstick.
     notice_until: Option<f64>,
+    /// The game is a port with a mapping of its own that X can put back.
+    offer_defaults: bool,
+    /// Asking whether it should, since this A went down if it has.
+    asking_defaults: Option<Option<f64>>,
+    /// The Configure screen, while open; the game's control count and whether
+    /// the game is known, to open it with.
+    configure: Option<Configure>,
+    controls: usize,
+    per_game: bool,
 }
 
 /// What the painter needs of the menu.
@@ -268,6 +304,10 @@ pub struct View {
     pub hover: Option<usize>,
     /// The bar is saying a reset needs a newer danstick.
     pub notice: bool,
+    /// The bar is asking whether the port's own mapping goes back to GOTG's.
+    pub asking_defaults: bool,
+    /// The Configure screen, while open.
+    pub configure: Option<Configure>,
 }
 
 impl Menu {
@@ -320,6 +360,11 @@ impl Menu {
             hover: Hover::Whole,
             y_armed: false,
             notice_until: None,
+            offer_defaults: false,
+            asking_defaults: None,
+            configure: None,
+            controls: 0,
+            per_game: false,
         }
     }
 
@@ -331,6 +376,12 @@ impl Menu {
     /// With a saves row: for a game whose saves are its own.
     pub fn with_saves(mut self) -> Self {
         self.offer_saves = true;
+        self
+    }
+
+    /// X on the whole drawing also offers the port's mapping back to GOTG's.
+    pub fn with_defaults(mut self) -> Self {
+        self.offer_defaults = true;
         self
     }
 
@@ -364,6 +415,73 @@ impl Menu {
     pub fn with_targets(mut self, targets: Vec<Target>) -> Self {
         self.targets = targets;
         self
+    }
+
+    /// With the game's control count for Configure, and whether this game is known
+    /// (so a walk can be filed for it alone).
+    pub fn with_configure(mut self, controls: usize, per_game: bool) -> Self {
+        self.controls = controls;
+        self.per_game = per_game;
+        self
+    }
+
+    /// Opened on Configure as it was before a walk took the pad away.
+    pub fn with_screen(mut self, screen: Configure) -> Self {
+        self.configure = Some(screen);
+        self
+    }
+
+    /// danstick said what a seat has bound.
+    pub fn bindings_listed(&mut self, listing: Bound) {
+        if let Some(screen) = self.configure.as_mut() {
+            screen.listed(listing);
+        }
+    }
+
+    /// The open Configure screen, for the driver to bring back after a walk.
+    pub fn screen(&self) -> Option<&Configure> {
+        self.configure.as_ref()
+    }
+
+    fn configure_tick(&mut self, down: &BTreeSet<String>, now: f64) -> Option<Action> {
+        let live: Vec<&str> = down
+            .iter()
+            .filter(|c| !self.ignored.contains(*c) && !self.last.contains(*c))
+            .map(String::as_str)
+            .collect();
+        let y_down = down.contains("y");
+        self.last = down.clone();
+        let ask = self.configure.as_mut()?.press(&live, y_down)?;
+        self.configure_action(ask, now)
+    }
+
+    fn configure_action(&mut self, ask: Want, now: f64) -> Option<Action> {
+        let screen = self.configure.as_mut()?;
+        let player = screen.player;
+        if matches!(ask, Want::List(_) | Want::Forget { .. }) {
+            screen.asked(now);
+        }
+        match ask {
+            Want::Back => {
+                self.configure = None;
+                None
+            }
+            Want::List(filed) => Some(Action::ListBindings { player, filed }),
+            Want::Bind { control, add, filed } => {
+                self.done = true;
+                Some(Action::ConfigureBind {
+                    player,
+                    control,
+                    add,
+                    filed,
+                })
+            }
+            Want::Forget { control, filed } => Some(Action::ConfigureForget {
+                player,
+                control,
+                filed,
+            }),
+        }
     }
 
     /// danstick does not know `forget`: said on the bar for a while.
@@ -532,6 +650,12 @@ impl Menu {
         if self.settings.open.is_some() {
             return self.settings_tick(down, now);
         }
+        if self.asking_defaults.is_some() {
+            return self.defaults_tick(down, now);
+        }
+        if self.configure.is_some() {
+            return self.configure_tick(down, now);
+        }
         let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
         let pressed = |names: &[&str], last: &BTreeSet<String>| {
             names
@@ -546,6 +670,7 @@ impl Menu {
         let b_down = live.iter().any(|c| *c == "b");
         let y_pressed = pressed(&["y"], &self.last);
         let x_pressed = pressed(&["x"], &self.last);
+        let start_pressed = pressed(&["start"], &self.last);
         self.last = down.clone();
 
         let mut action = None;
@@ -621,6 +746,20 @@ impl Menu {
         if x_pressed && self.carried.is_none() && action.is_none() && self.seated(self.focus()) {
             action = Some(Action::Remove(self.focus() as i32 + 1));
         }
+        // Start on a seat: that seat's controls, each with what it is bound to.
+        if start_pressed
+            && self.stop == Stop::Line
+            && self.carried.is_none()
+            && action.is_none()
+            && self.seated(self.focus())
+            && self.controls > 0
+        {
+            let (screen, ask) = Configure::open(self.focus() as i32 + 1, self.controls, self.per_game);
+            self.configure = Some(screen);
+            self.a_since = None;
+            self.b_since = None;
+            return self.configure_action(ask, now);
+        }
         // On the game's controller: X resets what is hovered, Y -- once let
         // go -- adds an input to a hovered button.
         let on_tester = self.stop == Stop::Tester && self.carried.is_none();
@@ -629,6 +768,10 @@ impl Menu {
                 player: self.owner,
                 control: self.hover.control(),
             });
+            if self.offer_defaults && self.hover == Hover::Whole {
+                self.asking_defaults = Some(None);
+                self.a_since = None;
+            }
         }
         let y_down = live.iter().any(|c| *c == "y");
         if on_tester && y_pressed && self.hover != Hover::Whole {
@@ -868,7 +1011,37 @@ impl Menu {
         self.last = down.clone();
     }
 
+    /// The question after a whole reset: A held puts the port's mapping
+    /// back, B (or anything else) leaves it.
+    fn defaults_tick(&mut self, down: &BTreeSet<String>, now: f64) -> Option<Action> {
+        let live: BTreeSet<&String> = down.iter().filter(|c| !self.ignored.contains(*c)).collect();
+        let b = live.iter().any(|c| *c == "b") && !self.last.contains("b");
+        let a_down = live.iter().any(|c| *c == "a");
+        self.last = down.clone();
+        if b {
+            // The B that answered is not the start of a hold that closes.
+            self.asking_defaults = None;
+            self.ignored.insert("b".to_owned());
+            return None;
+        }
+        let mut since = self.asking_defaults.flatten();
+        let yes = held_for(a_down, &mut since, now, DEFAULTS_SECONDS);
+        self.asking_defaults = Some(since);
+        if yes {
+            self.asking_defaults = None;
+            self.done = true;
+            return Some(Action::Defaults);
+        }
+        None
+    }
+
     pub fn view(&self, now: f64) -> View {
+        if let Some(asking) = self.asking_defaults {
+            let a_fill = asking.map_or(0.0, |since| {
+                ((now - since) / DEFAULTS_SECONDS).clamp(0.0, 1.0) as f32
+            });
+            return self.view_with(a_fill, now);
+        }
         if let Some(browse) = self.browse {
             let seconds = if browse.states {
                 Some(STATE_SECONDS)
@@ -926,6 +1099,11 @@ impl Menu {
             saves: self.browse,
             hover: self.hover.control(),
             notice: self.notice_until.is_some_and(|until| now < until),
+            asking_defaults: self.asking_defaults.is_some(),
+            configure: self.configure.clone().map(|mut screen| {
+                screen.unanswered = screen.late(now);
+                screen
+            }),
         }
     }
 }
@@ -1099,6 +1277,107 @@ mod tests {
         menu
     }
 
+    // --- Configure ----------------------------------------------------------------
+
+    fn configuring(owner: i32, seat: i32) -> Menu {
+        let mut menu = opened(owner).with_configure(21, true);
+        for _ in owner..seat {
+            tap(&mut menu, "dpright", 0.05);
+        }
+        assert_eq!(
+            menu.tick(&held(&["start"]), 0.1),
+            Some(Action::ListBindings {
+                player: seat,
+                filed: Filed::InPlay
+            })
+        );
+        menu.tick(&held(&[]), 0.12);
+        menu
+    }
+
+    #[test]
+    fn start_on_a_seat_opens_configure_for_that_seat_and_asks_what_it_has_bound() {
+        let menu = configuring(1, 2);
+        let screen = menu.view(0.2).configure.expect("configure open");
+        assert_eq!((screen.player, screen.controls, screen.selected), (2, 21, 0));
+    }
+
+    #[test]
+    fn start_on_an_empty_seat_or_with_no_controls_opens_nothing() {
+        let gap = vec![
+            Row {
+                icon: Some(0),
+                off: false,
+            },
+            Row::default(),
+            Row {
+                icon: Some(1),
+                off: false,
+            },
+        ];
+        let mut menu = Menu::open(1, gap, &held(&[])).with_configure(21, false);
+        tap(&mut menu, "dpright", 0.05);
+        assert_eq!(menu.tick(&held(&["start"]), 0.1), None, "seat two is empty");
+        let mut bare = opened(1);
+        assert_eq!(bare.tick(&held(&["start"]), 0.1), None, "no controller described");
+    }
+
+    #[test]
+    fn configure_walks_resets_and_adds_for_the_seat_not_the_owner() {
+        let mut menu = configuring(1, 2);
+        tap(&mut menu, "dpdown", 0.2);
+        assert_eq!(
+            menu.tick(&held(&["x"]), 0.3),
+            Some(Action::ConfigureForget {
+                player: 2,
+                control: 1,
+                filed: Filed::InPlay
+            })
+        );
+        menu.tick(&held(&[]), 0.32);
+        assert_eq!(
+            menu.tick(&held(&["a"]), 0.4),
+            Some(Action::ConfigureBind {
+                player: 2,
+                control: 1,
+                add: false,
+                filed: Filed::InPlay
+            })
+        );
+        assert_eq!(menu.tick(&held(&[]), 0.5), None, "a walk ends the menu's turn");
+    }
+
+    #[test]
+    fn a_shoulder_files_for_this_game_and_b_goes_back_to_the_line() {
+        let mut menu = configuring(1, 1);
+        assert_eq!(
+            menu.tick(&held(&["rightshoulder"]), 0.2),
+            Some(Action::ListBindings {
+                player: 1,
+                filed: Filed::Game
+            })
+        );
+        menu.tick(&held(&[]), 0.22);
+        assert_eq!(menu.tick(&held(&["b"]), 0.3), None);
+        menu.tick(&held(&[]), 0.32);
+        assert!(menu.view(0.4).configure.is_none());
+        assert_eq!(menu.view(0.4).focus, 0, "back on the seat");
+    }
+
+    #[test]
+    fn danstick_s_answer_reaches_the_open_screen_only_for_its_seat() {
+        let mut menu = configuring(1, 2);
+        menu.bindings_listed(Bound {
+            player: 1,
+            ..Bound::default()
+        });
+        assert!(menu.view(0.2).configure.and_then(|c| c.listing).is_none());
+        menu.bindings_listed(Bound {
+            player: 2,
+            ..Bound::default()
+        });
+        assert!(menu.view(0.2).configure.and_then(|c| c.listing).is_some());
+    }
     // --- a pad with no seat ------------------------------------------------------
 
     fn guest(rows: Vec<Row>) -> Menu {
@@ -1686,6 +1965,65 @@ mod tests {
         assert_eq!(menu.tick(&held(&["dpup"]), 0.5), None);
         menu.tick(&held(&[]), 0.6);
         assert_eq!(menu.view(0.7).focus, 0, "and still driven");
+    }
+
+    fn on_a_ports_tester(owner: i32) -> Menu {
+        let mut menu = opened(owner).with_defaults();
+        menu = menu.with_targets(face());
+        tap(&mut menu, "dpdown", 0.1);
+        menu
+    }
+
+    #[test]
+    fn over_a_port_a_whole_reset_asks_and_a_held_puts_its_mapping_back() {
+        let mut menu = on_a_ports_tester(1);
+        assert_eq!(
+            menu.tick(&held(&["x"]), 0.2),
+            Some(Action::Forget {
+                player: 1,
+                control: None
+            })
+        );
+        menu.tick(&held(&[]), 0.3);
+        assert!(menu.view(0.3).asking_defaults);
+        assert_eq!(
+            menu.tick(&held(&["dpup"]), 0.35),
+            None,
+            "the question holds the cursor"
+        );
+        assert_eq!(menu.view(0.36).focus, 2);
+        let said = hold(&mut menu, &["a"], 0.4, 0.95);
+        assert_eq!(said, vec![Action::Defaults]);
+        assert_eq!(menu.tick(&held(&["a"]), 1.0), None, "and the menu is done");
+    }
+
+    #[test]
+    fn b_answers_no_and_is_not_the_start_of_a_hold_that_closes() {
+        let mut menu = on_a_ports_tester(1);
+        menu.tick(&held(&["x"]), 0.2);
+        menu.tick(&held(&[]), 0.3);
+        assert!(
+            hold(&mut menu, &["b"], 0.4, 1.3).is_empty(),
+            "no Defaults, no Close"
+        );
+        assert!(!menu.view(1.3).asking_defaults);
+        menu.tick(&held(&[]), 1.4);
+        assert_eq!(
+            hold(&mut menu, &["b"], 1.5, 2.3),
+            vec![Action::Close],
+            "a new hold still closes"
+        );
+    }
+
+    #[test]
+    fn a_reset_asks_nothing_off_a_port_or_on_one_button() {
+        let mut plain = on_tester(1);
+        plain.tick(&held(&["x"]), 0.2);
+        assert!(!plain.view(0.3).asking_defaults);
+        let mut port = on_a_ports_tester(1);
+        tap(&mut port, "dpright", 0.2);
+        port.tick(&held(&["x"]), 0.3);
+        assert!(!port.view(0.4).asking_defaults);
     }
 
     #[test]

@@ -1,0 +1,5 @@
+# env-gamecube-usa_nickelodeon_spongebob_squarepants_the_movie_rev1-pc {"identity":"xbox360","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

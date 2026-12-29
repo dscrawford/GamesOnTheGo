@@ -46,25 +46,24 @@ EOF
   export GOTG_KILLSWITCH_BIN="$TEST_TMP/gotg-killswitch" FAKE_LOG="$TEST_TMP/applied"
 }
 
-# A RetroArch command port on UDP $1; every command it got goes to $RA_LOG.
+# A RetroArch command port on a UDP port of its own, in MOCK_PORT; every
+# command it got goes to $RA_LOG.
 fake_retroarch() {
   export RA_LOG="$TEST_TMP/retroarch.log"
-  python3 -c '
+  : >"$RA_LOG"
+  start_mock python3 -c '
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-s.bind(("127.0.0.1", int(sys.argv[1])))
-open(sys.argv[3], "w").close()
-with open(sys.argv[2], "a", buffering=1) as log:
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1], flush=True)
+with open(sys.argv[1], "a", buffering=1) as log:
     while True:
         log.write(s.recv(4096).decode().strip() + "\n")
-' "$1" "$RA_LOG" "$TEST_TMP/retroarch.ready" &
-  RA_PID=$!
-  wait_for 10 test -e "$TEST_TMP/retroarch.ready"
+' "$RA_LOG" || return 1
+  RA_PID=$MOCK_PID
 }
 
-teardown() {
-  [[ -z "${RA_PID:-}" ]] || kill "$RA_PID" 2>/dev/null || true
-}
+teardown() { stop_mock "${RA_PID:-}"; }
 
 # Two seconds of one still frame, a box on red, then two of a moving test card: a shader
 # whose choice lands at second 3 changed the colours; one at second 1 did not.
@@ -116,9 +115,8 @@ red_then_card() {
 
 @test "walk: a shader row is walked with RetroArch paused, a still frame noted, and resumed after" {
   fake_killswitch
-  port=$((20000 + RANDOM % 20000))
-  jq --argjson p "$port" '.retroarch.port = $p' "$TABLE" >"$TEST_TMP/t.json"
-  fake_retroarch "$port"
+  fake_retroarch
+  jq --argjson p "$MOCK_PORT" '.retroarch.port = $p' "$TABLE" >"$TEST_TMP/t.json"
   qa_settings_plan "$TEST_TMP/t.json" >"$RUN/settings/plan.jsonl"
   date +%s.%N >"$RUN/recording.start"
   GOTG_QA_SETTINGS_SETTLE=0 run -0 qa_settings_walk "$RUN" "$TEST_TMP/t.json" 0

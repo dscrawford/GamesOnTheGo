@@ -209,6 +209,16 @@ LOG
   [ "$(jq .checks.retroarch.pass "$TEST_TMP/run/verdict.json")" = "false" ]
 }
 
+@test "retroarch: a native port with the platform's gotg.cfg has no RetroArch opinion" {
+  # Mario Kart 64 on SpaghettiKart: "RetroArch wrote no log" failed the pad too.
+  make_retroarch_run "$TEST_TMP/run"
+  rm "$TEST_TMP/run/env-state/env-n64/config/retroarch/retroarch.log"
+  touch "$TEST_TMP/run/native-port"
+  run -0 qa_verdict "$TEST_TMP/run" 1 6
+  [ "$(jq .checks.retroarch.pass "$TEST_TMP/run/verdict.json")" = "null" ]
+  [ "$(jq .checks.controller.pass "$TEST_TMP/run/verdict.json")" = "true" ]
+}
+
 @test "retroarch: a game on another emulator has no RetroArch opinion" {
   make_rundir "$TEST_TMP/run" "$QA_FIX/sine.wav" "$QA_FIX/moving.mkv"
   run -0 qa_verdict "$TEST_TMP/run" 1 6
@@ -284,6 +294,21 @@ LOG
   [ "$status" -ne 0 ]
   [[ "$stderr" == *"no game called 'usa.nowhere'"* ]]
   stop_saves_service
+}
+
+# --- a run is its own machine ---
+
+@test "a run reads no danstick the machine published before it" {
+  export XDG_RUNTIME_DIR="$TEST_TMP/xdg"
+  mkdir -p "$XDG_RUNTIME_DIR/danstick"
+  echo "export SDL_GAMECONTROLLERCONFIG='030000005e0400008e02000010010000,danstick Player 1,a:b0'" \
+    >"$XDG_RUNTIME_DIR/danstick/env.sh"
+  danstick_published >/dev/null
+
+  qa_scratch_env "$TEST_TMP/run"
+  [ "$GOTG_ENV_STATE_DIR" = "$TEST_TMP/run/env-state" ]
+  run danstick_published
+  [ "$status" -ne 0 ]
 }
 
 # --- one directory per run ---
@@ -995,4 +1020,43 @@ stub_pgrep() {
   QA_BOOT_WAIT=10
   _qa_resolve_boot_wait "$TEST_TMP/r"
   [ "$(cat "$TEST_TMP/r/boot-wait")" = 10 ]
+}
+
+@test "mash buttons: none unless the game names them, then one per line for the pad" {
+  mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
+  export GOTG_PINNED_ENV="$TEST_TMP/env"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ -f "$TEST_TMP/r/mash-buttons" ] && [ ! -s "$TEST_TMP/r/mash-buttons" ]
+
+  echo '{"bootWait": 25}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ ! -s "$TEST_TMP/r/mash-buttons" ]
+
+  echo '{"mashButtons": ["b", "y"]}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r" 2>/dev/null
+  [ "$(cat "$TEST_TMP/r/mash-buttons")" = "$(printf 'b\ny')" ]
+}
+
+@test "stick hold: empty unless the game names one" {
+  mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
+  export GOTG_PINNED_ENV="$TEST_TMP/env"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ -f "$TEST_TMP/r/stick-hold" ] && [ ! -s "$TEST_TMP/r/stick-hold" ]
+
+  echo '{"bootWait": 25}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ ! -s "$TEST_TMP/r/stick-hold" ]
+
+  echo '{"stickHold": 0.08}' >"$TEST_TMP/env/share/gotg/qa.json"
+  _qa_resolve_mash "$TEST_TMP/r"
+  [ "$(cat "$TEST_TMP/r/stick-hold")" = 0.08 ]
+}
+
+@test "mash buttons: a name the pad lacks stops the run, naming it" {
+  mkdir -p "$TEST_TMP/env/share/gotg" "$TEST_TMP/r"
+  export GOTG_PINNED_ENV="$TEST_TMP/env"
+  echo '{"mashButtons": ["b", "circle"]}' >"$TEST_TMP/env/share/gotg/qa.json"
+  run --separate-stderr _qa_resolve_mash "$TEST_TMP/r"
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"qaMashButtons names circle, which QA's pad does not have"* ]]
 }

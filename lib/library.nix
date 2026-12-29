@@ -161,7 +161,11 @@
               inherit envDir;
               inherit (game) platform id;
             }
-            ++ lib.optional (builtins.pathExists (envDir + "/games/${game.platform}/${game.id}.nix")) "emulate";
+            # A composite has no file of its own for the emulator to run.
+            ++ lib.optional (
+              (game.handler or "") != "composite"
+              && builtins.pathExists (envDir + "/games/${game.platform}/${game.id}.nix")
+            ) "emulate";
         in
         app game null // lib.genAttrs variants (app game);
 

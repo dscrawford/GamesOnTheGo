@@ -49,6 +49,11 @@ let
     gotgPkgs = {
       dk64recomp = pkgs.coreutils;
       snowboardkids2recomp = pkgs.coreutils;
+      snowboardkidsrecomp = pkgs.coreutils;
+      mariopartytrinityrecomp = pkgs.coreutils;
+      snap64recomp = pkgs.coreutils;
+      hm64recomp = pkgs.coreutils;
+      waverace64recomp = pkgs.coreutils;
     };
   };
   # A game that, the first time, does what the overlay does when somebody
@@ -75,6 +80,52 @@ let
         emulator = restartEmulator;
         bin = "probe-game";
         saves = [ "saves/**" ];
+      };
+  # A port that seeds its controls, asked by the overlay for GOTG's back: the
+  # first run names `defaults`, the second ends; preLaunch logs what it saw.
+  defaultsEmulator = pkgs.writeShellScriptBin "probe-game" ''
+    echo "run ''${GOTG_CONTROL_DEFAULTS:-}" >> "$PROBE_LOG"
+    if [ ! -e "$PROBE_LOG.restarted" ]; then
+      touch "$PROBE_LOG.restarted"
+      printf defaults > "$GOTG_SESSION_DIR/restart"
+      exit 0
+    fi
+    exit 7
+  '';
+  defaultsProbe =
+    (import ../../src/client/env/machinery/lib.nix {
+      inherit pkgs;
+      inherit (pkgs) lib;
+    })
+      {
+        name = "env-n64-usa_probe_port";
+        emulator = defaultsEmulator;
+        bin = "probe-game";
+        saves = [ "saves/**" ];
+        controlDefaults = true;
+        preLaunch = ''echo "pre ''${GOTG_CONTROL_DEFAULTS:-}" >> "$PROBE_LOG"'';
+      };
+  # Animal Crossing's own recipe (disc plus HD pack), on an env with no port in it.
+  acProbe =
+    (import ../../src/client/env/machinery/lib.nix {
+      inherit pkgs;
+      inherit (pkgs) lib;
+    })
+      {
+        name = "recipe-ac";
+        emulator = pkgs.coreutils;
+        bin = "true";
+        inherit
+          (import ../../src/client/env/games/gamecube/usa.animal_crossing.nix {
+            inherit pkgs;
+            helpers = import ../../src/client/env/machinery/helpers.nix {
+              inherit pkgs;
+              inherit (pkgs) lib;
+            };
+            gotgPkgs.nookery = pkgs.coreutils;
+          })
+          recipes
+          ;
       };
   overrides = builtins.fromJSON (builtins.readFile ../../src/client/data/overrides.json);
 
@@ -258,6 +309,22 @@ pkgs.runCommand "check-recipes" {
   touch "$raw/Game (USA).7z"
   ${gamecube}/bin/gotg-recipe single_archive $raw $TMPDIR/out/usa.game
   [ "$(cat $TMPDIR/out/usa.game.rvz)" = "rvz-of:iso-bytes" ]
+
+  # Animal Crossing: the RVZ in a bundle, the HD pack's zip kept whole beside
+  # it, and never picked as the disc for being the bigger file.
+  acraw=$TMPDIR/raw-ac && mkdir -p "$acraw/extras/mod_v25"
+  touch "$acraw/Animal Crossing (USA).7z"
+  head -c 4096 /dev/zero > "$acraw/extras/mod_v25/ACHD V25.zip"
+  ${acProbe}/bin/gotg-recipe single_archive $acraw $TMPDIR/out/usa.ac
+  [ "$(cat $TMPDIR/out/usa.ac/usa.ac.rvz)" = "rvz-of:iso-bytes" ]
+  [ "$(stat -c %s $TMPDIR/out/usa.ac/extras/mod_v25-ACHD_V25.zip)" = 4096 ]
+  [ ! -e $TMPDIR/out/usa.ac.rvz ]
+  # A newer release, topped up onto that bundle.
+  acraw=$TMPDIR/raw-ac-topup && mkdir -p "$acraw/extras/mod_v26"
+  printf 'v26' > "$acraw/extras/mod_v26/ACHD V26.zip"
+  ${acProbe}/bin/gotg-recipe extras $acraw $TMPDIR/out/usa.ac
+  [ "$(cat $TMPDIR/out/usa.ac/extras/mod_v26-ACHD_V26.zip)" = v26 ]
+  [ "$(cat $TMPDIR/out/usa.ac/usa.ac.rvz)" = "rvz-of:iso-bytes" ]
 
   # A PS2 DVD is its .iso; a PS2 CD is its cue, never the bigger track beside it.
   ${ps2}/bin/gotg-recipe single_archive $raw $TMPDIR/out/usa.ps2dvd
@@ -571,6 +638,19 @@ pkgs.runCommand "check-recipes" {
   [ "$(sed -n 2p $PROBE_LOG.client)" = "saves restore env-n64-usa_probe remote:3" ]
   [ ! -e $TMPDIR/restart/session/restart ]
   [ -s $TMPDIR/restart/session/game.pid ]
+  [ ! -e $TMPDIR/restart/session/defaults ] || { echo "only a port offers its controls back" >&2; exit 1; }
+
+  # `defaults` is no save: nothing is pushed or restored, preLaunch sees the
+  # ask once, and the game never does.
+  rm -f $PROBE_LOG $PROBE_LOG.client $PROBE_LOG.restarted
+  rc=0
+  GOTG_SESSION_DIR=$TMPDIR/restart/session GOTG_SESSION_CLIENT=$TMPDIR/bin/fake-client \
+    ${defaultsProbe}/bin/gotg-play $TMPDIR/rom.z64 || rc=$?
+  [ "$rc" = 7 ]
+  [ -e $TMPDIR/restart/session/defaults ]
+  [ "$(cat $PROBE_LOG)" = "$(printf 'pre \nrun \npre 1\nrun ')" ] || { cat $PROBE_LOG >&2; exit 1; }
+  [ ! -e $PROBE_LOG.client ] || { echo "a controls reset must not touch the saves" >&2; exit 1; }
+  rm -f $TMPDIR/restart/session/defaults
 
   # No session -- the environment run by hand, out of the store -- is the
   # plain exec it always was: one run, nobody asked to restore anything.

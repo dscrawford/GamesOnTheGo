@@ -97,6 +97,8 @@ source "$GOTG_LIB/played.sh"
 source "$GOTG_LIB/saves-history.sh"
 # shellcheck source=lib/saves-sync.sh
 source "$GOTG_LIB/saves-sync.sh"
+# shellcheck source=lib/saves-web.sh
+source "$GOTG_LIB/saves-web.sh"
 # shellcheck source=lib/saves-states.sh
 source "$GOTG_LIB/saves-states.sh"
 # shellcheck source=lib/foreign-gl.sh
@@ -107,6 +109,8 @@ source "$GOTG_LIB/cmd-launch.sh"
 source "$GOTG_LIB/library-play.sh"
 # shellcheck source=lib/updates.sh
 source "$GOTG_LIB/updates.sh"
+# shellcheck source=lib/clean.sh
+source "$GOTG_LIB/clean.sh"
 # shellcheck source=lib/cmd-controllers.sh
 source "$GOTG_LIB/cmd-controllers.sh"
 # shellcheck source=lib/cmd-configure.sh

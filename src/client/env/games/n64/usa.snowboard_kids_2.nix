@@ -9,9 +9,7 @@
 # from game speed, so nothing about the racing changes. "rr_option":
 # "Manual" with rr_manual_value is the way back to a fixed number.
 #
-# The sequel, not the original: Snowboard Kids 1 is fully decompiled
-# (tenry92/sbk-decomp) but nobody has built a port on that yet, so
-# usa.snowboard_kids stays on ares at 30fps.
+# The first game has its own port: usa.snowboard_kids.nix.
 #
 # What every N64Recomp port shares -- it ignores XDG_CONFIG_HOME, the ROM is
 # stored by the port once, the pad it wants -- is in emulators/recomp-port.nix.
@@ -31,6 +29,7 @@ helpers.recompPort {
 // {
   preLaunch = ''
     export HOME="$state"
+    ${helpers.recompControls "SnowboardKids2Recompiled"}
     config="$state/.config/SnowboardKids2Recompiled"
     mkdir -p "$config/mods"
 

@@ -45,6 +45,11 @@ controls:
   leftstick_left: Control stick left
   leftstick_right: Control stick right
 
+# A control the game also hears as another, lit as that one: a modern pad's
+# RT is Z too, but an N64 has one Z and the walk asks for it once.
+also:
+  righttrigger: lefttrigger
+
 # Where the drawing marks it, when the circle is not named after the
 # control. These drawings predate danstick and use the console's letters.
 anchors:

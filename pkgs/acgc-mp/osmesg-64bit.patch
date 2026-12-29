@@ -1,0 +1,126 @@
+From 67ef1c09923be3cef52bbf1320f3a0d24c5fcd6d Mon Sep 17 00:00:00 2001
+From: "scooterdcraw[bot]"
+ <350452961+scooterdcraw[bot]@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 02:37:40 +0000
+Subject: [PATCH 1/2] Receive 32-bit messages without overrunning the stack on
+ 64-bit
+
+---
+ include/jaudio_NES/os.h                  | 10 ++++++++++
+ src/static/initial_menu.c                |  4 ++--
+ src/static/jaudio_NES/internal/sub_sys.c |  6 +++---
+ src/static/jaudio_NES/internal/system.c  |  6 +++---
+ 4 files changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/include/jaudio_NES/os.h b/include/jaudio_NES/os.h
+index 32b1a70..e9726c4 100644
+--- a/include/jaudio_NES/os.h
++++ b/include/jaudio_NES/os.h
+@@ -3,6 +3,7 @@
+ 
+ #include "types.h"
+ #include "libultra/libultra.h"
++#include <stdint.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -14,6 +15,15 @@ extern void osWritebackDCache2(void* src, s32 size);
+ extern void Z_osCreateMesgQueue(OSMesgQueue* mq, OSMesg* msg, s32 count);
+ extern s32 Z_osSendMesg(OSMesgQueue* mq, OSMesg msg, s32 flags);
+ extern s32 Z_osRecvMesg(OSMesgQueue* mq, OSMesg* msg, s32 flags);
++
++/* Receives into a 32-bit variable: OSMesg is 8 bytes on a 64-bit PC, and writing
++ * one through (OSMesg*)&u32 overran the stack (the stack protector aborts). */
++static inline s32 Z_osRecvMesg32(OSMesgQueue* mq, u32* out, s32 flags) {
++    OSMesg m = NULL;
++    s32 r = Z_osRecvMesg(mq, &m, flags);
++    *out = (u32)(uintptr_t)m;
++    return r;
++}
+ extern s32 Z_osEPiStartDma(OSPiHandle* handler, OSIoMesg* msg, s32 dir);
+ extern void Z_bcopy(void* src, void* dst, size_t size);
+ 
+diff --git a/src/static/initial_menu.c b/src/static/initial_menu.c
+index c7dac3c..72d2737 100644
+--- a/src/static/initial_menu.c
++++ b/src/static/initial_menu.c
+@@ -236,7 +236,7 @@ static OSMessage commandMsgBuf[2];
+ static OSMessage statusMsgBuf[1];
+ 
+ extern void proc(void* arg) {
+-  u32 msg;
++  uintptr_t msg; /* an OSMessage is received into it: 8 bytes on a 64-bit PC */
+   int proc_done;
+   OSTimer timer;
+ 
+@@ -324,7 +324,7 @@ extern void initial_menu_init() {
+ }
+ 
+ extern void initial_menu_cleanup() {
+-  int msg;
++  intptr_t msg; /* as in proc() */
+ 
+   if (Thread_p != NULL) {
+     if (!osRecvMesg(&commandQ, (OSMessage*)&msg, OS_MESSAGE_NOBLOCK)) {
+diff --git a/src/static/jaudio_NES/internal/sub_sys.c b/src/static/jaudio_NES/internal/sub_sys.c
+index dbf1501..155971f 100644
+--- a/src/static/jaudio_NES/internal/sub_sys.c
++++ b/src/static/jaudio_NES/internal/sub_sys.c
+@@ -364,7 +364,7 @@ extern s32 Nap_CheckSpecChange(void) {
+         return 0;
+     }
+ 
+-    res = Z_osRecvMesg(AG.spec_change_mq_p, (OSMesg*)&msg, OS_MESG_NOBLOCK);
++    res = Z_osRecvMesg32(AG.spec_change_mq_p, (u32*)&msg, OS_MESG_NOBLOCK);
+ 
+     if (res == -1) {
+         return 0;
+@@ -380,7 +380,7 @@ static void __ClearSpecChangeQ(void) {
+     s32 res;
+ 
+     do {
+-        res = Z_osRecvMesg(AG.spec_change_mq_p, (OSMesg*)&msg, OS_MESG_NOBLOCK);
++        res = Z_osRecvMesg32(AG.spec_change_mq_p, (u32*)&msg, OS_MESG_NOBLOCK);
+     } while (res != -1);
+ }
+ 
+@@ -728,7 +728,7 @@ extern s32 CreateAudioTask(Acmd* cmds, s16* pSamples, u32 nSamples, s32 param_4)
+         if (AG.reset_status == 0) {
+             u32 msg;
+ 
+-            while (Z_osRecvMesg(AG.thread_cmd_proc_mq_p, (OSMesg*)&msg, OS_MESG_NOBLOCK) != -1) {
++            while (Z_osRecvMesg32(AG.thread_cmd_proc_mq_p, (u32*)&msg, OS_MESG_NOBLOCK) != -1) {
+                 Nap_AudioPortProcess(msg);
+                 port_cmds++;
+             }
+diff --git a/src/static/jaudio_NES/internal/system.c b/src/static/jaudio_NES/internal/system.c
+index 5e113ea..1ee18b5 100644
+--- a/src/static/jaudio_NES/internal/system.c
++++ b/src/static/jaudio_NES/internal/system.c
+@@ -2274,12 +2274,12 @@ s32 Nas_CheckBgWave(s32 reset_status) {
+ 
+     if (AG.num_requested_samples > 0) {
+         if (reset_status != 0) {
+-            Z_osRecvMesg(&AG.preload_sample_queue, (OSMesg*)&preload_idx, OS_MESG_NOBLOCK);
++            Z_osRecvMesg32(&AG.preload_sample_queue, &preload_idx, OS_MESG_NOBLOCK);
+             AG.num_requested_samples = 0;
+             return FALSE;
+         }
+ 
+-        if (Z_osRecvMesg(&AG.preload_sample_queue, (OSMesg*)&preload_idx, OS_MESG_NOBLOCK) == -1) {
++        if (Z_osRecvMesg32(&AG.preload_sample_queue, &preload_idx, OS_MESG_NOBLOCK) == -1) {
+             return FALSE;
+         }
+ 
+@@ -2533,7 +2533,7 @@ void MK_FrameWork(void) {
+     u32 ret;
+     u8* rmes;
+ 
+-    if (Z_osRecvMesg(&MK_QUEUE, (OSMesg*)&ret, OS_MESG_NOBLOCK) != -1) {
++    if (Z_osRecvMesg32(&MK_QUEUE, &ret, OS_MESG_NOBLOCK) != -1) {
+         idx = ret >> 24;
+         rmes = MK_RMES[idx];
+         if (rmes != NULL) {
+-- 
+2.56.1
+

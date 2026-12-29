@@ -4,12 +4,44 @@
 /** The per-game request protocol this page speaks (§3 `protocol`). */
 export const PROTOCOL = 1;
 
-/** The name the plain game goes by among its mods, as in the picker's "Mods:" row. */
-export const PLAIN = "vanilla";
+/** The name the plain game goes by among its mods where /ports says nothing else, as in the picker's "Mods:" row. */
+export const PLAIN = "emulate";
+
+/** What a build is shown as alone: /ports' `label` (native, emulate, 60 fps, ...), else its own name. */
+export function labelOf(ports, variant) {
+  return (ports || []).find((p) => p.variant === variant)?.label || variant || PLAIN;
+}
+
+/** The Mods choices, each choice once: builds /ports puts in one `group` (a build's split screens, the frame
+ * rates, join or host), when two or more are offered, are one
+ * {value: "group:<group>", label: "<group>", members: [{variant, label: "<member>"}, ...]}. */
+export function modsChoices(offered, ports) {
+  const entry = (v) => (ports || []).find((p) => p.variant === v) || {};
+  const order = (v) => Number(/\d+/.exec(entry(v).member || "")?.[0] || 0);
+  const members = (group) => offered.filter((v) => group && entry(v).group === group).sort((a, b) => order(a) - order(b));
+  const rows = [];
+  for (const v of offered) {
+    const { group } = entry(v);
+    const all = members(group);
+    if (all.length < 2) rows.push({ value: v, label: labelOf(ports, v) });
+    else if (all[0] === v) {
+      rows.push({
+        value: `group:${group}`,
+        label: group,
+        members: all.map((m) => ({ variant: m, label: entry(m).member })),
+      });
+    }
+  }
+  return rows;
+}
 
 /** The builds to offer for a game: the plain one ("") first, unless /ports says it does not run, then each variant. */
 export function builds(ports, plainRuns = true) {
-  const mods = [...new Set((ports || []).map((p) => p.variant).filter((v) => v))];
+  // By name, as the picker lists them: a file sort puts pc-2p before pc.
+  let mods = [...new Set((ports || []).map((p) => p.variant).filter((v) => v))].sort();
+  // `emulate` is the way back from a native port; beside a plain build that is the emulator with settings of its
+  // own, it only drops the settings, and the picker does not offer it there either (emulate_for).
+  if (labelOf(ports, "") !== "native") mods = mods.filter((v) => v !== "emulate");
   return plainRuns || !mods.length ? ["", ...mods] : mods;
 }
 

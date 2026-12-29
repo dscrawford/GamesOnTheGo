@@ -1,4 +1,4 @@
-# Super Mario 64 for 2 — `gotg play usa.super_mario_64 pc-2p`.
+# Super Mario 64 for 2 — `gotg play usa.super_mario_64 native-2p`.
 #
 # 2 copies of sm64coopdx in one frame; see mods/sm64-coop-split.nix. The
 # variant is "pc-2p" because "pc" is itself a variant: this game has no

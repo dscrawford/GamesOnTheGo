@@ -273,6 +273,7 @@ stream_client_overlay_start() {
   [[ ! "$console" =~ ^[A-Za-z0-9_-]+$ ]] || args+=(--platform "$console")
   key="$(killswitch_game "$attr")"
   [[ ! "$key" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || args+=(--game "$key")
+  [[ ! "$attr" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || args+=(--attr "$attr")
   [[ "${GOTG_LEAVE:-}" != /* || ! -d "${GOTG_LEAVE%/*}" ]] || args+=(--leave "$GOTG_LEAVE")
   stream_pads_reset
   # Not our child: its Exit stops this script's tree, which would be its own.
@@ -396,6 +397,7 @@ stream_play() {
     esac
   done
   [[ -n "$host" && "$game" == */* ]] || die "$usage"
+  variant="$(stream_variant_of "$game" "$variant")"
   mkdir -p "$GOTG_STATE_DIR"
   # What was chosen in the overlay for this display, unless asked otherwise.
   local kind native preset saved_fps bitrate
@@ -760,7 +762,7 @@ stream_play_moonlight() {
     STREAM_GAMECONTROLLER_IGNORE_DEVICES="$hidden" \
       STREAM_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="$only" \
       stream_run_moonlight stream "$target" "$STREAM_GAME_APP" --display-mode fullscreen \
-      --resolution "$resolution" --fps "$fps" "${rate[@]}" "${vsync[@]}" "${pads[@]}"
+      --resolution "$resolution" --fps "$fps" "${rate[@]}" "${vsync[@]}" "${pads[@]}" --no-quit-after
     pid=$!
     picked=""
     while kill -0 "$pid" 2>/dev/null; do

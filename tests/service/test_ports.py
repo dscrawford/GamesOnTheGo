@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -202,9 +203,14 @@ def test_a_default_must_name_a_variant_file(tmp_path, said, want):
 def test_every_games_json_names_variants_that_exist():
     for path in GAMES.glob("*/*.json"):
         said = json.loads(path.read_text())
-        assert set(said) <= {"plain_runs", "default_variant"}, path
-        if "default_variant" in said:
-            assert (path.parent / f"{path.stem}.{said['default_variant']}.nix").is_file(), path
+        assert set(said) <= {"plain_runs", "default_variant", "names", "groups"}, path
+        named = [said.get("default_variant")] if "default_variant" in said else []
+        named += list(said.get("names", {})) + [v for members in said.get("groups", {}).values() for v in members]
+        for variant in named:
+            assert (path.parent / f"{path.stem}.{variant}.nix").is_file(), (path, variant)
+        # A name is typed as a variant is, and must not be one already.
+        for name in said.get("names", {}).values():
+            assert re.match(r"^[a-z0-9][a-z0-9_-]*$", name) and not (path.parent / f"{path.stem}.{name}.nix").exists()
 
 
 def test_the_game_route_carries_plain_runs_and_the_default(service):
@@ -213,3 +219,12 @@ def test_the_game_route_carries_plain_runs_and_the_default(service):
     answer = json.loads(body)
     assert (answer["plain_runs"], answer["default_variant"]) == (False, "vodka")
     assert [e["variant"] for e in answer["available"]] == ["larp", "vodka"]
+
+
+def test_a_build_in_a_drop_down_carries_its_group_and_what_it_is_within_it():
+    builds = {b["variant"]: b for b in available(GAMES, "gamecube", "usa.animal_crossing")}
+    assert (builds["mp"]["name"], builds["mp"]["group"], builds["mp"]["member"]) == ("online", "online", "join a town")
+    assert builds["mp-2p"]["name"] == "online-2p"
+    assert (builds["mp-2p"]["group"], builds["mp-2p"]["member"]) == ("online splitscreen", "2 screens")
+    sm64 = {b["variant"]: b for b in available(GAMES, "n64", "usa.super_mario_64")}
+    assert (sm64["pc"]["name"], sm64["pc"]["label"]) == ("native", "native") and "group" not in sm64["pc"]

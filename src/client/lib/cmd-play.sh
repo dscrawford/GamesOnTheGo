@@ -13,6 +13,7 @@ cmd_install() {
      Make one:  nix flake init -t github:dscrawford/GamesOnTheGo/feat/nix-games#library
      then:      gotg library <that directory>"
   game="$(manifest_find "$want")"
+  variant="$(game_variant "$game" "$variant")"
   lattr="$(library_attr "$game" "$variant")"
   root="$(library_games_dir)/$lattr"
 
@@ -125,6 +126,8 @@ play_launch() {
   shift 3
 
   play_prepare "$want" "$variant" "$want_version"
+  # Logs and stats by the file's name: `native` is pc.
+  variant="$(game_variant "$PLAY_GAME" "$variant")"
 
   log "launching $(manifest_field "$PLAY_GAME" title) with $PLAY_ATTR"
   played_note "$(manifest_field "$PLAY_GAME" platform)" "$(manifest_field "$PLAY_GAME" id)"
@@ -259,10 +262,15 @@ play_prepare() {
   # Never at the cost of the launch. In a subshell so its scratch directory
   # and trap belong to a process that will actually exit: the exec below
   # replaces this one, and an EXIT trap does not survive that.
+  local web=""
+  web="$(saves_web_attr "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)" "$variant")" || web=""
   (
     saves_tmp_init
     saves_sync_auto "$attr"
+    [[ -z "$web" ]] || saves_web_pull "$attr" "$web"
   ) || warn "could not sync the saves for $attr — launching with what is here"
+  # RetroArch's wrapper takes the browser's save when it is the newer.
+  export GOTG_WEB_SAVE="$web"
 
   states_prepare "$attr" || warn "could not set save-state hotkeys for $attr"
 

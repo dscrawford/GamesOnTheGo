@@ -26,6 +26,8 @@ setup() {
   lock_gotg_at "aaaaaaaa"
   # What the shim answers; a test exports its own before asking.
   export LIBRARY_LATEST="aaaaaaaa" EVAL_GAMES_JSON='{}'
+  # The deletion after update self runs detached; here, in line, unless a test asks.
+  export GOTG_CLEAN_DETACH=0
   updates_nix
 }
 
@@ -90,6 +92,10 @@ case "$1 $2" in
       {packages: ($args.packages | map({key: ., value: pkg}) | from_entries), games: $games}'
     exit 0 ;;
 esac
+if [[ "$1 $2" == "path-info --json" ]]; then shift 2; jq -nc '$ARGS.positional | map({path: ., narSize: 1048576})' --args "$@"; exit 0; fi
+if [[ "$1 $2" == "store delete" ]]; then
+  shift 2; for p in "$@"; do rm -rf "$p"; printf '%s\n' "$p" >>"$NIX_LOG.deleted"; done; exit 0
+fi
 if [[ "$1" == build && "$*" == *"#catalog"* ]]; then
   [[ -n "${LIBRARY_CATALOG:-}" ]] || exit 1
   prev=""; for arg in "$@"; do [[ "$prev" == "-o" ]] && { rm -f "$arg"; ln -sfn "$LIBRARY_CATALOG" "$arg"; exit 0; }; prev="$arg"; done
@@ -120,7 +126,14 @@ for arg in "$@"; do
 done
 [[ -n "$out" ]] || exit 1
 if [[ "$2" == "$TEST_TMP/store/"* ]]; then
-  mkdir -p "$2/bin"; rm -rf "$out"; ln -sfn "$2" "$out"; exit 0
+  # Several paths are out, out-1, ... as nix makes them.
+  i=0; shift
+  for p in "$@"; do
+    [[ "$p" == "$TEST_TMP/store/"* ]] || continue
+    link="$out"; ((i == 0)) || link="$out-$i"
+    mkdir -p "$p/bin"; rm -rf "$link"; ln -sfn "$p" "$link"; i=$((i + 1))
+  done
+  exit 0
 fi
 rm -rf "$out"; mkdir -p "$out/bin"
 printf '#!%s\necho "%s ran with: $*"\n' "$SHIM_BASH" "${installable#*#}" >"$out/bin/gotg-game"
@@ -128,6 +141,23 @@ chmod +x "$out/bin/gotg-game"
 SHIM
   sed -i "1s|.*|#!$SHIM_BASH|" "$GOTG_NIX"
   chmod +x "$GOTG_NIX"
+  # nix-store: a path's references are its <path>.refs file; dead is every
+  # path under store/ no link in the state directory reaches.
+  export GOTG_NIX_STORE="$TEST_TMP/bin/nix-store"
+  cat >"$GOTG_NIX_STORE" <<'SHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$NIX_LOG.store"
+closure() { local p; for p in "$@"; do printf '%s\n' "$p"; [[ ! -f "$p.refs" ]] || cat "$p.refs"; done; }
+case "$1 $2" in
+  "--query --requisites") shift 2; closure "$@" | sort -u ;;
+  "--gc --print-dead")
+    comm -23 <(find "$TEST_TMP/store" -mindepth 1 -maxdepth 1 ! -name '*.drv' ! -name '*.refs' | sort -u) \
+      <(closure $(find "$GOTG_STATE_DIR" -type l -exec readlink {} \;) | sort -u) ;;
+  *) exit 1 ;;
+esac
+SHIM
+  sed -i "1s|.*|#!$SHIM_BASH|" "$GOTG_NIX_STORE"
+  chmod +x "$GOTG_NIX_STORE"
 }
 
 # A game's root as `gotg update` would leave it: a link under games/ to a
@@ -894,4 +924,175 @@ record_inhibit() {
   gotg update self
   [ "$status" -eq 0 ]
   [ "$(cat "$TEST_TMP/new-client.log")" = "steam art picker --if-present" ]
+}
+
+# --- what updates leave behind (clean.sh) ---------------------------------------
+
+PREV() { printf '%s/prev' "$GOTG_STATE_DIR"; }
+kept_for() { awk -F'\t' -v k="$1" '$1 == k { print $2 }' "$(PREV)/index.tsv"; }
+store_has() { [ -e "$TEST_TMP/store/$1" ]; }
+
+@test "an update keeps the build each root had as its previous one, and deletes nothing yet" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda-2
+  gotg update
+  [ "$status" -eq 0 ]
+  [ "$(readlink -f "$(GAMES)/n64.usa.zelda")" = "$(real_root zelda-2)" ]
+  [ "$(kept_for games/n64.usa.zelda)" = "$(real_root zelda)" ]
+  [ "$(kept_for gotg)" = "$(real_root was-app)" ]
+  [ "$(kept_for gotg-ui)" = "$(real_root was-ui)" ]
+  # Each kept build is a root of its own, all made by one nix call.
+  local link
+  link="$(awk -F'\t' '$1 == "games/n64.usa.zelda" { print $3 }' "$(PREV)/index.tsv")"
+  [ "$(readlink "$link")" = "$(real_root zelda)" ]
+  [ "$(grep -c "^build .* -o $(PREV)/roots/" "$NIX_LOG")" = 1 ]
+  store_has zelda
+  [ ! -e "$NIX_LOG.deleted" ]
+}
+
+@test "the next update lets the one before go: deleted with what only it used, and nothing else" {
+  prep_self_update
+  mkdir -p "$TEST_TMP/store/emu-old" "$TEST_TMP/store/emu-shared" "$TEST_TMP/store/someone-elses"
+  printf '%s\n' "$(real_root emu-old)" "$(real_root emu-shared)" >"$(real_root zelda).refs"
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda-2
+  gotg update
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$(real_root emu-shared)" >"$(real_root zelda-3).refs"
+  roots_want n64.usa.zelda zelda-3
+  gotg update
+  [ "$status" -eq 0 ]
+  [ "$(kept_for games/n64.usa.zelda)" = "$(real_root zelda-2)" ]
+  store_has zelda-2
+  ! store_has zelda
+  ! store_has emu-old
+  store_has emu-shared
+  store_has someone-elses
+  [ "$(sort "$NIX_LOG.deleted")" = "$(printf '%s\n' "$(real_root emu-old)" "$(real_root zelda)")" ]
+  [[ "$stderr" == *"deleted 2 old store path(s), 2.0 MiB"* ]]
+  [ ! -s "$(PREV)/pending" ]
+}
+
+@test "an update where nothing moved asks nix-store nothing" {
+  prep_self_update
+  tools_current
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda
+  gotg update
+  [ "$status" -eq 0 ]
+  [ ! -e "$NIX_LOG.store" ]
+  [ ! -e "$(PREV)/index.tsv" ]
+}
+
+@test "clean_after_update false in the config leaves old builds as updates always did" {
+  prep_self_update
+  printf '{"clean_after_update": false}' >"$GOTG_CONFIG_FILE"
+  chmod 600 "$GOTG_CONFIG_FILE"
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda-2
+  gotg update
+  [ "$status" -eq 0 ]
+  [ ! -e "$(PREV)" ]
+  [ ! -e "$NIX_LOG.store" ]
+}
+
+@test "with a game running nothing is deleted, and gotg clean deletes it afterwards" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda-2
+  gotg update
+  roots_want n64.usa.zelda zelda-3
+  mkdir -p "$GOTG_STATE_DIR/locks"
+  (
+    exec 9>"$GOTG_STATE_DIR/locks/playing.lock"
+    flock -s 9
+    : >"$TEST_TMP/playing"
+    exec sleep 30
+  ) &
+  local game=$!
+  wait_for 5 test -e "$TEST_TMP/playing"
+  gotg update
+  kill "$game"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"a game is running"* ]]
+  store_has zelda
+  grep -qxF "$(real_root zelda)" "$(PREV)/pending"
+  gotg clean
+  [ "$status" -eq 0 ]
+  ! store_has zelda
+}
+
+@test "clean --prev --dry-run lists the previous builds and deletes nothing; clean --prev deletes them" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda-2
+  gotg update
+  gotg clean --prev --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$(real_root zelda)"* ]]
+  [[ "$stderr" == *"would let go of 3 build(s)"* ]]
+  store_has zelda
+  [ "$(kept_for games/n64.usa.zelda)" = "$(real_root zelda)" ]
+  gotg clean --prev
+  [ "$status" -eq 0 ]
+  ! store_has zelda
+  ! store_has was-app
+  store_has zelda-2
+  [ ! -s "$(PREV)/index.tsv" ]
+}
+
+@test "clean --gone removes the builds of games the last update found gone, and only those" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  root_for n64.usa.zelda.rando rando
+  roots_want n64.usa.zelda zelda n64.usa.zelda.rando gone
+  gotg update
+  [ "$status" -eq 0 ]
+  [ -e "$(GAMES)/n64.usa.zelda.rando" ]
+  gotg clean --gone
+  [ "$status" -eq 0 ]
+  [ ! -e "$(GAMES)/n64.usa.zelda.rando" ]
+  ! store_has rando
+  [ -e "$(GAMES)/n64.usa.zelda" ]
+  store_has zelda
+}
+
+@test "clean with nothing let go says so and asks nix nothing" {
+  gotg clean
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"nothing to clean"* ]]
+  [ ! -e "$NIX_LOG.store" ]
+}
+
+@test "while a stream is hosted nothing is deleted either" {
+  prep_self_update
+  root_for n64.usa.zelda zelda
+  roots_want n64.usa.zelda zelda-2
+  gotg update
+  export GOTG_STREAM_FILE="$TEST_TMP/stream.json" GOTG_STREAM_SESSION_BIN="$TEST_TMP/bin/gotg-stream-session"
+  echo '{}' >"$GOTG_STREAM_FILE"
+  make_stub "$GOTG_STREAM_SESSION_BIN" 'echo "{\"id\": \"s1\"}"'
+  roots_want n64.usa.zelda zelda-3
+  gotg update
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"a stream is being hosted"* ]]
+  store_has zelda
+  rm -f "$GOTG_STREAM_FILE"
+  gotg clean
+  ! store_has zelda
+}
+
+@test "update self says it is done first: the deletion is detached, so the picker restarts without waiting on it" {
+  prep_self_update
+  roots_want
+  gotg update self
+  export EVAL_APPS_JSON="{\"gotg\": \"$TEST_TMP/store/app-3\", \"ui\": \"$TEST_TMP/store/ui-3\"}"
+  export GOTG_CLEAN_DETACH=1 GOTG_SETSID="$TEST_TMP/bin/setsid"
+  make_stub "$GOTG_SETSID" 'printf "%s\n" "$*" >>"'"$TEST_TMP"'/setsid.log"'
+  gotg update self
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$TEST_TMP/setsid.log")" == "-f "*"/bin/gotg clean" ]]
+  [ ! -e "$NIX_LOG.store" ]
+  [ "$(tail -n1 <<<"$output")" = "$(printf 'picker\t%s' "$TEST_TMP/store/ui-3")" ]
 }

@@ -224,7 +224,9 @@ qa_overlay_verdict() {
 # (config/retroarch/retroarch.log under the game's state): gotg.cfg appended
 # over its own file, the joypad and video drivers gotg.cfg names, and each
 # pad gotg seated configured in its port. A game not on RetroArch has no such
-# log: {"pass": null}. Prints the check's JSON.
+# log: {"pass": null}. Nor has a native port, whose state holds the
+# platform's gotg.cfg all the same (the run's native-port marker). Prints the
+# check's JSON.
 qa_retroarch_verdict() {
   local rundir="$1" log want_joypad want_video
   local f cfg=""
@@ -232,7 +234,7 @@ qa_retroarch_verdict() {
     [[ -f "$f" ]] && cfg="$f" && break
   done
   log="${cfg%/*}/retroarch.log"
-  if [[ -z "$cfg" ]]; then
+  if [[ -z "$cfg" || -e "$rundir/native-port" ]]; then
     jq -n '{pass: null}'
     return 0
   fi

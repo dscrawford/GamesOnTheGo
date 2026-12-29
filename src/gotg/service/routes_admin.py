@@ -16,11 +16,11 @@ import sqlite3
 import sys
 import urllib.parse
 
-from ..tokens import Absent, Claimed, is_web_session
+from ..tokens import Absent, Claimed, Taken, default_user, is_web_session
 from . import admin_page
 
-# The one body read before anybody is authenticated: {"code": …} around a
-# 49-character code.
+# The one body read before anybody is authenticated: {"code": …, "machine"?: …}
+# around a 49-character code.
 CLAIM_MAX_BODY = 256
 
 MAX_INVITE_DAYS = 3650
@@ -46,10 +46,10 @@ def parse_invite(body: bytes | None) -> tuple[str, str | None, float]:
 
 
 class AdminRoutes:
-    def _claim_from_body(self) -> None:
-        """The code arrives as a body so that no log holds it. Read before
-        authentication, so it carries its own cap rather than the post-auth
-        ones."""
+    def _claim_body(self) -> tuple[str, str | None] | None:
+        """`(code, machine)` from a pre-auth body, or None once the 400 is sent.
+        The code arrives as a body so that no log holds it; read before
+        authentication, so it carries its own cap rather than the post-auth ones."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -57,24 +57,54 @@ class AdminRoutes:
             return
         if not 0 < length <= CLAIM_MAX_BODY:
             self._problem(400, 'a claim is {"code": "gotgi_…"}')
-            return
+            return None
         try:
-            code = json.loads(self.rfile.read(length)).get("code", "")
+            asked = json.loads(self.rfile.read(length))
+            code, machine = asked.get("code", ""), asked.get("machine")
         except (ValueError, AttributeError):
-            code = ""
-        if not isinstance(code, str) or not code:
-            self._problem(400, 'a claim is {"code": "gotgi_…"}')
-            return
-        self._claim(code)
+            code, machine = "", None
+        if not isinstance(code, str) or not code or not isinstance(machine, (str, type(None))):
+            self._problem(400, 'a claim is {"code": "gotgi_…", "machine"?: "deck"}')
+            return None
+        return code, machine
 
-    def _claim(self, code: str) -> None:
+    def _claim_from_body(self) -> None:
+        asked = self._claim_body()
+        if asked is not None:
+            self._claim(*asked)
+
+    def _claim_peek(self) -> None:
+        """`POST /claim/peek {code}`: whose invite it is, for the install page.
+        Spends nothing; 404 and 410 as a claim says them."""
+        asked = self._claim_body()
+        if asked is None:
+            return
+        if self.token_store is None:
+            self._problem(503, "this deployment holds no token store")
+            return
+        outcome = self.token_store.peek(asked[0])
+        if outcome is Absent:
+            self._problem(404, "no such claim code")
+        elif outcome is Claimed:
+            self._problem(410, "this claim code was already used or has expired")
+        else:
+            self._json(200, outcome)
+
+    def _claim(self, code: str, machine: str | None = None) -> None:
         """One POST, one token. 410 for a code that existed (reuse means the
         real holder should hear about it — logged), 404 for one that never
         did; the split leaks only to whoever already holds the code."""
         if self.token_store is None:
             self._problem(503, "this deployment holds no token store")
             return
-        outcome = self.token_store.claim(code)
+        try:
+            outcome = self.token_store.claim(code, machine)
+        except ValueError as error:
+            self._problem(400, str(error))
+            return
+        if outcome is Taken:
+            self._problem(409, "that machine name belongs to someone else; pick another")
+            return
         if outcome is Absent:
             self._problem(404, "no such claim code")
             return
@@ -212,6 +242,8 @@ class AdminRoutes:
             self._json(200, {"invites": self.token_store.invites()})
         elif segments == ["invites"]:
             self._admin_mint(body)
+        elif len(segments) == 2 and segments[0] == "invites":
+            self._admin_cancel_invite(segments[1])
         elif segments == ["tokens"]:
             self._admin_tokens()
         elif len(segments) == 2 and segments[0] == "tokens":
@@ -274,7 +306,16 @@ class AdminRoutes:
         except (ValueError, TypeError, OverflowError) as error:
             self._problem(400, str(error))
             return
-        self._json(200, {"name": name, "code": code})
+        self._json(200, {"name": name, "user": user or default_user(name), "code": code})
+
+    def _admin_cancel_invite(self, invite_id: str) -> None:
+        if self.command != "DELETE":
+            self._problem(405, "cancelling an invite is a DELETE")
+            return
+        if invite_id.isdecimal() and self.token_store.cancel_invite(int(invite_id)):
+            self._json(200, {"cancelled": int(invite_id)})
+        else:
+            self._problem(404, f"no open invite {invite_id!r}")
 
     def _admin_tokens(self) -> None:
         if self.command not in ("GET", "HEAD"):
@@ -292,9 +333,9 @@ class AdminRoutes:
             self._problem(404, f"nothing live to revoke for {name!r}")
 
     def _send_page(self, body: bytes, content_type: str) -> None:
-        """The admin page, as strict as a page can be: its own script and
-        style only, nothing framed, nothing cached, no referrer -- it is
-        typed an admin token into."""
+        """The admin and install pages, as strict as a page can be: their own
+        script and style only, nothing framed, nothing cached, no referrer --
+        one is typed an admin token into, the other holds a claim code."""
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))

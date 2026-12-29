@@ -660,6 +660,16 @@ anchors_of() {
        on && /^  [a-z_]+: / { sub(/^  /, ""); sub(/: /, "	"); print }'     "$CONTROLLERS/$1.yaml"
 }
 
+# A controller file's `also:` with each control's drawn input, as
+# "control<TAB>console input" lines: RT is drawn as Z because it is heard as LT.
+also_of() {
+  local from to
+  while IFS=$'\t' read -r from to; do
+    printf '%s\t%s\n' "$from" "$(anchors_of "$1" | awk -F'\t' -v c="$to" '$1 == c { print $2 }')"
+  done < <(awk '/^also:/ { on = 1; next } /^[^ #]/ { on = 0 }
+       on && /^  [a-z_]+: / { sub(/^  /, ""); sub(/: /, "\t"); print }' "$CONTROLLERS/$1.yaml")
+}
+
 # The SDL element a danstick control drives on its clone: a stick half is an
 # axis and its sign, everything else has SDL's own name.
 element_of() {
@@ -683,7 +693,7 @@ assert_ares_follows_drawing() {
     got="$(jq -r --arg k "$input" '.[$k] // ""' <<<"$bindings")"
     [[ ";$got;" == *";$want;"* ]] || missing+="  $control (drawn as $input): wants $want, bound '$got'"$'
 '
-  done < <(anchors_of "$controller")
+  done < <(anchors_of "$controller"; also_of "$controller")
   [[ -z "$missing" ]] || {
     printf '%s %s does not follow its drawing:
 %s' "$controller" "$console" "$missing" >&2
@@ -696,6 +706,16 @@ assert_ares_follows_drawing() {
   # an N64 pad presses B on BTN_B, and B did nothing (Mario Party 3 Combo).
   [ "$(anchors_of n64 | wc -l)" -eq 18 ]
   assert_ares_follows_drawing n64 Nintendo64
+}
+
+@test "both N64 triggers are Z under ares, and the shoulders are L and R" {
+  run pads_ares_bindings Nintendo64 ID 0 "$CLONE_MAP"
+  lt="$(pads_ares_assignment ID 0 "$CLONE_MAP" lefttrigger)"
+  rt="$(pads_ares_assignment ID 0 "$CLONE_MAP" righttrigger)"
+  [ "$(jq -r '.Z' <<<"$output")" = "$lt;$rt;" ]
+  [ "$(jq -r '.L' <<<"$output")" = "$(pads_ares_assignment ID 0 "$CLONE_MAP" leftshoulder);;" ]
+  [ "$(jq -r '.R' <<<"$output")" = "$(pads_ares_assignment ID 0 "$CLONE_MAP" rightshoulder);;" ]
+  [ "$(also_of n64)" = "righttrigger	Z" ]
 }
 
 @test "N64 B keeps the clone's X for a pad nobody walked as an N64" {

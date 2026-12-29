@@ -294,7 +294,25 @@ game_legacy_path() {
 
 game_is_installed() { game_installed_path "$1" >/dev/null; }
 
-cmd_refresh() { manifest_refresh || die "catalog refresh failed"; }
+# --strict, for the picker's Select: exit 3 when the pin could not move, so
+# "the server did not answer" is said rather than read as "nothing new".
+cmd_refresh() {
+  local strict=0
+  case "${1:-}" in
+    "") ;;
+    --strict) strict=1 ;;
+    *)
+      command_help refresh >&2
+      die "no such option: $1"
+      ;;
+  esac
+  GOTG_CATALOG_UNMOVED=0
+  manifest_refresh || die "catalog refresh failed"
+  if ((strict)) && [[ "$GOTG_CATALOG_UNMOVED" == 1 ]]; then
+    warn "could not reach the server; the catalog here is unchanged"
+    exit 3
+  fi
+}
 
 # Every installed game as platform/id, one per line, by game_installed_path's
 # rule: the member name, the bare id (a recipe's directory), or id.<ext> for

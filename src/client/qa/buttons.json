@@ -1,0 +1,13 @@
+{
+  "a": "BTN_SOUTH",
+  "b": "BTN_EAST",
+  "x": "BTN_NORTH",
+  "y": "BTN_WEST",
+  "back": "BTN_SELECT",
+  "guide": "BTN_MODE",
+  "start": "BTN_START",
+  "leftshoulder": "BTN_TL",
+  "rightshoulder": "BTN_TR",
+  "leftstick": "BTN_THUMBL",
+  "rightstick": "BTN_THUMBR"
+}

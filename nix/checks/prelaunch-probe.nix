@@ -41,7 +41,7 @@ let
   # The few store paths a snippet runs. Anything else in a preLaunch's context
   # is an emulator or a tool for a branch the probes do not enter, and keeping
   # it would build it.
-  keptName = "(jq-[0-9.]+|Main\\.ini|maxlastbreath\\.ini|main\\.npdm|subsdk3|probe-.*)";
+  keptName = "(jq-[0-9.]+|gawk-[0-9.]+|Main\\.ini|maxlastbreath\\.ini|main\\.npdm|subsdk3|probe-.*)";
   keep =
     text:
     let
@@ -80,8 +80,10 @@ let
 
   threedsEnv = import ../../src/client/env/3ds.nix { inherit pkgs helpers; };
 
+  ps2Env = import ../../src/client/env/ps2.nix { inherit pkgs lib helpers; };
+
   animalCrossingEnv = import ../../src/client/env/games/gamecube/usa.animal_crossing.nix {
-    inherit pkgs;
+    inherit pkgs helpers;
     gotgPkgs.nookery = "/nonexistent/nookery";
   };
 
@@ -136,11 +138,16 @@ let
     paperboat = script "paperboat" (gotgExtra + paperboatEnv.preLaunch);
     threeds = script "3ds" threedsEnv.preLaunch;
     animalCrossing = script "animal-crossing" animalCrossingEnv.preLaunch;
+    ps2 = script "ps2" ps2Env.preLaunch;
   };
 in
 pkgs.runCommand "check-prelaunch-probe"
   {
-    nativeBuildInputs = [ pkgs.jq ];
+    nativeBuildInputs = [
+      pkgs.jq
+      pkgs.unzip
+      pkgs.zip
+    ];
   }
   ''
     failed=
@@ -420,6 +427,88 @@ pkgs.runCommand "check-prelaunch-probe"
     launch "$d" ${scripts.animalCrossing} SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
     jq -e '."input.allowBackgroundInput" | not' "$d/state/nookery/config.json" >/dev/null ||
       fail "ac: a first launch under danstick still asks aurora for background input"
+    # The HD pack: a zip in the bundle's extras, unpacked once beside the player's own.
+    d=$(fresh ac-hd)
+    mkdir -p "$d/state/nookery/texture_pack/mine" "$d/install/extras" "$d/pack/GAF/NPCs"
+    echo mine >"$d/state/nookery/texture_pack/mine/tex1_8x8_a.dds"
+    echo v25 >"$d/pack/GAF/NPCs/tex1_32x32_b.dds"
+    (cd "$d/pack" && zip -qr "$d/install/extras/mod_v25-ACHD_V25.zip" GAF)
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    hd="$d/state/nookery/texture_pack/gotg-hd"
+    [ "$(cat "$hd/GAF/NPCs/tex1_32x32_b.dds" 2>/dev/null)" = v25 ] || fail "ac: the HD pack was not unpacked"
+    grep -q 'unpacking the HD texture pack' "$d/stderr" || fail "ac: the first unpack said nothing"
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    grep -q 'unpacking' "$d/stderr" && fail "ac: the HD pack was unpacked again on the second launch"
+    # A newer release, topped up beside the old one, replaces its folder whole.
+    echo v26 >"$d/pack/GAF/NPCs/tex1_32x32_c.dds"
+    rm "$d/pack/GAF/NPCs/tex1_32x32_b.dds"
+    (cd "$d/pack" && zip -qr "$d/install/extras/mod_v26-ACHD_V26.zip" GAF)
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    [ -e "$hd/GAF/NPCs/tex1_32x32_c.dds" ] && [ ! -e "$hd/GAF/NPCs/tex1_32x32_b.dds" ] ||
+      fail "ac: a new HD release did not replace the old one"
+    # A bundle with no pack left: the folder goes; the player's own stays.
+    rm "$d/install/extras/"*.zip
+    launch "$d" ${scripts.animalCrossing} install="$d/install"
+    [ ! -e "$hd" ] && [ ! -e "$d/state/nookery/.gotg-hd-pack" ] || fail "ac: a removed HD pack is still unpacked"
+    [ "$(cat "$d/state/nookery/texture_pack/mine/tex1_8x8_a.dds")" = mine ] || fail "ac: the player's own textures were touched"
+
+    echo "== PCSX2's stats and frame queue"
+    d=$(fresh ps2)
+    mkdir -p "$d/config/PCSX2/inis"
+    ini="$d/config/PCSX2/inis/PCSX2.ini"
+    printf '%s\n' "[EmuCore/GS]" "OsdShowSpeed = true" "VsyncQueueSize = 4" >"$ini"
+    # Unset, what PCSX2's own menu set is left alone.
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'OsdShowSpeed = true'
+    has "$ini" 'VsyncQueueSize = 4'
+    grep -q 'OsdShowFPS' "$ini" && fail "ps2: an unset switch wrote OsdShowFPS"
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_STATS=1 GOTG_PCSX2_FRAME_QUEUE=1
+    for k in OsdShowSpeed OsdShowFPS OsdShowCPU OsdShowGPU OsdShowFrameTimes; do
+      has "$ini" "$k = true"
+    done
+    has "$ini" 'VsyncQueueSize = 1'
+    [ "$(grep -c '^VsyncQueueSize' "$ini")" = 1 ] || fail "ps2: VsyncQueueSize written twice"
+    [ "$(grep -c '^\[EmuCore/GS\]' "$ini")" = 1 ] || fail "ps2: [EmuCore/GS] written twice"
+    has "$ini" 'LoadStateFromSlot8 = Keyboard/F8'
+    # The launch after a trial undoes it, once.
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'OsdShowFrameTimes = false'
+    has "$ini" 'VsyncQueueSize = 2'
+    sed -i 's/^VsyncQueueSize = 2/VsyncQueueSize = 3/' "$ini"
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'VsyncQueueSize = 3'
+    # A queue PCSX2 would not take is ignored, and says so.
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_FRAME_QUEUE=0
+    has "$ini" 'VsyncQueueSize = 3'
+    has "$d/stderr" 'GOTG_PCSX2_FRAME_QUEUE is 1 to 5'
+    grep -q 'vuThread' "$ini" && fail "ps2: MTVU set off a Deck"
+    # Off a Deck, an MTVU trial is undone once the switch is gone.
+    launch "$d" ${scripts.ps2} GOTG_PCSX2_MTVU=1
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2}
+    has "$ini" 'vuThread = false'
+    sed -i '/^vuThread/d' "$ini"
+
+    echo "== PCSX2's Deck defaults"
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck
+    has "$ini" 'VsyncQueueSize = 1'
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_FRAME_QUEUE=3
+    has "$ini" 'VsyncQueueSize = 3'
+    # The trial over, the Deck's 1 rather than PCSX2's 2.
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck
+    has "$ini" 'VsyncQueueSize = 1'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_FRAME_QUEUE=9
+    has "$ini" 'VsyncQueueSize = 1'
+    [ "$(grep -c '^vuThread' "$ini")" = 1 ] || fail "ps2: vuThread written twice"
+    # MTVU off for one launch, for a game the database misses.
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_MTVU=0
+    has "$ini" 'vuThread = false'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck
+    has "$ini" 'vuThread = true'
+    launch "$d" ${scripts.ps2} GOTG_MACHINE=deck GOTG_PCSX2_MTVU=yes
+    has "$ini" 'vuThread = true'
+    has "$d/stderr" 'GOTG_PCSX2_MTVU is 0 or 1'
     [ -z "$failed" ] || exit 1
     touch $out
   ''

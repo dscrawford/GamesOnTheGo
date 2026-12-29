@@ -96,11 +96,36 @@ core once it starts. Push:
 The push carries `X-Gotg-Parent`; a 409 stops pushing and asks which side wins,
 it never overwrites silently.
 
+A deploy never reloads a running game. The page shows an **Update** chip instead,
+which saves first (docs/web-install.md, "A new version while the app is open").
+
+The player's **Load State** button loads GOTG's own saved state, not
+EmulatorJS's file picker. It pauses the game and asks first ("Load saved
+state?"), naming where the state comes from. By default that is the cloud's
+`state.bin`, pulled fresh: a newer bundle from another device becomes this
+device's. It is the state kept on this device instead when the server is out
+of reach, when this device has a save that has not synced yet, or when there
+is a conflict. "Load from a file…" is still offered.
+
 The attr is `env-web-<platform>-<id with . as _>`, per game. The bundle is a
 small JSON `{"version":1,"files":{"save.srm":<base64>,"state.bin":<base64>}}`.
 It is **not** the tar.zst native clients push; the separate `env-web-` prefix keeps
-the two from ever being read as each other, so a browser save does **not** carry
-over to a native emulator (the formats differ per emulator anyway).
+the two from ever being read as each other.
+
+On nes, snes, gb, gbc, gba and genesis the browser and the native launcher
+use the same libretro core, so the two `.srm` files are the same bytes, and the client keeps the two
+saves in step (`src/client/lib/saves-web.sh`):
+- **Before a launch**, the client pulls the browser's head into the save set's
+  `web/<attr>.srm`. RetroArch's wrapper (`ares-srm.py web-in`) copies it into
+  the game's ares file when it is new to this machine and is the newer of the two. The ares
+  file it replaces goes to `retroarch/kept/`.
+- **On every native push** (`saves_push_try`), the game's save goes up as a
+  browser bundle holding only `save.srm`: a browser `state.bin` from before
+  this save would load over it. The push carries the browser head this machine
+  last saw as its parent, so a newer phone save gets a 409 and is never overwritten.
+  The next launch takes whichever save is newer.
+
+N64, PSX and NDS use different cores in the two places, so their saves stay apart.
 
 ## EmulatorJS: built by Nix
 

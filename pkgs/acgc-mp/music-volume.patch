@@ -1,0 +1,93 @@
+From b0ba39ebd28972dc6a97aeec2c529c276198f5e5 Mon Sep 17 00:00:00 2001
+From: "scooterdcraw[bot]"
+ <350452961+scooterdcraw[bot]@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 02:37:41 +0000
+Subject: [PATCH 2/2] Add a music_volume setting
+
+---
+ pc/include/pc_settings.h                | 1 +
+ pc/src/pc_settings.c                    | 7 +++++++
+ src/static/jaudio_NES/internal/effect.c | 9 +++++++++
+ 3 files changed, 17 insertions(+)
+
+diff --git a/pc/include/pc_settings.h b/pc/include/pc_settings.h
+index e949eee..137b118 100644
+--- a/pc/include/pc_settings.h
++++ b/pc/include/pc_settings.h
+@@ -19,6 +19,7 @@ typedef struct {
+     int borderless_acres; /* 0=original acre transitions (faster, draws less), 1=continuous camera/movement */
+     int nes_aspect;       /* NES emulator aspect: 0=fullscreen stretch, 1=4:3 pillarbox (default) */
+     int master_volume;    /* Applied at the PC audio output, 0-100 (default 100) */
++    int music_volume;     /* Background music only (the two BGM groups), 0-100 (default 100) */
+     int stick_deadzone;   /* Gamepad main stick deadzone, percent 0-40 (default 12) */
+     int cstick_deadzone;  /* Gamepad C-stick deadzone, percent 0-40 (default 12) */
+     int max_guests;       /* HOST only (G4): most guests (foreigners, never residents) bound at once, 1..254 (pc_guest_admit_limit(); default 4); malformed / out of range = ignored */
+diff --git a/pc/src/pc_settings.c b/pc/src/pc_settings.c
+index 9f9a876..4a9998e 100644
+--- a/pc/src/pc_settings.c
++++ b/pc/src/pc_settings.c
+@@ -20,6 +20,7 @@ PCSettings g_pc_settings = {
+     .borderless_acres = 1,
+     .nes_aspect = 1,
+     .master_volume = 100,
++    .music_volume = 100,
+     .stick_deadzone = 12,
+     .cstick_deadzone = 12,
+     .max_guests = 4,
+@@ -113,6 +114,8 @@ static const char* DEFAULT_SETTINGS =
+     "[Audio]\n"
+     "# Master output volume as a percentage (0-100)\n"
+     "master_volume = 100\n"
++    "# Background music volume as a percentage (0-100); sound effects keep the master volume\n"
++    "music_volume = 100\n"
+     "\n"
+     "[Input]\n"
+     "# Gamepad stick deadzones as a percentage (0-40)\n"
+@@ -225,6 +228,8 @@ static void apply_setting(const char* key, const char* value) {
+         if (val == 0 || val == 1) g_pc_settings.nes_aspect = val;
+     } else if (strcmp(key, "master_volume") == 0) {
+         if (val >= 0 && val <= 100) g_pc_settings.master_volume = val;
++    } else if (strcmp(key, "music_volume") == 0) {
++        if (val >= 0 && val <= 100) g_pc_settings.music_volume = val;
+     } else if (strcmp(key, "stick_deadzone") == 0) {
+         if (val >= 0 && val <= 40) g_pc_settings.stick_deadzone = val;
+     } else if (strcmp(key, "cstick_deadzone") == 0) {
+@@ -372,6 +377,8 @@ void pc_settings_save(void) {
+     fprintf(f, "[Audio]\n");
+     fprintf(f, "# Master output volume as a percentage (0-100)\n");
+     fprintf(f, "master_volume = %d\n", g_pc_settings.master_volume);
++    fprintf(f, "# Background music volume as a percentage (0-100); sound effects keep the master volume\n");
++    fprintf(f, "music_volume = %d\n", g_pc_settings.music_volume);
+     fprintf(f, "\n");
+     fprintf(f, "[Input]\n");
+     fprintf(f, "# Gamepad stick deadzones as a percentage (0-40)\n");
+diff --git a/src/static/jaudio_NES/internal/effect.c b/src/static/jaudio_NES/internal/effect.c
+index a811528..537aa72 100644
+--- a/src/static/jaudio_NES/internal/effect.c
++++ b/src/static/jaudio_NES/internal/effect.c
+@@ -11,6 +11,9 @@
+ #include "jaudio_NES/sub_sys.h"
+ #include "jaudio_NES/audioheaders.h"
+ #include <dolphin/os.h>
++#ifdef TARGET_PC
++#include "pc_settings.h"
++#endif
+ 
+ static void __Nas_CallWaveProcess_Sub(sub* subtrack, s32 recalc_vol, s32 apply_bend) {
+     f32 vol;
+@@ -104,6 +107,12 @@ extern void Nas_MainCtrl(group* group) {
+ 
+     if (group->flags.recalculate_volume) {
+         group->applied_fade_volume = group->fade_volume * group->fade_volume_scale;
++#ifdef TARGET_PC
++        /* settings music_volume: groups 1 and 3 are the two BGM groups (game64.c_inc BGM0_GROUP / BGM1_GROUP) */
++        if (group == AG.groups_p[1] || group == AG.groups_p[3]) {
++            group->applied_fade_volume *= g_pc_settings.music_volume / 100.0f;
++        }
++#endif
+     }
+ 
+     for (i = 0; i < NA_GROUP_NUM; i++) {
+-- 
+2.56.1
+

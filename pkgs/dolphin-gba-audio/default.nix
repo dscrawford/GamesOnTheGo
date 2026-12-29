@@ -16,19 +16,15 @@ in
 dolphin-emu.overrideAttrs (prev: {
   version = "2609-unstable-2026-12-19";
   __intentionallyOverridingVersion = true;
-  src = fetchFromGitHub {
+  src = fetchFromGitHub rec {
     owner = "dolphin-emu";
     repo = "dolphin";
     rev = "ff4754bc25541bc47513dd09823c6aee5bc133ac";
     hash = "sha256-0vzE3YsTLd3TdJSmo5+xlylH7om0T76ODSAOD6P3lbQ=";
     fetchSubmodules = true;
-    leaveDotGit = true;
-    postFetch = ''
-      pushd $out
-      git rev-parse HEAD 2>/dev/null >$out/COMMIT
-      find $out -name .git -print0 | xargs -0 rm -rf
-      popd
-    '';
+    # Not leaveDotGit, as nixpkgs has: that clones every submodule's full
+    # history and repacks it on the device, just to read back this rev.
+    postFetch = "echo ${rev} >$out/COMMIT";
   };
   # FetchContent copies into the build tree, so a read-only store path is fine.
   cmakeFlags = prev.cmakeFlags ++ [ "-DFETCHCONTENT_SOURCE_DIR_MGBA=${mgba}" ];

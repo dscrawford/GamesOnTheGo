@@ -20,6 +20,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+/// What `restart` says for "start again on GOTG's controls", never a save id.
+pub const DEFAULTS: &str = "defaults";
 /// Saves listed at most: more than anybody walks with a d-pad.
 pub const LINES_MAX: usize = 50;
 /// The client is given this long to list them.
@@ -139,6 +141,19 @@ impl Session {
         }
         let part = self.dir.join("restart.part");
         fs::write(&part, id)?;
+        fs::rename(part, self.dir.join("restart"))
+    }
+
+    /// The environment can put a port's own controller mapping back to
+    /// GOTG's: its wrapper says so in the session.
+    pub fn offers_defaults(&self) -> bool {
+        self.dir.join("defaults").is_file()
+    }
+
+    /// Ask for the game to start again with that mapping put back.
+    pub fn request_defaults(&self) -> std::io::Result<()> {
+        let part = self.dir.join("restart.part");
+        fs::write(&part, DEFAULTS)?;
         fs::rename(part, self.dir.join("restart"))
     }
 
@@ -365,6 +380,15 @@ mod tests {
             "remote:3"
         );
         assert!(session.request("remote:3; rm -rf ~").is_err());
+        assert!(!session.offers_defaults(), "the wrapper of a port says so");
+        fs::write(dir.join("defaults"), "").expect("set up by this test");
+        assert!(session.offers_defaults());
+        session.request_defaults().expect("set up by this test");
+        assert_eq!(
+            fs::read_to_string(dir.join("restart")).expect("set up by this test"),
+            DEFAULTS
+        );
+        assert!(!valid_id(DEFAULTS), "never taken for a save");
         assert!(Session::at(Path::new("relative/dir")).is_none());
         fs::remove_dir_all(dir).expect("set up by this test");
     }

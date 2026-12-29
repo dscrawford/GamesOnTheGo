@@ -46,6 +46,21 @@ The fast tier is about 13 min cold, and nearly all of that is
 client-tests compiling Rust that Attic would serve. With the cache on
 (`docs/build-speed.md` owner steps) it comes in under 10.
 
+## What a PR runs
+
+- **Checks:** those whose drvPath differs from the base's (`ci-plan.sh`). When
+  the client-tests shards moved only because of a game's own files
+  (`PORT_PATHS`: its env, its overrides line, its goldens), a PR builds
+  `client-tests-ports`, the seven bats files that read them, instead of the
+  five shards. Pushes to development and master always build the shards.
+- **The controller e2e:** only if the image or `controllers-cluster` moved,
+  or its workflow, scripts or Job template changed (`e2e-needed.sh`,
+  `tests/ci`).
+- **The deps cache:** every Nix job restores one file cache of our outputs
+  that cache.nixos.org lacks (danstick, the overlay, the SDL3s, crane's deps),
+  saved by the `deps cache` job of each push and once per PR for that PR.
+  Without it each runner compiled them: ~12 of client-tests' 15 minutes.
+
 When a full run fails, its `ci ok (full)` job lists the commits since master
 in the run summary: the PRs to bisect.
 

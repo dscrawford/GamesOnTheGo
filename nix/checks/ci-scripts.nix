@@ -1,37 +1,52 @@
-# The CI scripts with tests of their own (tests/ci), and shellcheck over them.
+# CI's own decisions (tests/ci): on the files real PRs changed, and gone-sources.
 { pkgs }:
 let
-  src = pkgs.lib.fileset.toSource {
+  # What e2e-paths.sh reads to trace the suite, so the tests trace the real tree.
+  tree = pkgs.lib.fileset.toSource {
     root = ../../.;
     fileset = pkgs.lib.fileset.unions [
-      ../../.github/scripts/gone-sources.sh
+      ../../.github/scripts
+      ../../.github/workflows/e2e.yml
+      ../../tests/e2e
+      ../../k8s/controllers
+      ../../src/ui
+      ../../src/client/lib
+      ../../src/client/bin
+      ../../src/client/env
+      ../../config
+      ../../flake.nix
+      ../../flake.lock
+      ../../nix/packages.nix
+      ../../rust
       ../../.github/gone-sources.txt
-      ../../tests/ci
     ];
-  };
-  tools = with pkgs; [
-    bats
-    jq
-    coreutils
-    gnused
-    gnugrep
-  ];
-  # bats as this check runs it, outside the sandbox: CI's stress gate.
-  runner = pkgs.writeShellApplication {
-    name = "gotg-bats";
-    runtimeInputs = tools;
-    text = ''exec bats "$@"'';
   };
 in
 pkgs.runCommand "check-ci-scripts"
   {
-    nativeBuildInputs = tools ++ [ pkgs.shellcheck ];
-    passthru = { inherit runner; };
+    nativeBuildInputs = with pkgs; [
+      bats
+      gitMinimal
+      jq
+      coreutils
+      gnugrep
+      gnused
+      gawk
+      findutils
+      shellcheck
+    ];
   }
   ''
-    cp -r ${src} src && chmod -R u+w src && cd src
-    patchShebangs .github/scripts tests/ci
-    shellcheck .github/scripts/gone-sources.sh tests/ci/stub-nix
-    bats --print-output-on-failure tests/ci
+    export HOME=$TMPDIR
+    cp -r ${tree} $TMPDIR/tree
+    chmod -R u+w $TMPDIR/tree
+    patchShebangs --build $TMPDIR/tree/.github/scripts >/dev/null
+    export GOTG_CI_TREE=$TMPDIR/tree
+    # gone-sources.bats finds its script and stand-in nix beside it, shebangs patched.
+    cp -r ${../../tests/ci} $TMPDIR/tree/tests/ci
+    chmod -R u+w $TMPDIR/tree/tests/ci
+    patchShebangs --build $TMPDIR/tree/tests/ci >/dev/null
+    shellcheck $TMPDIR/tree/.github/scripts/gone-sources.sh $TMPDIR/tree/tests/ci/stub-nix
+    bats --print-output-on-failure $TMPDIR/tree/tests/ci
     touch $out
   ''

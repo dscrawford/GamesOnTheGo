@@ -39,6 +39,11 @@ pub const KEY_MAX: usize = 95;
 pub const STALE_ANONYMOUS: f64 = 0.05;
 /// Silence that ends a named one: only a daemon gone away mid-press.
 pub const STALE_NAMED: f64 = 0.5;
+/// How long a hold lasts before the bar comes down for it. Over a game a
+/// mashed button is a press of a tenth of a second, and on a docked Deck with
+/// four pads mashing the bar came down and went up again five times in four
+/// seconds for joins nobody was making.
+pub const SHOW_AFTER: f64 = 0.4;
 /// How long a seat just taken stays on screen, ticked, before the bar goes up.
 pub const JOINED_SHOWN: f64 = 1.5;
 
@@ -322,6 +327,24 @@ impl Pairing {
         line
     }
 
+    /// The pad whose hold has lasted [`SHOW_AFTER`], oldest press first: the
+    /// one the bar comes down for.
+    pub fn holding(&mut self, now: f64) -> Option<String> {
+        self.expire(now);
+        let rate = self.hold_seconds;
+        self.holds
+            .iter()
+            .filter(|hold| now - hold.started >= SHOW_AFTER || hold.fraction * rate >= SHOW_AFTER)
+            .min_by(|a, b| a.started.total_cmp(&b.started))
+            .map(|hold| hold.key.clone())
+    }
+
+    /// Whether the bar comes down for somebody joining: a hold that has lasted,
+    /// or a seat just taken.
+    pub fn showing(&mut self, now: f64) -> bool {
+        self.holding(now).is_some() || !self.joined.is_empty()
+    }
+
     /// Whether there is anything to show.
     pub fn busy(&mut self, now: f64) -> bool {
         self.expire(now);
@@ -348,6 +371,29 @@ mod tests {
 
     fn fresh() -> Pairing {
         Pairing::new(1.5)
+    }
+
+    #[test]
+    fn a_mashed_press_brings_no_bar_and_a_held_one_does() {
+        let mut p = fresh();
+        p.progress("/dev/input/event9", "Pad", 0.05, 3, 0, 10.0);
+        assert!(p.busy(10.1) && !p.showing(10.1), "a tenth of a second is a mash");
+        p.progress("/dev/input/event9", "Pad", 0.0, 3, 0, 10.12);
+        assert!(!p.showing(10.5), "let go before it lasted");
+        p.progress("/dev/input/event9", "Pad", 0.05, 3, 0, 11.0);
+        p.progress("/dev/input/event9", "Pad", 0.25, 3, 0, 11.35);
+        assert!(!p.showing(11.35));
+        p.progress("/dev/input/event9", "Pad", 0.3, 3, 0, 11.4);
+        assert_eq!(p.holding(11.4).as_deref(), Some("/dev/input/event9"));
+        p.claim("/dev/input/event9", "Pad", 3, 0, 12.5);
+        assert!(p.showing(12.6), "a seat just taken still shows");
+    }
+
+    #[test]
+    fn a_hold_already_long_on_its_first_reading_shows_at_once() {
+        let mut p = fresh();
+        p.progress("/dev/input/event9", "", 0.5, 1, 0, 10.0);
+        assert!(p.showing(10.0));
     }
 
     #[test]

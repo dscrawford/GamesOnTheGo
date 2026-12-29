@@ -19,6 +19,7 @@ does, so the web app lists exactly the ports and variants `nix run` has.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -36,6 +37,10 @@ from .saves import USER_RE
 OUTPUT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,15}\.[a-z]{3,5}\.[a-z0-9][a-z0-9_]*(\.[a-z0-9][a-z0-9_-]*)?$")
 VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 BUILD_RE = re.compile(r"^build-[0-9a-f]{12}\.run$")
+# How the picker shows a build (gotg_ui/variants.py, describe), so both lists say the same.
+NATIVE_FILE = re.compile(r"^\s*nativePort\s*=\s*true\b|\bhelpers\.(?:harkinianPort|recompPort)\b", re.M)
+SPLIT_RE = re.compile(r"^(?:(?P<of>[a-z0-9][a-z0-9_-]*)-)?(?P<screens>[2-9])p$")
+FPS_RE = re.compile(r"^(?P<fps>[0-9]+)fps$")
 
 # A port with its own GL for a machine without one runs to a couple of gigabytes.
 DEFAULT_MAX_BYTES = 8 * 1024**3
@@ -103,7 +108,95 @@ def available(games_dir: Path | None, platform: str, game_id: str) -> list[dict]
             out.append({"variant": variant, "description": _description(path)})
     for entry in out:
         entry["output"] = output_name(platform, game_id, entry["variant"])
+    _label(directory, game_id, out)
     return out
+
+
+def _native(path: Path) -> bool:
+    try:
+        return bool(NATIVE_FILE.search(path.read_text(errors="replace")))
+    except OSError:
+        return False
+
+
+def _said(directory: Path, game_id: str) -> dict:
+    try:
+        said = json.loads((directory / f"{game_id}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return said if isinstance(said, dict) else {}
+
+
+def _name(said: dict, variant: str) -> str:
+    """What a variant goes by (`<id>.json` "names"); a split of a renamed build follows it."""
+    names = said.get("names") if isinstance(said.get("names"), dict) else {}
+    if isinstance(names.get(variant), str):
+        return names[variant]
+    split = SPLIT_RE.match(variant)
+    return f"{_name(said, split['of'])}-{split['screens']}p" if split and split["of"] else variant
+
+
+def _label(directory: Path, game_id: str, builds: list[dict]) -> None:
+    """Each build's `name`, its `label` (its row alone) and, for one in a drop-down, its `group` and `member`.
+
+    Shown only; the variant stays the name saves and installs are keyed by."""
+    said = _said(directory, game_id)
+    declared = said.get("groups") if isinstance(said.get("groups"), dict) else {}
+    member_of = {
+        v: (str(h), str(t)) for h, members in declared.items() if isinstance(members, dict) for v, t in members.items()
+    }
+    labels: dict[str, str] = {}
+    for entry in builds:
+        variant = entry["variant"]
+        path = directory / (f"{game_id}.nix" if not variant else f"{game_id}.{variant}.nix")
+        native = _native(path) or (bool(variant) and _name(said, variant) == "native")
+        if not variant:
+            labels[""] = "native" if native else "emulate"
+        elif variant == "emulate":
+            labels[variant] = "emulate"
+        elif native and "native" not in labels.values() and not SPLIT_RE.match(variant):
+            labels[variant] = "native"
+        else:
+            labels[variant] = _name(said, variant)
+    for entry in builds:
+        variant = entry["variant"]
+        split, fps = SPLIT_RE.match(variant), FPS_RE.match(variant)
+        entry["name"] = _name(said, variant) if variant else ""
+        if variant in member_of:
+            entry["group"], entry["member"] = member_of[variant]
+        elif split:
+            of = split["of"]
+            entry["group"] = "splitscreen" if not of else f"{labels.get(of, _name(said, of))} splitscreen"
+            entry["member"] = f"{split['screens']} screens"
+        elif fps:
+            entry["group"], entry["member"] = "frame rate", f"{fps['fps']} fps"
+        if fps:
+            entry["label"] = entry["member"]
+        elif "group" in entry:
+            entry["label"] = f"{entry['group']} · {entry['member']}"
+        else:
+            entry["label"] = labels[variant]
+
+
+@functools.cache
+def native_ids(games_dir: Path | None) -> frozenset[tuple[str, str]]:
+    """Every (platform, id) the flake can build as a native port, the release a group offers first.
+
+    Cached for the process: the environment files ship inside the image."""
+    if games_dir is None or not games_dir.is_dir():
+        return frozenset()
+    out = set()
+    for directory in sorted(p for p in games_dir.iterdir() if p.is_dir() and PLATFORM_RE.match(p.name)):
+        ids = {m["id"] for path in directory.glob("*.nix") if (m := _ID_OF_FILE.match(path.name))}
+        for game_id in sorted(ids):
+            if ENTRY_ID_RE.match(game_id) and any(
+                b["label"] == "native" for b in available(games_dir, directory.name, game_id)
+            ):
+                out.add((directory.name, game_id))
+    return frozenset(out)
+
+
+_ID_OF_FILE = re.compile(r"^(?P<id>[a-z]{3,5}\.[a-z0-9][a-z0-9_]*)(?:\.[a-z0-9][a-z0-9_-]*)?\.nix$")
 
 
 def plain_runs_and_default(games_dir: Path | None, platform: str, game_id: str) -> tuple[bool, str]:

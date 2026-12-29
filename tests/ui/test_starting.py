@@ -1,31 +1,15 @@
-"""Property under test: the picker's "Starting" window stays until the client
-says the game is next, and never outlives a client that will not say so."""
+"""Property under test: GOTG's window stays for as long as the client runs,
+for every verb, and hears when a play has started."""
 
 from __future__ import annotations
 
 import os
 import stat
 
-import pytest
-
-from gotg_ui import launch, starting
+from gotg_ui import launch, starting, stay_window
 from gotg_ui.catalog import Game
 
 GAME = Game(id="usa.zelda", platform="n64", title="A Game", handler="single_file")
-
-
-@pytest.mark.parametrize(
-    ("word", "waited", "gone", "want"),
-    [
-        (None, 0.0, False, False),
-        (None, starting.ACK_SECONDS, False, True),
-        ("preparing", 3600.0, False, False),
-        ("started", 0.0, False, True),
-        ("preparing", 0.0, True, True),
-    ],
-)
-def test_when_the_window_can_go(word, waited, gone, want):
-    assert starting.over(word, waited, gone) is want
 
 
 def test_said_is_the_last_word_written(tmp_path):
@@ -44,15 +28,20 @@ def client(tmp_path, body: str) -> str:
     return str(path)
 
 
-def test_a_play_is_held_until_the_client_says_started(tmp_path, monkeypatch):
+def stays(monkeypatch):
     seen = []
 
-    def hold(title, path, gone):
-        while not starting.over(starting.said(path), 0.0, gone()):
+    def stay(title, path, child, going):
+        while child.poll() is None and not going():
             pass
-        seen.append((title, starting.said(path), os.path.basename(path)))
+        seen.append((title, path and starting.said(path), path and os.path.basename(path)))
 
-    monkeypatch.setattr(starting, "hold", hold)
+    monkeypatch.setattr(stay_window, "stay", stay)
+    return seen
+
+
+def test_the_window_stays_until_the_client_ends(tmp_path, monkeypatch):
+    seen = stays(monkeypatch)
     monkeypatch.setenv(
         "GOTG_BIN", client(tmp_path, 'echo preparing >"$GOTG_STARTING"; echo started >"$GOTG_STARTING"; sleep 0.2')
     )
@@ -60,40 +49,32 @@ def test_a_play_is_held_until_the_client_says_started(tmp_path, monkeypatch):
     assert seen == [("A Game", "started", "starting")]
 
 
-def test_a_client_that_ends_first_lets_the_window_go(tmp_path, monkeypatch):
-    seen = []
-
-    def hold(title, path, gone):
-        while not starting.over(starting.said(path), 0.0, gone()):
-            pass
-        seen.append(starting.said(path))
-
-    monkeypatch.setattr(starting, "hold", hold)
-    monkeypatch.setenv("GOTG_BIN", client(tmp_path, 'echo preparing >"$GOTG_STARTING"; exit 1'))
-    assert launch.run_and_wait(GAME)[0] == "back"
-    assert seen == ["preparing"]
-
-
-def test_only_a_play_is_held(tmp_path, monkeypatch):
-    def hold(*_):
-        raise AssertionError("held a verb that never says started")
-
-    monkeypatch.setattr(starting, "hold", hold)
+def test_every_verb_keeps_the_window_and_only_a_play_says_when_it_started(tmp_path, monkeypatch):
+    seen = stays(monkeypatch)
     monkeypatch.setenv("GOTG_BIN", client(tmp_path, '[ -z "${GOTG_STARTING:-}" ]'))
     assert launch.run_and_wait(GAME, "configure")[0] == "back"
+    assert seen == [("A Game", None, None)]
 
 
-def test_without_pygame_the_wait_still_ends(monkeypatch):
+def test_without_pygame_the_wait_still_ends_with_the_client(tmp_path, monkeypatch):
+    import subprocess
     import sys
 
-    from gotg_ui import notice
+    monkeypatch.setitem(sys.modules, "pygame", None)
+    child = subprocess.Popen(["sleep", "0.2"])
+    stay_window.stay("A Game", None, child, lambda: False)
+    assert child.poll() == 0
+
+
+def test_without_pygame_a_session_ending_lets_go_at_once(monkeypatch):
+    import subprocess
+    import sys
 
     monkeypatch.setitem(sys.modules, "pygame", None)
-    left = [2]
-
-    def done():
-        left[0] -= 1
-        return left[0] <= 0
-
-    notice.show(("a", "b"), done)
-    assert left[0] == 0
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        stay_window.stay("A Game", None, child, lambda: True)
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait()

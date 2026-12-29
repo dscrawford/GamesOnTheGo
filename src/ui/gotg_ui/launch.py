@@ -16,9 +16,11 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
+import time
 from collections.abc import Callable
 
-from . import leaving, starting
+from . import leaving, starting, stay_window
 from .catalog import Game
 
 
@@ -33,6 +35,17 @@ def gotg_bin() -> str:
     should fall back rather than try to exec the empty string.
     """
     return os.environ.get("GOTG_BIN") or "gotg"
+
+
+def note(command: list[str]) -> None:
+    """One line on stderr for a client command about to run.
+
+    Steam's launcher sends stderr to gotg-ui.log, the only record a Deck in
+    Game Mode keeps: which build a Play asked for has to be readable there
+    without anybody having set GOTG_UI_TRACE beforehand.
+    """
+    words = " ".join(["gotg", *command[1:]])
+    print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')}: gotg-ui runs: {words}", file=sys.stderr, flush=True)
 
 
 def command_for(game: Game, verb: str = "play", variant: str | None = None, version: str | None = None) -> list[str]:
@@ -72,6 +85,7 @@ def play(game: Game, verb: str = "play", variant: str | None = None, version: st
     """Replace this process with the client's verb — the game, or its
     emulator's settings screen. Returns only on failure."""
     command = command_for(game, verb, variant, version)
+    note(command)
     try:
         os.execvp(command[0], command)
     except OSError as error:
@@ -97,12 +111,13 @@ def run_and_wait(
     word_file = os.path.join(where, "leave")
     said_file = os.path.join(where, "said")
     env = {**os.environ, "GOTG_LEAVE": word_file}
-    hold = None
+    starting_file = None
     if verb == "play":
         starting_file = env["GOTG_STARTING"] = starting.file_in(where)
 
-        def hold(child: subprocess.Popen, going: Callable[[], bool]) -> None:
-            starting.hold(game.title, starting_file, lambda: going() or child.poll() is not None)
+    def hold(child: subprocess.Popen, going: Callable[[], bool]) -> None:
+        # GOTG's window stays up for every launch: in Game Mode it is Steam's session.
+        stay_window.stay(game.title, starting_file, child, going)
 
     try:
         try:
@@ -110,6 +125,7 @@ def run_and_wait(
             # overlay's last resort is a kill of the game's group, and this
             # process must not be in it.
             said = open(said_file, "w") if streams else None  # noqa: SIM115 - the child holds it
+            note(command)
             try:
                 child = subprocess.Popen(command, env=env, process_group=0, stdout=said)
             finally:

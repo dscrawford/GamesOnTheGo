@@ -353,6 +353,34 @@ ready_env() {
   [ "$status" -eq 0 ]
 }
 
+@test "a variant answers to the name <id>.json gives it, and its splits follow" {
+  add_game n64 usa.zelda.z64 "rom" "Zelda"
+  gotg refresh
+  gotg download usa.zelda
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  : >"$GOTG_ENV_DIR/n64.nix"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.pc.nix"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.pc-2p.nix"
+  echo '{"names": {"pc": "native"}}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+
+  # The root keeps the file's name: what was installed as pc is native now.
+  fake_env env-n64-usa_zelda-pc
+  root_game n64.usa.zelda.pc
+  fake_env env-n64-usa_zelda-pc-2p
+  root_game n64.usa.zelda.pc-2p
+  for name in native pc native-2p pc-2p; do
+    gotg complete ready n64/usa.zelda "$name"
+    [ "$status" -eq 0 ]
+  done
+  gotg complete ready n64/usa.zelda native-3p
+  [ "$status" -ne 0 ]
+
+  # And completion offers the names, not the files'.
+  gotg complete variants n64/usa.zelda
+  [ "$(sort <<<"$output")" = $'native\nnative-2p' ]
+}
+
 @test "ready with an unknown variant is not ready, quietly" {
   add_game n64 usa.zelda.z64 "rom" "Zelda"
   gotg refresh

@@ -407,8 +407,8 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
                    ~/.local/state/gotg/qa/runs, or `latest`. Flags after it
                    still win, so a rerun can be longer than the original.
     --duration N   seconds to run the game for (default 60)
-    --boot-wait N  seconds before the pad starts pressing (default: the
-                   game's qaBootWait, else 15)
+    --boot-wait N  seconds into the recording before the pad starts pressing
+                   (default: the game's qaBootWait, else 15)
     --allow-steam  run even where Steam can see the virtual pad (Game Mode,
                    SteamOS): its presses then also drive Steam's own UI
     --bless        store this run's reference frame as the golden image
@@ -533,13 +533,14 @@ _qa_run_there() {
 # The game, in the catalog. An id that is not there is the cheapest
 # thing to be wrong about. A game imported since the cache was written is the
 # usual thing a QA run is for, so one refresh before giving up on it.
-# Sets QA_GAME.
+# Sets QA_GAME, and QA_VARIANT to the file's name (`native` is recorded as pc).
 _qa_resolve_game() {
   manifest_cached || manifest_ensure
   if ! QA_GAME="$(manifest_find "$QA_WANT" 2>/dev/null)"; then
     manifest_refresh || true
     QA_GAME="$(manifest_find "$QA_WANT")"
   fi
+  QA_VARIANT="$(game_variant "$QA_GAME" "$QA_VARIANT")"
 }
 
 # What the machine must have, said before anything is built: the
@@ -632,7 +633,9 @@ _qa_start_pad() {
   # `python3` resolves to depends on how the two got onto PATH.
   local padlog="$rundir/pad.log"
   gotg-qa-python "$GOTG_ROOT/qa/pad.py" --ready-file "$rundir/pad-ready" \
-    --boot-wait-file "$rundir/boot-wait" --chord-file "$rundir/chord" >"$padlog" 2>&1 &
+    --boot-wait-file "$rundir/boot-wait" --recording-start-file "$rundir/recording.start" \
+    --mash-buttons-file "$rundir/mash-buttons" --stick-hold-file "$rundir/stick-hold" \
+    --chord-file "$rundir/chord" >"$padlog" 2>&1 &
   QA_PAD_PID=$!
   local waited=0
   while [[ ! -e "$rundir/pad-ready" ]]; do
@@ -727,6 +730,25 @@ _qa_build_game() {
   QA_WANT="$LAUNCH_WANT"
 }
 
+# The game's extra buttons for the pad's mash (qaMashButtons, in its built
+# share/gotg/qa.json), one per line in the file the pad reads, and its stick
+# hold (qaStickHold). Written before the boot wait, whose file is what the pad
+# waits for. $1 the run directory.
+_qa_resolve_mash() {
+  local rundir="$1" qa="${GOTG_PINNED_ENV:-/nonexistent}/share/gotg/qa.json" unknown
+  : >"$rundir/mash-buttons"
+  : >"$rundir/stick-hold"
+  [[ -f "$qa" ]] || return 0
+  jq -r '.stickHold // empty' "$qa" >"$rundir/stick-hold" || die "unreadable $qa"
+  unknown="$(jq -r --slurpfile known "$GOTG_ROOT/qa/buttons.json" \
+    '(.mashButtons // []) - ($known[0] | keys) | join(", ")' "$qa")" ||
+    die "unreadable $qa"
+  [[ -z "$unknown" ]] ||
+    die "qaMashButtons names $unknown, which QA's pad does not have (it has $(jq -r 'keys_unsorted | join(", ")' "$GOTG_ROOT/qa/buttons.json"))"
+  jq -r '(.mashButtons // [])[]' "$qa" >"$rundir/mash-buttons"
+  [[ ! -s "$rundir/mash-buttons" ]] || log "this game's extra mash buttons: $(paste -sd' ' "$rundir/mash-buttons")"
+}
+
 # The boot wait: --boot-wait, else the game's (qaBootWait, in its built
 # share/gotg/qa.json), else 15. Known only once the game is built, so the pad,
 # made before, is told through a file and run.json is corrected.
@@ -760,6 +782,10 @@ _qa_prepare_game() {
     foreign_gl_ensure "$PLAY_ATTR"
   QA_ID="$(manifest_field "$PLAY_GAME" id)"
   QA_PLATFORM="$(manifest_field "$PLAY_GAME" platform)"
+
+  # A native port inherits its platform's setup, gotg.cfg included, but runs
+  # no RetroArch: the grader must not ask it for RetroArch's log.
+  [[ ! -e "$(env_root "$PLAY_ATTR")/share/gotg/native-port" ]] || touch "$rundir/native-port"
 
   qa_seed_bootstrap "$PLAY_ATTR" "$rundir/env-state"
   qa_require_bootstrap "$PLAY_ATTR" "$rundir/env-state"
@@ -957,6 +983,22 @@ _qa_regrade() {
   _qa_report "$rundir"
 }
 
+# The run's own launch state, saves and danstick, exported before play_prepare
+# so every helper that derives a path agrees on them. $1 the run directory.
+qa_scratch_env() {
+  local rundir="$1"
+  export GOTG_ENV_STATE_DIR="$rundir/env-state"
+  # Syncing a scratch state against the real journal made the next real
+  # launch push a stale save over a newer one.
+  export GOTG_SAVES_DIR="$rundir/saves" GOTG_SAVES_OFFLINE=1
+  # The virtual pad is never seated through danstick. A desktop's env.sh, left
+  # by any earlier session, has danstick_emit bind Dolphin's ports to
+  # `danstick Player N` clones this run never made (#335).
+  export GOTG_DANSTICK_RUNTIME="$rundir/danstick"
+  # No zenity: this is a terminal (or CI) workflow even when a display exists.
+  export GOTG_NO_DIALOG=1
+}
+
 cmd_qa() {
   _qa_parse_args "$@"
   [[ -z "$QA_HELP" ]] || return 0
@@ -986,14 +1028,7 @@ cmd_qa() {
   # somebody may want to repeat.
   qa_record_run "$rundir" "$QA_WANT" "$QA_VARIANT" "$QA_MACHINE" "$QA_DURATION" "${QA_BOOT_WAIT:-null}" "$QA_BLESS" "$QA_OVERLAY_AT" "$QA_SPEC" "$QA_PAD" "$QA_SETTINGS"
 
-  # Scratch launch state, set before play_prepare so every helper that derives
-  # a path from env_state_dir agrees on it.
-  export GOTG_ENV_STATE_DIR="$rundir/env-state"
-  # Scratch saves too: syncing a scratch state against the real journal
-  # made the next real launch push a stale save over a newer one.
-  export GOTG_SAVES_DIR="$rundir/saves" GOTG_SAVES_OFFLINE=1
-  # No zenity: this is a terminal (or CI) workflow even when a display exists.
-  export GOTG_NO_DIALOG=1
+  qa_scratch_env "$rundir"
 
   # Not locals: the EXIT trap runs after this function's scope is gone.
   QA_PAD_PID="" QA_SINK_MODULE="" QA_PULSE_PID="" QA_WALK_PID=""
@@ -1005,6 +1040,7 @@ cmd_qa() {
     _qa_seat_pad "$rundir"
   fi
   _qa_build_game
+  _qa_resolve_mash "$rundir"
   _qa_resolve_boot_wait "$rundir"
   _qa_prepare_game "$rundir"
   [[ -z "$QA_SETTINGS" ]] || _qa_settings_prepare "$rundir"

@@ -45,6 +45,9 @@ HANDLER_WIIU_NUS = "wiiu_nus"
 HANDLER_XBOX_SERIES_DUMP = "xbox_series_dump"
 # An extracted PS4 game (eboot.bin, sce_sys/), fetched and placed as its tree.
 HANDLER_PS4_TREE = "ps4_tree"
+# No files of its own: a game made from other entries (the environment's
+# `requires`), declared in the indexer's composites.yaml.
+HANDLER_COMPOSITE = "composite"
 
 HANDLERS = frozenset(
     {
@@ -56,6 +59,7 @@ HANDLERS = frozenset(
         HANDLER_WIIU_NUS,
         HANDLER_XBOX_SERIES_DUMP,
         HANDLER_PS4_TREE,
+        HANDLER_COMPOSITE,
     }
 )
 

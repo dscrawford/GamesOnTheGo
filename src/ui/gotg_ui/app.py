@@ -25,6 +25,7 @@ import gc
 import os
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 import pygame
@@ -32,6 +33,7 @@ import pygame
 from . import (
     beside,
     config,
+    details,
     display,
     filters,
     intents,
@@ -41,6 +43,7 @@ from . import (
     pads,
     plans,
     played,
+    refreshing,
     remembered,
     stream_install,
     streaming,
@@ -51,12 +54,23 @@ from . import (
 from .art import ArtStore
 from .badges import Asker, Badges, land
 from .browser import INSTALLED, SHELF, Browser
+from .builds import Builds
 from .buttons import B, step_for
-from .catalog import Game, Library
+from .catalog import Game, Library, load
 from .chip import TOLD_SECONDS, ChipState
 from .danstick import DaemonWatch, Danstick, ensure_daemon
 from .decode import PENDING, Decoder
-from .draw_grid import draw, draw_leaving, draw_menu, draw_shelf, hovering, menu_rects, view_rects
+from .draw_grid import (
+    draw,
+    draw_leaving,
+    draw_menu,
+    draw_select_menu,
+    draw_shelf,
+    hovering,
+    menu_rects,
+    select_rects,
+    view_rects,
+)
 from .draw_keyboard import draw_keyboard, key_at
 from .draw_screens import draw_filters, draw_machines, draw_prepare, draw_saves_choice, draw_storage
 from .fetch import Loader
@@ -72,7 +86,7 @@ from .leaving import Leaving
 from .machines import Offer
 from .menu import INSTALL_ON, STREAM, Menu
 from .nav import Nav
-from .pointer import Pointer
+from .pointer import IGNORED, Pointer, moved_line
 from .prepare import Preparer, is_ready
 from .restart import Restart, usable
 from .saves_choice import Choice
@@ -81,10 +95,12 @@ from .saves_draw import draw_saves
 from .saves_list import Saves, has_own_saves
 from .saves_list import fetch as fetch_saves
 from .screens import Screen, grid_press, screen_of
+from .select_menu import SYNC_STEAM, SelectMenu
+from .select_menu import UPDATE as SELECT_UPDATE
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
 from .theme import WINDOW
-from .variants import disabled_for, listed, plain_and_default
+from .variants import describe, disabled_for, listed, plain_and_default
 from .versions import forget as forget_versions
 from .versions import names as version_names
 from .versions import remembered as remembered_versions
@@ -104,6 +120,32 @@ MACHINES_REFRESH_SECONDS = 5.0
 
 # What moves the selection without the pointer: after one, hover waits (pointer.py).
 _STEPS = (pygame.KEYDOWN, pygame.CONTROLLERBUTTONDOWN, pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION)
+
+
+def _cause(event) -> str:
+    """What kind of input an event is, for the line saying it moved the selection."""
+    if event.type == pygame.MOUSEMOTION:
+        return "pointer"
+    if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL):
+        return "click"
+    if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT):
+        return "key"
+    if pads.is_repeat(event):
+        return "pad (held)"
+    if pads.pad_of(event) is not None:
+        return "pad"
+    return pygame.event.event_name(event.type)
+
+
+def _at(browser: Browser) -> tuple[int, int]:
+    return browser.grid.page_index, browser.grid.selected
+
+
+def _say_moved(cause: str, was: tuple[int, int], browser: Browser) -> None:
+    line = moved_line(cause, was, _at(browser))
+    if line is not None:
+        trace.say("selection", cause=cause, was=list(was), now=list(_at(browser)))
+        print(line, file=sys.stderr)
 
 
 def _intent(event) -> Intent:
@@ -152,7 +194,12 @@ def _steered(steer: Nav, event, now: float) -> Nav:
     return steer
 
 
-def run(library: Library, installed_only: bool = False, told: str | None = None) -> tuple | Restart | None:
+def run(
+    library: Library,
+    installed_only: bool = False,
+    told: str | None = None,
+    reload: Callable[[], Library] | None = None,
+) -> tuple | Restart | None:
     """Run the picker until somebody chooses an action or quits, and say which.
 
     Returns (game, verb) -- play or configure -- which the caller runs and
@@ -162,15 +209,15 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     `installed_only` shows only what is on disk; `told` is how the last
     stream ended, for the chip.
 
-    The game is *returned* rather than launched here: it has to start after
-    pygame has given the display back, or the emulator shares a window and a
-    grabbed GPU with a picker it cannot see.
+    The window is the session's (display.session) and outlives this call:
+    the caller runs the game under it (stay_window.py), and the grid comes
+    back in it.
     """
     pygame.init()
-    # One window for the whole program: full screen when the launcher says so,
+    # One window for the whole program, games included: full screen when the launcher says so,
     # scaled from one layout size, presented on the panel's own beat -- see
     # display.py for why that last part is the one that mattered.
-    shown = display.open(WINDOW, fullscreen=config.fullscreen())
+    shown = display.session(WINDOW, fullscreen=config.fullscreen())
     screen = shown.surface
     if meter.wanted():
         print(f"gotg-ui: display {shown.info}", file=sys.stderr)
@@ -217,6 +264,12 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     asker = Asker()
     asker.refresh()
     update_check: updates.Check | None = None
+    # Select's catalog refresh and update check (refreshing.py); `reload`
+    # reads the cache as the caller filtered it.
+    refresh: refreshing.Refresh | None = None
+    # Select's drop-down, while it is open (select_menu.py).
+    select: SelectMenu | None = None
+    refresh_titles: tuple[str, ...] = ()
     saves_sync: syncing.Sync | None = None
     sync_cadence = syncing.Cadence.start(time.monotonic())
     # The chip: what the report says, or the loop's own word for a while
@@ -436,7 +489,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             updates.self_root(),
             chip=chip,
             now=time.monotonic(),
-            busy=bool(installs.keys) or preparer is not None,
+            busy=bool(installs.keys) or preparer is not None or refresh is not None,
         )
         if plan.action == plans.SAY:
             say_chip(plan.chip)
@@ -448,6 +501,66 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             after_prepare = "self-update"
             prepare_failed = False
             say_chip(plan.chip)
+
+    def on_select() -> None:
+        """Select on the grid: its drop-down, with the update row's words for now."""
+        nonlocal select
+        select = SelectMenu.open(refreshing.select_action(learned.report, updates.self_root(), refresh is not None))
+
+    def run_update() -> None:
+        """The drop-down's Update row (refreshing.select_action)."""
+        nonlocal refresh, chip
+        action = refreshing.select_action(learned.report, updates.self_root(), refresh is not None)
+        if action == refreshing.UPDATE:
+            self_update()
+        elif action == refreshing.REFRESH:
+            trace.say("refresh")
+            check = update_check
+            refresh = refreshing.Refresh(
+                reload or (lambda: Library(load())),
+                wait=check.wait if check is not None else None,
+            )
+            chip = chip.tell(refreshing.REFRESHING, time.monotonic(), refreshing.WORKING_SECONDS)
+
+    def sync_steam() -> None:
+        """The drop-down's Sync Steam row: `gotg steam sync` on the loader, which
+        shows what it adds and removes; its summary is left on the chip."""
+        nonlocal preparer, after_prepare, prepare_failed
+        if preparer is not None:
+            return
+        trace.say("steam-sync")
+        preparer = Preparer(None, ["steam", "sync"])
+        after_prepare = "steam-sync"
+        prepare_failed = False
+
+    def land_refresh() -> None:
+        nonlocal refresh, refresh_titles, chip
+        if refresh is None:
+            return
+        landed = refresh.landed()
+        if landed is not None:
+            refresh_titles = ()
+            if landed.library is not None:
+                refresh_titles = refreshing.added(browser.library, landed.library)
+                browser.set_library(landed.library)
+            words = refreshing.landed_words(landed, refresh_titles)
+            chip = chip.tell(words, time.monotonic(), refreshing.WORKING_SECONDS)
+        if refresh.done():
+            done_pending.append(refresh.catalog.result())
+            refresh = None
+            asker.refresh()
+
+    # A finished refresh waits for the badges' next answer, so its last word
+    # knows whether an update is waiting.
+    done_pending: list[refreshing.Landed] = []
+
+    def say_refresh_done() -> None:
+        nonlocal chip
+        if not done_pending or asker.busy():
+            return
+        final = done_pending.pop()
+        words = refreshing.done_words(final, refresh_titles, learned.report)
+        chip = chip.tell(words, time.monotonic()) if words else ChipState(rect=chip.rect)
 
     def finish_restart(root: str) -> None:
         """The new picker is at `root`: become it (plans.plan_restart)."""
@@ -573,6 +686,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     # gives way to its output until it finishes, fails, or is cancelled.
     preparer: Preparer | None = None
     installs = Installs()
+    builds = Builds.open()
     prepare_failed = False
     # This loader is the second install for a play that was still not ready.
     prepared_again = False
@@ -623,7 +737,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             streamable=streaming.others(stream_hosts),
             plain_runs=plain_runs,
             default_variant=default_variant,
+            last_variant=(installs.variant(game.key) or "") if installs.running(game.key) else builds.last(game),
             checking_mods=check,
+            shown=describe(game, variants),
+            releases=game.releases,
         )
         trace.say("menu-open", game=game.key, ms=round((time.perf_counter() - opened) * 1000, 1))
         return opening
@@ -631,8 +748,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     def pick(game: Game | None, verb: str = "play", variant: str | None = None, version: str | None = None) -> None:
         """A verb chosen in a game's menu: plans.plan_pick says what it means,
         this carries it out."""
-        nonlocal preparer, after_prepare, storage, saves, listing, prepared_again
+        nonlocal preparer, after_prepare, storage, saves, listing, prepared_again, builds
         prepared_again = False
+        if game is not None and plans.keeps_build(verb):
+            builds = builds.keep(game, variant)
         plan = plans.plan_pick(
             game,
             verb,
@@ -659,7 +778,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         elif plan.action == plans.CANCEL_INSTALL:
             installs.cancel(game.key)
         elif plan.action == plans.ADOPT:
-            preparer = installs.take(game.key)
+            preparer = installs.take(game.key, plan.variant, plan.version)
         elif plan.action == plans.START:
             start(game, verb, variant, version)
         elif plan.action == plans.HOST_INSTALL:
@@ -675,6 +794,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             saves=saves is not None,
             storage=storage is not None,
             machines=offer is not None,
+            select=select is not None,
             menu=menu is not None,
             panel=panel is not None,
             typing=typing is not None,
@@ -788,10 +908,48 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             trace.say("machines-ask", names=list(names))
             machines_asker.submit(machines.request, names)
 
+    def select_rows_at(pos) -> list[int]:
+        rows = select_rects(select, font_at, screen.get_size())
+        return [i for i, (rx, ry, rw, rh) in enumerate(rows) if rx <= pos[0] < rx + rw and ry <= pos[1] < ry + rh]
+
+    def confirm_select(chosen: SelectMenu) -> None:
+        nonlocal select
+        action = chosen.confirm()
+        if action is None:
+            return
+        select = None
+        if action == SELECT_UPDATE:
+            run_update()
+        elif action == SYNC_STEAM:
+            sync_steam()
+
+    def on_select_menu(event) -> None:
+        # Select's drop-down: up and down, A to choose, B or Select again to close.
+        nonlocal select
+        said, pressed = _heard(event)
+        if said == BACK or pressed == pads.BACK:
+            select = None
+        elif said.dy:
+            select = select.move(said.dy)
+        elif said.confirms(space=True):
+            confirm_select(select)
+        elif event.type == pygame.MOUSEMOTION:
+            for i in select_rows_at(event.pos):
+                select = select.at(i)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            hits = select_rows_at(event.pos)
+            if not hits:
+                select = None
+            else:
+                confirm_select(select.at(hits[-1]))
+
     def confirm_menu() -> None:
         nonlocal menu
         verb = menu.confirm()
-        if verb is not None:
+        release = menu.picked_release(verb) if verb is not None else None
+        if release is not None:
+            menu = menu_for(release)
+        elif verb is not None:
             picked, menu = menu, None
             pick(picked.game, verb, picked.variant, picked.version)
         else:
@@ -962,8 +1120,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             typing, typing_from = Keyboard(browser.search), browser.search
         elif action == "panel":
             panel = open_panel()
-        elif action == "update":
-            self_update()
+        elif action == "select":
+            on_select()
 
     def on_grid(event) -> None:
         nonlocal menu, leave
@@ -1018,6 +1176,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         Screen.SAVES: on_saves,
         Screen.STORAGE: on_storage,
         Screen.MACHINES: on_machines,
+        Screen.SELECT: on_select_menu,
         Screen.MENU: on_menu,
         Screen.PANEL: on_panel,
         Screen.PANEL_TYPING: on_typing,
@@ -1027,11 +1186,19 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
 
     def grid_view() -> GridView:
         words = chip.words(learned.report, updates.self_root(), time.monotonic())
-        return GridView(state, art, browser.status, browser.installed, installs.rings(), browser.outdated, words)
+        game = state.game
+        shown = details.lines(game, game.key in browser.installed, game.key in browser.outdated) if game else ()
+        return GridView(
+            state, art, browser.status, browser.installed, installs.rings(), browser.outdated, words, shown
+        )
 
     def paint_prepare() -> None:
         draw_prepare(
-            screen, font_at, preparer.game, preparer.tail(28), prepare_failed,
+            screen,
+            font_at,
+            preparer.game,
+            preparer.tail(28),
+            prepare_failed,
             progress=preparer.progress if preparer.running else None,
             stage=preparer.stage if preparer.running else None,
             elapsed=preparer.elapsed,
@@ -1048,6 +1215,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
 
     def paint_machines() -> None:
         draw_machines(screen, font_at, offer)
+
+    def paint_select() -> None:
+        paint_grid()
+        draw_select_menu(screen, select, font_at)
 
     def paint_panel() -> None:
         # The grid behind it, so changing a filter is visibly changing the
@@ -1093,6 +1264,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         Screen.SAVES: paint_saves,
         Screen.STORAGE: paint_storage,
         Screen.MACHINES: paint_machines,
+        Screen.SELECT: paint_select,
         Screen.PANEL: paint_panel,
         Screen.PANEL_TYPING: paint_panel,
         Screen.MENU: paint_grid,
@@ -1102,7 +1274,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
 
     def apply_prepare_done(done: plans.PrepareDone) -> None:
         """Carry out what a finished loader leaves to do (plans.on_prepare_done)."""
-        nonlocal preparer, prepare_failed, after_prepare, restoring, chosen, running, prepared_again
+        nonlocal preparer, prepare_failed, after_prepare, restoring, chosen, running, prepared_again, chip
         if done.prepare_again:
             trace.say("prepare-again", game=preparer.game.key if preparer.game else None)
             preparer = Preparer(preparer.game, None, preparer.variant, preparer.version)
@@ -1124,6 +1296,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             finish_restart(done.restart_root)
         if done.chip:
             say_chip(done.chip)
+        if done.tell:
+            chip = chip.tell(done.tell, time.monotonic())
         if done.begin is not None:
             start(*done.begin)
         if done.launch is not None:
@@ -1140,9 +1314,13 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
     steer = Nav()
     # Whether hover may move the selection, after a pad or key last did.
     pointer = Pointer()
+    # Where the selection was after the last frame's events, so a move by
+    # anything that is not an event (a refresh, a sort landing) says so too.
+    settled = _at(browser)
 
     try:
         while running:
+            _say_moved("refresh", settled, browser)
             state = browser.grid
             heard = danstick.heard
             # Repeats due now, posted as d-pad presses before this frame's
@@ -1200,13 +1378,21 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                         continue
 
                 if event.type == pygame.MOUSEMOTION:
-                    pointer, hovers = pointer.moved(tuple(event.pos), tuple(event.rel))
+                    pointer, hovers = pointer.moved(tuple(event.rel))
+                    if pointer.ignored == 1:
+                        trace.say("pointer-ignored", pos=list(event.pos), rel=list(event.rel))
+                        print(IGNORED, file=sys.stderr)
                     if not hovers:
                         continue
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    pointer = pointer.clicked()
                 elif event.type in _STEPS:
                     pointer = pointer.stepped()
 
+                was = _at(browser)
                 handlers[current_screen()](event)
+                _say_moved(_cause(event), was, browser)
+            settled = _at(browser)
 
             # A hold is the grid's: one that began there and moved off it is let go.
             if leave.since is not None and current_screen() != Screen.GRID:
@@ -1224,6 +1410,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             if update_check is not None and update_check.done():
                 update_check = None
                 asker.refresh()
+            land_refresh()
             now = time.monotonic()
             if saves_sync is not None and saves_sync.done():
                 saves_sync = None
@@ -1231,6 +1418,7 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                 saves_sync = syncing.Sync()
                 sync_cadence = sync_cadence.ran(now)
             apply_badges()
+            say_refresh_done()
             land_stream()
             land_menu_facts()
             land_played()
@@ -1309,7 +1497,6 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
                 if trace.on() and said.get("event") != "progress":
                     trace.say("danstick", **{k: v for k, v in said.items() if k not in ("lines", "build")})
 
-
             painting = time.perf_counter()
             painters[current_screen()]()
 
@@ -1354,6 +1541,8 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
             preparer.cancel()
         if update_check is not None:
             update_check.stop()
+        if refresh is not None:
+            refresh.stop()
         if machines_sync is not None:
             machines_sync.stop()
         machines_asker.shutdown(wait=False, cancel_futures=True)
@@ -1372,15 +1561,10 @@ def run(library: Library, installed_only: bool = False, told: str | None = None)
         # mid-level is exactly who this is for. Seating outlives this client
         # in the daemon, which is what lets it.
 
-    # Before the caller execs: the emulator must not inherit a window and a
-    # grabbed GPU from a process that is about to stop existing -- nor the
-    # controllers' keyboards, which are danstick's to hold from here on.
+    # The controllers' keyboards are danstick's to hold from here on.
     hush.release()
     # And the bar: the game gets its own, which knows its console.
     beside.stop(overlay)
     # A stream keeps every seat: Moonlight sends the clones, already mapped
     # (docs/stream-controllers.md), and the host seats them as they arrive.
-    pygame.quit()
     return restart if restart is not None else chosen
-
-

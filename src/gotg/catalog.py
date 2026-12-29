@@ -34,6 +34,7 @@ from pathlib import Path
 from ._db import connect
 from .contract import ENTRY_ID_RE as ID_RE
 from .contract import (
+    HANDLER_COMPOSITE,
     HANDLERS,
     PLATFORM_RE,
     SHA256_RE,
@@ -76,6 +77,29 @@ CREATE TABLE IF NOT EXISTS entry_file (
   FOREIGN KEY (platform, id) REFERENCES entry(platform, id) ON DELETE CASCADE
 );
 """
+
+
+# Which game an entry is a release of, added after the table shipped; the
+# indexer fills them (indexer/clones.py) and an older row has none.
+_RELEASE_COLUMNS = {"grp": "group", "revision": "revision", "languages": "languages"}
+_RELEASE_RES = {
+    "group": re.compile(r"[a-z0-9][a-z0-9_]{0,199}"),
+    "revision": re.compile(r"[a-z0-9_]{1,40}"),
+    "languages": re.compile(r"[A-Z][a-z](,[A-Z][a-z]){0,30}"),
+}
+
+
+def release_of(game_id: str) -> str:
+    """The group an entry with none is in: its id without the region, alone."""
+    return game_id.partition(".")[2]
+
+
+def _release_view(row: sqlite3.Row, *, full: bool) -> dict:
+    """The release fields; the indexer's view says what is stored, everyone else gets a group."""
+    view = {key: row[column] for column, key in _RELEASE_COLUMNS.items() if row[column]}
+    if not full:
+        view.setdefault("group", release_of(row["id"]))
+    return view
 
 
 def _game_paths(files: list[dict]) -> set[str]:
@@ -122,6 +146,10 @@ class CatalogStore:
         self._write = self._connect()
         with self._write_lock, self._write:
             self._write.executescript(_SCHEMA)
+            have = {row[1] for row in self._write.execute("PRAGMA table_info(entry)")}
+            for column in _RELEASE_COLUMNS:
+                if column not in have:
+                    self._write.execute(f"ALTER TABLE entry ADD COLUMN {column} TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         return connect(self.db)
@@ -166,7 +194,11 @@ class CatalogStore:
             raise ValueError("an entry needs a printable title")
 
         files = payload.get("files")
-        if not isinstance(files, list) or not files:
+        if handler == HANDLER_COMPOSITE:
+            if files not in (None, []):
+                raise ValueError("a composite entry has no files of its own")
+            files = []
+        elif not isinstance(files, list) or not files:
             raise ValueError("an entry needs at least one file")
 
         seen_names = set()
@@ -203,7 +235,16 @@ class CatalogStore:
 
             cleaned.append({"name": name, "path": path, "size_bytes": size, "mtime": mtime, "sha256": sha})
 
-        return {"handler": handler, "title": title.strip(), "files": cleaned}
+        release = {}
+        for key, pattern in _RELEASE_RES.items():
+            value = payload.get(key)
+            if value in (None, ""):
+                continue
+            if not isinstance(value, str) or not pattern.fullmatch(value):
+                raise ValueError(f"invalid {key}: {value!r}")
+            release[key] = value
+
+        return {"handler": handler, "title": title.strip(), "files": cleaned, **release}
 
     # --- writes -------------------------------------------------------------
 
@@ -223,11 +264,20 @@ class CatalogStore:
 
             imported_at = stored["imported_at"] if stored else now
             self._write.execute(
-                "INSERT INTO entry (platform, id, handler, title, imported_at, seen_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)"
+                "INSERT INTO entry (platform, id, handler, title, imported_at, seen_at, grp, revision, languages)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (platform, id) DO UPDATE SET"
-                " handler=excluded.handler, title=excluded.title, seen_at=excluded.seen_at",
-                (platform, game_id, entry["handler"], entry["title"], imported_at, now),
+                " handler=excluded.handler, title=excluded.title, seen_at=excluded.seen_at,"
+                " grp=excluded.grp, revision=excluded.revision, languages=excluded.languages",
+                (
+                    platform,
+                    game_id,
+                    entry["handler"],
+                    entry["title"],
+                    imported_at,
+                    now,
+                    *(entry.get(key) for key in _RELEASE_COLUMNS.values()),
+                ),
             )
             self._write.execute("DELETE FROM entry_file WHERE platform = ? AND id = ?", (platform, game_id))
             self._write.executemany(
@@ -419,6 +469,7 @@ class CatalogStore:
             "platform": row["platform"],
             "handler": row["handler"],
             "title": row["title"],
+            **_release_view(row, full=full),
             "files": [self._file_view(f, full=full) for f in files],
         }
         if full:
@@ -460,6 +511,7 @@ class CatalogStore:
                 "platform": row["platform"],
                 "handler": row["handler"],
                 "title": row["title"],
+                **_release_view(row, full=full),
                 "files": by_entry.get((row["platform"], row["id"]), []),
             }
             if full:

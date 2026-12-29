@@ -71,6 +71,8 @@ helpers.harkinianPort {
         gSdlWindowedFullscreen = 1;
         gMSAAValue = 4;
       };
+      # Four players, and its libultraship gives every port defaults.
+      pads.ports = 4;
     }}
 
     # Relinked every launch rather than copied once: an upgrade of the port

@@ -19,7 +19,7 @@ dependencies = []
 indexer = ["PyYAML>=6.0"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-randomly>=3.15", "hypothesis>=6.100"]
+dev = ["pytest>=8", "pytest-randomly>=3.15", "pytest-xdist>=3.6", "hypothesis>=6.100"]
 
 [project.scripts]
 # Names kept from the two-package era: helper.bash's service default, both
@@ -34,7 +34,7 @@ where = ["src"]
 include = ["gotg*"]
 
 [tool.setuptools.package-data]
-"gotg.indexer" = ["rules.yaml"]
+"gotg.indexer" = ["rules.yaml", "composites.yaml", "clonelists/*.json", "clonelists/LICENSE"]
 "gotg.service" = ["play_systems.json", "sw.js", "static/*.webmanifest", "static/*.html", "static/*.css", "static/*.svg", "static/js/*.js", "static/js/views/*.js", "static/play/*", "static/stream/*"]
 
 [tool.ruff]

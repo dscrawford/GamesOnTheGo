@@ -1,0 +1,5 @@
+# env-n64-usa_mario_kart_64-ares {"emulator":"retroarch","identity":"xbox360","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

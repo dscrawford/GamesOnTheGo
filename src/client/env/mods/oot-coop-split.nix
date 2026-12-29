@@ -17,6 +17,7 @@ let
   anchorPort = 43383; # the relay listens here and nowhere else; it has no flag
   seat = import ./coop-seats.nix { inherit pkgs; };
   inherit (import ../emulators/jq-edit.nix { inherit pkgs; }) gotgJqEdit;
+  inherit (import ../emulators/harkinian.nix { inherit pkgs lib; steps = { }; }) lusPads;
 in
 {
   harkinianCoopSplit =
@@ -136,7 +137,8 @@ in
                 .CVars.gRemote.Anchor = ((.CVars.gRemote.Anchor // {}) + {
                    Enabled: 1, Host: "127.0.0.1", Port: ${toString anchorPort},
                    RoomId: "gotg", TeamId: "default", Name: $name })
-                 | .Window.Fullscreen.Enabled = false'';
+                 | .Window.Fullscreen.Enabled = false
+                 | ${lib.concatStringsSep " | " (lusPads { })}'';
               indent = "  ";
             }}
 

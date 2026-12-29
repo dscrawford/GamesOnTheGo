@@ -1,0 +1,4 @@
+{
+  "names": { "mp": "online", "mp-host": "online-host" },
+  "groups": { "online": { "mp": "join a town", "mp-host": "host your town" } }
+}

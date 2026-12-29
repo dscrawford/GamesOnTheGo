@@ -85,10 +85,13 @@ spec:
               mountPath: /tmp
           resources:
             requests:
-              cpu: "1"
+              cpu: "2"
               memory: 1Gi
             limits:
-              cpu: "2"
+              # The stream test encodes, decodes and draws in software: about
+              # 2.5 CPUs at its 640x400 and 30 fps. A pod stopped by this limit
+              # shows as a late press there (test_stream_pad.py).
+              cpu: "4"
               memory: 2Gi
       volumes:
         - name: uinput

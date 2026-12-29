@@ -100,13 +100,24 @@ def policy() -> str:
     return str(path)
 
 
-def push(image: pathlib.Path, tag: str) -> None:
+def in_registry(tag: str) -> bool:
     ref = f"docker://{PUSH_REGISTRY}/{REPOSITORY}:{tag}"
     have = run(
         ["skopeo", "inspect", "--raw", "--tls-verify=false", f"--cert-dir={cert_dir()}", ref],
         capture_output=True,
     )
-    if have.returncode == 0:
+    return have.returncode == 0
+
+
+def planned_tag(root: pathlib.Path) -> str | None:
+    """The tag the image would get, from its store path, without building it."""
+    done = run(["nix", "eval", "--raw", f"{root}#controllers-image.outPath"], capture_output=True)
+    return pathlib.Path(done.stdout.strip()).name[:12] if done.returncode == 0 and done.stdout.strip() else None
+
+
+def push(image: pathlib.Path, tag: str) -> None:
+    ref = f"docker://{PUSH_REGISTRY}/{REPOSITORY}:{tag}"
+    if in_registry(tag):
         say(f"{tag} is already in the registry")
         return
     started = time.monotonic()
@@ -264,9 +275,15 @@ def main(argv: list[str]) -> int:
     root = pathlib.Path(run(["git", "rev-parse", "--show-toplevel"], capture_output=True).stdout.strip() or os.getcwd())
     template = (root / "k8s" / "controllers" / "job.yaml").read_text()
     started = time.monotonic()
-    image = build(root)
-    tag = image.name[:12]
-    push(image, tag)
+    # A merge's push, a re-run or the nightly runs an image some PR already
+    # pushed: the build was ~20 minutes for a tag the registry had.
+    tag = planned_tag(root)
+    if tag and in_registry(tag):
+        say(f"{tag} is already in the registry; not building it")
+    else:
+        image = build(root)
+        tag = image.name[:12]
+        push(image, tag)
     start(render(template, tag, ours.shards, pytest_args))
     out = CACHE / "controllers-runs" / f"{tag}-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)

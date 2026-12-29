@@ -110,6 +110,7 @@ in
   bin = "gotg-sm64coopdx";
   configurable = false;
   isolate = true;
+  controlDefaults = true;
 
   path = [
     builder
@@ -146,6 +147,9 @@ in
       rm -rf "$state/coopdx"
     fi
     exec 8>&-
+
+    ${import ../../emulators/sm64-binds.nix { inherit pkgs; }}/bin/gotg-sm64-binds \
+      "''${XDG_DATA_HOME:-$HOME/.local/share}/sm64coopdx/sm64config.txt"
   '';
 
   # coopdx keeps saves and its settings under its data dir; the compiled port

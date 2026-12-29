@@ -1,0 +1,5 @@
+# env-gamecube-usa_super_mario_sunshine-pc {"identity":"xbox360","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

@@ -61,7 +61,10 @@ Nothing goes in a Nix profile. The **library** is the install: a flake in
 `~/.config/gotg/library` naming your server (`--server`) and pinning its
 catalog, each game an output of it ([docs/nix-games.md](docs/nix-games.md)).
 `--claim <url>` signs in with an admin's invite link; without one the token
-is asked for. By hand, and after a SteamOS update: [docs/install.md](docs/install.md).
+is asked for. An invite made for a user alone also has an **install link**,
+`<server>/install#<code>`: opened on the Deck, it asks for the machine's name
+and downloads `Install GOTG.desktop`, which runs this line with the claim and
+`--machine <name>` in it. The token is then `<user>-<name>`. By hand, and after a SteamOS update: [docs/install.md](docs/install.md).
 
 ```bash
 nix run gotg#update                              # upgrade: the library follows origin, then everything built from it
@@ -213,7 +216,9 @@ nix run gotg#n64.usa.legend_of_zelda_four_swords_adventures.2p
 |---|---|
 | `gamecube.usa.super_mario_sunshine` | `bse`, `bsmso` |
 | `gamecube.usa.legend_of_zelda_four_swords_adventures` | `2p`, `3p`, `4p` (split-screen) |
-| `n64.usa.super_mario_64` | `pc`, `pc-2p`, `pc-3p`, `pc-4p` (sm64coopdx, split-screen) |
+| `gamecube.usa.mario_party_4_rev1` | `native` (Party Board, the decomp port), `dx` (MP4DX 2.0.3 on Dolphin, patched onto the USA 1.01 disc at first launch) |
+| `n64.usa.super_mario_64` | `native`, `native-2p`, `native-3p`, `native-4p` (sm64coopdx, split-screen) |
+| `gamecube.usa.animal_crossing` | `online`, `online-host` (ACGC-PC-Multiplayer: join a town, or host yours), `online-2p`, `online-3p`, `online-4p` (split-screen) |
 | `n64.usa.legend_of_zelda_majoras_mask` | `rando` |
 | `n64.usa.legend_of_zelda_ocarina_of_time_rev2` | `rando`, `2p`, `3p`, `4p` (Anchor co-op, split-screen) |
 | `n64.usa.paper_mario` | `paperboat` (MasterKillua's Refolded textures, from a mod release at `/Games/n64/mods/usa.paper_mario/<release>/`) |
@@ -236,6 +241,13 @@ whole-game port back on it. The **Update available** chip, the **!** badge,
 `gotg update`, mods placed on the server by hand, and the Deck profile the
 Switch variants get (`GOTG_MACHINE`, `GOTG_EXTERNAL_DISPLAY`):
 [docs/variants.md](docs/variants.md).
+
+A game's `<id>.json` can rename variants (`"names": {"pc": "native"}`; a
+split such as `pc-2p` follows as `native-2p`) and group them
+(`"groups": {"online": {"mp": "join a town", ...}}`). `gotg` takes either
+name; the files, env attrs, saves, installs and Steam launchers keep the old
+one. The picker's and the website's Mods lists show each group as one
+drop-down, and so are a build's split screens and a game's frame rates.
 
 Any of them, ports included, can be built as one file that runs on Linux
 without Nix and kept on the server for the web app's Download:
@@ -331,6 +343,7 @@ $ gotg admin scan
 
 ```bash
 gotg admin invite <name>          # a claim url for one person and device; nix run github:dscrawford/GamesOnTheGo#login -- --claim <url> redeems it
+gotg admin invite --user <user>   # the same, plus an install link; they name the machine (<user>-<machine>)
 gotg admin tokens                 # every token and when it was last used
 gotg admin revoke <name>
 gotg admin stream grant|revoke <user>   # who may stream (off for everyone until granted); `stream list` shows them
@@ -346,8 +359,9 @@ Administration can live on its own listener, off the public internet:
 `GOTG_ADMIN_PORT`, with `GOTG_ADMIN_URL` (where it is reached) and
 `GOTG_PUBLIC_URL` (where claim links point), exposed only on a private
 network; the public `/admin` then answers 404 and says where it went.
-`<admin url>/admin/` in a browser invites someone (the claim link and the
-command they run), lists tokens with their last use, and revokes. The
+`<admin url>/admin/` in a browser invites someone (the install link, the
+claim link and the command they run), lists tokens with their last use, and
+revokes. The
 terminal finds it through `admin_url` in `~/.config/gotg/api.json` or
 `GOTG_ADMIN_URL`.
 

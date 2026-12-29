@@ -12,10 +12,30 @@ env-n64-usa_legend_of_zelda_ocarina_of_time_rev2-rando
 ## Native ports
 
 Not emulated: Ocarina of Time and Master Quest (Ship of Harkinian), Majora's
-Mask (2 Ship 2 Harkinian), Donkey Kong 64 (recomp), Snowboard Kids 2 (recomp),
-Super Smash Bros. (BattleShip), Pikmin (Open Nectar), Super Mario 64 `pc`
+Mask (2 Ship 2 Harkinian), Donkey Kong 64 (recomp), Snowboard Kids 1 and 2 (recomp),
+Super Smash Bros. (BattleShip), Pikmin and Pikmin 2 `pc` (Open Nectar), Super Mario 64 `pc`
 (sm64coopdx), Paper Mario `paperboat` (PaperBoat), Animal Crossing
-(Nookery), Super Smash Bros. Melee (melee-pc).
+(Nookery), Super Smash Bros. Melee (melee-pc), Sly Cooper 1, 2 and 3 `pc`
+(SafeHouse), Rampage: Total Destruction `pc` (RampageRE), Paper Mario: The
+Thousand-Year Door `pc` (Paper Cut), ICO `pc`
+(ico-pc), Burnout 3: Takedown `pc` (burnout3-native), Twilight Princess `pc`
+(Dusklight), Diddy Kong Racing (DKR-R, offline; `online` for its lobbies),
+Rocket: Robot on Wheels (Rocket-R),
+GoldenEye 007 (Project Midas),
+Tekken Tag Tournament `pc` (TekkenTagDecomp), Crash Bandicoot:
+The Wrath of Cortex `pc` (CrashWOC: NuWorld), Super Mario Strikers `pc`
+(Strikers), F-Zero GX `pc` (fzero-gx-pc), Star Fox: Assault `pc`
+(sfa-recomp), Fire Emblem: Path of Radiance `pc` (fepor-recomp), Sonic
+Adventure 2: Battle `pc` (SA2B Recompiled), Rogue Squadron III: Rebel
+Strike `pc` (Red Three), Mario Kart: Double Dash!! `pc` (MKDD-NX), The
+SpongeBob SquarePants Movie `pc` (TSSM Dehydrated), Pokémon Colosseum `pc`
+(Orre Launcher's port), Luigi's Mansion `pc` (Luigi's Mansion Recompiled), The
+Wind Waker `pc` (BlueWake), Super Mario Sunshine `pc` (sms-pc-port),
+Star Fox Adventures `pc` (Foxhollow),
+Ratchet & Clank and Going Commando `pc` (OpenRAC), Jak
+and Daxter, Jak II and Jak 3 `pc` (OpenGOAL), Dragon Ball Z:
+Budokai Tenkaichi 3 `pc` (Tenkaichi3Decomp), Fatal Frame
+`pc` (MikuPan), Persona 3 FES `pc` (Orpheus, early upstream).
 
 A port that replaces the whole game has an `.emulate` attribute that puts it
 back on the emulator -- a port is younger than what it replaces, and that is

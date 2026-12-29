@@ -130,6 +130,7 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   gotg play usa.zelda
   wait_for_watcher
   [[ "$(cat "$WATCHER_LOG")" != *"--game"* ]]
+  [[ "$(cat "$WATCHER_LOG")" == *"--attr "* ]]
   : >"$WATCHER_LOG"
   mkdir -p "$GOTG_ROOTS_DIR/env-n64/share/gotg"
   echo '{"emulator":"ares","console":"Nintendo64","identity":"xbox360"}' >"$GOTG_ROOTS_DIR/env-n64/share/gotg/pads.json"

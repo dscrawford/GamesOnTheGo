@@ -129,6 +129,25 @@ stream_sink_restore() {
   return 0
 }
 
+# <sink Sunshine made the default>: its recording, moved onto the monitor it
+# records. PipeWire lets a recording follow the default sink, so giving the desk
+# its sink back took the recording to the desk's monitor and the stream was
+# silent; a moved one stays. Sunshine records audio_sink whichever it made default.
+stream_capture_pin() {
+  local pactl sink="$1" id
+  pactl="$(stream_pactl)"
+  [[ -n "$pactl" ]] || return 0
+  [[ "$sink" == "$STREAM_SINK" || "$sink" == sink-sunshine-* ]] || return 0
+  ! stream_sink_have || sink="$STREAM_SINK"
+  while IFS= read -r id; do
+    "$pactl" move-source-output "$id" "$sink.monitor" >/dev/null 2>&1 ||
+      warn "could not keep the stream's recording $id on $sink: the stream may be silent"
+  done < <("$pactl" list source-outputs 2>/dev/null | awk '
+    /^Source Output #/ { id = substr($3, 2) }
+    /application\.name = "sunshine"/ { print id }')
+  return 0
+}
+
 # What this host can play: an environment for each platform the client
 # ships, given a display of its own and gamescope; none without them.
 stream_platforms() {
@@ -332,7 +351,7 @@ stream_game_prepare() {
     stream_refuse "$name has no game waiting: pick one on your device first"
   id="$(jq -r .id <<<"$request")"
   game="$(jq -r .game <<<"$request")"
-  variant="$(jq -r '.variant // empty' <<<"$request")"
+  variant="$(stream_variant_of "$game" "$(jq -r '.variant // empty' <<<"$request")")"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || stream_refuse "the service gave a request id that is not one: $(printable "$id")"
   if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
     why="an install is not a game to stream"
@@ -386,7 +405,7 @@ stream_game() {
   request="$(stream_game_request "$name")" || die "no request waits for $name: pick a game on your device"
   id="$(jq -r .id <<<"$request")"
   game="$(jq -r .game <<<"$request")"
-  variant="$(jq -r '.variant // empty' <<<"$request")"
+  variant="$(stream_variant_of "$game" "$(jq -r '.variant // empty' <<<"$request")")"
   version="$(jq -r '.version // empty' <<<"$request")"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "the service gave a request id that is not one: $(printable "$id")"
   if [[ "$(jq -r '.install // false' <<<"$request")" == true ]]; then
@@ -800,6 +819,8 @@ stream_request() {
   done
   [[ -n "$host" && "$game" == */* ]] ||
     die "usage: gotg stream request <host> <platform>/<id> [variant] [--version v] [--install] [--follow]"
+  # The file's name, which an older host also knows.
+  variant="$(stream_variant_of "$game" "$variant")"
   stream_need_service
   local out http id where
   out="$(mktemp)"

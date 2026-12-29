@@ -27,35 +27,28 @@ setup() {
 }
 
 teardown() {
+  stop_mock "${DOWN_PID:-}"
   stop_sgdb
   stop_libretro
   stop_saves_service
 }
 
 start_sgdb() {
-  SGDB_PORT="$(pick_port)"
-  python3 "$BATS_TEST_DIRNAME/mock_steamgriddb.py" "$SGDB_PORT" "$@" &
-  SGDB_PID=$!
-  export SGDB_URL="http://127.0.0.1:$SGDB_PORT"
-  wait_for 5 curl -s -o /dev/null "$SGDB_URL/img/probe" && return 0
-  echo "mock steamgriddb did not start" >&2
-  return 1
+  start_mock python3 "$BATS_TEST_DIRNAME/mock_steamgriddb.py" "$@" || return 1
+  SGDB_PID=$MOCK_PID
+  export SGDB_URL="http://127.0.0.1:$MOCK_PORT"
 }
 
-stop_sgdb() { [[ -n "${SGDB_PID:-}" ]] && kill "$SGDB_PID" 2>/dev/null || true; }
+stop_sgdb() { stop_mock "${SGDB_PID:-}"; }
 
 start_libretro() {
-  LIBRETRO_PORT="$(pick_port)"
-  python3 "$BATS_TEST_DIRNAME/mock_libretro.py" "$LIBRETRO_PORT" "$@" &
-  LIBRETRO_PID=$!
-  export LIBRETRO_URL="http://127.0.0.1:$LIBRETRO_PORT"
+  start_mock python3 "$BATS_TEST_DIRNAME/mock_libretro.py" "$@" || return 1
+  LIBRETRO_PID=$MOCK_PID
+  export LIBRETRO_URL="http://127.0.0.1:$MOCK_PORT"
   export GOTG_LIBRETRO_GITHUB_API="$LIBRETRO_URL" GOTG_LIBRETRO_GITHUB_RAW="$LIBRETRO_URL"
-  wait_for 5 curl -s -o /dev/null "$LIBRETRO_URL/" && return 0
-  echo "mock libretro did not start" >&2
-  return 1
 }
 
-stop_libretro() { [[ -n "${LIBRETRO_PID:-}" ]] && kill "$LIBRETRO_PID" 2>/dev/null || true; }
+stop_libretro() { stop_mock "${LIBRETRO_PID:-}"; }
 
 restart_sgdb() {
   stop_sgdb
@@ -94,6 +87,20 @@ tally() { jq -r ".$1" <<<"$(tail -n1 <<<"$output")"; }
   [ "$status" -eq 0 ]
 }
 
+@test "a picture shipped with the client is used before any upstream" {
+  restart_sgdb --no-match
+  add_member_game n64 usa.mario_party_trinity "Mario Party Trinity" composite '[]'
+  warm
+  [ "$status" -eq 0 ]
+  [ "$(tally art)" = "1" ]
+
+  code="$(client_art n64/usa.mario_party_trinity "$TEST_TMP/tile")"
+  [ "$code" = "200" ]
+  root="$(cd "$(dirname "$GOTG_BIN")/../share/gotg" 2>/dev/null && pwd)" ||
+    root="$(cd "$(dirname "$GOTG_BIN")/.." && pwd)"
+  cmp "$TEST_TMP/tile" "$root/steam/art/n64/usa.mario_party_trinity.jpg"
+}
+
 @test "a game nothing has art for is written down as a miss" {
   restart_sgdb --no-match
   add_game n64 usa.obscure_game.z64 "rom" "Obscure Game"
@@ -113,7 +120,9 @@ tally() { jq -r ".$1" <<<"$(tail -n1 <<<"$output")"; }
 @test "an upstream that could not be reached is never recorded as a miss" {
   # The failure that would poison the cache for the whole fleet.
   stop_sgdb
-  export GOTG_STEAMGRIDDB_URL="http://127.0.0.1:$(pick_port)"
+  hold_port
+  DOWN_PID=$MOCK_PID
+  export GOTG_STEAMGRIDDB_URL="http://127.0.0.1:$MOCK_PORT"
   restart_libretro --empty --no-github
   add_game n64 usa.unlucky_game.z64 "rom" "Unlucky Game"
   warm

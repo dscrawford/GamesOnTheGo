@@ -224,6 +224,7 @@ PAGE = """<!doctype html>
 <script src="stick.js" defer></script>
 <script src="patch.js" defer></script>
 <script src="offline.js" defer></script>
+<script src="update.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -249,6 +250,16 @@ PAGE = """<!doctype html>
     <button id="keep-server">Use the server's save</button>
     <button id="keep-mine">Keep this device's save (overwrites the server's)</button>
   </section>
+  <dialog id="load-state" aria-labelledby="load-state-title">
+    <h2 id="load-state-title">Load saved state?</h2>
+    <p id="load-state-text"></p>
+    <p class="dim">The game goes back to that moment. Progress since then that is not in a save is lost.</p>
+    <div class="actions">
+      <button id="load-state-yes" class="primary" disabled>Load</button>
+      <button id="load-state-file">Load from a file…</button>
+      <button id="load-state-no" autofocus>Cancel</button>
+    </div>
+  </dialog>
   <p id="error" class="error" hidden></p>
   <div id="game"></div>
 </main>
@@ -263,8 +274,16 @@ h1 { font-size: 1.1rem; margin: 0; }
 main { padding: 0 1rem 1rem; }
 .dim { color: #999; }
 .error { color: #f77; }
+.chip.update { margin-left: auto; border: 0; border-radius: 999px; padding: .25rem .75rem; font-weight: 700;
+  background: #3fb950; color: #111; cursor: pointer; }
 pre { background: #000; padding: .75rem; overflow-x: auto; user-select: all; }
 button, input { font: inherit; padding: .4rem .7rem; }
+dialog { background: #1b1b1b; color: #eee; border: 1px solid #444; border-radius: 8px; max-width: min(28rem, 90vw); }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+dialog h2 { margin-top: 0; font-size: 1.1rem; }
+dialog .actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
+button.primary { background: #2d6cdf; color: #fff; border: 1px solid #2d6cdf; border-radius: 4px; }
+button.primary:disabled { opacity: .5; }
 #game { width: 100%; max-width: 960px; aspect-ratio: 4 / 3; margin: 0 auto; }
 /* A DS's two screens stack into a 2:3 frame, small enough to leave room under it. */
 #game[data-system="nds"] { aspect-ratio: 2 / 3; max-width: min(100%, calc((100dvh - 3rem) * 2 / 3)); }
@@ -307,6 +326,11 @@ def _load_script(name: str = "app.js") -> str:
     return resources.files("gotg.service").joinpath("static/play", name).read_text(encoding="utf-8")
 
 
+def stamped(script: bytes, revision: str) -> bytes:
+    """update.js with the revision it was served with, which it compares with the server's."""
+    return script.replace(b'"__GOTG_REVISION__"', json.dumps(revision).encode())
+
+
 def routes() -> dict[str, tuple[bytes, str]]:
     """`path -> (body, content type)` for the page's static parts."""
     html = "text/html; charset=utf-8"
@@ -317,6 +341,7 @@ def routes() -> dict[str, tuple[bytes, str]]:
         "play/stick.js": (_load_script("stick.js").encode(), js),
         "play/patch.js": (_load_script("patch.js").encode(), js),
         "play/offline.js": (_load_script("offline.js").encode(), js),
+        "play/update.js": (_load_script("update.js").encode(), js),
         "play/app.css": (STYLE.encode(), "text/css; charset=utf-8"),
     }
 

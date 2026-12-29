@@ -55,6 +55,11 @@ def test_a_play_on_a_game_already_installing_adopts_that_install():
     assert p.action == plans.ADOPT and p.sets_after and p.after == "play"
 
 
+def test_an_adopting_play_keeps_the_build_its_menu_chose():
+    p = pick("play", "mod", "v1", installing=True, ready=never_asked)
+    assert (p.action, p.variant, p.version) == (plans.ADOPT, "mod", "v1")
+
+
 def test_a_ready_game_starts_and_an_unready_one_is_prepared_per_variant():
     p = pick("play", "mod", "v1", ready=lambda: True)
     assert (p.action, p.variant, p.version, p.after, p.sets_after) == (plans.START, "mod", "v1", "play", True)

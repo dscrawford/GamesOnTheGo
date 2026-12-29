@@ -59,7 +59,7 @@ from ..played import PlayedStore
 from ..ports import PortsStore
 from ..saves import SavesStore
 from ..tokens import TOKEN_RE, TokenStore
-from . import admin_page, web_install
+from . import admin_page, install_page, web_install
 from .artcache import ArtCache
 from .config import TIMEOUT, USER_AGENT, Config
 from .oauth import OAuth
@@ -715,8 +715,8 @@ class Handler(
         return False
 
     def _serve_pre_auth(self, clean: str) -> bool:
-        """The routes answered before anybody is authenticated: the admin
-        page, healthz, version and a claim. Whether one answered."""
+        """The routes answered before anybody is authenticated: the admin and
+        install pages, healthz, version and a claim. Whether one answered."""
         # The page and its parts: static, and holding no secret -- the token
         # is typed into it -- so before authentication, as healthz is. Not on
         # a deployment that holds no admin token (gotg-library): a page with
@@ -730,6 +730,17 @@ class Handler(
             self.close_connection = True
             body, content_type = admin_page.ROUTES[clean]
             self._send_page(body, content_type)
+            return True
+
+        # The page an invite links to; the code is in its fragment, never here.
+        if (
+            self.listener != "admin"
+            and self.token_store is not None
+            and self.command in ("GET", "HEAD")
+            and clean in install_page.ROUTES
+        ):
+            self.close_connection = True
+            self._send_page(*install_page.ROUTES[clean])
             return True
 
         # Relative URLs in the page resolve against /ui/, so bare /ui goes there.
@@ -783,6 +794,8 @@ class Handler(
             self.close_connection = True
             if clean == "claim":
                 self._claim_from_body()
+            elif clean == "claim/peek":
+                self._claim_peek()
             else:
                 # Kept for clients that predate the body form: it puts a live
                 # credential in the request line, which access logs keep.

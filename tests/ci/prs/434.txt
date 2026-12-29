@@ -1,0 +1,9 @@
+docs/ports.md
+nix/checks/recipes.nix
+nix/packages.nix
+nix/tools.nix
+pkgs/hm64recomp/default.nix
+src/client/data/overrides.json
+src/client/env/games/n64/usa.harvest_moon_64.nix
+tests/client/golden/pads/env-n64-usa_harvest_moon_64-ares.txt
+tests/client/golden/pads/env-n64-usa_harvest_moon_64.txt

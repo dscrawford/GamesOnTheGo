@@ -52,19 +52,24 @@ PAGE = """<!doctype html>
     <section>
       <h2>Invite someone</h2>
       <form id="invite-form" class="row">
-        <label>Name <input id="name" required maxlength="32" pattern="[a-z0-9][a-z0-9_\\-]{0,31}"
-          placeholder="alice-deck" autocomplete="off" spellcheck="false"></label>
         <label>User <input id="user" maxlength="32" pattern="[a-z0-9][a-z0-9_\\-]{0,31}"
           placeholder="alice" autocomplete="off" spellcheck="false"></label>
+        <label>Name <input id="name" maxlength="32" pattern="[a-z0-9][a-z0-9_\\-]{0,31}"
+          placeholder="they pick: alice-&lt;machine&gt;" autocomplete="off" spellcheck="false"></label>
         <label>Days <input id="days" type="number" min="1" max="3650" value="7" required></label>
         <button type="submit">Make invite</button>
       </form>
-      <p class="dim">One name per person and device. The user (default: the name up to its first hyphen) is
-      whose saves the token reads and writes.</p>
+      <p class="dim">The user is whose saves the token reads and writes. Leave the name empty and they
+      name the machine when they install (<code>alice-deck</code>); a name alone means its user is the name up
+      to its first hyphen.</p>
       <p id="invite-error" class="error" hidden></p>
       <div id="minted" class="card" hidden>
         <p><strong id="minted-name"></strong> &mdash; shown once; it works once, until
         <span id="minted-expires"></span>.</p>
+        <p>Send them the install link. On a Steam Deck or Linux, it downloads an installer that signs them in:</p>
+        <div class="copy"><input id="minted-install-link" readonly>
+          <button data-copy="minted-install-link">Copy install link</button></div>
+        <p class="dim">The claim link, for <code>gotg login --claim</code>:</p>
         <div class="copy"><input id="minted-link" readonly><button data-copy="minted-link">Copy link</button></div>
         <p class="dim">For them to run, with Nix:</p>
         <div class="copy"><input id="minted-play" readonly><button data-copy="minted-play">Copy</button></div>
@@ -216,6 +221,16 @@ SCRIPT = r"""
     await refresh();
   }
 
+  async function cancelInvite(id, what) {
+    if (!confirm(what)) return;
+    try {
+      await api("DELETE", "invites/" + id);
+    } catch (error) {
+      alert(error.message);
+    }
+    await refresh();
+  }
+
   function stateOf(t) {
     const now = Date.now() / 1000;
     if (t.revoked_at) return ["revoked", "retired"];
@@ -231,12 +246,14 @@ SCRIPT = r"""
     for (const inv of invites) {
       const tr = document.createElement("tr");
       tr.append(
-        cell(inv.name, "mono"),
+        cell(inv.name || inv.user + "-<machine>", inv.name ? "mono" : "mono dim"),
         cell(inv.user, "mono"),
         cell(when(inv.created_at), "", exact(inv.created_at)),
         cell(when(inv.expires_at), "", exact(inv.expires_at)),
-        button("Cancel", () => revoke(inv.name,
-          "Cancel the invite for " + inv.name + "? A live token of that name is revoked with it.")),
+        inv.name
+          ? button("Cancel", () => revoke(inv.name,
+            "Cancel the invite for " + inv.name + "? A live token of that name is revoked with it."))
+          : button("Cancel", () => cancelInvite(inv.id, "Cancel the invite for " + inv.user + "?")),
       );
       ib.appendChild(tr);
     }
@@ -260,7 +277,8 @@ SCRIPT = r"""
         cell(t.last_used_at ? when(t.last_used_at) : "never", "", exact(t.last_used_at)),
         cell(state, state === "live" ? "good" : ""),
         state === "live"
-          ? button("Revoke", () => revoke(t.name, "Revoke " + t.name + "? It stops working now."))
+          ? button("Revoke", () => revoke(t.name, "Revoke " + t.name + "? It stops working now, and "
+            + t.user + "'s open invites that name their own machine are cancelled with it."))
           : cell(""),
       );
       tb.appendChild(tr);
@@ -328,8 +346,8 @@ SCRIPT = r"""
 
     $("show-retired").addEventListener("change", () => refresh().catch((e) => alert(e.message)));
 
-    $("name").addEventListener("input", () => {
-      $("user").placeholder = $("name").value.split("-")[0] || "alice";
+    $("user").addEventListener("input", () => {
+      $("name").placeholder = "they pick: " + ($("user").value.trim() || "alice") + "-<machine>";
     });
 
     $("invite-form").addEventListener("submit", async (event) => {
@@ -338,10 +356,17 @@ SCRIPT = r"""
       const body = { name, ttl_days: Number($("days").value) };
       const user = $("user").value.trim();
       if (user) body.user = user;
+      if (!name && !user) {
+        $("invite-error").textContent = "Give a user (they name the machine), a name, or both.";
+        $("invite-error").hidden = false;
+        return;
+      }
       try {
         const { code } = await api("POST", "invites", body);
-        const link = (publicUrl || location.origin) + "/claim/" + code;
-        $("minted-name").textContent = name;
+        const base = publicUrl || location.origin;
+        const link = base + "/claim/" + code;
+        $("minted-name").textContent = name || user + "-<machine>";
+        $("minted-install-link").value = base + "/install#" + code;
         $("minted-expires").textContent = when(Date.now() / 1000 + body.ttl_days * 86400);
         $("minted-link").value = link;
         $("minted-play").value = "nix run github:dscrawford/GamesOnTheGo#login -- --claim " + link;

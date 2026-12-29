@@ -19,6 +19,7 @@ in
   emulator = port;
   bin = "Paperboat";
   nativePort = true;
+  controlDefaults = true;
   # SDL2's gamecontrollerdb knows no Deck clone (28de:1205): nothing moved on
   # a Deck until the clones looked like the one pad every SDL maps.
   padIdentity = "xbox360";

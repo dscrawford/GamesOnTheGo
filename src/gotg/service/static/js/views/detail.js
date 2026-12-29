@@ -1,13 +1,14 @@
 import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
-import { regionOf } from "../model.js";
+import { regionOf, releasesOf } from "../model.js";
 import { going, targets } from "../install.js";
-import { builds, choices, firstBuild, PLAIN } from "../stream.js";
+import { builds, choices, firstBuild, modsChoices } from "../stream.js";
 import { install, progress, runFor } from "./installing.js";
 
 export async function detail(root, ctx) {
   const [platform, id] = ctx.segs;
-  const game = (await api.catalog()).games.find((g) => g.platform === platform && g.id === id);
+  const { games } = await api.catalog();
+  const game = games.find((g) => g.platform === platform && g.id === id);
   if (!game) {
     root.replaceChildren(h("div", { class: "banner" }, `No game ${platform}/${id}.`), h("a", { href: "#/" }, "Back"));
     return;
@@ -27,6 +28,10 @@ export async function detail(root, ctx) {
     play.replaceChildren(h("p", { class: "dim", id: "play-wait" }, "Checking how this plays…"));
     return api.playPlan(platform, id, variant).then((plan) => {
       if (variant !== pick.variant) return; // another build was chosen meanwhile
+      // The plan knows the system, not the entry: a composite has no ROM for a tab to load.
+      if (plan && game.handler === "composite") {
+        plan = { ...plan, mode: "nix", reason: "Made from other games by the Nix launcher; it does not play in a browser." };
+      }
       play.replaceChildren();
       if (plan && plan.mode === "browser") {
         play.replaceChildren(
@@ -78,7 +83,8 @@ export async function detail(root, ctx) {
   // The flake's native ports and variants of this game, filled in when the service answers.
   const ports = h("div", { class: "ports" });
   const offers = api.gameBuilds(platform, id).then((said) => {
-    const list = said?.available;
+    // A composite has no file of its own for the emulator to run.
+    const list = said?.available?.filter((b) => !(game.handler === "composite" && b.variant === "emulate"));
     if (list && list.length && said.store !== false) ports.replaceChildren(...portsSection(game, list));
     // A game whose plain build does not run (its <id>.json, as GTA VI) offers its mods only, even one.
     const plainRuns = said?.plain_runs !== false;
@@ -86,7 +92,7 @@ export async function detail(root, ctx) {
     pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "" });
     if (pick.variant) askPlan();
     if (offered.length < 2 && !pick.variant) return;
-    mods.replaceChildren(modsRow(offered, pick, () => { askPlan(); changed(); }));
+    mods.replaceChildren(modsRow(modsChoices(offered, list), pick, () => { askPlan(); changed(); }));
   }).catch(() => { /* the page still works without it */ });
   // Wait for the starting build: a mod-only game must not offer its plain one.
   Promise.all([api.streamHosts(), offers]).then(([data]) => {
@@ -101,6 +107,7 @@ export async function detail(root, ctx) {
       h("p", { class: "dim" }, `${game.platform} · ${regionOf(game)} · ${game.handler}`),
       // The picker's per-game menu: one row per thing to do with this game.
       h("div", { class: "menu" },
+        releaseRow(releasesOf(games, game), game),
         play,
         keep,
         mods,
@@ -111,7 +118,7 @@ export async function detail(root, ctx) {
       machinesAt,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
       ports,
-      h("details", { class: "files" },
+      game.files.length === 0 ? null : h("details", { class: "files" },
         h("summary", {}, `Files (${game.files.length} · ${bytes(total)})`),
         h("table", { class: "files" }, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Size")),
           game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes)))))))));
@@ -142,12 +149,38 @@ export function downloadButton(game, total) {
   return button;
 }
 
-/** "Mods: <build>", one choice for the whole menu as in the picker. */
-function modsRow(offered, pick, chose) {
+/** "Release: <region · revision>", the game's other regions and revisions; each is its own page, saves and installs. */
+export function releaseRow(releases, game) {
+  if (releases.length < 2) return null;
+  const select = h("select", { id: "release", "aria-label": "Release" },
+    releases.map((r) => h("option", { value: r.id, selected: r.id === game.id }, r.release ?? r.id)));
+  select.onchange = () => { location.hash = `#/game/${encodeURIComponent(game.platform)}/${encodeURIComponent(select.value)}`; };
+  return h("div", { class: "release" }, h("label", {}, "Release: ", select));
+}
+
+/** "Mods: <build>", one choice for the whole menu as in the picker; a drop-down's builds are a second select. */
+export function modsRow(rows, pick, chose) {
+  const holding = (r) => r.value === pick.variant || r.members?.some((m) => m.variant === pick.variant);
   const select = h("select", { id: "mod", "aria-label": "Mods" },
-    offered.map((v) => h("option", { value: v, selected: v === pick.variant }, v || PLAIN)));
-  select.onchange = () => { pick.variant = select.value; chose(); };
-  return h("label", {}, "Mods: ", select);
+    rows.map((r) => h("option", { value: r.value, selected: holding(r) }, r.label)));
+  const which = h("span", { class: "members" });
+  const show = () => {
+    const row = rows.find((r) => r.value === select.value);
+    if (!row?.members) return which.replaceChildren();
+    const member = h("select", { id: "member", "aria-label": row.label },
+      row.members.map((m) => h("option", { value: m.variant, selected: m.variant === pick.variant }, m.label)));
+    member.onchange = () => { pick.variant = member.value; chose(); };
+    which.replaceChildren(" ", member);
+    return member.value;
+  };
+  select.onchange = () => {
+    const row = rows.find((r) => r.value === select.value);
+    pick.variant = row?.members ? show() : select.value;
+    if (!row?.members) show();
+    chose();
+  };
+  show();
+  return h("span", {}, h("label", {}, "Mods: ", select), which);
 }
 
 function streamButton(game, where, pick, changed) {

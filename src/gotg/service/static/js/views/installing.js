@@ -11,6 +11,9 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 /** The run for that install, if one was asked for since the page loaded. */
 export const runFor = (host, game, variant = "") => runs.get(keyOf(host, game, variant));
 
+// A reload would lose the line that follows an install, so an update waits for it.
+window.GotgUpdate?.holdWhile(() => [...runs.values()].some((run) => going(run.state, Date.now())));
+
 /** Asks `host` to install `game` unless that is already going; `ended(state)` is called once it stops. */
 export function install(host, game, title, variant, ended) {
   const key = keyOf(host, game, variant);

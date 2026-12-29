@@ -129,6 +129,11 @@ class Display:
         box = fit(size, tuple(self.window.size))
         event.pos = to_frame(pos, box, size)
 
+    def fullscreen(self, on: bool) -> None:
+        """Take or leave the whole screen; only the renderer's window can be asked."""
+        if self.window is not None and self.info.get("fullscreen"):
+            self.window.set_fullscreen(desktop=True) if on else self.window.set_windowed()
+
     def refreshing(self) -> float:
         """The panel's rate, as the probe measured it once it could."""
         return self.pace.refresh
@@ -157,6 +162,17 @@ def open(size: tuple[int, int], *, fullscreen: bool = False) -> Display:
     if os.environ.get("GOTG_STREAM_SESSION"):
         print(f"gotg-ui: display driver={shown.info['driver']} renderer={shown.info['renderer']}", file=sys.stderr)
     return shown
+
+
+_session: Display | None = None
+
+
+def session(size: tuple[int, int], *, fullscreen: bool = False) -> Display:
+    """The one window for the program's life: a game runs under it, never instead of it."""
+    global _session
+    if _session is None:
+        _session = open(size, fullscreen=fullscreen)
+    return _session
 
 
 def _no(way: str, why: str) -> None:

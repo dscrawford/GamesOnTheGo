@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from . import config
 from .catalog import Game
 from .client import ask
-from .launch import gotg_bin
+from .launch import gotg_bin, note
 
 # Enough scrollback to show why a build failed; nix errors run long.
 TAIL_LINES = 200
@@ -199,18 +199,20 @@ class Preparer:
         env = dict(os.environ)
         env["GOTG_NO_DIALOG"] = "1"
         env["GOTG_PROGRESS_LINES"] = "1"
+        command = [
+            gotg_bin(),
+            *self.argv,
+            *([f"{game.platform}/{game.id}"] if game is not None else []),
+            *([variant] if variant else []),
+            *(["--version", version] if version else []),
+        ]
+        note(command)
         try:
             # stderr folded into stdout: the client narrates on stderr
             # (log/warn), nix reports on stderr, and the loader wants one
             # stream in order.
             self.process = subprocess.Popen(  # noqa: S603 — argv is ours, shell=False
-                [
-                    gotg_bin(),
-                    *self.argv,
-                    *([f"{game.platform}/{game.id}"] if game is not None else []),
-                    *([variant] if variant else []),
-                    *(["--version", version] if version else []),
-                ],
+                command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 env=env,

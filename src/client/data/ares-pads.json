@@ -97,7 +97,10 @@
       "C-Right": "rightx+",
       "L": "leftshoulder",
       "R": "rightshoulder",
-      "Z": "lefttrigger",
+      "Z": [
+        "lefttrigger",
+        "righttrigger"
+      ],
       "Start": "start"
     }
   },

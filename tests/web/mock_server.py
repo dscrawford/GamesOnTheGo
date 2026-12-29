@@ -45,7 +45,41 @@ def games():
             }
         )
     out += [
-        {"id": "eur.zelda", "platform": "n64", "handler": "mupen", "title": "Zelda (EUR)", "files": []},
+        # One game in three releases, as the service labels and ranks them: one tile, a Release choice.
+        {
+            "id": "usa.zelda",
+            "platform": "n64",
+            "handler": "mupen",
+            "title": "Zelda",
+            "files": [],
+            "group": "zelda",
+            "release": "USA · native",
+            "preferred": True,
+            "release_rank": 0,
+        },
+        {
+            "id": "eur.zelda",
+            "platform": "n64",
+            "handler": "mupen",
+            "title": "Zelda (EUR)",
+            "files": [],
+            "group": "zelda",
+            "languages": "En,Fr,De",
+            "release": "Europe (En,Fr,De) — Zelda (EUR)",
+            "preferred": False,
+            "release_rank": 1,
+        },
+        {
+            "id": "jpn.zelda_no_densetsu",
+            "platform": "n64",
+            "handler": "mupen",
+            "title": "Zelda No Densetsu",
+            "files": [],
+            "group": "zelda",
+            "release": "Japan — Zelda No Densetsu",
+            "preferred": False,
+            "release_rank": 2,
+        },
         {"id": "jpn.mario", "platform": "snes", "handler": "snes9x", "title": "Mario (JPN)", "files": []},
         {"id": "world.tetris", "platform": "gb", "handler": "sameboy", "title": "Tetris", "files": []},
         {
@@ -76,6 +110,7 @@ PORTS = [
         "output": "n64.usa.game_00",
         "variant": "",
         "description": "Game 00 — a native port.",
+        "label": "native",
         "build": {
             "output": "n64.usa.game_00",
             "sha256": "cd" * 32,
@@ -88,6 +123,7 @@ PORTS = [
         "output": "n64.usa.game_00.emulate",
         "variant": "emulate",
         "description": "The n64 emulator instead.",
+        "label": "emulate",
         "build": None,
     },
 ]
@@ -486,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"invites": s.invites})
         if path == "/admin/invites":
             asked = json.loads(body)
-            return self._json(200, {"name": asked["name"], "code": "gotgi_MOCKCODE"})
+            return self._json(200, {"name": asked["name"], "user": asked.get("user", ""), "code": "gotgi_MOCKCODE"})
         if self.command == "DELETE" and path.startswith("/admin/tokens/"):
             name = path.rsplit("/", 1)[1]
             for t in s.tokens:

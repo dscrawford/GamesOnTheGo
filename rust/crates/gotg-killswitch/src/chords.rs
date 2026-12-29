@@ -19,6 +19,8 @@ pub struct Holds {
     menu: Pad,
     /// Whether this hold has been mentioned in the log.
     announced: bool,
+    /// Whether this hold has fired.
+    fired: bool,
     hold_ms: u64,
 }
 
@@ -34,6 +36,9 @@ pub struct Sample {
     /// The exit hold began on this sample: the loop says so once in the log,
     /// so the log of a session that ended this way says why.
     pub started: bool,
+    /// The exit hold ended on this sample without firing, after this many ms:
+    /// a hold that never completes says how long it got.
+    pub let_go: Option<u64>,
 }
 
 impl Holds {
@@ -42,6 +47,7 @@ impl Holds {
             exit: Pad::new(hold_ms),
             menu: Pad::timing(Chord::Menu, MENU_HOLD_MS),
             announced: false,
+            fired: false,
             hold_ms,
         }
     }
@@ -49,7 +55,13 @@ impl Holds {
     /// The same for a pad read through SDL and a seated player read through
     /// danstick's `native`.
     pub fn sample(&mut self, input: Input, now: u64) -> Sample {
+        let held_before = self.exit.holding().then(|| self.exit.held_ms(now));
         let fired = self.exit.step(input, now);
+        self.fired |= fired;
+        let let_go = held_before.filter(|_| !self.exit.holding() && !self.fired);
+        if !self.exit.holding() {
+            self.fired = false;
+        }
         let menu_fired = self.menu.step(input, now);
         let started = self.exit.holding() && !self.announced;
         if started {
@@ -70,7 +82,13 @@ impl Holds {
             progress,
             menu_fired,
             started,
+            let_go,
         }
+    }
+
+    /// How long the exit hold has run, if one is in flight.
+    pub fn exit_held_ms(&self, now: u64) -> Option<u64> {
+        self.exit.holding().then(|| self.exit.held_ms(now))
     }
 }
 
@@ -135,6 +153,10 @@ impl NativeHolds {
         self.0.retain(|player, _| seated.contains(player));
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = (&i32, &Holds)> {
+        self.0.iter()
+    }
+
     pub fn of(&mut self, player: i32, hold_ms: u64) -> &mut Holds {
         self.0.entry(player).or_insert_with(|| Holds::new(hold_ms))
     }
@@ -175,8 +197,22 @@ mod tests {
         let done = holds.sample(EXIT, 1000);
         assert!(done.fired && done.progress == 1.0);
         assert!(!holds.sample(EXIT, 1100).fired, "one shot per hold");
-        holds.sample(NONE, 1200);
+        assert_eq!(
+            holds.sample(NONE, 1200).let_go,
+            None,
+            "a hold that fired was not cut short"
+        );
         assert!(holds.sample(EXIT, 1300).started, "a new hold is said again");
+    }
+
+    #[test]
+    fn a_hold_let_go_early_says_how_long_it_ran() {
+        let mut holds = Holds::new(3000);
+        holds.sample(EXIT, 10_000);
+        assert_eq!(holds.sample(EXIT, 11_000).let_go, None);
+        let start_up = Input { start: false, ..EXIT };
+        assert_eq!(holds.sample(start_up, 11_600).let_go, Some(1600));
+        assert_eq!(holds.sample(NONE, 11_700).let_go, None, "said once");
     }
 
     #[test]
@@ -202,6 +238,7 @@ mod tests {
             progress,
             menu_fired,
             started: false,
+            let_go: None,
         }
     }
 

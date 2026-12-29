@@ -5,9 +5,11 @@
 //! the binary's loop.
 
 pub mod bar;
+pub mod bindings;
 pub mod borrowing;
 pub mod chords;
 pub mod clones;
+pub mod configure;
 pub mod consoles;
 pub mod contain;
 pub mod departures;

@@ -132,6 +132,8 @@ killswitch_start() {
   key="$(killswitch_game "$attr")"
   # The watcher's own rule for the key, or it refuses to start at all.
   [[ ! "$key" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || console+=(--game "$key")
+  # Any game: what the menu's Configure files "this game only" under.
+  [[ ! "$attr" =~ ^[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || console+=(--attr "$attr")
 
   # Whose saves go up when the menu's Exit stops the game, and the client
   # that sends them -- this one, by the path it runs from.

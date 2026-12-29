@@ -15,7 +15,7 @@ stream_install_take() {
   name="$(jq -r .name "$(stream_file)")"
   id="$(jq -r .id <<<"$request")"
   game="$(jq -r .game <<<"$request")"
-  variant="$(jq -r '.variant // empty' <<<"$request")"
+  variant="$(stream_variant_of "$game" "$(jq -r '.variant // empty' <<<"$request")")"
   [[ "$id" =~ ^[0-9a-f]{16}$ ]] || return 0
   why="$(stream_install_refusal "$game" "$variant")"
   if [[ -n "$why" ]]; then

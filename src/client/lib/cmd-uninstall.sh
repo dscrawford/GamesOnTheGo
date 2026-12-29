@@ -78,8 +78,27 @@ _uninstall_roots() {
     rest="${rest%.spec}"
     # Only the game's own names: "<attr>[.<variant>][.by|.spec]".
     [[ -z "$rest" || "$rest" =~ ^\.[a-z0-9][a-z0-9_-]*$ ]] || continue
+    if [[ "$name" != *.by && "$name" != *.spec && -L "$path" ]]; then
+      clean_let_go "$(readlink "$path")"
+      clean_forget "games/$name"
+    fi
     rm -rf -- "$path"
     [[ "$name" == *.by || "$name" == *.spec ]] || log "removed build: $path"
+    removed=1
+  done
+  [[ -n "$removed" ]]
+}
+
+# Removes what a port made from the disc in this game's own environments
+# (assets/ marked .gotg-derived: SafeHouse's unpacked copy), never saves;
+# 0 when any was removed. The platform's shared environment is not looked at.
+_uninstall_derived() {
+  local platform="$1" id="$2" own dir removed=""
+  own="env-$platform-${id//./_}"
+  for dir in "${GOTG_ENV_STATE_DIR:-$GOTG_STATE_DIR/env}/$own" "${GOTG_ENV_STATE_DIR:-$GOTG_STATE_DIR/env}/$own"-*; do
+    [[ -f "$dir/assets/.gotg-derived" && ! -L "$dir/assets" ]] || continue
+    rm -rf -- "${dir:?}/assets"
+    log "removed unpacked copy: $dir/assets"
     removed=1
   done
   [[ -n "$removed" ]]
@@ -127,6 +146,7 @@ cmd_uninstall() {
 
   if _uninstall_launchers "$root" "$id"; then removed=1; fi
   if _uninstall_roots "$game"; then removed=1; fi
+  if _uninstall_derived "$platform" "$id"; then removed=1; fi
 
   if [[ -z "$removed" ]]; then
     log "not installed: $title ($(game_local_path "$game"))"

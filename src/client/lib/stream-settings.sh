@@ -99,7 +99,7 @@ stream_stats_from_log() {
       codec = f >= 4096 ? "AV1" : f >= 256 ? "HEVC" : "H.264"
     }
     match($0, /Video bitrate: [0-9]+ kbps/) { bitrate = substr($0, RSTART + 15, RLENGTH - 20) + 0 }
-    match($0, /net latency: [0-9]+ ms \| packet loss: [0-9.]+%/) {
+    match($0, /net latency: [0-9]+ ms \| packet loss: [0-9.]+% \| fps/) {
       split(substr($0, RSTART, RLENGTH), m, /[: %|]+/); latency = m[3]; loss = m[7]; seen = 1
       host = ms($0, "host"); decode = ms($0, "decode"); queue = ms($0, "queue"); render = ms($0, "render")
     }

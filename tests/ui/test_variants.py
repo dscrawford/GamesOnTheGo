@@ -24,7 +24,7 @@ def client_saying(tmp_path, monkeypatch, *disabled):
     log = tmp_path / "argv"
     script = tmp_path / "gotg"
     lines = "".join(f"echo {name}\n" for name in disabled)
-    script.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$*" >>{log}\n{lines}')
+    script.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >>{log}\n{lines}")
     script.chmod(0o755)
     monkeypatch.setenv("GOTG_BIN", str(script))
     return log
@@ -168,6 +168,14 @@ def test_emulate_is_offered_for_a_game_that_replaces_the_emulator(env, tmp_path,
     assert "emulate" in variants_for(game(), tmp_path)
 
 
+def test_emulate_is_not_offered_for_a_composite(env, tmp_path, monkeypatch):
+    """A composite has no file of its own for the emulator to run."""
+    ported(tmp_path, monkeypatch)
+    (tmp_path / "n64.nix").write_text("{}")
+    party = Game(id="usa.zelda", platform="n64", title="A Party", handler="composite")
+    assert "emulate" not in variants_for(party, tmp_path)
+
+
 def test_emulate_is_not_offered_for_a_game_with_only_its_own_settings(env, tmp_path, monkeypatch):
     """The common kind of per-game environment: the same emulator with settings
     added. Swapping it for the bare platform would only drop them."""
@@ -232,3 +240,81 @@ def test_listing_reads_the_files_and_never_asks(env, tmp_path, monkeypatch):
 
 def test_listing_a_game_with_no_variant_files_needs_no_check(env):
     assert listed(game()) == ((), False)
+
+
+REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "client" / "env"
+
+
+@pytest.mark.parametrize(
+    ("platform", "id", "names", "said"),
+    [
+        # A decomp is native wherever it sits; the emulator is emulate, never vanilla.
+        (
+            "n64",
+            "usa.super_mario_64",
+            ("pc", "pc-2p"),
+            {None: "emulate", "pc": "native", "pc-2p": "native splitscreen · 2 screens"},
+        ),
+        ("gamecube", "usa.mario_party_4_rev1", ("dx", "pc"), {None: "emulate", "dx": "dx", "pc": "native"}),
+        ("n64", "usa.paper_mario", ("paperboat",), {None: "emulate", "paperboat": "native"}),
+        # The port is the plain game: emulate is the way back, and one native is enough.
+        (
+            "gamecube",
+            "usa.animal_crossing",
+            ("emulate", "mp", "mp-2p", "mp-host"),
+            {
+                None: "native",
+                "emulate": "emulate",
+                "mp": "online · join a town",
+                "mp-2p": "online splitscreen · 2 screens",
+                "mp-host": "online · host your town",
+            },
+        ),
+        (
+            "n64",
+            "usa.legend_of_zelda_ocarina_of_time_rev2",
+            ("2p", "rando"),
+            {None: "native", "2p": "splitscreen · 2 screens", "rando": "rando"},
+        ),
+        (
+            "gamecube",
+            "usa.legend_of_zelda_four_swords_adventures",
+            ("2p",),
+            {None: "emulate", "2p": "splitscreen · 2 screens"},
+        ),
+        (
+            "n64",
+            "usa.mario_party_3",
+            ("combo", "combo-mp2"),
+            {None: "emulate", "combo": "combo · MP3 + MP2 + MP1", "combo-mp2": "combo · MP3 + MP2"},
+        ),
+        (
+            "switch",
+            "world.legend_of_zelda_breath_of_the_wild",
+            ("120fps", "60fps"),
+            {None: "emulate", "120fps": "120 fps", "60fps": "60 fps"},
+        ),
+    ],
+)
+def test_labels_for_the_real_environments(platform, id, names, said):
+    from gotg_ui.variants import labels_for
+
+    assert labels_for(Game(id=id, platform=platform, title="", handler="single_file"), names, REAL) == said
+
+
+def test_the_website_labels_every_build_as_the_picker_does():
+    from gotg.ports import available
+    from gotg_ui.variants import describe
+
+    for directory in sorted((REAL / "games").iterdir()):
+        for entry in sorted({".".join(p.name.split(".")[:2]) for p in directory.glob("*.nix")}):
+            website = {
+                b["variant"] or None: (b["label"], b.get("group"), b.get("member"))
+                for b in available(REAL / "games", directory.name, entry)
+            }
+            names = tuple(v for v in website if v)
+            game = Game(id=entry, platform=directory.name, title="", handler="single_file")
+            picker = {k: (v.label, v.group, v.member) for k, v in describe(game, names, REAL).items()}
+            if None not in website:  # no file of its own: the page falls back to the same "emulate"
+                picker.pop(None)
+            assert website == picker, entry

@@ -1,4 +1,4 @@
-# Super Mario 64 for 3 — `gotg play usa.super_mario_64 pc-3p`.
+# Super Mario 64 for 3 — `gotg play usa.super_mario_64 native-3p`.
 #
 # 3 copies of sm64coopdx in one frame; see mods/sm64-coop-split.nix. The
 # variant is "pc-3p" because "pc" is itself a variant: this game has no

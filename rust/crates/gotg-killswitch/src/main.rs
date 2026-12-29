@@ -23,9 +23,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gotg_killswitch::bar::Bar;
+use gotg_killswitch::bindings;
 use gotg_killswitch::borrowing::Borrowing;
 use gotg_killswitch::chords::{Holds, NativeHolds, Round};
 use gotg_killswitch::clones;
+use gotg_killswitch::configure::Filed;
 use gotg_killswitch::consoles::{self, CONSOLES};
 use gotg_killswitch::contain::{self, Scope};
 use gotg_killswitch::driver::{MenuDriver, Opening, Step};
@@ -92,7 +94,7 @@ extern "C" fn on_exit_signal(_: libc::c_int) {
 }
 
 const USAGE: &str =
-    "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--hold-ms N] [--grace-ms N] [--poll-ms N]
+    "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--attr KEY] [--hold-ms N] [--grace-ms N] [--poll-ms N]
                        [--quiet] [--no-overlay] [--overlay-only] [--relay] [--stream-seats N]
                        [--saves ENV --client PATH] [--states SPEC] [--leave FILE]
        gotg-killswitch --output    the size the overlay takes under gamescope, and why
@@ -172,6 +174,9 @@ struct Options {
     /// Where a waiting picker reads which way out was taken; empty when no
     /// picker waits.
     leave: String,
+    /// The game being played, for any console: what Configure files a
+    /// walk for this game alone under. Empty when unknown.
+    attr: String,
 }
 
 /// Digits only. A leading minus is refused rather than wrapped: "--hold-ms
@@ -195,6 +200,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         draw: true,
         platform: String::new(),
         game: String::new(),
+        attr: String::new(),
         overlay_only: false,
         relay: false,
         stream_seats: None,
@@ -283,9 +289,9 @@ fn parse(args: &[String]) -> Result<Options, String> {
                     .clone();
                 continue;
             }
-            "--game" => {
+            "--game" | "--attr" => {
                 // A name to danstick: no control characters, and short.
-                options.game = args
+                let key = args
                     .next()
                     .filter(|g| {
                         !g.is_empty()
@@ -296,6 +302,11 @@ fn parse(args: &[String]) -> Result<Options, String> {
                     })
                     .ok_or_else(|| format!("bad argument: {arg}"))?
                     .clone();
+                if arg == "--game" {
+                    options.game = key;
+                } else {
+                    options.attr = key;
+                }
                 continue;
             }
             "--pid" => &mut target,
@@ -414,6 +425,8 @@ struct Watched {
     holds: Holds,
     /// The seat this pad is danstick's clone for; None for a raw pad.
     player: Option<i32>,
+    /// SDL's name for it, for the log.
+    name: String,
 }
 
 #[derive(Default)]
@@ -429,18 +442,20 @@ impl Pads {
         if pad.is_null() {
             return;
         }
+        // SAFETY: the pad is open; SDL's name is null or a C string it owns.
+        let name = unsafe { SDL_GetGamepadName(pad) };
+        let name = if name.is_null() {
+            String::new()
+        } else {
+            printable(unsafe { CStr::from_ptr(name) }.to_bytes())
+        };
+        let name = if name.is_empty() {
+            "a controller".to_owned()
+        } else {
+            name
+        };
         if !quiet {
-            // SAFETY: the pad is open; SDL's name is null or a C string it owns.
-            let name = unsafe { SDL_GetGamepadName(pad) };
-            let name = if name.is_null() {
-                String::new()
-            } else {
-                printable(unsafe { CStr::from_ptr(name) }.to_bytes())
-            };
-            say!(
-                "watching {}",
-                if name.is_empty() { "a controller" } else { &name }
-            );
+            say!("watching {name}");
         }
         // SAFETY: SDL is initialised; the id came from SDL.
         let guid = unsafe { SDL_GetGamepadGUIDForID(id) };
@@ -449,6 +464,7 @@ impl Pads {
             pad,
             holds: Holds::new(hold_ms),
             player: clones::player_of_guid(&guid.data),
+            name,
         });
     }
 
@@ -846,6 +862,18 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let console_index = consoles::for_platform(&options.platform);
     let console = &CONSOLES[console_index];
     let scope = console.scope_for(&options.game);
+    // Configure files "this game only" under the game, for any console's game.
+    let per_game = options.game.is_empty() && !options.attr.is_empty();
+    let scope_filed = |filed: Filed| match filed {
+        Filed::Game if per_game => console.scope_for(&options.attr),
+        _ => scope.clone(),
+    };
+    // What danstick is told is played: the game too, so a walk for it alone is the one heard.
+    let played = if options.game.is_empty() {
+        &options.attr
+    } else {
+        &options.game
+    };
     // No /dev/uinput for this user: the menu then has no states row.
     let keyboard = options
         .states
@@ -873,6 +901,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     };
     let mut menu = MenuDriver::new(session)
         .with_targets(views::targets(console))
+        .with_configure(console.controls.len(), per_game)
         .with_states(keyboard.is_some())
         .with_back(!options.leave.is_empty())
         .with_refresh(stream::display_refresh(std::path::Path::new(
@@ -922,6 +951,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut steam_gate = Gate::new(seconds_now(), hold_seconds);
     let mut steam_up = false;
     let mut bar_showing = false;
+    let mut join_said: Option<String> = None;
     while !STOP.load(Ordering::Relaxed) {
         // SAFETY: SDL is initialised; the event is plain data SDL fills.
         unsafe {
@@ -946,7 +976,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         // danstick drives every clone from this console's walk. Leased to this
         // connection, so it is sent again whenever the connection is new.
         if !was_linked && link.fd().is_some() && !options.overlay_only && !options.platform.is_empty() {
-            link.send(&console.playing(&options.game));
+            link.send(&console.playing(played));
         }
         if !was_linked
             && link.fd().is_some()
@@ -994,7 +1024,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                             listeners.rebind.seated().len()
                         );
                     }
-                    forget_holds(&mut native_holds, pads, options.hold_ms);
+                    forget_holds(&mut native_holds, pads, options.hold_ms, now);
                     if let Some(Step::Close { owner }) = menu.dismiss(&options.client, &options.saves, clock)
                     {
                         close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
@@ -1002,7 +1032,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 }
                 Say::Release | Say::Capped(_) => {
                     steam_up = false;
-                    forget_holds(&mut native_holds, pads, options.hold_ms);
+                    forget_holds(&mut native_holds, pads, options.hold_ms, now);
                     listeners.hold.want(false);
                     if let Say::Capped(held) = word {
                         say!("steam overlay still up after {held:.0}s ({reading}); letting the pads through");
@@ -1077,7 +1107,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 continue;
             }
             let sample = watched.holds.sample(input, now);
-            announce(&sample, options);
+            announce(&sample, options, &watched.name, input);
             let (pad, player, id) = (watched.pad, watched.player, watched.id);
             round.add(sample, || {
                 asked_on = Some(id);
@@ -1089,10 +1119,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             let seated: Vec<i32> = listeners.rebind.seated().iter().map(|seat| seat.player).collect();
             native_holds.retain_seated(&seated);
             for player in seated {
-                let sample = native_holds
-                    .of(player, options.hold_ms)
-                    .sample(listeners.native.input(player), now);
-                announce(&sample, options);
+                let input = listeners.native.input(player);
+                let sample = native_holds.of(player, options.hold_ms).sample(input, now);
+                announce(&sample, options, &format!("player {player}"), input);
                 round.add(sample, || (Some(player), listeners.native.held(player)));
             }
         }
@@ -1138,6 +1167,28 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     say!("menu held on a pad danstick has not seated; nothing to show");
                 }
                 Opening::Unseated => {}
+            }
+        }
+        if let Some(listing) = link.take_bindings() {
+            menu.bindings_listed(listing);
+        }
+        // A walk asked from Configure is over: the screen comes back where it was.
+        if let Some(owner) = menu
+            .resuming()
+            .filter(|_| !menu.is_open() && listeners.rebind.view(clock).is_none())
+        {
+            let mut down = listeners.focused.of(owner);
+            if let Some(watched) = pads.0.iter().find(|w| w.player == Some(owner)) {
+                // SAFETY: every watched pad is open.
+                down.extend(unsafe { read_held(watched.pad) }.controls);
+            }
+            let rows = || views::seat_rows(&listeners.rebind, &listeners.seating, &mut seat_icons);
+            if let Some(Step::ListBindings { player, filed }) =
+                menu.resume(rows, &down, &options.client, &options.saves, clock)
+            {
+                listeners.focused.clear();
+                send_focus(&mut link, &listeners.focused, owner, true);
+                link.send(&bindings::ask(player, &scope_filed(filed)));
             }
         }
         for outcome in settings_worker.poll(std::time::Instant::now()) {
@@ -1211,8 +1262,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 player,
                 control,
                 add,
+                filed,
             }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);
+                let scope = scope_filed(filed);
                 let asked = console.controls.get(control).and_then(|control| {
                     listeners.paddles.asked(player, &scope, control.id, add);
                     listeners
@@ -1235,19 +1288,42 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                     None => bar.want_over(false, clock, MENU_CLOSE_SECONDS),
                 }
             }
-            Some(Step::Forget { player, control }) => {
+            Some(Step::Forget {
+                player,
+                control,
+                filed,
+            }) => {
+                let scope = scope_filed(filed);
+                let listed =
+                    filed != Filed::InPlay || menu.view(clock).is_some_and(|v| v.configure.is_some());
                 let control = control.and_then(|at| console.controls.get(at)).map(|c| c.id);
                 listeners.paddles.forgot(player, &scope, control);
                 if link.send(&forgetting::line(player, &scope, control)) {
                     listeners.forgetting.sent();
                 }
+                // Asked after the forget, so danstick answers with it done.
+                if listed {
+                    link.send(&bindings::ask(player, &scope));
+                }
             }
             Some(Step::Send(line)) => {
                 link.send(&line);
             }
+            Some(Step::ListBindings { player, filed }) => {
+                if !link.send(&bindings::ask(player, &scope_filed(filed))) {
+                    say!("danstick is not listening; cannot list player {player}'s inputs");
+                }
+            }
             Some(Step::Load { owner, line }) => {
                 send_focus(&mut link, &listeners.focused, owner, false);
                 let started = load_save(options, menu.session(), line.as_ref(), clock);
+                if !menu.reload_started(started) {
+                    bar.want_over(false, clock, MENU_CLOSE_SECONDS);
+                }
+            }
+            Some(Step::Defaults { owner }) => {
+                send_focus(&mut link, &listeners.focused, owner, false);
+                let started = put_defaults_back(options, menu.session(), clock);
                 if !menu.reload_started(started) {
                     bar.want_over(false, clock, MENU_CLOSE_SECONDS);
                 }
@@ -1297,10 +1373,17 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 .then(paddles::deck)
                 .flatten()
         });
+        // Said once per hold, so a log shows what brought the bar down.
+        let holding = listeners.pairing.holding(clock);
+        if holding.is_some() && holding != join_said {
+            say!("holding to join: {}", holding.as_deref().unwrap_or_default());
+        }
+        join_said = holding;
+        let joining = listeners.pairing.showing(clock);
         bar.want(
             options.draw
                 && (exit_progress > 0.0
-                    || listeners.pairing.busy(clock)
+                    || joining
                     || listeners.pairing.nobody(clock)
                     || rebinding.is_some()
                     || menu.wants_bar(clock)),
@@ -1479,10 +1562,33 @@ impl SentSeats {
 
 /// One line when an exit hold starts, so the log of a session that ended
 /// this way says why.
-fn announce(sample: &gotg_killswitch::chords::Sample, options: &Options) {
-    if !options.quiet && sample.started {
-        say!("kill switch held; {}ms to go", options.hold_ms);
+fn announce(sample: &gotg_killswitch::chords::Sample, options: &Options, pad: &str, input: Input) {
+    if options.quiet {
+        return;
     }
+    if sample.started {
+        say!("kill switch held; {}ms to go ({pad})", options.hold_ms);
+    }
+    if let Some(held) = sample.let_go {
+        say!("kill switch let go after {held}ms ({pad}; {})", chord_left(input));
+    }
+}
+
+/// What broke an exit hold: the chord's buttons no longer down, or Select pressed with them.
+fn chord_left(input: Input) -> String {
+    let mut gone: Vec<&str> = [
+        (input.left, "left shoulder"),
+        (input.right, "right shoulder"),
+        (input.start, "Start"),
+    ]
+    .into_iter()
+    .filter(|(down, _)| !down)
+    .map(|(_, name)| name)
+    .collect();
+    if input.back {
+        gone.push("Select down");
+    }
+    format!("up: {}", gone.join(", "))
 }
 
 /// The menu is closed: let go of its owner's pad and bring the bar up.
@@ -1493,9 +1599,20 @@ fn close_menu(owner: i32, link: &mut Link, focused: &Focused, bar: &mut Bar, clo
 
 /// A chord half held when Steam's overlay came up or went must not fire
 /// off the time it was held before: every hold starts over.
-fn forget_holds(native_holds: &mut NativeHolds, pads: &mut Pads, hold_ms: u64) {
+fn forget_holds(native_holds: &mut NativeHolds, pads: &mut Pads, hold_ms: u64, now: u64) {
+    for (player, holds) in native_holds.iter() {
+        if let Some(held) = holds.exit_held_ms(now) {
+            say!("kill switch hold dropped after {held}ms (player {player}): Steam's overlay moved");
+        }
+    }
     *native_holds = NativeHolds::default();
     for watched in &mut pads.0 {
+        if let Some(held) = watched.holds.exit_held_ms(now) {
+            say!(
+                "kill switch hold dropped after {held}ms ({}): Steam's overlay moved",
+                watched.name
+            );
+        }
         watched.holds = Holds::new(hold_ms);
     }
 }
@@ -1533,6 +1650,21 @@ fn load_save(
     }
     if !options.quiet {
         say!("loading {} ({}); stopping {game}", line.id, line.when);
+    }
+    let (grace_ms, poll_ms) = (options.grace_ms, options.poll_ms);
+    std::thread::spawn(move || loading::stop_tree(game, grace_ms, poll_ms));
+    Some((now, game))
+}
+
+fn put_defaults_back(options: &Options, session: Option<&loading::Session>, now: f64) -> Option<(f64, i32)> {
+    let session = session?;
+    let game = session.game_pid()?;
+    if let Err(error) = session.request_defaults() {
+        say!("could not ask for the controls back: {error}");
+        return None;
+    }
+    if !options.quiet {
+        say!("putting the game's controls back to GOTG's; stopping {game}");
     }
     let (grace_ms, poll_ms) = (options.grace_ms, options.poll_ms);
     std::thread::spawn(move || loading::stop_tree(game, grace_ms, poll_ms));
@@ -1847,6 +1979,16 @@ mod tests {
         assert!(game("../etc").is_err());
         assert!(game("/etc").is_err());
         assert_eq!(parse(&args(&["--pid", "7"])).map(|o| o.game).as_deref(), Ok(""));
+    }
+
+    #[test]
+    fn any_games_key_is_read_as_attr_and_kept_apart_from_a_ports_game() {
+        let parsed = parse(&args(&["--pid", "7", "--attr", "env-gb-usa.tetris"])).expect("parsed");
+        assert_eq!(
+            (parsed.attr.as_str(), parsed.game.as_str()),
+            ("env-gb-usa.tetris", "")
+        );
+        assert!(parse(&args(&["--pid", "7", "--attr", "a b"])).is_err());
     }
 
     #[test]

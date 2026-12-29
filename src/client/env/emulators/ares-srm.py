@@ -4,6 +4,10 @@
   ares-srm.py unpack <format> <ares saves dir> <rom> <srm> <kept dir>   after it
   ares-srm.py sync   <format> <ares saves dir> <rom> <srm> <kept dir>   during it
 
+  ares-srm.py web-in     <format> <ares saves dir> <rom> <kept dir> <web dir> <attr>
+  ares-srm.py web-out    <web dir> <attr> <out srm>
+  ares-srm.py web-pushed <web dir> <attr> <srm sha256> <bundle hash>
+
 ares' file (<stem>.ram, .eeprom, .flash or .card) is the save the store holds;
 the .srm is built from it and split back into it. Every format but md is the
 same bytes on both sides. md is Genesis Plus GX's: SRAM at its offset in a 64
@@ -16,8 +20,11 @@ ares file it replaces in the kept directory first. Pack never loses a .srm
 the game wrote that no unpack carried out: the newer side wins.
 """
 
+import calendar
 import hashlib
+import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -191,8 +198,108 @@ def sync(fmt, saves, rom, srm, kept):
     return unpack(fmt, saves, rom, srm, kept)
 
 
+# The browser runs the same core, so its save.srm is this .srm. <attr>.json
+# links this game to it: the ROM, the head last seen, the save last agreed on.
+ATTR = re.compile(r"^env-web-[a-z0-9_-]+$")
+
+
+def _web(webdir, attr, ext):
+    if not ATTR.match(attr):
+        raise SystemExit(f"ares-srm: not a browser save: {attr}")
+    return os.path.join(webdir, attr + ext)
+
+
+def _load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _store(path, value):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write(path, json.dumps(value, sort_keys=True).encode())
+
+
+def _epoch(stamp):
+    try:
+        return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _blank(data):
+    return data == b"\xff" * len(data) or not data.strip(b"\0")
+
+
+def web_in(fmt, saves, rom, kept, webdir, attr):
+    """Take the browser's save into ares' file when it is the one played last."""
+    path = _web(webdir, attr, ".json")
+    link = {**_load(path), "format": fmt, "dir": saves, "rom": rom}
+    head, web = _load(_web(webdir, attr, ".head.json")), read(_web(webdir, attr, ".srm"))
+    if head.get("hash") and web is not None and head["hash"] != link.get("web_hash"):
+        stem = _stem(rom)
+        base = os.path.join(saves, stem)
+        suffix, old = _found(fmt, base)
+        here = to_srm(fmt, suffix, old, rom) if old is not None else None
+        if here == web:
+            link["bridged"] = _digest(web)
+        elif not _blank(web):
+            # Both moved since they last agreed: the newer wins and the other is
+            # kept, here in the kept dir, the browser's in the store's history.
+            take = (
+                here is None
+                or _digest(here) == link.get("bridged")
+                or _epoch(head.get("written_at")) > os.path.getmtime(base + suffix)
+            )
+            if take:
+                suffix = suffix or _suffix_for_new(fmt, web)
+                if old is not None:
+                    _keep(base + suffix, kept, stem + suffix)
+                os.makedirs(saves, exist_ok=True)
+                write(base + suffix, from_srm(fmt, suffix, web, rom, old))
+                link["bridged"] = _digest(web)
+                print(f"gotg: {stem}: took the browser's save of {head.get('written_at', '?')}", file=sys.stderr)
+            else:
+                print(f"gotg: {stem}: this machine's save is newer than the browser's; keeping it", file=sys.stderr)
+        link["web_hash"] = head["hash"]
+    _store(path, link)
+    return 0
+
+
+def web_out(webdir, attr, out):
+    """The .srm to push to the browser: 0 written, 3 unchanged since they agreed, 1 none."""
+    link = _load(_web(webdir, attr, ".json"))
+    if not link.get("dir"):
+        return 1
+    fmt, rom = link["format"], link["rom"]
+    suffix, data = _found(fmt, os.path.join(link["dir"], _stem(rom)))
+    if data is None:
+        return 1
+    srm = to_srm(fmt, suffix, data, rom)
+    if _blank(srm):
+        return 1
+    if _digest(srm) == link.get("bridged"):
+        return 3
+    write(out, srm)
+    return 0
+
+
+def web_pushed(webdir, attr, digest, bundle_hash):
+    path = _web(webdir, attr, ".json")
+    _store(path, {**_load(path), "bridged": digest, "web_hash": bundle_hash})
+    return 0
+
+
+WEB = {"web-in": web_in, "web-out": web_out, "web-pushed": web_pushed}
+
+
 if __name__ == "__main__":
-    mode, fmt, *rest = sys.argv[1:]
+    mode, *rest = sys.argv[1:]
+    if mode in WEB:
+        sys.exit(WEB[mode](*rest))
+    fmt, *rest = rest
     if fmt not in SUFFIXES:
         sys.exit(f"ares-srm: no format {fmt}")
     sys.exit({"pack": pack, "unpack": unpack, "sync": sync}[mode](fmt, *rest))

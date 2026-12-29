@@ -1469,3 +1469,22 @@ def test_wire_seen_refuses_what_is_not_a_list_of_entry_ids(service, body):
     # The ids become a WHERE clause and a log line; the contract is the fence.
     status, _ = call(f"{service}/catalog/seen", method="POST", token=INDEX, body=body)
     assert status == 400
+
+
+def test_a_composite_entry_has_no_files_and_round_trips(catalog):
+    catalog.upsert(
+        "n64", "usa.mario_party_trinity", {"handler": "composite", "title": "Mario Party Trinity", "files": []}
+    )
+    game = catalog.view()["games"][0]
+    assert (game["handler"], game["files"]) == ("composite", [])
+
+
+def test_a_composite_entry_with_files_is_refused(catalog, library):
+    payload = {**entry(library), "handler": "composite"}
+    with pytest.raises(ValueError, match="no files of its own"):
+        catalog.upsert("n64", "usa.mario_party_trinity", payload)
+
+
+def test_only_a_composite_may_have_no_files(catalog):
+    with pytest.raises(ValueError, match="at least one file"):
+        catalog.upsert("n64", "usa.zelda", {"handler": "single_file", "title": "Zelda", "files": []})

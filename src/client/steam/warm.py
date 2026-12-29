@@ -53,6 +53,10 @@ import libretro
 # would find nothing for most of a cartridge library.
 KINDS = ("grids_portrait", "grids")
 
+# Pictures shipped here, used before any upstream: a game no upstream has, such
+# as a composite entry (art/<platform>/<id>.jpg).
+OWN_ART = Path(__file__).with_name("art")
+
 USER_AGENT = "gotg-warm/0.1.0"
 TIMEOUT = 30
 
@@ -178,6 +182,9 @@ def resolve(
     (None,  True,  why) — nobody has art for this game; write the miss down
     (None,  False, why) — we could not find out; leave it for the next run
     """
+    own = OWN_ART / game["platform"] / f"{game['id']}.jpg"
+    if own.is_file():
+        return own.read_bytes(), True, ""
     names = libretro.alternate_titles(game["title"], game["id"])
     sources = [
         # Through the service, which holds the real key and caches the answer

@@ -38,19 +38,28 @@ helpers.retroarchPlatform {
     # The Expansion Pak, which Smash Remix and the Mario Party combos need.
     mupen64plus-ForceDisableExtraMem = "False";
     # The table nix/checks/retroarch-n64-pads.nix walks: A on RetroPad B, B
-    # on Y, L and R on L and R, Z on L2, C on the right stick.
+    # on Y, L and R on L and R, Z on L2 and R2, C on the right stick.
     mupen64plus-alt-map = "False";
   };
   # The clone's B is N64 B. danstick's N64 walk sends it to RetroPad Y, which
   # the core reads as B; a pad walked only generically sends it to RetroPad
   # A, which the core reads as nothing. A is delivered as Y for every player.
+  # RT is delivered as L2, Z: R2 is the core's C-button mode, which held
+  # turns A and B into C buttons.
   library = "Mupen64Plus-Next";
-  remap = lib.genAttrs (map (n: "input_player${toString n}_btn_a") [
+  remap = lib.foldl' (
+    a: n:
+    a
+    // {
+      "input_player${toString n}_btn_a" = "1";
+      "input_player${toString n}_btn_r2" = "12";
+    }
+  ) { } [
     1
     2
     3
     4
-  ]) (_: "1");
+  ];
   # The Deck at 2x with the VI filter (anti-aliasing, divot, dither) off: it
   # blurs the upscaled picture back down. A desktop keeps the core's 1x.
   machineCoreOptions.deck = {

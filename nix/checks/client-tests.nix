@@ -85,14 +85,16 @@ let
       '';
   };
 
-  # The suite in shards, each its own check and so its own CI runner: on one
-  # 4-core runner the bats alone took 6 of client-tests' 11-13 minutes.
-  # Files are dealt heaviest first to the lightest shard, by test count.
-  shardCount = 3;
+  # A CI runner per shard. Files are dealt heaviest first to the lightest
+  # shard by seconds (durations.json; 2 s a test for a file not in it).
+  shardCount = 5;
   lib = pkgs.lib;
   testsDir = ../../tests/client;
+  durations = lib.importJSON (testsDir + "/durations.json");
   weigh =
-    file: builtins.length (lib.splitString "\n@test " (builtins.readFile (testsDir + "/${file}")));
+    file:
+    durations.${file}
+      or (2 * builtins.length (lib.splitString "\n@test " (builtins.readFile (testsDir + "/${file}"))));
   files = lib.sort (a: b: weigh a > weigh b) (
     lib.filter (lib.hasSuffix ".bats") (lib.attrNames (builtins.readDir testsDir))
   );
@@ -150,9 +152,22 @@ let
       value = run "check-client-tests-${toString i}" shard.files;
     }) dealt
   );
+
+  # The only files that failed with a game's own files removed (ci-plan.sh
+  # PORT_PATHS); a PR that moves nothing else of the client runs just these.
+  portFiles = [
+    "complete.bats"
+    "configure.bats"
+    "download.bats"
+    "launcher.bats"
+    "pads-golden.bats"
+    "steam.bats"
+    "steam-conventions.bats"
+  ];
 in
 {
   inherit shards;
+  ports = run "check-client-tests-ports" portFiles;
   # The whole suite, for a desk; CI builds the shards (ci-plan.sh ELSEWHERE).
   all =
     pkgs.linkFarm "check-client-tests" (lib.mapAttrsToList (name: path: { inherit name path; }) shards)

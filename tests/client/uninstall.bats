@@ -56,6 +56,27 @@ install_fake() {
   [[ "$stderr" == *"kept: saves and settings"* ]]
 }
 
+@test "a port's unpacked copy goes, its saves and the shared environment stay" {
+  install_fake
+  own="$GOTG_STATE_DIR/env/env-snes-world_super_metroid-pc"
+  mkdir -p "$own/assets/data" "$own/user/Saves" "$GOTG_STATE_DIR/env/env-snes/assets"
+  touch "$own/assets/.gotg-derived" "$GOTG_STATE_DIR/env/env-snes/assets/.gotg-derived"
+  printf 'progress' >"$own/user/Saves/save1"
+  gotg uninstall world.super_metroid
+  [ "$status" -eq 0 ]
+  [ ! -e "$own/assets" ]
+  [ -e "$own/user/Saves/save1" ]
+  [ -e "$GOTG_STATE_DIR/env/env-snes/assets/.gotg-derived" ]
+  [[ "$stderr" == *"removed unpacked copy"* ]]
+}
+
+@test "an assets folder without the marker is not the port's to lose" {
+  install_fake
+  mkdir -p "$GOTG_STATE_DIR/env/env-snes-world_super_metroid/assets"
+  gotg uninstall world.super_metroid
+  [ -d "$GOTG_STATE_DIR/env/env-snes-world_super_metroid/assets" ]
+}
+
 @test "an unpacked recipe install is a directory, and goes as one" {
   publish_unzip_game usa.zelda
   gotg refresh

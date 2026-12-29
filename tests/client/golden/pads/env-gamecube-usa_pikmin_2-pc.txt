@@ -1,0 +1,5 @@
+# env-gamecube-usa_pikmin_2-pc {"emulator":"dolphin","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

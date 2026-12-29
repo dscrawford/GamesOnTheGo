@@ -5,6 +5,11 @@
 let
   # deps.all rather than deps.default: the dev group is where pytest is.
   venv = py.set.mkVirtualEnv "gotg-test-env" py.workspace.deps.all;
+  # Only the platform files, whose headers name each emulator (test_details).
+  envRoot = ../../src/client/env;
+  platformEnvs = builtins.filterSource (
+    path: type: type == "regular" && pkgs.lib.hasSuffix ".nix" path && dirOf path == toString envRoot
+  ) envRoot;
 in
 # node runs the browser player's stick.js (test_play).
 pkgs.runCommand "check-python-tests" {
@@ -37,6 +42,7 @@ pkgs.runCommand "check-python-tests" {
   cp ${../../nix/emulatorjs.nix} nix/emulatorjs.nix
   cp -r ${../../src/client/env/games} src/client/env/games
   cp -r ${../../src/client/env/roms} src/client/env/roms
+  cp ${platformEnvs}/*.nix src/client/env/
   cp ${../../pyproject.toml} pyproject.toml
   chmod -R u+w tests src config nix
   # Random order; the seed comes from $out, so the same inputs replay it.
@@ -44,7 +50,8 @@ pkgs.runCommand "check-python-tests" {
   echo "pytest-randomly seed: $seed"
   # And how the controller suite is split across the cluster's nodes: pure,
   # beside a suite that otherwise needs real devices.
+  # A worker per core: 168 s on one was python-tests' whole run.
   python -m pytest tests/service tests/indexer tests/ui tests/web tests/contract tests/e2e/test_shards.py -q \
-    -p no:cacheprovider -p randomly --randomly-seed="$seed"
+    -p no:cacheprovider -p randomly --randomly-seed="$seed" -n "$NIX_BUILD_CORES"
   touch $out
 ''

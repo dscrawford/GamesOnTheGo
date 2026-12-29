@@ -152,6 +152,18 @@
   # Seconds `gotg qa` waits before its pad first presses, where the default
   # 15 lands before the title takes input. Null is the default.
   qaBootWait ? null,
+  # Buttons `gotg qa`'s pad also presses, once each per cycle after A, for a
+  # game whose first prompt the plain mash never answers. SDL names, from
+  # src/client/qa/buttons.json: [ "b" ] is a PlayStation port's Circle.
+  qaMashButtons ? [ ],
+  # Seconds `gotg qa`'s pad holds each stick direction (default 0.4), for a
+  # menu that repeats a held stick: under its repeat delay one push moves one
+  # row, so the A after it does not land on an Exit item further down.
+  qaStickHold ? null,
+  # A port that seeds its own controller mapping once (lusPads, recompControls,
+  # sm64-binds): the overlay's whole reset then offers GOTG's back, and the
+  # launch it restarts runs preLaunch with GOTG_CONTROL_DEFAULTS set.
+  controlDefaults ? false,
   # Whether `gotg configure` can open this emulator's own settings screen.
   #
   # Defaults to whether the environment isolates, because without isolation
@@ -367,6 +379,20 @@ let
       // lib.optionalAttrs (padController != null) { controller = padController; }
     else
       null;
+  # What `gotg qa` reads (share/gotg/qa.json); null for QA's defaults.
+  qaManifest =
+    let
+      known = builtins.attrNames (lib.importJSON ../../qa/buttons.json);
+      unknown = lib.filter (b: !lib.elem b known) qaMashButtons;
+    in
+    assert lib.assertMsg (unknown == [ ])
+      "${name}: qaMashButtons names ${lib.concatStringsSep ", " unknown}, which QA's pad does not have (it has ${lib.concatStringsSep ", " known})";
+    if qaBootWait != null || qaMashButtons != [ ] || qaStickHold != null then
+      lib.optionalAttrs (qaBootWait != null) { bootWait = qaBootWait; }
+      // lib.optionalAttrs (qaMashButtons != [ ]) { mashButtons = qaMashButtons; }
+      // lib.optionalAttrs (qaStickHold != null) { stickHold = qaStickHold; }
+    else
+      null;
   # The overlay's settings table: gamescope's rows, then the emulator's.
   # `without` names gamescope rows that do nothing for this emulator.
   settingsTable =
@@ -503,6 +529,7 @@ let
 
       ${checkRequires}
       ${preLaunch}
+      unset GOTG_CONTROL_DEFAULTS
 
       # Out of the store, or from anything but `gotg play`, the game simply
       # becomes this process, as it always did.
@@ -523,6 +550,7 @@ let
       # Still one process group: the kill switch's last resort is a SIGKILL to
       # the group, and a game that had left it would outlive the switch.
       rm -f "$session/restart"
+      ${lib.optionalString controlDefaults ''touch "$session/defaults"''}
       ${exe} ${lib.concatMapStringsSep " " render args} "$@" <&0 &
       gotg_game=$!
       printf '%s' "$gotg_game" >"$session/game.pid"
@@ -539,6 +567,10 @@ let
       fi
       gotg_pick="$(cat "$session/restart")"
       rm -f "$session/restart"
+      # Not a save: the overlay asked for GOTG's controls back.
+      if [ "$gotg_pick" = defaults ]; then
+        GOTG_CONTROL_DEFAULTS=1 exec "$gotg_self" "''${gotg_argv[@]}"
+      fi
       "''${gotg_outside[@]}" "$GOTG_SESSION_CLIENT" saves push ${lib.escapeShellArg name} ||
         echo "gotg-play: the saves played since could not be pushed; they are archived here" >&2
       "''${gotg_outside[@]}" "$GOTG_SESSION_CLIENT" saves restore ${lib.escapeShellArg name} "$gotg_pick" ||
@@ -625,6 +657,8 @@ pkgs.runCommand "gotg-env-${name}"
       manifest = padsManifest;
       inherit nativePort;
     };
+    # The qa-pad check reads what qa.json would hold, unbuilt.
+    passthru.qa = qaManifest;
     # inheritsPlatform greps this text without building what it names.
     passthru.launcher = app;
   }
@@ -672,8 +706,8 @@ pkgs.runCommand "gotg-env-${name}"
         )
       } $out/share/gotg/configure.json
     ''}
-    ${lib.optionalString (qaBootWait != null) ''
-      cp ${pkgs.writeText "qa.json" (builtins.toJSON { bootWait = qaBootWait; })} $out/share/gotg/qa.json
+    ${lib.optionalString (qaManifest != null) ''
+      cp ${pkgs.writeText "qa.json" (builtins.toJSON qaManifest)} $out/share/gotg/qa.json
     ''}
     ${lib.optionalString (padsManifest != null) ''
       cp ${pkgs.writeText "pads.json" (builtins.toJSON padsManifest)} $out/share/gotg/pads.json

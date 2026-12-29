@@ -145,7 +145,8 @@ nix run .#controllers-cluster -- -k "full_room"                                 
 - After changing what the e2e exercises (the picker, `danstick.sh`,
   `killswitch.sh`, `cmd-play.sh`, gotg-killswitch, gotg-pads, the danstick
   pin; `.github/scripts/e2e-paths.sh` traces the full list from tests/e2e):
-  run the e2e. CI runs it on such a PR or push too (status `e2e ok`), on the cluster's
+  run the e2e. CI runs it on such a PR or push too when the image or its runner
+  moved (`e2e-needed.sh`: a port's line in `nix/packages.nix` does not; status `e2e ok`), on the cluster's
   `gotg-cluster` runner once the repository variable `E2E_RUNNER` is
   `gotg-cluster` (until then `e2e ok` only warns: run it yourself); `E2E alarm`
   fails when development has had no green controller run in 24 h.
@@ -276,7 +277,7 @@ resets it (`forget`, `forgetting.rs` -- offered only once a daemon has
 answered one; `docs/requests/forget-one-control-or-one-scope.md`). Walks are
 filed per console, or per game for a port played as the generic pad
 (`--game`, `scope_for`). On a seat: a rebind (A), a reorder (A held, then left/right --
-danstick's `move`), a controller taken out of its seat (X -- `unseat`), a
+danstick's `move`), a controller taken out of its seat (X -- `unseat`), its Configure screen (Start -- `configure.rs`: every control of the game's beside what that seat's pad has bound to it, from danstick's `bindings`; A, Y and X walk, add to and reset one, a shoulder files them for this game alone, `--attr`), a
 seat's game port off or on (Y -- `port`, leased), for a game with an environment of
 its own a save to load (`loading.rs`: the wrapper starts the game again on it as
 the same process, so the danstick session and every seat survive), for an

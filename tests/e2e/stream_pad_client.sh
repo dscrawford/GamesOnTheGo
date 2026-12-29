@@ -6,7 +6,7 @@ set -euo pipefail
 source "$GOTG_LIB/all.sh"
 stream_request_hold() { :; }
 # shellcheck disable=SC2034 # read by the stream library
-STREAM_LIVE=(127.0.0.1 docked 1280x800 balanced "" 0 0)
+STREAM_LIVE=(127.0.0.1 docked 640x400 balanced "" 0 0)
 stream_client_overlay_start n64/e2e ""
 : >"$GOTG_STATE_DIR/overlay-started"
-stream_play_moonlight 127.0.0.1:47989 1280x800 60 0
+stream_play_moonlight 127.0.0.1:47989 640x400 30 0

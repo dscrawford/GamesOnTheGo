@@ -113,6 +113,39 @@ make_rom_zip() {
   done
 }
 
+@test "a game installed as its zip before it gained an unzip override is fetched again as its tree" {
+  # Mario Kart 64 was a zip the platform emulator read; its native port's
+  # override makes the install a directory named by the id. A machine holding
+  # the zip is then not installed: the next download (a play runs one) fetches
+  # and unpacks it by itself. The old zip is left where it was.
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  local id=usa.kart
+  publish_unzip_game "$id" no_intro_set
+  mv "$GOTG_CONFIG_DIR/overrides.json" "$TEST_TMP/overrides.later"
+  echo '{}' >"$GOTG_CONFIG_DIR/overrides.json"
+
+  gotg refresh
+  gotg download "$id"
+  [ "$status" -eq 0 ]
+  [ -f "$GOTG_GAMES_DIR/n64/$id.zip" ]
+
+  mv "$TEST_TMP/overrides.later" "$GOTG_CONFIG_DIR/overrides.json"
+  : >"$GOTG_ENV_DIR/games/n64/$id.nix"
+  fake_env env-n64-usa_kart
+  stub_unzip_recipe env-n64-usa_kart
+
+  gotg download "$id"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"already installed"* ]]
+  [ -f "$GOTG_GAMES_DIR/n64/$id/Zelda (USA).z64" ]
+  [ -f "$GOTG_GAMES_DIR/n64/$id.zip" ]
+
+  gotg download "$id"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"already installed"* ]]
+}
+
 @test "an unzip game whose environment declares a different handler set is refused" {
   export GOTG_ENV_DIR="$TEST_TMP/env"
   mkdir -p "$GOTG_ENV_DIR/games/n64"
@@ -199,6 +232,19 @@ make_rom_zip() {
   [ "$status" -eq 0 ]
   [ -f "$GOTG_GAMES_DIR/xboxseries/usa.title/game_scarlett_master.exe" ]
   [ -f "$GOTG_GAMES_DIR/xboxseries/usa.title/data/common.rpf" ]
+}
+
+@test "a composite fetches nothing: its target is an empty directory" {
+  add_member_game n64 usa.mario_party_trinity "Mario Party Trinity" composite '[]'
+
+  gotg refresh
+  gotg download usa.mario_party_trinity
+
+  [ "$status" -eq 0 ]
+  [ -d "$GOTG_GAMES_DIR/n64/usa.mario_party_trinity" ]
+  load_client_libs
+  run resolve_target "$(manifest_find n64/usa.mario_party_trinity)"
+  [ "$output" = "$GOTG_GAMES_DIR/n64/usa.mario_party_trinity" ]
 }
 
 @test "a PS4 tree arrives as its tree, and its eboot.bin is what launches" {
@@ -898,6 +944,53 @@ SHIM
   [ ! -e "$GOTG_GAMES_DIR/n64/usa.paper_mario.z64" ]
   [ "$(cat "$install/usa.paper_mario.z64")" = rom-bytes ]
   [ "$(cat "$install/extras/mod_refolded-paperboat-hd.o2r")" = hd-pack ]
+}
+
+# A disc installed by its recipe as <id>.rvz, then the importer attached the
+# HD texture pack's zip to it: Animal Crossing on a machine that had it already.
+publish_disc_mod_game() {
+  local dir="$SERVICE_LIBRARY_DIR/gamecube"
+  mkdir -p "$dir/mods"
+  printf 'disc-7z' >"$dir/Animal Crossing (USA).7z"
+  printf 'hd-zip' >"$dir/mods/ACHD V25.zip"
+  local files
+  files="$(jq -n --arg d "$dir" \
+    --arg s1 "$(sha256sum "$dir/Animal Crossing (USA).7z" | cut -d' ' -f1)" \
+    --arg s2 "$(sha256sum "$dir/mods/ACHD V25.zip" | cut -d' ' -f1)" \
+    '[{name: "Animal Crossing (USA).7z", path: ($d + "/Animal Crossing (USA).7z"), size_bytes: 7, mtime: 1, sha256: $s1},
+      {name: "extras/mod_v25/ACHD V25.zip", path: ($d + "/mods/ACHD V25.zip"), size_bytes: 6, mtime: 1, sha256: $s2}]')"
+  add_member_game gamecube usa.animal_crossing "Animal Crossing" single_archive "$files"
+}
+
+@test "a disc its recipe installed as <id>.rvz takes a later mod release in place, no reinstall" {
+  publish_disc_mod_game
+  stub_recipe_env gamecube
+  {
+    printf '#!%s\n' "$(command -v bash)"
+    cat <<'SHIM'
+handler="$1"; raw="$2"; dest="$3"
+[ "$handler" = extras ] || exit 9
+mkdir -p "$dest/extras"
+for release in "$raw"/extras/*/; do
+  name="$(basename "$release")"
+  for f in "$release"/*; do cp "$f" "$dest/extras/$name-$(basename "$f")"; done
+done
+printf '%s' "$handler" >"$dest/handler"
+SHIM
+  } >"$GOTG_ROOTS_DIR/env-gamecube/bin/gotg-recipe"
+  chmod +x "$GOTG_ROOTS_DIR/env-gamecube/bin/gotg-recipe"
+  jq -n '{handlers: ["single_archive", "extras"]}' >"$GOTG_ROOTS_DIR/env-gamecube/share/gotg/recipe.json"
+  mkdir -p "$GOTG_GAMES_DIR/gamecube"
+  printf 'rvz-bytes' >"$GOTG_GAMES_DIR/gamecube/usa.animal_crossing.rvz"
+  gotg refresh
+
+  gotg download usa.animal_crossing
+  [ "$status" -eq 0 ]
+  local install="$GOTG_GAMES_DIR/gamecube/usa.animal_crossing"
+  [ ! -e "$GOTG_GAMES_DIR/gamecube/usa.animal_crossing.rvz" ]
+  [ "$(cat "$install/usa.animal_crossing.rvz")" = rvz-bytes ]
+  [ "$(cat "$install/extras/mod_v25-ACHD V25.zip")" = hd-zip ]
+  [ "$(cat "$install/handler")" = extras ]
 }
 
 @test "an n64 game without extras still installs as a plain file under a recipe-capable environment" {

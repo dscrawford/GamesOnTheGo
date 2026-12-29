@@ -1,0 +1,7 @@
+src/ui/gotg_ui/app.py
+src/ui/gotg_ui/installs.py
+src/ui/gotg_ui/plans.py
+tests/e2e/picker_keys.py
+tests/e2e/test_adopted_play.py
+tests/ui/test_installs.py
+tests/ui/test_plans.py

@@ -212,6 +212,7 @@ fn consoles() -> String {
             .into_owned();
         let text = |key: &str, default: &str| raw[key].as_str().unwrap_or(default).to_owned();
         let layout = text("layout", "generic");
+        let label = text("label", &name);
         let artwork = text("artwork", "generic");
         let svg = art.join(format!("{artwork}.svg"));
         let (anchors, aspect) = anchors_of(&svg);
@@ -254,9 +255,17 @@ fn consoles() -> String {
             .as_vec()
             .map(|list| list.iter().filter_map(Yaml::as_str).map(str::to_owned).collect())
             .unwrap_or_default();
+        let also: Vec<(String, String)> = raw["also"]
+            .as_hash()
+            .map(|also| {
+                also.iter()
+                    .filter_map(|(from, to)| Some((from.as_str()?.to_owned(), to.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
         entries.push(format!(
-            "Console {{ name: {name:?}, platforms: &{platforms:?}, layout: {layout:?}, artwork: {art_index}, \
-             aspect: {aspect:?}, gates: {gates:?}, controls: &[{}] }}",
+            "Console {{ name: {name:?}, label: {label:?}, platforms: &{platforms:?}, layout: {layout:?}, artwork: {art_index}, \
+             aspect: {aspect:?}, gates: {gates:?}, controls: &[{}], also: &{also:?} }}",
             controls.join(", ")
         ));
     }

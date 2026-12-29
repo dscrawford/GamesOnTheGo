@@ -79,6 +79,16 @@ let
     ];
   };
 
+  # That disc as <id>/<id>.rvz with the catalog's extras beside it (a texture
+  # pack for a port that reads the RVZ), installed or topped up like a bundle.
+  discBundleRecipe = keep: {
+    single_archive = discArchiveRecipe.single_archive ++ [
+      (steps.collectExtrasOf keep)
+      steps.placeBundle
+    ];
+    inherit (bundleRecipe keep) extras;
+  };
+
   # The same for a PlayStation 2 disc, kept as CHD rather than RVZ.
   chdArchiveRecipe = {
     single_archive = [
@@ -96,17 +106,32 @@ let
     (import ../emulators/melonds.nix { inherit pkgs lib; })
     (import ../emulators/harkinian.nix { inherit pkgs lib steps; })
     (import ../emulators/recomp-port.nix { inherit pkgs steps; })
+    (import ../emulators/safehouse.nix { inherit lib; })
+    (import ../emulators/rampagere.nix { inherit pkgs; })
+    (import ../emulators/ico-pc.nix { inherit pkgs; })
+    (import ../emulators/burnout3.nix { inherit pkgs; })
+    (import ../emulators/tekkentag.nix { inherit pkgs; })
+    (import ../emulators/crashwoc.nix { inherit pkgs; })
+    (import ../emulators/openrac.nix { inherit pkgs lib; })
+    (import ../emulators/opengoal.nix { inherit pkgs lib; })
+    (import ../emulators/tenkaichi3.nix { inherit pkgs; })
+    (import ../emulators/mikupan.nix { inherit pkgs; })
+    (import ../emulators/orpheus.nix { inherit pkgs; })
   ];
 
   # What a mod does to one game's own files, one game per file.
   mods = [
+    (import ../mods/modded-disc.nix { inherit pkgs; })
     (import ../mods/sunshine.nix { inherit pkgs; })
+    (import ../mods/mario-party-4-dx.nix { inherit pkgs; })
     (import ../mods/luigis-mansion-2.nix { inherit pkgs; })
     (import ../mods/totk-ultracam.nix { inherit pkgs lib; })
     (import ../mods/botw-ultracam.nix { inherit pkgs lib; })
     (import ../mods/skyward-sword.nix { inherit pkgs lib; })
     (import ../mods/four-swords-split.nix { inherit pkgs lib; })
     (import ../mods/sm64-coop-split.nix { inherit pkgs lib; })
+    (import ../mods/acgc-mp-split.nix { inherit pkgs lib; })
+    (import ../mods/ac-hd-pack.nix { })
     (import ../mods/oot-coop-split.nix { inherit pkgs lib; })
     (import ../mods/coop-variant.nix { })
     (import ../mods/kirby-forgotten-land.nix { inherit pkgs lib; })
@@ -120,6 +145,7 @@ in
     steps
     sceneArchiveRecipe
     discArchiveRecipe
+    discBundleRecipe
     chdArchiveRecipe
     switchRecipe
     bundleRecipe

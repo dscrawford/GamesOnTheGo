@@ -212,6 +212,15 @@ class Check:
     def done(self) -> bool:
         return self.process is None or self.process.poll() is not None
 
+    def wait(self, timeout: float = 600.0) -> None:
+        """Until the check ends, or `timeout` seconds; from a worker only."""
+        if self.process is None:
+            return
+        try:
+            self.process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            pass
+
     def stop(self) -> None:
         if self.done():
             return

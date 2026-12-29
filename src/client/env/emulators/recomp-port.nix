@@ -28,6 +28,10 @@
 #     the DAT path) unzip and place the tree. The matching half is
 #     data/overrides.json marking the entry `unzip`, which is what makes
 #     {target} the .z64 inside it.
+#   * SIGTERM ends it. In a game the frontend answers SIGTERM with a "quit?"
+#     prompt, so the kill switch had to SIGKILL it after its grace;
+#     recomp-quit.sh ends it once the saves have settled (an N64ModernRuntime
+#     save is on disk ~10 ms after the game writes it).
 #   * What travels between machines: saves, the settings beside them and
 #     mod_config (which mods are switched on is a choice, not a derived
 #     file). Not the mods -- the store refetches them -- and not the ROM
@@ -35,7 +39,87 @@
 #     that exclude guards a widening of the glob, and a copyrighted ROM must
 #     never start syncing between machines.
 { pkgs, steps }:
+let
+  # RecompFrontend's controls.json (recompinput/src/profiles.cpp), version 3,
+  # with only what differs from its defaults (input_mapping.cpp): RB as R
+  # where upstream has RT, and both triggers as Z. An input a profile leaves
+  # out is given its default on load, and so is every input of the keyboard's
+  # empty one. input_type 3 is a button, 4 an axis (input_id the SDL axis + 1).
+  none = {
+    input_type = 0;
+    input_id = 0;
+  };
+  button = id: {
+    input_type = 3;
+    input_id = id;
+  };
+  axis = id: {
+    input_type = 4;
+    input_id = id;
+  };
+  controls = pkgs.writeText "recomp-controls.json" (
+    builtins.toJSON {
+      version = 3;
+      profiles = [
+        {
+          key = "controller_sp";
+          name = "Controller (SP)";
+          device = "Controller";
+          custom = false;
+          mappings = {
+            L = [ (button 9) none ];
+            R = [ (button 10) none ];
+            Z = [ (axis 5) (axis 6) ];
+            # Upstream's second C-down is RB, which is R here.
+            C_DOWN = [ (axis 4) none ];
+          };
+        }
+        {
+          key = "keyboard_sp";
+          name = "Keyboard (SP)";
+          device = "Keyboard";
+          custom = false;
+          mappings = { };
+        }
+      ];
+      controllers = [ ];
+    }
+  );
+
+  # Not writeShellApplication: its errexit would end the script at the
+  # first wait that returns a port's non-zero status. shellcheck.nix lints it.
+  quitScript = pkgs.writeScript "recomp-quit" ''
+    #!${pkgs.runtimeShell}
+    PATH=${
+      pkgs.lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.findutils
+      ]
+    }:$PATH
+    ${builtins.readFile ./recomp-quit.sh}
+  '';
+
+  # The port, under the same name, behind recomp-quit.sh.
+  quitsOnTerm =
+    emulator: bin: dir:
+    pkgs.writeShellScriptBin bin ''
+      exec ${quitScript} ${pkgs.lib.escapeShellArg dir} ${emulator}/bin/${bin} "$@"
+    '';
+in
 {
+  # Seeds a port's controls under $state/.config/<dir> when it has none yet:
+  # a mapping changed in the port's menu stays, until the overlay's reset
+  # asks for GOTG's back.
+  recompControls = dir: ''
+    if [ -n "''${GOTG_CONTROL_DEFAULTS:-}" ]; then
+      rm -f "$state/.config/${dir}/controls.json"
+    fi
+    if [ ! -e "$state/.config/${dir}/controls.json" ]; then
+      mkdir -p "$state/.config/${dir}"
+      cp --no-preserve=mode ${controls} "$state/.config/${dir}/controls.json"
+    fi
+  '';
+
   recompPort =
     {
       emulator,
@@ -50,8 +134,10 @@
       ];
     in
     {
-      inherit emulator bin;
+      inherit bin;
+      emulator = quitsOnTerm emulator bin dir;
       nativePort = true;
+      controlDefaults = true;
       padIdentity = "xbox360";
       configurable = false;
       isolate = true;

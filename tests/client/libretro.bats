@@ -25,17 +25,13 @@ setup() {
 teardown() { stop_libretro; }
 
 start_libretro() {
-  LR_PORT="$(pick_port)"
-  python3 "$BATS_TEST_DIRNAME/mock_libretro.py" "$LR_PORT" "$@" &
-  LR_PID=$!
-  export LR_URL="http://127.0.0.1:$LR_PORT"
+  start_mock python3 "$BATS_TEST_DIRNAME/mock_libretro.py" "$@" || return 1
+  LR_PID=$MOCK_PID
+  export LR_URL="http://127.0.0.1:$MOCK_PORT"
   export GOTG_LIBRETRO_GITHUB_API="$LR_URL" GOTG_LIBRETRO_GITHUB_RAW="$LR_URL"
-  wait_for 5 curl -s -o /dev/null "$LR_URL/" && return 0
-  echo "mock libretro did not start" >&2
-  return 1
 }
 
-stop_libretro() { [[ -n "${LR_PID:-}" ]] && kill "$LR_PID" 2>/dev/null || true; }
+stop_libretro() { stop_mock "${LR_PID:-}"; }
 restart_libretro() {
   stop_libretro
   start_libretro "$@"
@@ -261,13 +257,11 @@ picked() { jq -r '.libretro.matched' <<<"$output"; }
 }
 
 @test "libretro fills only what SteamGridDB did not" {
-  SGDB_PORT="$(pick_port)"
-  python3 "$BATS_TEST_DIRNAME/mock_steamgriddb.py" "$SGDB_PORT" &
-  local sgdb=$!
-  wait_for 5 curl -s -o /dev/null "http://127.0.0.1:$SGDB_PORT/img/probe" || true
+  start_mock python3 "$BATS_TEST_DIRNAME/mock_steamgriddb.py"
+  local sgdb=$MOCK_PID
 
-  run art --base-url "http://127.0.0.1:$SGDB_PORT" --api-key testkey
-  kill "$sgdb" 2>/dev/null || true
+  run art --base-url "http://127.0.0.1:$MOCK_PORT" --api-key testkey
+  stop_mock "$sgdb"
   [ "$status" -eq 0 ]
 
   # SteamGridDB had all five, so libretro had nothing left to add.

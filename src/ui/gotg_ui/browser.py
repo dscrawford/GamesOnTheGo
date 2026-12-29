@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from .catalog import Game, Library
+from .catalog import Game, Library, grouped
 from .grid import Grid
 from .layout import COLUMNS, ROWS, SHELF_COLUMNS, SHELF_ROWS
 
@@ -73,7 +73,10 @@ class Browser:
         # Which of the two shapes is on screen. The browser owns it because
         # the shape and the page size are the same decision.
         self.view = GRID
-        self.grid = Grid(library, self.columns, self.rows)
+        # The grouping, kept until the catalog, the history or what is here changes:
+        # grouping 60 000 releases on every letter typed was half a second.
+        self._grouped: list[Game] | None = None
+        self.grid = Grid(Library(self._games(), self.per_page), self.columns, self.rows)
 
     @property
     def platform(self) -> str:
@@ -132,6 +135,7 @@ class Browser:
         """Refresh after an uninstall: badges always update; the cursor only
         moves when the filter is on, since with it off nothing changed shape."""
         self.installed = set(keys)
+        self._grouped = None
         if self.presence != ALL:
             self._reframe()
 
@@ -151,12 +155,32 @@ class Browser:
         if played == self.played:
             return
         self.played = dict(played)
+        self._grouped = None
         if self.sort != RECENT:
             return
         was = None if self.grid.page_index == 0 and self.grid.selected == 0 else self.grid.game
         self._reframe()
         if was is not None:
             self.show(was)
+
+    def set_library(self, library: Library) -> None:
+        """A refreshed catalog (refreshing.py): the filters and the game in
+        hand survive it, so a new game appears without the grid jumping."""
+        was = self.grid.game
+        platform, region = self.platform, self.region
+        self.library = library
+        self._grouped = None
+        self.platforms = [ALL, *library.platforms]
+        self.regions = [ALL, *library.regions]
+        self._platform_index = self.platforms.index(platform) if platform in self.platforms else 0
+        self._region_index = self.regions.index(region) if region in self.regions else 0
+        page, selected = self.grid.page_index, self.grid.selected
+        self._reframe()
+        if was is not None and self.show(was):
+            return
+        # The game in hand went away: stay about where the cursor was.
+        self.grid.page_index = min(page, max(0, self.grid.library.pages - 1))
+        self.grid.selected = min(selected, max(0, len(self.grid.library.page(self.grid.page_index)) - 1))
 
     def set_view(self, view: str) -> None:
         """Switch between the grid and the shelf, and re-page for it."""
@@ -179,10 +203,16 @@ class Browser:
         if was is not None:
             self.show(was)
 
+    def _games(self) -> list[Game]:
+        """One per game: the release last played, else one that is here, else the catalog's first choice."""
+        if self._grouped is None:
+            self._grouped = grouped(self.library.games, lambda g: (self.played.get(g.key, -1), g.key in self.installed))
+        return self._grouped
+
     def show(self, game: Game) -> bool:
         """Put the cursor on one game wherever it is, if it is still visible."""
         for index, found in enumerate(self.visible.games):
-            if found.key == game.key:
+            if found.key == game.key or found.group_key == game.group_key:
                 self.grid.page_index = index // self.per_page
                 self.grid.selected = index % self.per_page
                 return True
@@ -196,21 +226,22 @@ class Browser:
         blank with nothing on screen explaining why. Grid's own clamping would
         stop it being *out of range*; it would not stop it being wrong.
         """
-        found = self.library.filter(
+        found = Library(self._games(), self.per_page).filter(
             platform=None if self.platform == ALL else self.platform,
             region=None if self.region == ALL else self.region,
             search=self.search or None,
         )
         games = found.games
+        here = {g.key for g in games for r in g.all_releases if r.key in self.installed}
         if self.presence == INSTALLED:
-            games = [g for g in games if g.key in self.installed]
+            games = [g for g in games if g.key in here]
         elif self.presence == MISSING:
-            games = [g for g in games if g.key not in self.installed]
+            games = [g for g in games if g.key not in here]
         if self.sort == TITLE:
             games = sorted(games, key=lambda g: (g.title.casefold(), g.key))
         elif self.played:
             # Stable, so the unplayed keep the catalog's order behind them.
-            games = sorted(games, key=lambda g: -self.played.get(g.key, -1))
+            games = sorted(games, key=lambda g: -max(self.played.get(r.key, -1) for r in g.all_releases))
         self.grid = Grid(Library(games, self.per_page), self.columns, self.rows)
 
     @property

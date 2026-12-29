@@ -165,6 +165,8 @@ envs
       }:$PATH"
       export PYTHONPATH="$root/src/ui''${PYTHONPATH:+:$PYTHONPATH}"
       export GOTG_E2E_RETROARCH="''${GOTG_E2E_RETROARCH:-${retroarch-states-e2e}}"
+      # SDL3, as the native ports link it: test_native_pads.py reads the clones through it.
+      export GOTG_E2E_LIBSDL3="''${GOTG_E2E_LIBSDL3:-${pkgs.sdl3.lib}/lib/libSDL3.so.0}"
       export SDL_VIDEODRIVER="''${SDL_VIDEODRIVER:-dummy}"
       # Nothing here plays a sound; without this every test's
       # pygame.init() probed ALSA, and in a pod logged a screenful of
@@ -231,20 +233,78 @@ envs
   default = gotg;
   inherit gotg-pads gotg-killswitch gotg-kwin-output;
   inherit (tools)
+    banjorecomp
+    blastcorpsrecomp
     dk64recomp
+    goemon64recomp
     melee-pc
+    tssm-dehydrated
+    safehouse
+    rampagere
+    ico-pc
+    burnout3
+    tekkentag
+    crashwoc
+    openrac
+    opengoal
+    tenkaichi3
+    mikupan
+    orpheus
     nookery
+    acgc-mp
     partyboard
+    papercut
+    dusklight
+    strikers
+    fzero-gx-pc
+    sfa-recomp
+    fepor-recomp
+    sa2b-recompiled
+    redthree
+    mkdd-nx
+    colo-port
+    lmrecomp
+    dkr-r
+    rocket-r
+    project-midas
+    bluewake
+    sms-pc-port
+    foxhollow
     open-nectar
     battleship
+    bm64recomp
+    bmherorecomp
+    bm64u2recomp
+    soterecomp
     paperboat
     paperboat-torch
+    spaghettikart
+    spaghettikart-torch
+    starship
+    hm64recomp
+    megaman64recomp
+    hybridheavenrecomp
+    banjotooierecomp
+    dinotale
+    conkerbfdreloaded
+    halberd
+    jetforcegeminirecomp
+    fzeroxrecomp
+    mariogolfrecomp
+    excitebike64recomp
+    rayman2recomp
+    mariopartytrinityrecomp
+    snap64recomp
     snowboardkids2recomp
+    snowboardkidsrecomp
+    waverace64recomp
     vodka
     wiimms-szs-tools
     pyisotools
     shipwright
+    _2ship2harkinian
     anchor-server
+    perfect_dark
     dolphin-gba-audio
     ;
 
@@ -298,7 +358,6 @@ envs
       fileset = pkgs.lib.fileset.unions [
         ../tests/e2e
         ../src/ui
-        ../src/client/data
         # test_leaving.py's stub client sources danstick.sh and killswitch.sh.
         ../src/client/lib
         ../config
