@@ -134,6 +134,7 @@ that moves or changes a save is a migration, not a bump.
 | OpenRAC | `usa.ratchet_and_clank`, `usa.ratchet_and_clank_going_commando_v2_00` (`pc`) | 1.2.0 | launcher-v1.2.0 (2026-12-06) | Current; new |
 | OpenGOAL | `usa.jak_and_daxter_the_precursor_legacy_rev1`, `usa.jak_ii_v2_01`, `usa.jak_3` (`pc`) | 0.4.2 | v0.4.2 (2026-12-26) | Current; new |
 | Tenkaichi3Decomp (Budokai Tenkaichi 3) | `usa.dragon_ball_z_budokai_tenkaichi_3` (`pc`) | 0.1.39.6 | v0.1.39.6 (2026-11-03) | Current; new |
+| MikuPan (Himuro decomp) | `usa.fatal_frame` (`pc`) | 1.1.0 | v1.1.0 (2026-12-24) | Current; new |
 | Mario Party 3 Combination | — | — | v0.4.8 | In flight on #159, not touched here |
 | vodka, larp (GTA VI) | `world.grand_theft_auto_vi` | 0.8.1, 1.3.1 | — | Open Source Support board's |
 
@@ -1512,6 +1513,43 @@ To keep this off a small root drive:
 
 A bump should re-check all of this.
 
+
+### MikuPan (Fatal Frame): what it is trusted with
+
+A prebuilt binary from the Mikompilation organisation (Mikompilation/MikuPan,
+AGPL-3.0), built by its own Release workflow in Valve's Steam Runtime 3 SDK
+and uploaded by `github-actions[bot]`. It is run natively. `isolate = true` is not
+a sandbox: it moves only `XDG_CONFIG_HOME`/`XDG_DATA_HOME` into the game's
+state. The game runs as you, with network, your whole home, the GPU, audio and
+input devices.
+
+Checked in v1.1.0, statically. SDL3 and FFmpeg are linked in. `socket`, `connect`
+and `getaddrinfo` are imported, but only FFmpeg's network helpers call them, and
+its only registered protocol is `file`. Nothing loads a network library, and there
+is no updater: its only URLs are ImGui's docs and its own repository, shown in the
+about box. It can fork and exec, through ImGui's open-in-shell and SDL's
+zenity file dialog, which is not reached once mikupan.ini names the disc.
+The first run extracts the disc into one ISO in `{state}/assets`, the whole
+disc: `chdman info` says whether the CHD is a DVD (`extractdvd`) or a CD
+(`extractcd`, then bchunk keeps each raw sector's 2048 data bytes). Not
+measured (no QA run yet): the 7z is 1.7 GB, so an estimated 2 to 4.7 GB kept,
+and a CD would need its raw `.bin` (about 15% more) beside the ISO while it
+runs; an estimated minute or two, once. MikuPan also bakes `IMG_TEX.BIN`, a
+texture cache of unmeasured size, beside its saves. To keep it all off a small
+root drive, `GOTG_GAMES_DIR` moves the CHD and `GOTG_ENV_STATE_DIR` (or
+`GOTG_STATE_DIR`, which `gotg qa` also puts its runs under) moves `{state}`.
+The GPU driver's shader cache goes to `~/.cache` as for any game. A bump
+should re-check this.
+
+The launch sets `SDL_VIDEO_DRIVER=wayland,x11` unless the player set one.
+MikuPan's built-in SDL 3.4.12 otherwise picks X11 under a compositor without
+the fifo protocol, and through Xwayland it lost an NVIDIA GPU at start on the
+owner's desktop (kernel Xid 32, then a crash); on Wayland the same run played.
+SDL takes the first driver that starts, so an X11 session still gets X11.
+On Wayland a window is focused only through a keyboard, and SDL drops a pad's
+presses while unfocused, so the launch also sets
+`SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`, as `gotg play` does. Under `gotg qa`'s
+cage, which has no keyboard, the title never took Start without it.
 
 ### Not ports, not checked here
 

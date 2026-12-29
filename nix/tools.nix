@@ -93,6 +93,8 @@ in
     opengoal = pkgs.callPackage ../pkgs/opengoal { };
     # Dragon Ball Z: Budokai Tenkaichi 3 -- Tenkaichi3Decomp, the native port off its decomp.
     tenkaichi3 = pkgs.callPackage ../pkgs/tenkaichi3 { SDL3 = sdl3s.game; };
+    # Fatal Frame -- MikuPan, the native port off the Himuro decomp.
+    mikupan = pkgs.callPackage ../pkgs/mikupan { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.

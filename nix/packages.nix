@@ -248,6 +248,7 @@ envs
     openrac
     opengoal
     tenkaichi3
+    mikupan
     nookery
     acgc-mp
     partyboard
