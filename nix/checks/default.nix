@@ -83,6 +83,7 @@ clientTests.shards
   fzeroxRecomp = import ./fzerox-recomp.nix { inherit pkgs packages; };
   mariogolfRecomp = import ./mariogolf-recomp.nix { inherit pkgs packages; };
   excitebike64Recomp = import ./excitebike64-recomp.nix { inherit pkgs packages; };
+  rayman2Recomp = import ./rayman2-recomp.nix { inherit pkgs packages; };
   dinotale = import ./dinotale.nix { inherit pkgs packages; };
   jetforcegeminiRecomp = import ./jetforcegemini-recomp.nix { inherit pkgs packages; };
   snowboardkidsRecomp = import ./snowboardkids-recomp.nix { inherit pkgs packages; };
