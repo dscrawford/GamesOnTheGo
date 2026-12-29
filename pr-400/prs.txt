@@ -1,0 +1,10 @@
+397 dbaa2e55bc4ec5e874bf7011d9d779b8a09b30b2 icoPcPrelaunch | usa.ico.pc.nix 
+398 90614117da1fda261405afbe3d749804d46f6bd5 orpheusPrelaunch | usa.shin_megami_tensei_persona_3_fes.pc.nix 
+399 d169d6053ac7f498e060a68759d7b80e7912eafc mikupanPrelaunch | usa.fatal_frame.pc.nix 
+400 59bf47a8171d119d8e637dcb05cc4fd84cfe6152 tekkentagPrelaunch | usa.tekken_tag_tournament_v2_00.pc.nix 
+401 6ac2167f306ca854f77326e9aef0e300aae3e49c rampagerePrelaunch | usa.rampage_total_destruction.pc.nix 
+402 5982e061de0c6a703bfb69829700c2f9fd7e36d3 burnout3Prelaunch | usa.burnout_3_takedown.pc.nix 
+403 95f7c4b044194bf173c0cb66dc76c683a60dd2d5 openracPrelaunch | usa.ratchet_and_clank.pc.nix usa.ratchet_and_clank_going_commando_v2_00.pc.nix 
+404 3027a315f6561c7187e4137bfac74cd0b3abf2d7 opengoalPrelaunch | usa.jak_3.pc.nix usa.jak_and_daxter_the_precursor_legacy_rev1.pc.nix usa.jak_ii_v2_01.pc.nix 
+405 3cb1f60f19fb1066aef35a56a41721f32b7ccaeb crashwocPrelaunch | usa.crash_bandicoot_the_wrath_of_cortex_v1_01.pc.nix 
+406 eb6d2b02c91abdacb2aae1635284c4e2d949eedb tenkaichi3Prelaunch | usa.dragon_ball_z_budokai_tenkaichi_3.pc.nix 
