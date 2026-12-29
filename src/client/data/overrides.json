@@ -32,6 +32,7 @@
   "n64/usa.bomberman_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.bomberman_hero": { "unzip": true, "target": "*.z64" },
   "n64/usa.bomberman_64_the_second_attack": { "unzip": true, "target": "*.z64" },
+  "n64/usa.star_wars_shadows_of_the_empire_rev2": { "unzip": true, "target": "*.z64" },
   "n64/usa.blast_corps_rev1": { "unzip": true, "target": "*.z64" },
   "n64/usa.diddy_kong_racing_rev1": { "unzip": true, "target": "*.z64" },
   "n64/usa.mega_man_64": { "unzip": true, "target": "*.z64" },

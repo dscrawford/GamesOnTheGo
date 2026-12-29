@@ -275,6 +275,7 @@ envs
     bm64recomp
     bmherorecomp
     bm64u2recomp
+    soterecomp
     paperboat
     paperboat-torch
     spaghettikart

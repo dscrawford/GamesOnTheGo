@@ -67,6 +67,8 @@ in
     blastcorpsrecomp = pkgs.callPackage ../pkgs/blastcorpsrecomp { SDL2 = sdl3s.sdl2; };
     # Goemon 64: Recompiled -- Mystical Ninja Starring Goemon on the same stack; USA only.
     goemon64recomp = pkgs.callPackage ../pkgs/goemon64recomp { SDL2 = sdl3s.sdl2; };
+    # SotE-Recomp (Star Wars: Shadows of the Empire) -- N64Recomp/RT64; USA Rev 2 only.
+    soterecomp = pkgs.callPackage ../pkgs/soterecomp { SDL2 = sdl3s.sdl2; };
     # Wave Race 64: Recompiled, on SDL2 proper (see its sdl2.nix).
     waverace64recomp = pkgs.callPackage ../pkgs/waverace64recomp {
       SDL2 = pkgs.callPackage ../pkgs/waverace64recomp/sdl2.nix { };
