@@ -249,6 +249,7 @@ envs
     opengoal
     tenkaichi3
     mikupan
+    orpheus
     nookery
     acgc-mp
     partyboard

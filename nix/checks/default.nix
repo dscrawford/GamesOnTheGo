@@ -106,6 +106,7 @@ clientTests.shards
   opengoalPrelaunch = import ./opengoal-prelaunch.nix { inherit pkgs packages; };
   tenkaichi3Prelaunch = import ./tenkaichi3-prelaunch.nix { inherit pkgs packages; };
   mikupanPrelaunch = import ./mikupan-prelaunch.nix { inherit pkgs packages; };
+  orpheusPrelaunch = import ./orpheus-prelaunch.nix { inherit pkgs packages; };
   pickerArt = import ./picker-art.nix { inherit pkgs packages; };
   rust = import ./rust.nix {
     inherit pkgs;

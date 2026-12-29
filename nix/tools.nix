@@ -95,6 +95,8 @@ in
     tenkaichi3 = pkgs.callPackage ../pkgs/tenkaichi3 { SDL3 = sdl3s.game; };
     # Fatal Frame -- MikuPan, the native port off the Himuro decomp.
     mikupan = pkgs.callPackage ../pkgs/mikupan { };
+    # Persona 3 FES -- Orpheus, the native port off p3fes-decomp.
+    orpheus = pkgs.callPackage ../pkgs/orpheus { };
     # Animal Crossing -- Nookery, the native port off ac-decomp.
     nookery = pkgs.callPackage ../pkgs/nookery { };
     # Its online-play fork, the Windows release under Wine; see the package.
