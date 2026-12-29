@@ -288,6 +288,7 @@ envs
     conkerbfdreloaded
     halberd
     jetforcegeminirecomp
+    lodrecomp
     fzeroxrecomp
     mariogolfrecomp
     excitebike64recomp

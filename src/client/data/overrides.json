@@ -43,6 +43,7 @@
   "n64/usa.mario_golf": { "unzip": true, "target": "*.z64" },
   "n64/usa.yoshis_story": { "unzip": true, "target": "*.z64" },
   "n64/usa.jet_force_gemini": { "unzip": true, "target": "*.z64" },
+  "n64/usa.castlevania_legacy_of_darkness": { "unzip": true, "target": "*.z64" },
   "n64/usa.donkey_kong_64": { "unzip": true, "target": "*.z64" },
   "n64/usa.rocket_robot_on_wheels": { "unzip": true, "target": "*.z64" },
   "n64/usa.goldeneye_007": { "unzip": true, "target": "*.z64" },

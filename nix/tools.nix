@@ -47,6 +47,8 @@ in
     halberd = pkgs.callPackage ../pkgs/halberd { SDL2 = sdl3s.sdl2; };
     # Jet Force Gemini: Recompiled -- the same N64Recomp/RT64 stack; USA only.
     jetforcegeminirecomp = pkgs.callPackage ../pkgs/jetforcegeminirecomp { SDL2 = sdl3s.sdl2; };
+    # LodRecomp (Castlevania: Legacy of Darkness) -- the same N64Recomp/RT64 stack; USA only.
+    lodrecomp = pkgs.callPackage ../pkgs/lodrecomp { SDL2 = sdl3s.sdl2; };
     # F-Zero X: Recompiled -- the same N64Recomp/RT64 stack (n64hub); USA only.
     fzeroxrecomp = pkgs.callPackage ../pkgs/fzeroxrecomp { SDL2 = sdl3s.sdl2; };
     # Mario Golf: Recompiled -- the same n64hub N64Recomp/RT64 stack; USA only.

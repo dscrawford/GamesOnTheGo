@@ -86,6 +86,7 @@ clientTests.shards
   rayman2Recomp = import ./rayman2-recomp.nix { inherit pkgs packages; };
   dinotale = import ./dinotale.nix { inherit pkgs packages; };
   jetforcegeminiRecomp = import ./jetforcegemini-recomp.nix { inherit pkgs packages; };
+  lodrecomp = import ./lodrecomp.nix { inherit pkgs packages; };
   snowboardkidsRecomp = import ./snowboardkids-recomp.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
