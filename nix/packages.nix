@@ -274,6 +274,7 @@ envs
     battleship
     bm64recomp
     bmherorecomp
+    bm64u2recomp
     paperboat
     paperboat-torch
     spaghettikart

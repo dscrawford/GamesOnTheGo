@@ -82,6 +82,7 @@ that moves or changes a save is a migration, not a bump.
 | Banjo: Recompiled | `usa.banjo_kazooie` (USA 1.0 only; `usa.banjo_kazooie_rev1` stays on ares) | v1.0.2 | v1.0.2 (2026-07-31) | Current |
 | BM64Recompiled | `usa.bomberman_64` | 1.0.0 | v1.0.0 (2026-03-22) | Current; new |
 | BMHeroRecompiled | `usa.bomberman_hero` (USA only) | 0.7.1 | v0.7.1 (2026-05-03, prerelease) | Current; new, beta. Upstream's master is at 0.7.3 with no release |
+| BM64U2Recompiled (pommy-recomp) | `usa.bomberman_64_the_second_attack` (US 2.0 only) | 1.0.0 | v1.0.0 (2026-10-26) | Current; new |
 | Snowboard Kids: Recompiled | `usa.snowboard_kids` | 1.0.10 | v1.0.10 (2026-12-04) | Current; new |
 | Blast Corps: Recompiled | `usa.blast_corps_rev1` (USA v1.1 only) | 1.1.1 | 1.1.1 (2026-10-29) | Current; new |
 | Goemon 64: Recompiled | `usa.mystical_ninja_starring_goemon` (USA only) | 0.2.0-dev | v0.2.0-dev (2026-01-31) | Current; new, dev-tagged |
@@ -179,6 +180,10 @@ A prebuilt binary from upstream's own release (RevoSucks/BM64Recomp, GPL-3.0), r
 ### BMHeroRecompiled (Bomberman Hero): what it is trusted with
 
 A prebuilt binary from upstream's own release (RevoSucks/BMHeroRecomp, GPL-3.0, a beta prerelease), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there, none in the store or the working directory. It contacts nothing by itself: checked in v0.7.1, the binary imports no `socket`/`connect`/`getaddrinfo` and links no curl (`nix/checks/bmhero-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences and image metadata), and `system` runs `xdg-open` only for the Mods menu's "open folder". An strace of a launch with a virtual pad through its launcher into the first level and about five minutes of play (lavapipe) showed no inet socket, only local ones (X server, D-Bus, nscd) and netlink. Saving and the Mods menu were not traced. It opens on its launcher; one A on Start Game starts the game, as upstream ignores its command line and has no autostart. Mods are files in its `mods` folder; there is no updater.
+
+### BM64U2Recompiled (Bomberman 64: The Second Attack!): what it is trusted with
+
+A prebuilt binary from upstream's own release (bdragoncore/pommy-recomp, GPL-3.0, its first release), run natively as you, with network, home, GPU, audio and input. It reads the ROM copy and its settings and saves under the game's state; an strace of a launch showed every write there (or in /tmp), none in the store or the working directory, though upstream's README says the tarball keeps saves beside the binary. It contacts nothing by itself: checked in v1.0.0, the binary imports no `socket`/`connect`/`getaddrinfo` and links no curl (`nix/checks/bm64u2-recomp.nix` fails if a bump adds one), holds no update or mod-browser URL (the only URLs are in font licences), and `system` runs `xdg-open` only for the Mods menu's "open folder". Two straces, one of a bare launch through the intro (about 120 s) and one full-screen with a virtual pad through the title, file select and opening into the first room (about 8 minutes on lavapipe), showed no inet socket, only local ones (X server, D-Bus, nscd) and netlink. The Mods menu was not traced. GOTG passes librecomp's `--game bm64u2`, so it starts the game from the stored ROM without showing its launcher; settings open in game on Esc. Mods are files in its `mods` folder; there is no updater.
 
 ### Hybrid Heaven: Recompiled (Hybrid Heaven): what it is trusted with
 
