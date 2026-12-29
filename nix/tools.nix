@@ -41,6 +41,8 @@ in
     conkerbfdreloaded = pkgs.callPackage ../pkgs/conkerbfdreloaded { SDL2 = sdl3s.sdl2; };
     # HALBERD (Kirby 64) -- N64Recomp/RT64, recompiled from the ROM at start; USA only.
     halberd = pkgs.callPackage ../pkgs/halberd { SDL2 = sdl3s.sdl2; };
+    # Jet Force Gemini: Recompiled -- the same N64Recomp/RT64 stack; USA only.
+    jetforcegeminirecomp = pkgs.callPackage ../pkgs/jetforcegeminirecomp { SDL2 = sdl3s.sdl2; };
     # F-Zero X: Recompiled -- the same N64Recomp/RT64 stack (n64hub); USA only.
     fzeroxrecomp = pkgs.callPackage ../pkgs/fzeroxrecomp { SDL2 = sdl3s.sdl2; };
     # Mario Golf: Recompiled -- the same n64hub N64Recomp/RT64 stack; USA only.

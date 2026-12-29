@@ -285,6 +285,7 @@ envs
     dinotale
     conkerbfdreloaded
     halberd
+    jetforcegeminirecomp
     fzeroxrecomp
     mariogolfrecomp
     mariopartytrinityrecomp
