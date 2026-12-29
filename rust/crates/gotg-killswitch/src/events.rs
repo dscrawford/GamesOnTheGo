@@ -35,6 +35,22 @@ pub struct Seat {
 ///
 /// A walk danstick calls `thin` (too few controls to drive a menu, passed
 /// over by danstick) is no walk: the seat is walked again over the game.
+/// A `state` list of seat numbers, such as `ports_off`; empty when absent.
+fn seat_list(root: &Map<String, Value>, key: &str) -> Vec<i32> {
+    root.get(key)
+        .and_then(Value::as_array)
+        .map(|seats| {
+            seats
+                .iter()
+                .filter_map(Value::as_f64)
+                .filter(|n| (1.0..=64.0).contains(n))
+                .map(|n| n as i32)
+                .take(SEATED_MAX)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn mapped(seat: &Map<String, Value>) -> bool {
     let thin: Vec<&Value> = seat
         .get("thin")
@@ -73,6 +89,8 @@ pub enum Event {
         slots: i32,
         /// Seats whose game port is off (`port`): the game does not hear them.
         ports_off: Vec<i32>,
+        /// Seats whose rumble is off (`rumble`): the pad there never shakes.
+        rumble_off: Vec<i32>,
     },
     /// A step of the mapping wizard, or its end (`done`).
     Mapping {
@@ -218,19 +236,8 @@ pub fn parse(line: &[u8]) -> Option<Event> {
             listening: root.get("seating").and_then(Value::as_bool),
             status: text(&root, "state"),
             slots: count(&root, "slots"),
-            ports_off: root
-                .get("ports_off")
-                .and_then(Value::as_array)
-                .map(|seats| {
-                    seats
-                        .iter()
-                        .filter_map(Value::as_f64)
-                        .filter(|n| (1.0..=64.0).contains(n))
-                        .map(|n| n as i32)
-                        .take(SEATED_MAX)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            ports_off: seat_list(&root, "ports_off"),
+            rumble_off: seat_list(&root, "rumble_off"),
         },
         Some("mapping") => Event::Mapping {
             player: player_of(&root),
@@ -493,7 +500,8 @@ mod tests {
                 listening: None,
                 status: String::new(),
                 slots: 0,
-                ports_off: vec![]
+                ports_off: vec![],
+                rumble_off: vec![]
             })
         );
     }

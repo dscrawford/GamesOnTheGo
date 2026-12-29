@@ -788,8 +788,9 @@ fn build_words(scene: &Scene, top: f32, first: &str, second: Option<&str>, drawi
 }
 
 /// What the menu's footer says, by where the cursor is.
-pub const MENU_KEYS: &str =
-    "A  rebind      hold A  move      X  remove      Y  game on/off      Start  configure      hold B  close";
+pub const MENU_KEYS: &str = "A  rebind      hold A  move      X  remove      Y  game on/off      Select  rumble on/off      Start  configure      hold B  close";
+/// Under a seat whose rumble is off.
+pub const RUMBLE_OFF: &str = "no rumble";
 /// A menu opened on a pad that holds no seat, on the free seat it is drawn in.
 pub const GUEST_KEYS: &str = "A  take this seat      hold B  close";
 /// On the game's controller: the whole drawing hovered, or one control.
@@ -1805,6 +1806,16 @@ fn build_line(menu: &MenuFrame, at: (f32, f32), slot: f32, drawing: &mut Drawing
                 align: Align::Right,
             });
         }
+        if menu.rumble_off & (1 << seat_at) != 0 {
+            drawing.labels.push(Label {
+                text: RUMBLE_OFF.to_owned(),
+                x: x - slot * 0.5,
+                y: y + slot * 0.3,
+                size: slot * 0.16,
+                colour: RED,
+                align: Align::Left,
+            });
+        }
         if focused && menu.a_fill > 0.0 {
             let (rx, ry, radius) = (x + slot * 0.33, y - slot * 0.33, slot * 0.07);
             let ink = player_colour(seat);
@@ -2415,6 +2426,7 @@ mod tests {
                 a_fill,
                 b_fill: 0.0,
                 off: 0b100,
+                rumble_off: 0b1,
                 console: crate::consoles::for_platform("gb") as u32,
                 pressed: [0; crate::frame::ROWS_MAX],
                 sticks: [[0.0; 4]; crate::frame::ROWS_MAX],
@@ -2617,7 +2629,7 @@ mod tests {
         let mut drawing = Drawing::default();
         build(&menu(0, 0.0), &mut drawing);
         let texts: Vec<&str> = drawing.labels.iter().map(|l| l.text.as_str()).collect();
-        for want in ["game off", "Exit game", MENU_KEYS] {
+        for want in ["game off", RUMBLE_OFF, "Exit game", MENU_KEYS] {
             assert!(texts.contains(&want), "{want} missing from {texts:?}");
         }
         assert!(
@@ -2644,6 +2656,15 @@ mod tests {
         assert!(
             (off.x - xs[1]).abs() < slot / 2.0 + 0.01,
             "under player three, whose port is off"
+        );
+        let quiet = drawing
+            .labels
+            .iter()
+            .find(|l| l.text == RUMBLE_OFF)
+            .expect("no rumble");
+        assert!(
+            (quiet.x - xs[0]).abs() < slot / 2.0 + 0.01,
+            "under player one, whose rumble is off"
         );
     }
 
