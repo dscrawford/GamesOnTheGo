@@ -4,14 +4,14 @@
 //! shared store, the game downloaded once, updates of the game and of gotg
 //! itself, and saves between two machines. Needs GOTG_TEST_PROXY (the
 //! gotg-proxy program); skipped without it, so a plain `cargo test` stays
-//! offline. nix/checks/windows-launcher.nix sets it.
-#![cfg(unix)]
+//! offline. nix/checks/windows-launcher.nix sets it, and on Windows
+//! .github/workflows/windows.yml (a .py is run with python). The emulator and
+//! UnRAR are this package's examples, fake_emu and fake_unrar.
 #![allow(clippy::unwrap_used)]
 
 use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -23,17 +23,25 @@ const GAME: &[u8] = b"N64 ROM BYTES -- the whole game, all of it, verified by sh
 const OUTPUT: &str = "n64.usa.a_game";
 const ROM: &str = "A Game (USA).z64";
 
-/// Records its argv, its own path, one env var and its cwd; writes a save
-/// when asked; exits 7.
-const EMU: &str = "#!/bin/sh
-printf '%s\\n' \"$@\" > \"$GOTG_TEST_ARGS\"
-printf '%s' \"$0\" > \"$GOTG_TEST_ARGS.exe\"
-printf '%s' \"$EMU_STATE\" > \"$GOTG_TEST_ARGS.env\"
-pwd > \"$GOTG_TEST_ARGS.cwd\"
-echo run >> \"$GOTG_TEST_ARGS.runs\"
-if [ -n \"$GOTG_TEST_SAVE\" ]; then printf %s \"$GOTG_TEST_SAVE\" > \"$EMU_STATE/saves/game.srm\"; fi
-exit 7
-";
+const EXE: &str = std::env::consts::EXE_SUFFIX;
+
+/// One of this package's examples, built beside the test (target/<profile>/examples).
+fn example(name: &str) -> Vec<u8> {
+    let me = std::env::current_exe().unwrap();
+    let path = me
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("examples")
+        .join(format!("{name}{EXE}"));
+    fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (cargo test builds the examples)", path.display()))
+}
+
+/// What rars.rs runs in the unrar tool.
+fn unrar_name() -> &'static str {
+    if cfg!(windows) { "UnRAR.exe" } else { "unrar" }
+}
 
 struct Service {
     child: Child,
@@ -90,7 +98,14 @@ fn start(proxy: &str, root: &Path) -> Service {
         let port = free_port();
         let url = format!("http://127.0.0.1:{port}");
         let log = fs::File::create(root.join("service.log")).unwrap();
-        let child = Command::new(proxy)
+        let mut cmd = if proxy.ends_with(".py") {
+            let mut c = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python".into()));
+            c.arg(proxy);
+            c
+        } else {
+            Command::new(proxy)
+        };
+        let child = cmd
             .env("PYTHONUNBUFFERED", "1")
             .env("PORT", port.to_string())
             .env("GOTG_PROXY_TOKEN", "test-token")
@@ -154,13 +169,12 @@ fn publish(
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, bytes).unwrap();
         let mtime = 1_700_000_000u64;
-        let status = Command::new("touch")
-            .arg("-d")
-            .arg(format!("@{mtime}"))
-            .arg(&path)
-            .status()
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(mtime))
             .unwrap();
-        assert!(status.success());
         let mut row = json!({"name": name, "path": path, "size_bytes": bytes.len(), "mtime": mtime});
         let mut spec_row = json!({"name": name, "size_bytes": bytes.len(), "mtime": mtime});
         if hashed {
@@ -213,7 +227,7 @@ fn emulator(version: &str) -> Tool {
         "emu",
         version,
         &[
-            ("emu", 0o755, EMU.as_bytes()),
+            ("emu.exe", 0o755, &example("fake_emu")),
             ("version.txt", 0o644, marker.as_bytes()),
         ],
     )
@@ -239,7 +253,7 @@ fn push_tool(svc: &Service, tool: &Tool) {
 
 fn spec(svc: &Service, output: &str, game: &Value, tools: &[&Tool], windows: Value) -> Value {
     let mut w = json!({
-        "version": 2, "name": "env-n64", "exe": "{emulator}/emu", "emulator": "emu",
+        "version": 2, "name": "env-n64", "exe": "{emulator}/emu.exe", "emulator": "emu",
         "tools": tools.iter().map(|t| t.entry.clone()).collect::<Vec<_>>(),
         "args": ["{fullscreen}", "--setting", "Paths/Saves={state}/saves/", "{target}"],
         "fullscreen_flag": "--fullscreen",
@@ -294,7 +308,11 @@ impl Machine {
     }
 
     fn bin(&self) -> PathBuf {
-        self.local().join("bin").join("gotg")
+        self.local().join("bin").join(format!("gotg{EXE}"))
+    }
+
+    fn bin_aside(&self, suffix: &str) -> PathBuf {
+        self.local().join("bin").join(format!("gotg{EXE}{suffix}"))
     }
 
     fn state(&self) -> PathBuf {
@@ -332,16 +350,32 @@ impl Machine {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("gotg-{output}.exe"));
         fs::write(&path, bytes).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         path
     }
 
     fn run(&self, exe: &Path, args: &[&str], stdin: Option<&str>, env: &[(&str, &str)]) -> Output {
         let mut cmd = Command::new(exe);
-        cmd.args(args)
-            .env_clear()
-            .env("PATH", std::env::var("PATH").unwrap_or_default())
-            .env("HOME", &self.home)
+        cmd.args(args).env_clear();
+        // What a Windows process cannot start without (sockets and TLS need SystemRoot).
+        for k in [
+            "PATH",
+            "SystemRoot",
+            "windir",
+            "TEMP",
+            "TMP",
+            "PATHEXT",
+            "ComSpec",
+        ] {
+            if let Some(v) = std::env::var_os(k) {
+                cmd.env(k, v);
+            }
+        }
+        cmd.env("HOME", &self.home)
             .env("GOTG_CONFIG_DIR", self.home.join("config"))
             .env("GOTG_LOCAL_DIR", self.local())
             .env("GOTG_TEST_ARGS", self.home.join("args"))
@@ -386,10 +420,19 @@ fn fetched_nothing(err: &str) -> bool {
     !err.lines().any(|l| l.contains("gotg: fetching "))
 }
 
-/// An inode and an mtime: what "untouched" means here.
-fn stamp(p: &Path) -> (u64, i64, i64) {
+/// An inode (on Windows, a creation time) and an mtime: what "untouched" means here.
+fn stamp(p: &Path) -> (u128, std::time::SystemTime) {
     let m = fs::symlink_metadata(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    (m.ino(), m.mtime(), m.mtime_nsec())
+    #[cfg(unix)]
+    let id = u128::from(std::os::unix::fs::MetadataExt::ino(&m));
+    #[cfg(not(unix))]
+    let id = m
+        .created()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    (id, m.modified().unwrap())
 }
 
 fn rom_game(svc: &Service) -> Value {
@@ -467,7 +510,7 @@ fn a_games_exe_from_downloads_installs_gotg_and_plays() {
     let tool = m.local().join("tools").join(&emu.id);
     assert_eq!(
         fs::read_to_string(m.home.join("args.exe")).unwrap(),
-        tool.join("emu").display().to_string()
+        tool.join("emu.exe").display().to_string()
     );
     assert!(tool.join(".gotg-tool.json").is_file());
     assert_eq!(
@@ -507,7 +550,7 @@ fn a_games_exe_from_downloads_installs_gotg_and_plays() {
     let out = m.gotg(&["--dry-run"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(
-        text(&out.stdout).contains(&format!("run: {}", tool.join("emu").display())),
+        text(&out.stdout).contains(&format!("run: {}", tool.join("emu.exe").display())),
         "{}",
         text(&out.stdout)
     );
@@ -572,7 +615,7 @@ fn an_update_replaces_the_build_and_keeps_the_dump_tools_and_saves() {
     let settings = state.join("Ares").join("settings.bml");
     fs::write(&settings, "the player's own\n").unwrap();
     let save = state.join("saves").join("game.srm");
-    let kept = [&target, &tool, &tool.join("emu"), &save, &settings].map(|p| (p.to_path_buf(), stamp(p)));
+    let kept = [&target, &tool, &tool.join("emu.exe"), &save, &settings].map(|p| (p.to_path_buf(), stamp(p)));
 
     let v2_spec = spec(
         &svc,
@@ -695,7 +738,7 @@ fn gotg_updates_itself_and_starts_again() {
 
     // A broken gotg in a build: the game still plays, on the old gotg.
     let broken = game_exe(
-        b"#!/bin/sh\nexit 3\n",
+        b"not a program\n",
         &spec(&svc, OUTPUT, &game, &[&emu], json!({"args": ["--b", "{target}"]})),
     );
     push_build(&svc, OUTPUT, &broken);
@@ -730,8 +773,8 @@ fn gotg_updates_itself_and_starts_again() {
     assert!(m.args().starts_with("--v2\n"), "{}", m.args());
     // The new one, started over the old, already tidied it away (Linux lets it).
     played(&m.gotg(&["play", OUTPUT]));
-    assert!(!m.local().join("bin").join("gotg.old").exists());
-    assert!(!m.local().join("bin").join("gotg.new").exists());
+    assert!(!m.bin_aside(".old").exists());
+    assert!(!m.bin_aside(".new").exists());
     drop(svc);
     let _ = fs::remove_dir_all(&root);
 }
@@ -786,7 +829,7 @@ fn an_interrupted_update_leaves_the_old_build_working() {
         m.local()
             .join("tools")
             .join(&emu2.id)
-            .join("emu")
+            .join("emu.exe")
             .display()
             .to_string()
     );
@@ -833,7 +876,7 @@ fn games_share_tools_and_gc_removes_only_the_unreferenced() {
     );
     assert_eq!(m.tools(), vec![emu1.id.clone()]);
     let tool1 = m.local().join("tools").join(&emu1.id);
-    let tool1_stamp = stamp(&tool1.join("emu"));
+    let tool1_stamp = stamp(&tool1.join("emu.exe"));
 
     // Not a tool (no marker): gc never touches it.
     let stray = m.local().join("tools").join("mine");
@@ -852,7 +895,7 @@ fn games_share_tools_and_gc_removes_only_the_unreferenced() {
     );
     played(&m.gotg(&["play", b]));
     assert_eq!(m.tools(), vec![emu1.id.clone(), emu2.id.clone(), "mine".into()]);
-    assert_eq!(stamp(&tool1.join("emu")), tool1_stamp);
+    assert_eq!(stamp(&tool1.join("emu.exe")), tool1_stamp);
     let out = m.gotg(&["gc"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(m.tools(), vec![emu1.id.clone(), emu2.id.clone(), "mine".into()]);
@@ -966,21 +1009,15 @@ fn rar_volumes_are_checked_unpacked_once_and_kept() {
     let Some(proxy) = proxy() else { return };
     let root = scratch("rars");
     let svc = start(&proxy, &root);
-    // The volumes: a tar in two parts, which the fake unrar puts back together.
-    let src = root.join("src").join("A.Game-GRP");
-    fs::create_dir_all(src.join("game")).unwrap();
-    fs::write(src.join("game").join("game_scarlett_master.exe"), b"MZ the game").unwrap();
-    fs::write(src.join("game").join("data.rpf"), vec![b'd'; 5000]).unwrap();
-    // More than game/ at the top, as a dump has: the one folder the set holds is gone into, no further.
-    fs::write(src.join("appxmanifest.xml"), b"<Package/>").unwrap();
-    let tar = Command::new("tar")
-        .arg("-C")
-        .arg(root.join("src"))
-        .args(["-cf", "-", "A.Game-GRP"])
-        .output()
-        .unwrap();
-    assert!(tar.status.success());
-    let (p1, p2) = tar.stdout.split_at(tar.stdout.len() / 2);
+    // The volumes: a zip of the release folder cut in two, which the fake unrar joins.
+    let data = vec![b'd'; 5000];
+    let set = tool_zip(&[
+        ("A.Game-GRP/game/game_scarlett_master.exe", 0o644, b"MZ the game"),
+        ("A.Game-GRP/game/data.rpf", 0o644, &data),
+        // More than game/ at the top, as a dump has: the one folder the set holds is gone into, no further.
+        ("A.Game-GRP/appxmanifest.xml", 0o644, b"<Package/>"),
+    ]);
+    let (p1, p2) = set.split_at(set.len() / 2);
     let crc = |b: &[u8]| format!("{:08x}", crc32fast::hash(b));
     let sfv = format!(
         "; made by the test\na.game-grp.part1.rar {}\na.game-grp.part2.rar {}\n",
@@ -994,11 +1031,7 @@ fn rar_volumes_are_checked_unpacked_once_and_kept() {
     ];
     let game = publish(&svc, "xboxseries", "world.a_game", "scene_archive", &files, false);
     let unrar_log = root.join("unrar.log");
-    let unrar_script = format!(
-        "#!/bin/sh\n# x -idq -o+ -p- -ol- <first> <out/>\necho \"$@\" >> '{}'\ncat \"$(dirname \"$6\")\"/*.part*.rar | tar -x -C \"$7\"\n",
-        unrar_log.display()
-    );
-    let unrar = zip_tool("unrar", "7.1", &[("unrar", 0o755, unrar_script.as_bytes())]);
+    let unrar = zip_tool("unrar", "7.1", &[(unrar_name(), 0o755, &example("fake_unrar"))]);
     let emu = emulator("1");
     push_tool(&svc, &emu);
     push_tool(&svc, &unrar);
@@ -1015,7 +1048,8 @@ fn rar_volumes_are_checked_unpacked_once_and_kept() {
     let m = Machine::new(&root, "pc");
     let exe = m.download(output, &game_exe(&launcher(), &s));
     m.login(&exe);
-    let err = played(&m.run(&exe, &[], None, &[]));
+    let log_env = [("GOTG_TEST_UNRAR_LOG", unrar_log.to_str().unwrap())];
+    let err = played(&m.run(&exe, &[], None, &log_env));
     assert!(err.contains("sfv ok"), "{err}");
     let dest = m.local().join("games").join("xboxseries").join("world.a_game");
     assert_eq!(
@@ -1026,7 +1060,7 @@ fn rar_volumes_are_checked_unpacked_once_and_kept() {
     assert!(!dest.join("a.game-grp.part1.rar").exists());
     assert_eq!(fs::read_to_string(&unrar_log).unwrap().lines().count(), 1);
 
-    let err = played(&m.gotg(&["play", output]));
+    let err = played(&m.run(&m.bin(), &["play", output], None, &log_env));
     assert!(fetched_nothing(&err) && !err.contains("unpacking"), "{err}");
     assert_eq!(
         fs::read_to_string(&unrar_log).unwrap().lines().count(),
@@ -1051,7 +1085,7 @@ fn a_rar_set_that_fails_its_sfv_is_not_placed() {
     let svc = start(&proxy, &root);
     let files: [(&str, &[u8]); 2] = [("a.rar", b"volume"), ("a.sfv", b"a.rar 00000000\n")];
     let game = publish(&svc, "xboxseries", "world.a_game", "scene_archive", &files, false);
-    let unrar = zip_tool("unrar", "7.1", &[("unrar", 0o755, b"#!/bin/sh\nexit 0\n")]);
+    let unrar = zip_tool("unrar", "7.1", &[(unrar_name(), 0o755, &example("fake_unrar"))]);
     let emu = emulator("1");
     push_tool(&svc, &emu);
     push_tool(&svc, &unrar);
@@ -1175,6 +1209,86 @@ fn saves_follow_the_player_between_machines() {
     ));
     assert!(err.contains("saves not synced"), "{err}");
     assert!(err.contains("saves were not pushed"), "{err}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Ctrl+Break (what a console's Ctrl+C becomes for a process group of its
+/// own) while the game runs: it ends the game, not gotg, which goes on to
+/// push the save the game wrote.
+#[cfg(windows)]
+#[test]
+fn a_console_break_ends_the_game_and_gotg_pushes_its_saves() {
+    use std::os::windows::process::CommandExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        fn AllocConsole() -> i32;
+    }
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CTRL_BREAK_EVENT: u32 = 1;
+
+    let Some(proxy) = proxy() else { return };
+    let root = scratch("break");
+    let svc = start(&proxy, &root);
+    let game = rom_game(&svc);
+    let emu = emulator("1");
+    push_tool(&svc, &emu);
+    let exe_bytes = game_exe(&launcher(), &spec(&svc, OUTPUT, &game, &[&emu], json!({})));
+    let m = Machine::new(&root, "pc");
+    let exe = m.download(OUTPUT, &exe_bytes);
+    m.login(&exe);
+    played(&m.run(&exe, &[], None, &[]));
+
+    // A console to send the break in; a CI runner's process may have none.
+    // SAFETY: no arguments; failing means one is already attached.
+    unsafe { AllocConsole() };
+    let hold = root.join("never");
+    let mut cmd = Command::new(m.bin());
+    cmd.args(["play", OUTPUT, "--no-update"]).env_clear();
+    for k in [
+        "PATH",
+        "SystemRoot",
+        "windir",
+        "TEMP",
+        "TMP",
+        "PATHEXT",
+        "ComSpec",
+    ] {
+        if let Some(v) = std::env::var_os(k) {
+            cmd.env(k, v);
+        }
+    }
+    let child = cmd
+        .env("GOTG_CONFIG_DIR", m.home.join("config"))
+        .env("GOTG_LOCAL_DIR", m.local())
+        .env("GOTG_TEST_ARGS", m.home.join("args"))
+        .env("GOTG_TEST_SAVE", "before the break")
+        .env("GOTG_TEST_HOLD", &hold)
+        .creation_flags(CREATE_NEW_PROCESS_GROUP)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = m.home.join("args.ready");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !ready.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(ready.exists(), "the game never started");
+    // SAFETY: plain values; the group is the child's own.
+    assert_ne!(
+        unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) },
+        0
+    );
+    let out = child.wait_with_output().unwrap();
+    let err = text(&out.stderr);
+    assert_ne!(out.status.code(), Some(7), "the game was not stopped: {err}");
+    assert!(
+        err.contains("pushed saves"),
+        "gotg did not outlive the break: {err}"
+    );
+    drop(svc);
     let _ = fs::remove_dir_all(&root);
 }
 

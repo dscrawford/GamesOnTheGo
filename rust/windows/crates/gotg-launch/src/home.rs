@@ -142,6 +142,8 @@ pub fn install_exe(dirs: &Dirs, bytes: &[u8]) -> Result<bool, String> {
 /// Start `exe` with `args` and wait: what a hand-over or a re-exec is on a
 /// system with no exec.
 pub fn run_and_wait(exe: &Path, args: &[String], env: &[(&str, &str)]) -> Result<i32, String> {
+    // The one handed over to owns the game; this one only waits for it.
+    let _shield = crate::console::Shield::up();
     let status = Command::new(exe)
         .args(args)
         .envs(env.iter().copied())
