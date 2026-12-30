@@ -21,13 +21,13 @@ import time
 
 import pytest
 from conftest import Daemon, _cannot, _running
-from fakepad import ABS_Y, BTN_SELECT, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, FakePad
+from fakepad import ABS_X, ABS_Y, BTN_SELECT, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, FakePad
 from test_controllers import PAIR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # The stop chord's length for these runs (GOTG_KILLSWITCH_HOLD_MS), and the
-# menu's: every hold in it is half a second (menu.rs).
+# menu chord's, half a second (chords.rs).
 CHORD_MS = 1500
 MENU_HOLD = 0.9
 # The overlay starting over the game: SDL, the socket, its first state.
@@ -170,16 +170,18 @@ def _stop_chord(pad: FakePad) -> None:
     _chord(pad, (BTN_TL, BTN_TR, BTN_START), CHORD_MS / 1000 + 1.0)
 
 
-def _menu(pad: FakePad, downs: int) -> None:
-    """L + R + Select for the menu, down `downs` rows, then A held."""
+def _menu(pad: FakePad, moves: tuple[tuple[int, int], ...]) -> None:
+    """L + R + Select for the menu, the stick to a tile, then A and A again to be sure."""
     _chord(pad, (BTN_TL, BTN_TR, BTN_SELECT), MENU_HOLD)
     time.sleep(0.6)
-    for _ in range(downs):
-        pad.axis(ABS_Y, 32767)
+    for axis, value in moves:
+        pad.axis(axis, value)
         time.sleep(0.25)
-        pad.axis(ABS_Y, 0)
+        pad.axis(axis, 0)
         time.sleep(0.35)
-    pad.hold(BTN_SOUTH, MENU_HOLD + 0.3)
+    for _ in range(2):
+        pad.tap(BTN_SOUTH, 0.15)
+        time.sleep(0.35)
 
 
 def _back_and_driving(session: Session, pad: FakePad) -> None:
@@ -198,8 +200,10 @@ def _back_and_driving(session: Session, pad: FakePad) -> None:
         pytest.fail(f"the pad seated before the game does not move the picker after it: {session.said}")
 
 
-# Rows below the line, with no saves or states offered: the tester, Back, Exit.
-TO_BACK, TO_EXIT = 2, 3
+# The tiles with no saves or states offered: Change bindings, Try buttons, Back,
+# then Exit on the next row. With no picker waiting, Exit is where Back would be.
+RIGHT, DOWN = (ABS_X, 32767), (ABS_Y, 32767)
+TO_BACK, TO_EXIT = (RIGHT, RIGHT), (DOWN,)
 
 
 def test_the_stop_chord_brings_the_picker_back_with_its_seats(daemon, tmp_path):
@@ -334,7 +338,7 @@ def test_a_game_with_no_picker_offers_no_back_and_its_chord_exits(alone):
 
 
 def test_a_game_with_no_picker_has_exit_where_back_would_be(alone):
-    # Two rows down is Back when a picker waits; with none it is Exit.
+    # The third tile is Back when a picker waits; with none it is Exit.
     with FakePad("E2E Xbox Pad") as pad:
         alone.seat(pad)
         _menu(pad, TO_BACK)

@@ -102,8 +102,6 @@ pub fn menu_frame(
         rows: view.rows.len().min(ROWS_MAX) as u32,
         icons,
         focus: view.focus as u32,
-        carried: view.carried.unwrap_or(0),
-        a_fill: view.a_fill,
         b_fill: view.b_fill,
         off,
         rumble_off,
@@ -120,6 +118,7 @@ pub fn menu_frame(
             } else {
                 0
             }
+            | if view.confirming { frame::FLAG_CONFIRM } else { 0 }
             | guest.unwrap_or(0),
         paddles,
         saves: frame::Saves {
@@ -192,10 +191,9 @@ mod tests {
             rows,
             guest: None,
             focus: 1,
-            carried: None,
-            a_fill: 0.5,
             b_fill: 0.25,
             testing: false,
+            confirming: false,
             saves_row: true,
             states_row: false,
             settings: Default::default(),
@@ -334,7 +332,7 @@ mod tests {
         assert_eq!(frame.icons[..4], [4, EMPTY_SEAT, EMPTY_SEAT - 1, EMPTY_SEAT]);
         assert_eq!((frame.rows, frame.off, frame.console), (3, 0b10, 3));
         assert_eq!(frame.rumble_off, 0b1, "seat one never shakes");
-        assert_eq!((frame.owner, frame.focus, frame.carried), (2, 1, 0));
+        assert_eq!((frame.owner, frame.focus), (2, 1));
         assert!(frame.saves.row && frame.saves.browse.is_none());
     }
 

@@ -44,8 +44,8 @@ const _: () = assert!(SIZE <= 4096);
 /// themselves (the stats, each preset's size) the painter reads there.
 const STREAM_WORDS: usize = 2;
 
-/// Owner, rows, focus, carried, two fills, the icons, the off mask (rumble's
-/// above it), the console, each seat's presses in two words and sticks in one, testing, the
+/// Owner, rows, focus, two unused words, the test fill, the icons, the off mask
+/// (rumble's above it), the console, each seat's presses in two words and sticks in one, testing, the
 /// hover and the flags, and the saves list.
 const MENU_WORDS: usize = 11 + ROWS_MAX + 2 * ROWS_MAX + ROWS_MAX + SAVES_WORDS;
 
@@ -66,18 +66,15 @@ pub const EMPTY_SEAT: u8 = u8::MAX;
 
 /// The menu as the bar draws it: whose it is, the seats (a drawing each, or
 /// EMPTY_SEAT), where the cursor is (a seat; `rows` the game's controller;
-/// then the saves row when there is one, then Exit), the
-/// seat being carried (0 none), the two holds' fills (A's and B's), and what
-/// the game's controller shows: each seat's presses and sticks, the owner's
-/// trying, the saves list.
+/// then a tile, `menu::tiles` numbering them), how far a hold that stops a
+/// test has gone, and what the game's controller shows: each seat's presses
+/// and sticks, the owner's trying, the saves list.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MenuFrame {
     pub owner: i32,
     pub rows: u32,
     pub icons: [u8; ROWS_MAX],
     pub focus: u32,
-    pub carried: i32,
-    pub a_fill: f32,
     pub b_fill: f32,
     /// A bit per seat, seat 1 lowest: the game does not hear it.
     pub off: u32,
@@ -307,7 +304,7 @@ impl StreamWords {
 pub const FLAG_RESET: u32 = 1;
 /// `flags` bit: the hint says a reset needs a newer danstick.
 pub const FLAG_NOTICE: u32 = 2;
-/// `flags` bit: a picker waits on the game, so Back to GOTG is a row.
+/// `flags` bit: a picker waits on the game, so Back to GOTG is a tile.
 pub const FLAG_BACK: u32 = 4;
 /// `flags` bit: the menu is a pad's that holds no seat ([`guest_seat`]).
 pub const FLAG_GUEST: u32 = 8;
@@ -315,10 +312,12 @@ pub const FLAG_GUEST: u32 = 8;
 const GUEST_SHIFT: u32 = 4;
 /// `flags` bit: the hint asks whether a port's own mapping goes back to GOTG's.
 pub const FLAG_ASK_DEFAULTS: u32 = 1 << 8;
+/// `flags` bit: Back or Exit, under the cursor, asks to be pressed again.
+pub const FLAG_CONFIRM: u32 = 1 << 9;
 
 /// Every `flags` bit the painter reads; the rest are dropped off the wire.
 const FLAGS_KNOWN: u32 =
-    FLAG_RESET | FLAG_NOTICE | FLAG_BACK | FLAG_GUEST | 0xf << GUEST_SHIFT | FLAG_ASK_DEFAULTS;
+    FLAG_RESET | FLAG_NOTICE | FLAG_BACK | FLAG_GUEST | 0xf << GUEST_SHIFT | FLAG_ASK_DEFAULTS | FLAG_CONFIRM;
 
 /// The flags of a guest drawn in `seat` (0-based), if it has one.
 pub fn guest_flags(seat: Option<usize>) -> u32 {
@@ -616,8 +615,6 @@ impl MenuFrame {
         rows: 0,
         icons: [EMPTY_SEAT; ROWS_MAX],
         focus: 0,
-        carried: 0,
-        a_fill: 0.0,
         b_fill: 0.0,
         off: 0,
         rumble_off: 0,
@@ -664,8 +661,9 @@ impl MenuFrame {
         out.put_i32(self.owner);
         out.put_u32(self.rows);
         out.put_u32(self.focus);
-        out.put_i32(self.carried);
-        out.put_f32(self.a_fill);
+        // Two words that were a carried seat and an A hold, kept so the layout reads as before.
+        out.put_i32(0);
+        out.put_f32(0.0);
         out.put_f32(self.b_fill);
         self.icons.iter().for_each(|&icon| out.put_u8(icon));
         out.put_u32(self.off & SEAT_BITS | (self.rumble_off & SEAT_BITS) << RUMBLE_SHIFT);
@@ -684,11 +682,13 @@ impl MenuFrame {
         let mut menu = Self {
             owner: from.get_i32(),
             rows: from.get_u32().min(ROWS_MAX as u32),
-            // A seat, the tester, saves, states, the sections, Back, or Exit.
-            focus: from.get_u32().min((ROWS_MAX + 4 + SECTIONS_MAX) as u32),
-            carried: from.get_i32(),
-            a_fill: from.get_f32_within(0.0, 1.0),
-            b_fill: from.get_f32_within(0.0, 1.0),
+            // A seat, the tester, or a tile: Bindings, Try, saves, states, the sections, Back, Exit.
+            focus: from.get_u32().min((ROWS_MAX + 7 + SECTIONS_MAX) as u32),
+            b_fill: {
+                from.get_u32();
+                from.get_u32();
+                from.get_f32_within(0.0, 1.0)
+            },
             icons: std::array::from_fn(|_| from.get_u8()),
             off: from.get_u32(),
             rumble_off: 0,
@@ -931,8 +931,6 @@ mod tests {
             // Decode clamps the cursor to the last row (Exit): the largest
             // value that survives is ROWS_MAX + 2.
             focus: ROWS_MAX as u32 + 2,
-            carried: -1,
-            a_fill: 1.0,
             b_fill: 1.0,
             off: SEAT_BITS,
             rumble_off: SEAT_BITS,
@@ -959,7 +957,6 @@ mod tests {
         };
         let empty_seats = MenuFrame {
             icons: [EMPTY_SEAT; ROWS_MAX],
-            carried: 0,
             ..limits
         };
         let rebinding = Rebinding {
@@ -1004,8 +1001,8 @@ mod tests {
             Frame::decode(&past.encode())
                 .and_then(|f| f.menu)
                 .map(|m| m.focus),
-            Some((ROWS_MAX + 4 + SECTIONS_MAX) as u32),
-            "a cursor past Exit is drawn on Exit"
+            Some((ROWS_MAX + 7 + SECTIONS_MAX) as u32),
+            "a cursor past the last tile is drawn on the last tile"
         );
     }
 
@@ -1033,8 +1030,6 @@ mod tests {
             rows: 3,
             icons: std::array::from_fn(|i| if i < 3 { i as u8 + 10 } else { EMPTY_SEAT }),
             focus: 4,
-            carried: -1,
-            a_fill: 0.5,
             b_fill: 0.25,
             off: 0b10,
             rumble_off: 0,
@@ -1074,8 +1069,8 @@ mod tests {
         0x00000002, 0x00000003, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000004,
         0x00000006, 0x00000007, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000002,
         0x00000005, 0x00000003, 0x00000004, 0x0000000e, 0x3e800000, 0x00000001, 0x00000005, 0x00000100,
-        0xbf800000, 0x3f000000, 0x00000000, 0x3e800000, 0x00000002, 0x00000003, 0x00000004, 0xffffffff,
-        0x3f000000, 0x3e800000, 0x0000000a, 0x0000000b, 0x0000000c, 0x000000ff, 0x000000ff, 0x000000ff,
+        0xbf800000, 0x3f000000, 0x00000000, 0x3e800000, 0x00000002, 0x00000003, 0x00000004, 0x00000000,
+        0x00000000, 0x3e800000, 0x0000000a, 0x0000000b, 0x0000000c, 0x000000ff, 0x000000ff, 0x000000ff,
         0x000000ff, 0x000000ff, 0x00000002, 0x00000006, 0x00000000, 0x00000002, 0x00000001, 0x00000004,
         0x00000002, 0x00000008, 0x00000003, 0x00000010, 0x00000004, 0x00000020, 0x00000005, 0x00000040,
         0x00000006, 0x00000080, 0x00000007, 0x00000100, 0x7f408100, 0x7f408110, 0x7f408120, 0x7f408130,
@@ -1210,8 +1205,6 @@ mod tests {
                 3, 5, EMPTY_SEAT, EMPTY_SEAT, EMPTY_SEAT, EMPTY_SEAT, EMPTY_SEAT, EMPTY_SEAT,
             ],
             focus: 4,
-            carried: 0,
-            a_fill: 0.5,
             b_fill: 0.0,
             off: 0b10,
             rumble_off: 0,
@@ -1384,8 +1377,6 @@ mod tests {
             rows: 1,
             icons: [EMPTY_SEAT; ROWS_MAX],
             focus: 0,
-            carried: 0,
-            a_fill: 0.0,
             b_fill: 0.0,
             off: 0,
             rumble_off: 0,
