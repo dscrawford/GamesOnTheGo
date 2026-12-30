@@ -14,8 +14,12 @@ already hashed the destination, which is the same inode.
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
+import socket
+import ssl
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -31,6 +35,12 @@ log = logging.getLogger("gotg.publish")
 
 TIMEOUT = 30
 
+# Seconds slept before each retry of a transient failure. A one-off DNS miss
+# on the cluster (2026-12-30) skipped three entries until the next weekly run.
+RETRY_DELAYS = (1, 2, 4)
+RETRY_STATUSES = frozenset({502, 503, 504})
+_UNREACHABLE_ERRNOS = frozenset({errno.ENETUNREACH, errno.EHOSTUNREACH})
+
 
 class PublishError(Exception):
     """One entry could not be published — per-entry, never fatal to a run."""
@@ -41,12 +51,50 @@ class Collision(PublishError):
     hardlink no-clobber used to surface, answered as a 409."""
 
 
+def _transient(error: Exception) -> bool:
+    """Whether a failed request is worth sending again."""
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in RETRY_STATUSES
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    # SSLError is an OSError, but a bad certificate stays bad.
+    if not isinstance(error, OSError) or isinstance(error, ssl.SSLError):
+        return False
+    return isinstance(error, socket.gaierror | ConnectionError | TimeoutError) or error.errno in _UNREACHABLE_ERRNOS
+
+
+def _error_body(error: urllib.error.HTTPError) -> dict:
+    try:
+        return json.loads(error.read() or b"{}")
+    except json.JSONDecodeError:
+        return {}
+
+
 class CatalogAPI:
-    def __init__(self, url: str, token: str):
+    def __init__(self, url: str, token: str, *, opener=NO_REDIRECT_OPENER, sleep=time.sleep, delays=None):
         self.url = url.rstrip("/")
         self.token = token
+        self.opener = opener
+        self.sleep = sleep
+        self.delays = RETRY_DELAYS if delays is None else tuple(delays)
 
-    def _call(self, method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
+    def _call(self, method: str, path: str, payload: dict | None = None, *, retry: bool = True) -> tuple[int, dict]:
+        delays = self.delays if retry else ()
+        for attempt, delay in enumerate((*delays, None), start=1):
+            try:
+                return self._once(method, path, payload)
+            except (urllib.error.URLError, OSError) as error:
+                if delay is not None and _transient(error):
+                    log.info("%s %s: %s; retrying in %ss", method, path, error, delay)
+                    self.sleep(delay)
+                    continue
+                if isinstance(error, urllib.error.HTTPError):
+                    return error.code, _error_body(error)
+                tries = f" after {attempt} attempts" if attempt > 1 else ""
+                raise PublishError(f"the catalog API is unreachable{tries}: {error}") from error
+        raise AssertionError("the last attempt always returns or raises")
+
+    def _once(self, method: str, path: str, payload: dict | None) -> tuple[int, dict]:
         request = urllib.request.Request(
             f"{self.url}{path}",
             data=json.dumps(payload).encode() if payload is not None else None,
@@ -54,15 +102,13 @@ class CatalogAPI:
         )
         request.add_header("Authorization", f"Bearer {self.token}")
         try:
-            with NO_REDIRECT_OPENER.open(request, timeout=TIMEOUT) as response:  # noqa: S310
+            with self.opener.open(request, timeout=TIMEOUT) as response:  # noqa: S310
                 return response.status, json.loads(response.read() or b"{}")
         except urllib.error.HTTPError as error:
-            try:
-                body = json.loads(error.read() or b"{}")
-            except json.JSONDecodeError:
-                body = {}
-            return error.code, body
-        except (urllib.error.URLError, OSError, json.JSONDecodeError) as error:
+            if error.code in RETRY_STATUSES:
+                raise
+            return error.code, _error_body(error)
+        except json.JSONDecodeError as error:
             raise PublishError(f"the catalog API is unreachable: {error}") from error
 
     def full_view(self) -> dict:
@@ -95,7 +141,8 @@ class CatalogAPI:
         return int(body.get("seen", 0))
 
     def sweep(self, since: str) -> dict:
-        status, body = self._call("POST", "/catalog/sweep", {"since": since})
+        # Not retried: a sweep that timed out may already have run.
+        status, body = self._call("POST", "/catalog/sweep", {"since": since}, retry=False)
         if status == 409:
             # The rail: too much of the catalog would read as vanished. That
             # verdict belongs to a person, so it is reported, never confirmed
