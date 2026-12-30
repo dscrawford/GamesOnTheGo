@@ -27,7 +27,7 @@ let
       case "$game" in /*) ;; *) game="$data/$game" ;; esac
       export LD_LIBRARY_PATH="${port.runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
       cd "$data"
-      exec ${pkgs.glibc}/lib/ld-linux-x86-64.so.2 "$exe" --game "$game" "$@"
+      exec "$exe" --game "$game" "$@"
     '';
   };
 in
@@ -83,13 +83,15 @@ in
       echo "first run: extracting and compiling The Wind Waker HD (${port.version}, ${flavour}): several minutes, once per release" >&2
       chmod -R u+w "$gotg_tree" 2>/dev/null || true
       rm -rf "''${gotg_tree:?}"
-      if ! WWHD_TOOLCHAIN_DIR=${port.zig} WWHD_SETUP_NO_DIALOGS=1 \
+      # Its start check runs the new game, which loads these.
+      if ! LD_LIBRARY_PATH="${port.runtimeLibs}" WWHD_TOOLCHAIN_DIR=${port.zig} WWHD_SETUP_NO_DIALOGS=1 \
         python3 -I ${release}/tools/installer/setup.py --yes --no-launch --no-shortcuts --no-desktop-entry \
           --image "$target" --disc-key "$gotg_keys" --common-key "$gotg_keys" \
           --data-dir "$gotg_tree" ${if decomp then "--decomp" else "--recomp"}; then
+        mv -f "$gotg_tree/setup.log" "$gotg_tree.setup.log" 2>/dev/null || true
         chmod -R u+w "$gotg_tree" 2>/dev/null || true
         rm -rf "''${gotg_tree:?}"
-        echo "gotg: Wind Waker HD setup failed (see above); nothing was kept, the next launch tries again" >&2
+        echo "gotg: Wind Waker HD setup failed (see above; its log is $gotg_tree.setup.log); the next launch tries again" >&2
         exit 1
       fi
       touch "$gotg_tree/.gotg-wwhd"
