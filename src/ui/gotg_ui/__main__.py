@@ -158,7 +158,6 @@ def _play_default(game) -> int:
 
     from .launch import gotg_bin
 
-    os.environ["GOTG_NO_CHOOSER"] = "1"
     command = [gotg_bin(), "play", f"{game.platform}/{game.id}"]
     try:
         os.execvp(command[0], command)

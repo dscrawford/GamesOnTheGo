@@ -226,7 +226,7 @@ export function art(platform, id) {
 export const stars = () => call("/stars")
   .then((r) => Object.fromEntries((r.stars || []).map((s) => [`${s.platform}/${s.id}`, s.variant])))
   .catch((e) => { if (e.login) throw e; return {}; });
-/** Star one build of a game ("" plain), or with null take the star off: a launch naming no build then asks. */
+/** Star one build of a game ("" plain), or with null take the star off: its Steam entry then asks. */
 export const setStar = (platform, id, variant) => {
   const at = `/stars/${encodeURIComponent(platform)}/${encodeURIComponent(id)}`;
   return variant === null ? call(at, { method: "DELETE" }) : call(at, { method: "PUT", body: { variant } });

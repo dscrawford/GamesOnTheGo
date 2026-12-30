@@ -761,7 +761,7 @@ SHIM
   grep -qx "udev=0" "$xdg/gotg/logs/usa.zelda.log"
 }
 
-# docs/builds.md: no build is the game (its star, or the chooser); `plain` is the plain build by name.
+# docs/builds.md: no build is the game (its star, else its default); `plain` is the plain build by name.
 @test "an install of a mod writes that mod's launcher, and the plain build of a game with mods its own" {
   add_game n64 "usa.zelda.z64" "rom" "Zelda"
   gotg refresh

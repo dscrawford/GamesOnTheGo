@@ -14,9 +14,9 @@ instead of beside them. Builds that are one choice made several ways (split
 for two, three or four; 60 or 120 fps; join or host) are one row there too,
 which opens them.
 
-The star on a build is "don't ask again": a launch naming no build -- from
-Steam, from a terminal -- runs it, where a game with two or more builds would
-otherwise ask in the chooser, which is this menu opened `choosing`: Mods:, a
+The star on a build is "don't ask again": the game's Steam entry runs it,
+where a game with two or more builds would otherwise ask in the chooser
+(`gotg-ui --choose`), which is this menu opened `choosing`: Mods:, a
 "Don't ask again" row, Play and Cancel. Y stars the build under the cursor, or
 takes the star off, which is the way back to being asked.
 """
@@ -159,7 +159,7 @@ class Menu:
         # Which builds have a root here (None the plain game), and what one that does not would fetch.
         self.rooted = rooted
         self.download_bytes = download_bytes
-        # The chooser a launch naming no build opens, and whether its pick becomes the star.
+        # The chooser the game's Steam entry opens, and whether its pick becomes the star.
         self.choosing = choosing
         self.dont_ask = False
         # The build chosen last time ("" the plain game): it wins over the default while it is offered.

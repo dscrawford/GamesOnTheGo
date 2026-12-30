@@ -603,7 +603,7 @@ def test_a_build_that_is_not_here_or_a_game_without_mods_has_no_build_uninstall(
     assert "uninstall-build" not in [v for _, v in alone.actions]
 
 
-# --- the chooser: a launch naming no build, for a game with two or more -----
+# --- the chooser: Steam's entry for a game with two or more builds --------
 
 
 def chooser(**kw):

@@ -1,4 +1,4 @@
-# A game's builds: the star, the chooser, Steam, uninstalling one
+# A game's builds: the star, Steam's chooser, uninstalling one
 
 A game can have more than one build: the plain game, and each
 `src/client/env/games/<platform>/<id>.<variant>.nix` (a mod, a port, a split
@@ -7,40 +7,45 @@ Kong Racing has native and online, Sunshine has bse and bsmso.
 
 ## What a launch that names no build runs
 
-`gotg play <id>` with no build (from Steam, a terminal, the website's host):
+`gotg play <id>` with no build (a terminal, the website's host) runs **the
+star** if the game has one, else `<id>.json`'s `default_variant` when
+`plain_runs` is false, else the plain game. It never asks.
 
-1. **The star**, if the game has one. A star is "don't ask again" for that
-   game. It is per user and lives on the service (`GET /stars`,
-   `PUT/DELETE /stars/<platform>/<id>` with `{"variant": "<name>"}`, `""` for
-   the plain game). The client keeps a copy in `~/.local/state/gotg/stars.json`,
-   so a launch without the network still runs the star, and changes made
-   offline are sent later.
-2. Otherwise, with two or more builds and a screen, **the chooser**:
-   `gotg-ui --choose <platform>/<id>` replaces the client. It is the picker's
-   game menu, opened alone, with its controller rule: Mods:, "Don't ask again",
-   Play and Cancel. Mods: says which builds are installed (a root under
-   `~/.local/state/gotg/games/`) and which build first, with the download's
-   size when the game's files are not here yet. Play runs `gotg play <id>
-   <build>` as the same pid, so danstick's session and every seat carry into
-   the game. With "Don't ask again" on, the build becomes the star.
-3. Otherwise **the default**: `<id>.json`'s `default_variant` when `plain_runs`
-   is false, else the plain game. That covers no screen, `GOTG_NO_CHOOSER=1`,
-   emulator arguments or `--version`, and a picker already open.
+A star is "don't ask again" for that game. It is per user and lives on the
+service (`GET /stars`, `PUT/DELETE /stars/<platform>/<id>` with
+`{"variant": "<name>"}`, `""` for the plain game). The client keeps a copy in
+`~/.local/state/gotg/stars.json`, so a launch without the network still runs
+the star, and changes made offline are sent later.
 
-`plain` (or `--plain`) names the plain build and skips the star. The picker
-always names the build it means.
+## The chooser: Steam's entry for the game
 
-The star is shown and changed in the picker (★ in Mods:, **Y** toggles it on
-the build under the cursor), on the website (★ in Mods:, "Don't ask again"),
-and with `gotg star <id> <build|--plain>` / `gotg unstar <id>`. Taking the star
-off is the way back to being asked.
+Only the game's own Steam entry asks. Its launcher runs `gotg play <id>
+--ask`. With no star, two or more builds and a screen, `gotg-ui --choose
+<platform>/<id>` replaces the client. It is the picker's game menu, opened
+alone, with its controller rule: Mods:, "Don't ask again", Play and Cancel.
+Mods: says which builds are installed (a root under
+`~/.local/state/gotg/games/`) and which need building first, with the
+download's size when the game's files are not here yet. Play runs `gotg play
+<id> <build>` as the same pid, so danstick's session and every seat carry into
+the game. With "Don't ask again" on, the build becomes the star, and the entry
+boots it straight away from then on. With no screen, emulator arguments,
+`--version` or a picker already open, `--ask` falls back to the star or the
+default.
+
+The picker never opens the chooser and always names the build it means.
+`plain` (or `--plain`) names the plain build and skips the star.
+
+The star shows as ★ in the picker's Mods: row. **Y** on a build toggles it,
+and taking the star off is the way back to being asked. The website also
+shows ★ in Mods: and has "Don't ask again". From a terminal it is
+`gotg star <id> <build|--plain>` / `gotg unstar <id>`.
 
 ## Steam
 
 `gotg steam sync` keeps, for each installed game:
 
 - **the game's own entry**, `play-<id>.sh`, named by its title, when it has two
-  or more builds. It runs the star or asks. This is the entry that was always
+  or more builds. It runs the star or asks (`--ask`). This is the entry that was always
   there, so its appid, artwork and playtime stay.
 - **one entry per build here**, one per root: `play-<id>-<variant>.sh` named
   "Title (variant)", and the plain build as `play-<id>-plain.sh` named

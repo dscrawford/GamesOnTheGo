@@ -227,6 +227,9 @@ EOF
   gotg steam add usa.super_mario_sunshine bse
   run helper list
   [ "$(jq 'length' <<<"$output")" -eq 2 ]
+  # The game's own entry is the one that asks which build (docs/builds.md).
+  grep -qF 'play "usa.super_mario_sunshine" --ask "$@"' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine.sh"
+  grep -qF 'play "usa.super_mario_sunshine" "bse" "$@"' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine-bse.sh"
 }
 
 @test "a variant environment's own title names the Steam entry, and says which mod" {

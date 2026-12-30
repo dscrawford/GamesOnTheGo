@@ -159,8 +159,8 @@ SHIM
   [[ "$output" == *"n64.usa.zelda ran with:"* ]]
 }
 
-# A game with two or more builds, launched naming none: it asks which, unless
-# the star says (docs/builds.md).
+# A game with two or more builds, from its Steam entry (--ask): it asks which,
+# unless the star says (docs/builds.md).
 with_mod() {
   mkdir -p "$GOTG_ENV_DIR/games/n64"
   : >"$GOTG_ENV_DIR/games/n64/usa.zelda.rando.nix"
@@ -169,23 +169,32 @@ with_mod() {
   chmod +x "$GOTG_UI_BIN"
 }
 
-@test "a game with a mod, launched naming no build, asks which in the chooser" {
+@test "a game with a mod, from its Steam entry, asks which in the chooser" {
   with_mod
-  gotg play usa.zelda
+  gotg play usa.zelda --ask
   [ "$status" -eq 0 ]
   [[ "$output" == "chooser: --choose n64/usa.zelda" ]]
   ! grep -qF "build $GOTG_LIBRARY#" "$NIX_LOG"
+}
+
+@test "gotg play naming no build never asks: the star, else the default" {
+  with_mod
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda ran with:"* && "$output" != *chooser* ]]
+  gotg star usa.zelda rando
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* && "$output" != *chooser* ]]
 }
 
 @test "the star plays its build without asking, on the plain game too" {
   with_mod
   gotg star usa.zelda rando
   [ "$status" -eq 0 ]
-  gotg play usa.zelda
+  gotg play usa.zelda --ask
   [[ "$output" == *"n64.usa.zelda.rando ran with:"* && "$output" != *chooser* ]]
   [ "$(cat "$TEST_TMP/build.env")" = "n64/usa.zelda|rando" ]
   gotg star usa.zelda --plain
-  gotg play usa.zelda
+  gotg play usa.zelda --ask
   [[ "$output" == *"n64.usa.zelda ran with:"* && "$output" != *chooser* ]]
   [ "$(cat "$TEST_TMP/build.env")" = "n64/usa.zelda|" ]
 }
@@ -195,7 +204,7 @@ with_mod() {
   gotg star usa.zelda rando
   gotg unstar usa.zelda
   [ "$status" -eq 0 ]
-  gotg play usa.zelda
+  gotg play usa.zelda --ask
   [[ "$output" == "chooser: --choose n64/usa.zelda" ]]
 }
 
@@ -204,7 +213,7 @@ with_mod() {
   gotg star usa.zelda rando
   gotg play usa.zelda plain
   [[ "$output" == *"n64.usa.zelda ran with:"* ]]
-  gotg play usa.zelda --plain
+  gotg play usa.zelda --plain --ask
   [[ "$output" == *"n64.usa.zelda ran with:"* ]]
   gotg play usa.zelda rando --plain
   [ "$status" -ne 0 ]
@@ -213,22 +222,20 @@ with_mod() {
 @test "with no screen, no chooser or emulator arguments, the default is played" {
   with_mod
   printf '{"plain_runs": false, "default_variant": "rando"}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
-  DISPLAY='' gotg play usa.zelda
+  DISPLAY='' gotg play usa.zelda --ask
   [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
-  GOTG_NO_CHOOSER=1 gotg play usa.zelda
-  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
-  gotg play usa.zelda --fullscreen
+  gotg play usa.zelda --ask --fullscreen
   [[ "$output" == *"n64.usa.zelda.rando ran with: --fullscreen"* ]]
   # A plain build that runs, and nothing to ask with.
   printf '{"default_variant": "rando"}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
-  GOTG_UI_BIN="" gotg play usa.zelda
+  GOTG_UI_BIN="" gotg play usa.zelda --ask
   [[ "$output" == *"n64.usa.zelda ran with:"* && "$stderr" == *"no gotg-ui to ask with"* ]]
 }
 
 @test "a game with one build never asks" {
   with_mod
   printf '{"plain_runs": false}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
-  gotg play usa.zelda
+  gotg play usa.zelda --ask
   [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
 }
 

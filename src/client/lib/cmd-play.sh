@@ -122,6 +122,12 @@ cmd_play() {
         GOTG_PLAIN_ASKED=1
         shift
         ;;
+      # The game's Steam entry: no star, so ask which build (builds.sh).
+      --ask)
+        # shellcheck disable=SC2034 # read by builds_should_ask, in builds.sh
+        GOTG_ASK=1
+        shift
+        ;;
       *)
         rest+=("$1")
         shift

@@ -103,12 +103,12 @@ builds_ui_bin() {
   return 1
 }
 
-# Whether a launch that named no build asks which: with a screen to ask on,
-# two or more builds and nothing saying not to -- the star, --plain,
-# GOTG_NO_CHOOSER=1, or a launch carrying emulator arguments or a version ($2).
+# Whether a launch asks which build: only the game's Steam entry asks (--ask),
+# with a screen to ask on, two or more builds and no star, and not carrying
+# emulator arguments or a version ($2).
 builds_should_ask() {
   local game="$1" carrying="${2:-}" builds=()
-  [[ -z "$carrying" && -z "${GOTG_PLAIN_ASKED:-}" && "${GOTG_NO_CHOOSER:-}" != 1 ]] || return 1
+  [[ -n "${GOTG_ASK:-}" && -z "$carrying" ]] || return 1
   [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 1
   star_of "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)" >/dev/null && return 1
   mapfile -t builds < <(builds_offered "$game")

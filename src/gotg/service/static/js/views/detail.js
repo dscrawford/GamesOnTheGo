@@ -166,8 +166,8 @@ export function releaseRow(releases, game) {
 }
 
 /** "Mods: <build>", one choice for the whole menu as in the picker; a drop-down's builds are a second select. */
-/** "Don't ask again": the star on the build Mods: names, which a launch naming no build then runs on every
- * machine instead of asking which (the picker's chooser). Unticked, it asks again. */
+/** "Don't ask again": the star on the build Mods: names, which the game's Steam entry then runs on every
+ * machine instead of asking which (gotg-ui --choose). Unticked, it asks again. */
 export function dontAsk(platform, id, pick, star, redraw) {
   const box = h("input", { type: "checkbox", id: "dont-ask", checked: star === pick.variant });
   box.onchange = async () => {

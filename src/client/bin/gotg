@@ -107,9 +107,9 @@ command_help() {
     download | get) echo "usage: gotg download <id>    — fetch a game without a launcher" ;;
     install) echo "usage: gotg install <id> [variant | --plain]    — fetch it, build its environment, write a Steam launcher; with no variant, the starred build (gotg star)" ;;
     uninstall) echo "usage: gotg uninstall <id> [variant]    — remove the game's files and launchers, or one mod's build, launcher and Steam entry; saves and settings stay" ;;
-    play) echo "usage: gotg play <id> [variant | --plain] [emulator args...]    — build it from the library if needed, then launch; with no variant, the starred build (gotg star)" ;;
+    play) echo "usage: gotg play <id> [variant | --plain] [--ask] [emulator args...]    — build it from the library if needed, then launch; with no variant, the starred build (gotg star); --ask, as Steam's entry for the game does, asks which when there is no star" ;;
     star) echo "usage: gotg star <id> [<variant> | --plain]    — the build play, install and Steam run when none is named; gotg unstar <id> drops it, gotg star --json lists them" ;;
-    unstar) echo "usage: gotg unstar <id>    — drop the game's star: a launch naming no build asks again" ;;
+    unstar) echo "usage: gotg unstar <id>    — drop the game's star: its Steam entry asks again" ;;
     builds) echo "usage: gotg builds <id> [--json]    — the game's builds: which are installed, starred, the default, and the one running (GOTG_GAME/GOTG_BUILD)" ;;
     launch) echo "usage: gotg launch --spec <file> [--version v] [emulator args...]    — a game as its Nix output runs it (docs/nix-games.md); \`launch <id>\` is \`play\`" ;;
     configure)

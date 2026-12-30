@@ -983,7 +983,7 @@ def run(
         nonlocal menu, running
         said, pressed = _heard(event)
         if pressed == pads.Y or (event.type == pygame.KEYDOWN and event.key == pygame.K_y):
-            # The star: "don't ask again" for a launch naming no build.
+            # The star: "don't ask again" for the game's Steam entry.
             if menu.toggle_star():
                 star_asker.submit(stars.change, menu.game, menu.star)
                 trace.say("star", game=menu.game.key, star=menu.star)
