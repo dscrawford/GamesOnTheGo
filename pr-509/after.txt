@@ -1,0 +1,19 @@
+$ ls src/client/env/games/xboxseries/
+world.grand_theft_auto_vi.darner.nix
+world.grand_theft_auto_vi.json
+world.grand_theft_auto_vi.larp.nix
+world.grand_theft_auto_vi.vodka.nix
+
+$ darner run <dump> --execute       # argv umu-run gets (stub)
+[darner.exe] [run] [Z:\tmp\wt\game\game\game_scarlett_master.exe] [--execute] 
+
+$ darner --version; darner config   # GE-Proton11-17
+darner 0.1.0
+language    : en (English)
+game_dir    : (not set)
+cache_dir   : Z:/workspace/smoke/darner/cache-next
+data_dir    : Z:/workspace/smoke/darner/data
+
+$ b3sum game/game_scarlett_master.exe   # Darner native BUILD:
+b99f876b74d4a77f03af5f878223b27bd647b5c3
+b99f876b74d4a77f03af5f878223b27bd647b5c3

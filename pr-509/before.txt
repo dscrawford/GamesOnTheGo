@@ -1,0 +1,4 @@
+$ ls src/client/env/games/xboxseries/
+world.grand_theft_auto_vi.json
+world.grand_theft_auto_vi.larp.nix
+world.grand_theft_auto_vi.vodka.nix
