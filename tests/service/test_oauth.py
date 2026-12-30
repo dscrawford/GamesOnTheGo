@@ -736,3 +736,76 @@ def test_web_url_config():
 
 def test_safe_next_default():
     assert safe_next(None, "/games/ui/") == "/games/ui/" and safe_next("//evil", "/games/ui/") == "/games/ui/"
+
+
+ORIGIN = {"Origin": "https://gotg.example"}
+
+
+def public_admin_app(tmp_path, github, admin_users=("alice",)):
+    base, _, _ = github
+    config = config_for(base, admin_users=admin_users, public_url="https://api.example")
+    return serve(config, token_store=TokenStore(db=tmp_path / "t.db"), listener="public")
+
+
+def test_an_admin_session_administers_on_the_public_listener(tmp_path, github):
+    with public_admin_app(tmp_path, github) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        cookie = {"Cookie": session_of(headers)}
+        assert raw(f"{server.url}/admin/tokens", headers=cookie)[0] == 200
+        body = json.dumps({"name": "bob-deck"}).encode()
+        site = {"Origin": "https://api.example"}
+        assert raw(f"{server.url}/admin/invites", method="POST", body=body, headers={**cookie, **site})[0] == 200
+        assert raw(f"{server.url}/admin/invites", method="POST", body=body, headers=cookie)[0] == 403
+
+
+def test_the_public_listener_still_refuses_the_admin_token_and_strangers(tmp_path, github):
+    with public_admin_app(tmp_path, github) as server:
+        assert raw(f"{server.url}/admin/tokens", headers={"Authorization": f"Bearer {ADMIN}"})[0] == 404
+        assert raw(f"{server.url}/admin/tokens")[0] == 404
+        assert raw(f"{server.url}/admin/tokens", headers={"Cookie": "gotg_session=junk"})[0] == 401
+        _, (_, headers, _) = sign_in(server.url)
+        both = {"Cookie": session_of(headers), "Authorization": f"Bearer {ADMIN}"}
+        assert raw(f"{server.url}/admin/tokens", headers=both)[0] == 404
+    with public_admin_app(tmp_path / "x", github, admin_users=("carol",)) as server:
+        _, (_, headers, _) = sign_in(server.url)
+        assert raw(f"{server.url}/admin/tokens", headers={"Cookie": session_of(headers)})[0] == 403
+
+
+def test_web_admin_opens_the_admin_tab(tmp_path, github):
+    with public_admin_app(tmp_path, github) as server:
+        status, headers, _ = raw(f"{server.url}/admin")
+        assert status == 302 and headers["Location"] == "ui/#/admin"
+        status, headers, _ = raw(f"{server.url}/admin/")
+        assert status == 302 and headers["Location"] == "../ui/#/admin"
+
+
+def test_a_signed_in_person_makes_an_install_link_for_their_own_devices(tmp_path, github):
+    store = TokenStore(db=tmp_path / "t.db")
+    base, _, _ = github
+    with serve(config_for(base, public_url="https://api.example"), token_store=store, listener="public") as server:
+        _, (_, headers, _) = sign_in(server.url)
+        cookie = {"Cookie": session_of(headers)}
+        site = {"Origin": "https://api.example"}
+        status, _, body = raw(f"{server.url}/auth/install", method="POST", body=b"", headers={**cookie, **site})
+        assert status == 200
+        reply = json.loads(body)
+        assert reply["user"] == "alice" and reply["install_url"] == f"https://api.example/install#{reply['code']}"
+        name, _ = store.claim(reply["code"], "deck")
+        assert name == "alice-deck" and store.user_for("alice-deck") == "alice"
+
+
+def test_install_links_need_a_session_from_this_site_and_are_capped(tmp_path, github):
+    store = TokenStore(db=tmp_path / "t.db")
+    base, _, _ = github
+    with serve(config_for(base), token_store=store) as server:
+        assert raw(f"{server.url}/auth/install", method="POST", body=b"", headers=ORIGIN)[0] == 401
+        _, (_, headers, _) = sign_in(server.url)
+        cookie = {"Cookie": session_of(headers)}
+        assert raw(f"{server.url}/auth/install", method="POST", body=b"", headers=cookie)[0] == 403
+        bearer = {"Authorization": f"Bearer {session_of(headers).split('=', 1)[1]}", **ORIGIN}
+        assert raw(f"{server.url}/auth/install", method="POST", body=b"", headers=bearer)[0] == 400
+        assert raw(f"{server.url}/auth/install", method="GET", headers={**cookie, **ORIGIN})[0] == 405
+        for _ in range(3):
+            assert raw(f"{server.url}/auth/install", method="POST", body=b"", headers={**cookie, **ORIGIN})[0] == 200
+        assert raw(f"{server.url}/auth/install", method="POST", body=b"", headers={**cookie, **ORIGIN})[0] == 429
+        assert store.open_machine_invites("alice") == 3

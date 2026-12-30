@@ -500,6 +500,17 @@ class TokenStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def open_machine_invites(self, user: str) -> int:
+        """How many of `user`'s invites that leave the machine name open are still claimable."""
+        now = int(self._clock())
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM invites"
+                " WHERE user = ? AND name = '' AND claimed_at IS NULL AND expires_at > ?",
+                (user, now),
+            ).fetchone()
+        return row["n"]
+
     def invites(self) -> list[dict]:
         """The invites still open: unclaimed, uncancelled, unexpired. Never a
         code -- only its hash is kept, and not that either here."""

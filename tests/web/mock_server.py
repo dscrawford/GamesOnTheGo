@@ -330,6 +330,11 @@ class Handler(BaseHTTPRequestHandler):
         if who is None:
             return self._json(401, {"error": "sign in"})
         admin = who == "admin"
+        if path == "/auth/install" and self.command == "POST":
+            code = "gotgi_MOCKINSTALL"
+            return self._json(
+                200, {"user": who, "code": code, "expires_in": 86400, "install_url": f"http://mock/install#{code}"}
+            )
         if path == "/auth/whoami":
             return self._json(200, {"name": who, "user": who, "admin": admin, "stream": who not in UNGRANTED})
         if path == "/saves":
