@@ -74,5 +74,6 @@ query, because the page's relative URLs resolve against `/ui/`.
 The saves view lists environments from `GET /saves` (`docs/web-api.md`) and
 looks a game up by its candidate names (`env-<platform>[-<id>]`) only to offer a
 first upload where none exists. Identity is `GET /auth/whoami`, whose `admin`
-decides whether the Admin tab shows. The Install tab shows to a signed-in user
-and makes a device install link (`POST /auth/install`, `docs/web-auth.md`).
+decides whether the Admin tab shows. Install GOTG shows to everyone; for a
+signed-in user its install line carries a device sign-in, minted on the first
+Copy (`POST /auth/install`, `docs/web-auth.md`).

@@ -61,39 +61,64 @@ function appSection() {
   return h("section", { class: "card", id: "install-app-section" }, h("h2", {}, "The web app (phone, tablet, Chrome)"), body);
 }
 
-function linuxSection(ctx, sh) {
-  const made = h("div", { id: "install-made" });
-  const parts = [
-    h("h2", {}, "Linux and the Steam Deck"),
-    h("p", {}, "One line installs Nix and GOTG, and puts GOTG in Steam. Paste it into a terminal (Konsole, in a Deck's Desktop Mode):"),
-    commandBox("install-command", installLine(sh)),
-    h("p", { class: "dim" }, "It asks for your password, and for a token from whoever runs this server."),
-    h("ul", { id: "install-systems" }, ...SYSTEMS.map((s) => h("li", {}, s))),
-  ];
-  if (ctx.account && !ctx.offline) {
-    const make = h("button", { class: "primary", id: "install-make", onclick: async () => {
-      make.disabled = true;
-      try {
+const MACHINE = /^[a-z0-9][a-z0-9_-]{0,30}$/;
+
+// Signed in, the line signs the machine in as you. The invite is minted on the first
+// Copy, not on load: each one stays open a day, and a person may have only a few.
+function signedInLine(sh) {
+  let invite = null;
+  const name = h("input", { id: "install-machine", value: "deck", maxlength: "31", autocomplete: "off",
+    spellcheck: "false", autocapitalize: "none", oninput: () => draw() });
+  // Wrapped, so the sign-in at the end of the line is in sight.
+  const box = h("textarea", { id: "install-command", readonly: "", rows: "3", class: "command",
+    onfocus: (e) => e.target.select() });
+  const who = h("strong", {});
+  const note = h("p", { class: "dim", id: "install-note" },
+    "Copy makes a one-time sign-in for this machine, so there is no token to type.");
+  const machine = () => name.value.trim().toLowerCase();
+  const copy = h("button", { class: "primary", id: "install-copy", onclick: async () => {
+    copy.disabled = true;
+    try {
+      if (!invite) {
         const r = await api.installLink();
-        const claim = r.install_url.replace("/install#", "/claim/");
-        made.replaceChildren(h("div", { class: "card" },
-          h("p", {}, "Open this link on the machine you are installing on. It works once and for a day, and the machine signs in as ",
-            h("strong", {}, `${r.user}-<machine>`), "."),
-          h("p", {}, h("code", { id: "install-url" }, r.install_url)),
-          h("div", { class: "bar" },
-            h("a", { class: "button primary", id: "install-here", href: r.install_url }, "Install on this device"),
-            copyButton(() => r.install_url)),
-          h("p", { class: "dim" }, "Or this line, signed in already (name the machine at the end):"),
-          commandBox("install-claim-command", installLine(sh, claim, "deck"))));
-      } catch (err) {
-        made.replaceChildren(h("div", { class: "banner" }, err.message));
-      } finally {
-        make.disabled = false;
+        invite = { ...r, claim: r.install_url.replace("/install#", "/claim/") };
+        note.replaceChildren("It works once and for a day, and the machine signs in as ",
+          who, ". Or open ",
+          h("a", { id: "install-here", href: r.install_url }, "the install page"), " on that machine.");
       }
-    } }, "Make an install link");
-    parts.push(h("p", {}, "Or sign the machine in as you, with no token to type:"), make, made);
-  }
-  return h("section", { class: "card", id: "install-linux" }, ...parts);
+      draw();
+      await navigator.clipboard?.writeText(box.value).catch(() => {});
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy"; }, 1200);
+    } catch (err) {
+      note.replaceChildren(h("span", { class: "banner" }, err.message));
+    } finally {
+      copy.disabled = !MACHINE.test(machine());
+    }
+  } }, "Copy");
+  const draw = () => {
+    const ok = MACHINE.test(machine());
+    name.setCustomValidity(ok ? "" : "lowercase letters, digits, - and _");
+    copy.disabled = !ok;
+    who.textContent = `${invite?.user}-${machine()}`;
+    box.value = installLine(sh, invite ? invite.claim : `${location.origin}${api.BASE}/claim/…`, machine());
+  };
+  draw();
+  return [h("label", {}, "Name this machine ", name), h("div", { class: "copy" }, box, copy), note];
+}
+
+function linuxSection(ctx, sh) {
+  const signedIn = ctx.account && !ctx.offline;
+  return h("section", { class: "card", id: "install-linux" },
+    h("h2", {}, "Linux and the Steam Deck"),
+    h("p", {}, "One line installs Nix and GOTG, puts GOTG in Steam, and signs the machine in. "
+      + "Paste it into a terminal (Konsole, in a Deck's Desktop Mode):"),
+    ...(signedIn ? signedInLine(sh) : [
+      commandBox("install-command", installLine(sh)),
+      h("p", { class: "dim" }, "It asks for your password, and for a token from whoever runs this server. ",
+        h("a", { id: "install-signin", href: api.loginUrl() }, "Sign in"), " for a line that signs the machine in as you."),
+    ]),
+    h("ul", { id: "install-systems" }, ...SYSTEMS.map((s) => h("li", {}, s))));
 }
 
 export async function install(root, ctx) {

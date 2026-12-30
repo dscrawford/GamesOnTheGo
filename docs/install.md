@@ -15,8 +15,10 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawfo
 ```
 
 The website's **Install GOTG** button (top right) shows the same line, and on
-a phone it installs the web app instead. An invite's install link runs it with
-`--claim` and `--machine` added.
+a phone it installs the web app instead. Signed in, it adds `--claim` and
+`--machine`, so the machine signs in as you (`<you>-<machine>`) with no token to
+type: Copy mints a one-time sign-in, good for a day. An invite's install link
+runs the same line.
 
 ## Supported systems
 
