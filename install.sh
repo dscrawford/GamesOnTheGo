@@ -428,6 +428,8 @@ write_udev_rule() {
   if [[ "$DRY_RUN" == "1" ]]; then
     change write "$rule" to "$path"
   else
+    # A minimal install (a container, a fresh Arch) may have no rules.d yet.
+    sudo mkdir -p "$(dirname "$path")" || die "could not make $(dirname "$path")"
     printf '%s\n' "$rule" | sudo tee "$path" >/dev/null || die "could not write $path"
   fi
   change sudo udevadm control --reload-rules || true

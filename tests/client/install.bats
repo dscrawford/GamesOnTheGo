@@ -1194,3 +1194,18 @@ the_deck() {
   [[ "$output" == *"add transient = true"* ]]
   [ ! -s "$SIDE" ]
 }
+
+@test "a machine with no rules.d yet gets one, then the rule" {
+  other_linux
+  export GOTG_UDEV_PATH="$TMP/etc/udev/rules.d/99-gotg-uinput.rules"
+  load_installer
+  stub_side_effects
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != tee ]] || cat >/dev/null
+  }
+  run write_udev_rule "$GOTG_UDEV_PATH" "$UDEV_RULE" uinput
+  [ "$status" -eq 0 ]
+  [ "$(head -1 "$SIDE")" = "sudo mkdir -p $TMP/etc/udev/rules.d" ]
+  grep -qx "sudo tee $GOTG_UDEV_PATH" "$SIDE"
+}
