@@ -222,7 +222,8 @@ def test_a_game_whose_plain_build_runs_starts_on_it_unless_a_default_is_declared
 
 def test_the_game_menu_starts_on_that_build():
     detail = (STATIC / "js" / "views" / "detail.js").read_text()
-    assert 'pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "" });' in detail
+    start = 'pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "", star });'
+    assert start in detail
     assert "preferred" not in detail
 
 
@@ -409,3 +410,32 @@ def test_emulate_is_offered_only_as_the_way_back_from_a_native_port():
     tuned = [{"variant": "", "label": "emulate"}, {"variant": "emulate", "label": "emulate"}, {"variant": "60fps"}]
     assert js(stream, f"m.builds({json.dumps(native)})") == ["", "emulate"]
     assert js(stream, f"m.builds({json.dumps(tuned)})") == ["", "60fps"]
+
+
+@node
+def test_the_star_comes_before_the_default_but_never_a_plain_build_that_does_not_run():
+    assert first_build(["", "hd"], defaultVariant="hd", star="") == ""
+    assert first_build(["", "hd", "dx"], defaultVariant="hd", star="dx") == "dx"
+    assert first_build(["larp", "vodka"], plainRuns=False, defaultVariant="vodka", star="") == "vodka"
+    assert first_build(["", "hd"], star="gone") == ""
+
+
+@node
+def test_the_starred_build_and_its_drop_down_carry_the_star():
+    rows = [
+        {"value": "", "label": "emulate"},
+        {"value": "group:splitscreen", "label": "splitscreen", "members": [{"variant": "2p", "label": "2 screens"}]},
+    ]
+    marked = js(STATIC / "js" / "stream.js", f"m.markStar({json.dumps(rows)}, '2p')")
+    assert [r["label"] for r in marked] == ["emulate", "splitscreen ★"]
+    assert marked[1]["members"][0]["label"] == "2 screens ★"
+    plain = js(STATIC / "js" / "stream.js", f"m.markStar({json.dumps(rows)}, '')")
+    assert plain[0]["label"] == "emulate ★"
+    assert js(STATIC / "js" / "stream.js", f"m.markStar({json.dumps(rows)}, null)") == rows
+
+
+def test_dont_ask_again_is_the_star_on_the_service():
+    detail = (STATIC / "js" / "views" / "detail.js").read_text()
+    assert "Don't ask again" in detail and "api.setStar(platform, id, next)" in detail
+    api = (STATIC / "js" / "api.js").read_text()
+    assert 'call(at, { method: "DELETE" })' in api and 'call("/stars")' in api

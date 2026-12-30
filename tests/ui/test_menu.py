@@ -540,3 +540,101 @@ def test_a_group_the_game_declares_is_one_row_of_its_named_builds():
     m.select(2)
     m.confirm()
     assert m.variant == "mp-host" and m.actions[0][0] == "Mods: online · host your town"
+
+
+# --- the star: the build a launch naming none runs, without asking ----------
+
+
+def test_the_star_marks_its_build_in_mods_and_on_the_row():
+    m = Menu(game(), 0, variants=("dx", "rando"), star="rando")
+    assert m.variant == "rando", "a game with no last choice opens on its star"
+    assert m.actions[0][0] == "Mods: rando ★"
+    m.confirm()
+    assert [label for label, _ in m.actions] == ["Back", PLAIN, "dx", "rando ★"]
+
+
+def test_the_last_choice_still_comes_before_the_star():
+    m = Menu(game(), 0, variants=("dx", "rando"), star="rando", last_variant="dx")
+    assert m.variant == "dx"
+    assert m.actions[0][0] == "Mods: dx"
+
+
+def test_y_stars_the_row_under_the_cursor_and_again_takes_it_off():
+    m = Menu(game(), 0, variants=("dx", "rando"))
+    m.confirm()
+    m.move(1)
+    assert m.toggle_star() and m.star == "dx"
+    assert "dx ★" in [label for label, _ in m.actions]
+    assert m.toggle_star() and m.star is None
+
+
+def test_the_plain_game_is_starred_as_the_empty_name():
+    m = Menu(game(), 0, variants=("dx",))
+    assert m.toggle_star() and m.star == ""
+    assert m.actions[0][0] == f"Mods: {PLAIN} ★"
+
+
+def test_a_plain_game_that_does_not_run_cannot_be_starred():
+    m = Menu(game(), 0, variants=("vodka",), plain_runs=False)
+    m.variant = None
+    assert not m.toggle_star() and m.star is None
+
+
+def test_back_and_a_game_without_mods_have_nothing_to_star():
+    m = Menu(game(), 0, variants=("dx",))
+    m.confirm()
+    m.selected = 0
+    assert m.action == "back" and not m.toggle_star()
+    assert not Menu(game(), 0).toggle_star()
+
+
+def test_a_mod_built_here_can_be_uninstalled_alone():
+    m = Menu(game(), 0, installed=True, variants=("dx",), rooted=frozenset({None, "dx"}), last_variant="dx")
+    assert ("Uninstall dx only", "uninstall-build") in m.actions
+    assert m.actions[-1] == ("Uninstall", "uninstall"), "the whole game is still last"
+    m.variant = None
+    assert ("Uninstall emulate only", "uninstall-build") in m.actions, "the plain build, beside mods"
+
+
+def test_a_build_that_is_not_here_or_a_game_without_mods_has_no_build_uninstall():
+    m = Menu(game(), 0, installed=True, variants=("dx",), rooted=frozenset({None}), last_variant="dx")
+    assert "uninstall-build" not in [v for _, v in m.actions]
+    alone = Menu(game(), 0, installed=True, rooted=frozenset({None}))
+    assert "uninstall-build" not in [v for _, v in alone.actions]
+
+
+# --- the chooser: Steam's entry for a game with two or more builds --------
+
+
+def chooser(**kw):
+    return Menu(game(), 0, variants=("larp", "vodka"), choosing=True, **kw)
+
+
+def test_the_chooser_is_mods_dont_ask_play_and_cancel():
+    m = chooser(default_variant="vodka")
+    assert [v for _, v in m.actions] == [MODS, "dont-ask", "play", "cancel"]
+    assert m.variant == "vodka", "it opens on the game's default"
+
+
+def test_the_chooser_says_which_builds_are_here_and_what_the_rest_fetch():
+    m = chooser(rooted=frozenset({"vodka"}), download_bytes=2_100_000_000)
+    m.confirm()
+    assert [label for label, _ in m.actions] == [
+        "Back",
+        f"{PLAIN} · builds first, 2.1 GB to fetch",
+        "larp · builds first, 2.1 GB to fetch",
+        "vodka · installed",
+    ]
+    assert "builds first" in chooser().listed("larp") and "fetch" not in chooser().listed("larp")
+
+
+def test_dont_ask_is_a_toggle_that_plays_nothing():
+    m = chooser()
+    m.selected = 1
+    assert m.confirm() is None and m.dont_ask
+    assert m.actions[1][0] == "Don't ask again: on"
+    assert m.toggle_star() is False and not m.dont_ask, "Y is the same switch here"
+    m.selected = 2
+    assert m.confirm() == "play"
+    m.selected = 3
+    assert m.confirm() == "cancel"
