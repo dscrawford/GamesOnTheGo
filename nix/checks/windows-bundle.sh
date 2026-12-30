@@ -144,7 +144,8 @@ loaded || fail "ares.exe stopped early"
 cmp "$rom" "$work/local/games/gb/$name" || fail "the download differs"
 [[ -f "$work/local/tools/$ares_tool/ares.exe" ]] || fail "ares was not fetched into the tool store"
 cmp "$work/launcher.exe" "$work/local/bin/gotg.exe" || fail "bin's gotg.exe is not the build's"
-pkill -f 'ares.exe' || true
+# Not the game's exe, gotg-<output>.ares.exe, whose name ends the same.
+pkill -f '[\\/]ares[.]exe' || true
 wait "$launch" || true
 [[ -f "$work/local/env/env-gb-ares/settings.bml" ]] || fail "ares did not write {state}/settings.bml"
 tr -d '\r' <"$work/stderr" | grep -q "starting Tetris 2" || fail "gotg.exe never said it started the game"
