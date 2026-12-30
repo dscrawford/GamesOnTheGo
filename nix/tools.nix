@@ -152,6 +152,8 @@ in
     lmrecomp = pkgs.callPackage ../pkgs/lmrecomp { };
     # The Wind Waker -- BlueWake, the static recompilation.
     bluewake = pkgs.callPackage ../pkgs/bluewake { };
+    # The Wind Waker HD -- ZeldaWWHDRecomp's runtime and setup; the game compiles on first launch.
+    wwhd = pkgs.callPackage ../pkgs/wwhd { sdl3 = sdl3s.game; };
     # Super Mario Sunshine -- sms-pc-port's source and its first-launch builder.
     sms-pc-port = pkgs.callPackage ../pkgs/sms-pc-port { };
     # Star Fox Adventures -- Foxhollow, the native port off SFA-Decomp.

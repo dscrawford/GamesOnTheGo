@@ -268,6 +268,7 @@ envs
     rocket-r
     project-midas
     bluewake
+    wwhd
     sms-pc-port
     foxhollow
     open-nectar
