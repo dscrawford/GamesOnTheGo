@@ -218,7 +218,7 @@ def test_the_game_route_carries_plain_runs_and_the_default(service):
     assert status == 200
     answer = json.loads(body)
     assert (answer["plain_runs"], answer["default_variant"]) == (False, "vodka")
-    assert [e["variant"] for e in answer["available"]] == ["larp", "vodka"]
+    assert [e["variant"] for e in answer["available"]] == ["darner", "larp", "vodka"]
 
 
 def test_a_build_in_a_drop_down_carries_its_group_and_what_it_is_within_it():
