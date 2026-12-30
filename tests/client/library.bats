@@ -208,11 +208,9 @@ with_mod() {
   [[ "$output" == "chooser: --choose n64/usa.zelda" ]]
 }
 
-@test "plain names the plain build, over the star and without asking" {
+@test "--plain names the plain build, over the star and without asking" {
   with_mod
   gotg star usa.zelda rando
-  gotg play usa.zelda plain
-  [[ "$output" == *"n64.usa.zelda ran with:"* ]]
   gotg play usa.zelda --plain --ask
   [[ "$output" == *"n64.usa.zelda ran with:"* ]]
   gotg play usa.zelda rando --plain

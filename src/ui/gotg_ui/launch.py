@@ -48,17 +48,24 @@ def note(command: list[str]) -> None:
     print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')}: gotg-ui runs: {words}", file=sys.stderr, flush=True)
 
 
-# The client's word for the plain build. With none named, a game with mods
-# runs its star or asks which build (gotg-ui --choose), and the picker has
-# already chosen.
+# The plain build's label in the chooser, the star and `gotg uninstall`. Never
+# a build word for install or play: the client has no variant by that name.
 PLAIN_BUILD = "plain"
-# The verbs a plain build is named for; the rest read no build as the plain one.
-NAMES_PLAIN = ("play", "install", "steam add")
+# Verbs that, given no build, run the game's star instead of the plain game.
+FOLLOWS_STAR = ("play", "install")
+# Given no build, `steam add` writes the game's own entry, which asks.
+NAMES_PLAIN = ("steam add",)
 
 
-def build_word(verb: str, variant: str | None) -> str | None:
-    """The build argument for `gotg <verb>`: the variant, or `plain` where no build would mean "ask"."""
-    return variant or (PLAIN_BUILD if verb in NAMES_PLAIN else None)
+def build_word(verb: str, variant: str | None, game: Game | None = None) -> str | None:
+    """The build argument for `gotg <verb>`: the variant; for the plain game none, or --plain past a starred mod."""
+    if variant:
+        return variant
+    from . import stars  # here, not above: stars reads through client, which imports this module
+
+    if verb in NAMES_PLAIN or (verb in FOLLOWS_STAR and game is not None and stars.star_of(game)):
+        return "--plain"
+    return None
 
 
 def command_for(game: Game, verb: str = "play", variant: str | None = None, version: str | None = None) -> list[str]:
@@ -76,7 +83,7 @@ def command_for(game: Game, verb: str = "play", variant: str | None = None, vers
     host = stream_host(verb)
     head = ["stream", "play", host] if host is not None else [verb]
     command = [gotg_bin(), *head, f"{game.platform}/{game.id}"]
-    word = variant if host is not None else build_word(verb, variant)
+    word = variant if host is not None else build_word(verb, variant, game)
     if word:
         command.append(word)
     # A flag rather than a position: the variant is the environment's name and

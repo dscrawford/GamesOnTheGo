@@ -771,7 +771,7 @@ SHIM
   gotg install usa.zelda rando
   [ "$status" -eq 0 ]
   grep -qF 'play "usa.zelda" "rando"' "$GOTG_GAMES_DIR/n64/play-usa.zelda-rando.sh"
-  gotg install usa.zelda plain
+  gotg install usa.zelda --plain
   [ "$status" -eq 0 ]
   grep -qF 'play "usa.zelda" --plain' "$GOTG_GAMES_DIR/n64/play-usa.zelda-plain.sh"
 }
@@ -779,7 +779,7 @@ SHIM
 @test "the plain launcher of a game without mods is the game's, naming no build" {
   add_game n64 "usa.zelda.z64" "rom" "Zelda"
   gotg refresh
-  gotg install usa.zelda plain
+  gotg install usa.zelda --plain
   [ "$status" -eq 0 ]
   grep -qF 'play "usa.zelda" "$@"' "$GOTG_GAMES_DIR/n64/play-usa.zelda.sh"
 }

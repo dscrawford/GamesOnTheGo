@@ -79,4 +79,4 @@ def test_a_play_adopting_the_plain_install_plays_the_mod_chosen(tmp_path):
 
     assert said and said[-1]["chosen"] == ["n64/usa.zelda", "play", "rando", None], (said, ran.stderr[-2000:])
     # The mod is built behind the picker's own screen, not by the launch.
-    assert installs == ["install n64/usa.zelda plain", "install n64/usa.zelda rando"]
+    assert installs == ["install n64/usa.zelda", "install n64/usa.zelda rando"]

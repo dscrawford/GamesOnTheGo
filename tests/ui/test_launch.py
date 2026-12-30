@@ -92,7 +92,7 @@ def test_play_really_execs(tmp_path):
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "replaced"
-    assert marker.read_text().split() == ["play", "n64/usa.zelda", "plain"]
+    assert marker.read_text().split() == ["play", "n64/usa.zelda"]
 
 
 def test_the_grid_never_needs_the_client_to_guess():
@@ -115,14 +115,20 @@ def test_a_variant_rides_after_the_id():
     assert command_for(game, "configure", "rando")[1] == "configure"
 
 
-def test_the_plain_game_is_named_where_no_build_would_ask():
-    # With no build named, a game with mods runs its star or opens the chooser; the picker already chose.
+def test_the_plain_game_is_no_build_word_and_plain_never_one(tmp_path, monkeypatch):
+    # The client has no variant called plain; with no build it plays the plain game, or a starred mod.
+    monkeypatch.setenv("GOTG_STATE_DIR", str(tmp_path))
     game = Game(id="usa.zelda", platform="n64", title="Z", handler="single_file")
-    assert command_for(game, "play")[-1] == "plain"
+    assert command_for(game, "play")[-1] == "n64/usa.zelda"
     assert command_for(game, "play", "dx")[-1] == "dx"
     assert command_for(game, "configure")[-1] == "n64/usa.zelda"
-    assert build_word("install", None) == "plain" and build_word("steam add", None) == "plain"
-    assert build_word("uninstall", None) is None
+    assert build_word("install", None, game) is None and build_word("uninstall", None, game) is None
+    assert build_word("steam add", None, game) == "--plain"
+    (tmp_path / "stars.json").write_text('{"stars": {"n64/usa.zelda": ""}}')
+    assert command_for(game, "play")[-1] == "n64/usa.zelda"
+    (tmp_path / "stars.json").write_text('{"stars": {"n64/usa.zelda": "rando"}}')
+    assert command_for(game, "play")[-1] == "--plain" and build_word("install", None, game) == "--plain"
+    assert build_word("configure", None, game) is None
 
 
 def test_a_play_from_the_grid_is_written_where_steam_keeps_the_log(tmp_path, monkeypatch, capfd):

@@ -203,7 +203,7 @@ class Preparer:
             gotg_bin(),
             *self.argv,
             *([f"{game.platform}/{game.id}"] if game is not None else []),
-            *([word] if (word := build_word(" ".join(self.argv), variant)) and game is not None else []),
+            *([word] if (word := build_word(" ".join(self.argv), variant, game)) and game is not None else []),
             *(["--version", version] if version else []),
         ]
         note(command)

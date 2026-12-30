@@ -110,7 +110,7 @@ def test_the_client_is_waited_on_and_the_overlays_word_decides(tmp_path, monkeyp
     monkeypatch.setenv("GOTG_BIN", stand_in(tmp_path, f'printf "%s\\n" "$@" > {marker}\n{say}'))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     assert play_and_wait(game()) == way
-    assert marker.read_text().split() == ["play", "n64/usa.zelda", "plain"]
+    assert marker.read_text().split() == ["play", "n64/usa.zelda"]
     assert not list(tmp_path.glob("gotg-leave-*")), "the word's directory is tidied"
 
 

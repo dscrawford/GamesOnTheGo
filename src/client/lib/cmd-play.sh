@@ -5,7 +5,7 @@ cmd_install() {
   local want="${1:-}"
   [[ -n "$want" ]] || die "usage: gotg install <id> [variant | --plain]"
   local variant="${2:-}"
-  if [[ "$variant" == --plain || "$variant" == plain ]]; then
+  if [[ "$variant" == --plain ]]; then
     # shellcheck disable=SC2034 # read by env_default_variant, in env.sh
     GOTG_PLAIN_ASKED=1
     variant=""
@@ -84,13 +84,6 @@ cmd_play() {
     variant="$1"
     shift
   fi
-  # `plain` names the plain build, as --plain does (docs/builds.md).
-  if [[ "$variant" == plain ]]; then
-    # shellcheck disable=SC2034 # read by env_default_variant, in env.sh
-    GOTG_PLAIN_ASKED=1
-    variant=""
-  fi
-
   # --version picks which update of the game to run. Pulled out of the
   # arguments rather than passed through: everything after them belongs to the
   # emulator, and a Switch update is not an emulator's business.

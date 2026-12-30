@@ -32,8 +32,10 @@ boots it straight away from then on. With no screen, emulator arguments,
 `--version` or a picker already open, `--ask` falls back to the star or the
 default.
 
-The picker never opens the chooser and always names the build it means.
-`plain` (or `--plain`) names the plain build and skips the star.
+The picker never opens the chooser. It names a mod by its variant and the
+plain game by no build, adding `--plain` only when a mod is starred. `--plain` names the plain build and skips the star. `plain` is only a label
+(the chooser, the star, `gotg uninstall`): `gotg install`/`play` take no build
+for the plain game, and the client has no variant called `plain`.
 
 The star shows as ★ in the picker's Mods: row. **Y** on a build toggles it,
 and taking the star off is the way back to being asked. The website also
