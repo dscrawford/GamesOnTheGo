@@ -93,6 +93,10 @@ source "$GOTG_LIB/stream-owner.sh"
 source "$GOTG_LIB/machines.sh"
 # shellcheck source=lib/played.sh
 source "$GOTG_LIB/played.sh"
+# shellcheck source=lib/stars.sh
+source "$GOTG_LIB/stars.sh"
+# shellcheck source=lib/builds.sh
+source "$GOTG_LIB/builds.sh"
 # shellcheck source=lib/saves-history.sh
 source "$GOTG_LIB/saves-history.sh"
 # shellcheck source=lib/saves-sync.sh

@@ -760,3 +760,26 @@ SHIM
   [ "$status" -eq 0 ]
   grep -qx "udev=0" "$xdg/gotg/logs/usa.zelda.log"
 }
+
+# docs/builds.md: no build is the game (its star, or the chooser); `plain` is the plain build by name.
+@test "an install of a mod writes that mod's launcher, and the plain build of a game with mods its own" {
+  add_game n64 "usa.zelda.z64" "rom" "Zelda"
+  gotg refresh
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.rando.nix"
+  fake_env env-n64-usa_zelda-rando
+  gotg install usa.zelda rando
+  [ "$status" -eq 0 ]
+  grep -qF 'play "usa.zelda" "rando"' "$GOTG_GAMES_DIR/n64/play-usa.zelda-rando.sh"
+  gotg install usa.zelda plain
+  [ "$status" -eq 0 ]
+  grep -qF 'play "usa.zelda" --plain' "$GOTG_GAMES_DIR/n64/play-usa.zelda-plain.sh"
+}
+
+@test "the plain launcher of a game without mods is the game's, naming no build" {
+  add_game n64 "usa.zelda.z64" "rom" "Zelda"
+  gotg refresh
+  gotg install usa.zelda plain
+  [ "$status" -eq 0 ]
+  grep -qF 'play "usa.zelda" "$@"' "$GOTG_GAMES_DIR/n64/play-usa.zelda.sh"
+}

@@ -454,7 +454,8 @@ stream_game_play() {
       started_at: $started, game: $game, request: $request}' >"$dir/session.json"
 
   local args=(play "$game")
-  [[ -z "$variant" ]] || args+=("$variant")
+  # "" is the plain build the refusal above found, not this desk's star.
+  args+=("${variant:---plain}")
   [[ -z "$version" ]] || args+=(--version "$version")
   local inner scale=()
   inner="$(stream_game_inner "$w" "$h" "${game%%/*}")"

@@ -57,16 +57,55 @@ env_variant_of() {
   printf '%s' "${found:-$name}"
 }
 
-# The variant a game plays when none is asked for: its <id>.json's
-# default_variant when plain_runs is false (the picker's and /ports' rule,
-# gotg_ui/variants.py), else none. A default with no file of its own is ignored.
+# Whether a game's plain build runs: its <id>.json says plain_runs false when not.
+env_plain_runs() {
+  local json="$GOTG_ENV_DIR/games/$1/$2.json"
+  [[ -f "$json" ]] || return 0
+  [[ "$(jq -r '.plain_runs != false' "$json" 2>/dev/null || echo true)" == true ]]
+}
+
+# Whether <variant> is a build of the game that can be asked for by name.
+env_variant_exists() {
+  local platform="$1" id="$2" variant="$3"
+  [[ "$variant" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || return 1
+  [[ -f "$GOTG_ENV_DIR/games/$platform/$id.$variant.nix" ]] ||
+    env_variant_names "$platform" "$id" | grep -qxF -- "$variant"
+}
+
+# The variant a game plays when none is asked for: the user's star (stars.sh),
+# else its <id>.json's default_variant when plain_runs is false (the picker's
+# and /ports' rule, gotg_ui/variants.py), else none. A star or default naming
+# a build that is not here is passed over. GOTG_PLAIN_ASKED (set by --plain,
+# never exported) passes over the star alone: a plain build that does not run
+# still gets the default.
 env_default_variant() {
-  local platform="$1" id="$2" json default
+  local platform="$1" id="$2" json default star
+  if [[ -z "${GOTG_PLAIN_ASKED:-}" ]] && star="$(star_of "$platform" "$id")"; then
+    if [[ -z "$star" ]]; then
+      env_plain_runs "$platform" "$id" && return 0
+    elif env_variant_exists "$platform" "$id" "$star"; then
+      printf '%s' "$star"
+      return 0
+    fi
+  fi
   json="$GOTG_ENV_DIR/games/$platform/$id.json"
   [[ -f "$json" ]] || return 0
   default="$(jq -r 'if .plain_runs == false then .default_variant // "" else "" end' "$json" 2>/dev/null || true)"
-  [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$default.nix" ]] || return 0
-  printf '%s' "$default"
+  if [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$default.nix" ]]; then
+    printf '%s' "$default"
+  elif ! env_plain_runs "$platform" "$id"; then
+    # No default declared: the first mod by name, where the picker starts too.
+    local file
+    for file in "$GOTG_ENV_DIR/games/$platform/$id".*.nix; do
+      [[ -e "$file" ]] || continue
+      default="${file##*/}"
+      default="${default#"$id".}"
+      default="${default%.nix}"
+      [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || continue
+      printf '%s' "$default"
+      return 0
+    done
+  fi
 }
 
 # The other way: the name each variant on stdin goes by, one per line.

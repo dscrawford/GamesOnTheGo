@@ -162,9 +162,15 @@ library_play() {
       warn "GOTG_EMULATOR=$GOTG_EMULATOR: the library has no $variant on $GOTG_EMULATOR; running $variant as it is"
     fi
   fi
+  if [[ -z "$variant" ]] && builds_should_ask "$game" "$want_version$*"; then
+    builds_choose "$game"
+  fi
   [[ -n "$variant" ]] || variant="$(env_default_variant "$platform" "$(manifest_field "$game" id)")"
   attr="$(library_attr "$game" "$variant")"
   root="$(library_games_dir)/$attr"
+  # The build this is, for the overlay beside it (docs/builds.md).
+  GOTG_GAME="$platform/$(manifest_field "$game" id)"
+  export GOTG_GAME GOTG_BUILD="$variant"
   if library_current "$library" "$attr"; then
     :
   elif ! library_build "$library" "$attr"; then
