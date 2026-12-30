@@ -275,6 +275,35 @@ launch, after seeding config files.
 A relative `file`, `path` or `to` is under `{state}`. An unknown action is an
 error, not a skip: a launch never half-applies.
 
+### The website's zip: `download`
+
+A facet may also say what a plain download of the game carries:
+
+```nix
+windows = {
+  emulator = helpers.windowsEmulators.darner;
+  exe = "darner.exe";
+  env = { inherit (linuxEnv) DARNER_UPSCALER DARNER_UPSCALER_SCALE; };
+  download = { name = "Darner"; script = "Start Darner.cmd"; };
+};
+```
+
+`nix/windows/runtimes.nix` turns every such facet into
+`<platform>/<id>/<variant>/{runtime.json,files/}`: the emulator's Windows
+files, flat, and a `.cmd` that sets `env` and runs `exe` with `args`, with
+`{target}` and `{install}` as the script's own folder. Any other placeholder
+fails the build, as does a value `cmd.exe` would rewrite (`%`, `!`, `"`). The
+tree ships in the service images (`GOTG_RUNTIMES_DIR`, set by
+`nix/gotg-proxy.nix`), so the exe is pinned by its package's hash.
+`GET /games/<platform>/<id>?variant=<v>` streams the game's zip with those
+files in the game's folder, and `/ports/<platform>/<id>` lists them under `runtimes`.
+The page's Download follows the Mods choice.
+
+The two are separate ways to get the same thing. The zip is the game and the
+mod, unpacked and started by hand: no sign-in, no saves sync, no updates.
+gotg.exe (above) manages all of those, from the same facet.
+
+
 ### gotg.exe, as built (rust/windows/crates/gotg-launch)
 
 - `gotg login [--server URL] [--token | --claim URL]`: the server defaults to

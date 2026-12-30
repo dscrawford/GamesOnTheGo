@@ -256,6 +256,7 @@ class Handler(
     play_recipes_dir: Path | None = None
     play_builds: PlayBuilds | None = None
     games_dir: Path | None = None
+    runtimes_dir: Path | None = None
     streams: threading.BoundedSemaphore
     scans: threading.BoundedSemaphore
     token_store: TokenStore | None
@@ -915,6 +916,7 @@ def make_server(
     play_recipes_dir: Path | None = None,
     play_builds_dir: Path | None = None,
     games_dir: Path | None = None,
+    runtimes_dir: Path | None = None,
     ports: PortsStore | None = None,
     hosts: HostStore | None = None,
     machines: MachineStore | None = None,
@@ -957,6 +959,7 @@ def make_server(
             else None,
             # A ports store's own games_dir wins, so the two never disagree.
             "games_dir": ports.games_dir if ports else games_dir,
+            "runtimes_dir": runtimes_dir,
             "streams": threading.BoundedSemaphore(stream_slots),
             "scans": threading.BoundedSemaphore(1),
             "token_store": token_store,

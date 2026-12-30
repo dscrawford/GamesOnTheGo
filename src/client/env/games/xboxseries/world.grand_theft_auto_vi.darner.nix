@@ -1,18 +1,12 @@
-{ base, gotgPkgs, ... }:
+{
+  base,
+  gotgPkgs,
+  helpers,
+  ...
+}:
 
-base
-// {
-  title = "Grand Theft Auto VI (Darner)";
-  emulator = gotgPkgs.darner;
-  bin = "darner";
-  # Any option after the game (--console too) turns off the native engine,
-  # built for this dump (BLAKE3 b99f876b...); else Darner falls back to classic.
-  args = [
-    "run"
-    "{target}"
-    "--execute"
-  ];
-  env = {
+let
+  linuxEnv = {
     inherit (base.env) PROTONPATH;
     DARNER_LINUX_HOME = "{state}/darner";
     DARNER_CACHE_DIR = "{state}/darner/cache-next";
@@ -50,6 +44,20 @@ base
     WINE_AUDIO_DRIVER = "alsa";
     WINEALSA_SPATIAL = "1";
   };
+in
+base
+// {
+  title = "Grand Theft Auto VI (Darner)";
+  emulator = gotgPkgs.darner;
+  bin = "darner";
+  # Any option after the game (--console too) turns off the native engine,
+  # built for this dump (BLAKE3 b99f876b...); else Darner falls back to classic.
+  args = [
+    "run"
+    "{target}"
+    "--execute"
+  ];
+  env = linuxEnv;
   # Darner needs no native d3dcompiler_47. A real folder where a link to
   # larp's saves belongs is a split-off set: stop rather than pick one.
   preLaunch = ''
@@ -67,4 +75,27 @@ base
     done
   '';
   savesOf = "env-xboxseries-world_grand_theft_auto_vi-larp";
+  # Linux's settings minus Proton, store paths, data dir and pad readers
+  # (no danstick there); `download` puts it in the website's zip.
+  windows = {
+    emulator = helpers.windowsEmulators.darner;
+    exe = "darner.exe";
+    env = {
+      inherit (linuxEnv)
+        DARNER_UPDATE_CHECK
+        DARNER_UPSCALER
+        DARNER_UPSCALER_SCALE
+        DARNER_DISPLAY_MODE
+        DARNER_FRAME_RATE
+        DARNER_FRAME_GENERATION
+        DARNER_FRAME_GENERATOR
+        DARNER_REFLEX
+        DARNER_TEXTURE_DETAIL
+        ;
+    };
+    download = {
+      name = "Darner";
+      script = "Start Darner.cmd";
+    };
+  };
 }

@@ -151,4 +151,5 @@ clientTests.shards
   windowsHarkinian = import ./windows-harkinian.nix { inherit pkgs packages; };
   windowsLauncher = import ./windows-launcher.nix { inherit pkgs packages; };
   windowsBundle = import ./windows-bundle.nix { inherit pkgs packages flake; };
+  windowsRuntimes = import ./windows-runtimes.nix { inherit pkgs packages; };
 }

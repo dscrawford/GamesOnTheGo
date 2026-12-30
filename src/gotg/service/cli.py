@@ -21,6 +21,7 @@ from ..played import PlayedStore
 from ..ports import DEFAULT_MAX_BYTES as PORTS_MAX_BYTES
 from ..ports import DEFAULT_MAX_WIN_BYTES as PORTS_MAX_WIN_BYTES
 from ..ports import PortsStore
+from ..runtimes import root_from_env as runtimes_root_from_env
 from ..saves import DEFAULT_KEEP, DEFAULT_MAX_BYTES, SavesStore
 from ..tokens import TokenStore
 from .app import Config, make_server
@@ -333,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         "play_recipes_dir": play_recipes_dir,
         "play_builds_dir": play_builds_dir,
         "games_dir": games_dir_from_env(),
+        "runtimes_dir": runtimes_root_from_env(),
         "stream_slots": stream_slots,
         "token_store": token_store,
         "hosts": hosts,

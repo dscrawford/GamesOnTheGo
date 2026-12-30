@@ -8,6 +8,7 @@
   play-patches,
   play-roms,
   play-recipes,
+  gotg-runtimes,
 }:
 
 runCommand "gotg-proxy-0.5.8"
@@ -27,7 +28,8 @@ runCommand "gotg-proxy-0.5.8"
       --set-default GOTG_ENV_GAMES_DIR ${../src/client/env/games} \
       --set-default GOTG_PLAY_PATCHES_DIR ${play-patches} \
       --set-default GOTG_PLAY_ROMS_DIR ${play-roms} \
-      --set-default GOTG_PLAY_RECIPES_DIR ${play-recipes}
+      --set-default GOTG_PLAY_RECIPES_DIR ${play-recipes} \
+      --set-default GOTG_RUNTIMES_DIR ${gotg-runtimes}
     # The post-deploy checks ride in the same image, so they test what it serves.
     ln -s $venv/bin/gotg-smoke $out/bin/gotg-smoke
   ''
