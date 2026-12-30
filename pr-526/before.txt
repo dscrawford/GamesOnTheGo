@@ -1,0 +1,5 @@
+$ python scenario.py   # run_paths, fake catalog transport: DNS misses Body Harvest 2x, Bakugan 5x
+ERROR publish eur.bakugan_battle_brawlers: the catalog API is unreachable: <urlopen error [Errno -2] Name or service not known>
+ERROR publish usa.body_harvest: the catalog API is unreachable: <urlopen error [Errno -2] Name or service not known>
+published: none
+summary: hardlink=2 extract=0 archive=0 attach=0 manual=0 skip=0 unchanged=0 error=0 unpublished=2
