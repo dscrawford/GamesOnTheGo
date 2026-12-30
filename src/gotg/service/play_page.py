@@ -221,6 +221,7 @@ PAGE = """<!doctype html>
 <link rel="manifest" href="../ui/manifest.webmanifest">
 <link rel="apple-touch-icon" href="../ui/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="app.css">
+<script type="module" src="../ui/js/steamhid.js"></script>
 <script src="stick.js" defer></script>
 <script src="patch.js" defer></script>
 <script src="offline.js" defer></script>

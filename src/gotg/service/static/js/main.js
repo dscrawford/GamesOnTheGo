@@ -6,7 +6,9 @@ import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
 import { hosts } from "./views/hosts.js";
 import { device } from "./views/device.js";
+import { install } from "./views/install.js";
 import { padNav } from "./gamepad.js";
+import { steam } from "./steamhid.js";
 
 const view = document.getElementById("view");
 const ctx = { who: null, admin: false };
@@ -18,7 +20,7 @@ export function parse(hash) {
 }
 
 const routes = {
-  "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device,
+  "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device, install,
 };
 
 function notSignedIn() {
@@ -59,6 +61,15 @@ const pad = padNav({
   on: { b: back, lb: () => tab(-1), rb: () => tab(1), lt: turn(-1), rt: turn(1) },
   change: (on) => { document.getElementById("pad-chip").hidden = !on; },
 });
+
+// WebHID needs one click per controller; after that it is a pad on every visit.
+const steamButton = document.getElementById("steam-connect");
+if (steam) {
+  const fit = () => { steamButton.hidden = steam.granted(); };
+  steam.onChange(fit);
+  steam.ready.then(fit);
+  steamButton.addEventListener("click", () => steam.connect().catch(() => {}).then(fit));
+}
 
 // The picker's top strip: the full title of the game under the cursor, a pointer's or a pad's.
 const strip = document.getElementById("focus-title");
@@ -175,6 +186,7 @@ async function start() {
   ctx.admin = await api.isAdmin(ctx.who);
   document.getElementById("who").textContent = ctx.who.user || ctx.who.name;
   document.querySelector('[data-nav="admin"]').hidden = !ctx.admin;
+  document.querySelector('[data-nav="install"]').hidden = !ctx.who.user;
   addEventListener("hashchange", render);
   render();
 }

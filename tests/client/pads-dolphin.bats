@@ -30,6 +30,12 @@ setup() {
   [[ "$output" == *"Main Stick/Calibration = 100.00 141.42"* ]]
 }
 
+@test "a section sends the game's rumble to the pad" {
+  run pads_dolphin_section 1 "SDL/0/Pad"
+  # SDLGamepad.cpp's CombinedMotor, both motors at once.
+  [[ "$output" == *'Rumble/Motor = `Motor`'* ]]
+}
+
 @test "the second player's section is the second port" {
   run pads_dolphin_section 2 "SDL/1/Pad"
   [[ "$output" == "[GCPad2]"* ]]

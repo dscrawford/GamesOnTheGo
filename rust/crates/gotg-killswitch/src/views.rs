@@ -22,6 +22,7 @@ pub fn seat_rows(rebind: &Rebind, seating: &Seating, icons: &mut HashMap<String,
     rows_for(
         rebind.seated(),
         rebind.ports_off(),
+        rebind.rumble_off(),
         seating.slots(),
         icons,
         crate::icons::resolve,
@@ -32,6 +33,7 @@ pub fn seat_rows(rebind: &Rebind, seating: &Seating, icons: &mut HashMap<String,
 pub fn rows_for(
     seated: &[Seat],
     ports_off: &[i32],
+    rumble_off: &[i32],
     slots: i32,
     icons: &mut HashMap<String, u8>,
     mut resolve: impl FnMut(&str, &str) -> u8,
@@ -52,6 +54,7 @@ pub fn rows_for(
                     .or_insert_with(|| resolve(&seat.node, &seat.name))
             }),
             off: ports_off.contains(&player),
+            rumble_off: rumble_off.contains(&player),
         })
         .collect()
 }
@@ -77,11 +80,15 @@ pub fn menu_frame(
 ) -> MenuFrame {
     let mut icons = [EMPTY_SEAT; ROWS_MAX];
     let mut off = 0u32;
+    let mut rumble_off = 0u32;
     for (at, row) in view.rows.iter().take(ROWS_MAX).enumerate() {
         // A drawing numbered like the empty marker would read as empty.
         icons[at] = row.icon.map_or(EMPTY_SEAT, |icon| icon.min(EMPTY_SEAT - 1));
         if row.off {
             off |= 1 << at;
+        }
+        if row.rumble_off {
+            rumble_off |= 1 << at;
         }
     }
     let guest = (view.owner == crate::menu::GUEST).then(|| frame::guest_flags(view.guest));
@@ -99,6 +106,7 @@ pub fn menu_frame(
         a_fill: view.a_fill,
         b_fill: view.b_fill,
         off,
+        rumble_off,
         console: console_index as u32,
         pressed: std::array::from_fn(|at| console.pressed(&held[at])),
         sticks: std::array::from_fn(|at| held[at].sticks),
@@ -245,25 +253,29 @@ mod tests {
     #[test]
     fn every_slot_danstick_has_is_a_row_with_the_drawing_of_whoever_sits_in_it() {
         let mut icons = HashMap::new();
-        let rows = rows_for(&[seat(2, "e2")], &[2], 4, &mut icons, |_, _| 7);
+        let rows = rows_for(&[seat(2, "e2")], &[2], &[2], 4, &mut icons, |_, _| 7);
         assert_eq!(
             rows,
             vec![
                 Row {
                     icon: None,
-                    off: false
+                    off: false,
+                    rumble_off: false
                 },
                 Row {
                     icon: Some(7),
-                    off: true
+                    off: true,
+                    rumble_off: true
                 },
                 Row {
                     icon: None,
-                    off: false
+                    off: false,
+                    rumble_off: false
                 },
                 Row {
                     icon: None,
-                    off: false
+                    off: false,
+                    rumble_off: false
                 },
             ]
         );
@@ -272,13 +284,13 @@ mod tests {
     #[test]
     fn a_seat_past_the_slots_danstick_reported_still_gets_a_row_up_to_the_most_a_menu_lists() {
         let mut icons = HashMap::new();
-        let rows = rows_for(&[seat(6, "e6")], &[], 4, &mut icons, |_, _| 1);
+        let rows = rows_for(&[seat(6, "e6")], &[], &[], 4, &mut icons, |_, _| 1);
         assert_eq!(rows.len(), 6);
         assert_eq!(rows[5].icon, Some(1));
-        let rows = rows_for(&[seat(99, "e")], &[], 4, &mut icons, |_, _| 1);
+        let rows = rows_for(&[seat(99, "e")], &[], &[], 4, &mut icons, |_, _| 1);
         assert_eq!(rows.len(), menu::SEATS_MAX, "no more than the menu has room for");
         assert_eq!(
-            rows_for(&[], &[], 0, &mut icons, |_, _| 1).len(),
+            rows_for(&[], &[], &[], 0, &mut icons, |_, _| 1).len(),
             1,
             "at least one"
         );
@@ -289,7 +301,7 @@ mod tests {
         let mut icons = HashMap::new();
         let mut lookups = 0;
         for _ in 0..3 {
-            rows_for(&[seat(1, "e1")], &[], 1, &mut icons, |_, _| {
+            rows_for(&[seat(1, "e1")], &[], &[], 1, &mut icons, |_, _| {
                 lookups += 1;
                 3
             });
@@ -304,20 +316,24 @@ mod tests {
             Row {
                 icon: Some(4),
                 off: false,
+                rumble_off: true,
             },
             Row {
                 icon: None,
                 off: true,
+                rumble_off: false,
             },
             Row {
                 icon: Some(EMPTY_SEAT),
                 off: false,
+                rumble_off: false,
             },
         ];
         let held: [Held; ROWS_MAX] = std::array::from_fn(|_| Held::default());
         let frame = menu_frame(&view(rows), 3, console, &held, false, 0, Default::default());
         assert_eq!(frame.icons[..4], [4, EMPTY_SEAT, EMPTY_SEAT - 1, EMPTY_SEAT]);
         assert_eq!((frame.rows, frame.off, frame.console), (3, 0b10, 3));
+        assert_eq!(frame.rumble_off, 0b1, "seat one never shakes");
         assert_eq!((frame.owner, frame.focus, frame.carried), (2, 1, 0));
         assert!(frame.saves.row && frame.saves.browse.is_none());
     }
@@ -328,7 +344,8 @@ mod tests {
         let rows = vec![
             Row {
                 icon: Some(1),
-                off: true
+                off: true,
+                rumble_off: false
             };
             ROWS_MAX + 3
         ];

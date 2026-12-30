@@ -162,6 +162,7 @@ library_play() {
       warn "GOTG_EMULATOR=$GOTG_EMULATOR: the library has no $variant on $GOTG_EMULATOR; running $variant as it is"
     fi
   fi
+  [[ -n "$variant" ]] || variant="$(env_default_variant "$platform" "$(manifest_field "$game" id)")"
   attr="$(library_attr "$game" "$variant")"
   root="$(library_games_dir)/$attr"
   if library_current "$library" "$attr"; then

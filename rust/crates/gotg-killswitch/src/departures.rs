@@ -102,6 +102,7 @@ mod tests {
             status: "idle".into(),
             slots: 4,
             ports_off: vec![],
+            rumble_off: vec![],
         }
     }
 

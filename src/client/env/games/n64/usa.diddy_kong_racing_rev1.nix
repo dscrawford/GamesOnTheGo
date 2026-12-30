@@ -29,6 +29,7 @@ in
   # Its own controller database: a clone of an unknown pad maps to nothing.
   padIdentity = "xbox360";
   padEmulator = null;
+  controlDefaults = true;
   saveStates = null;
   legacyPaths = [ ];
 
@@ -71,6 +72,7 @@ in
     else
       echo "window_mode=$mode" >>"$ini"
     fi
+    ${import ../../emulators/dkr-r-controls.nix { inherit pkgs; }}/bin/gotg-dkr-r-controls "$ini"
   '';
 
   # Vanilla and modded EEPROMs, Controller Paks (ghosts) and the settings.
@@ -80,7 +82,11 @@ in
     "dkr-r/achievements/**"
   ];
   # Not online-profile/: it holds the player's private friend key.
-  saveSettings = [ "dkr-r/dkr-port-settings.ini" ];
+  saveSettings = [
+    "dkr-r/dkr-port-settings.ini"
+    # Without it, another machine would seed the player's ini again.
+    "dkr-r/.gotg-controls"
+  ];
   saveExcludes = [
     "dkr-r/**/*.lock"
     "dkr-r/*.z64"

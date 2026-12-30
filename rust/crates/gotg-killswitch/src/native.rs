@@ -172,6 +172,7 @@ mod tests {
             status: "idle".into(),
             slots: 4,
             ports_off: vec![],
+            rumble_off: vec![],
         });
         assert_eq!(native.input(2), Input::default());
     }

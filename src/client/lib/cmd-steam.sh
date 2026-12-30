@@ -361,6 +361,12 @@ steam_display_name() {
   local game="$1" variant="${2:-}" name
   name="$(sanitize_title "$(manifest_field "$game" title)")"
   if [[ -z "$variant" ]]; then
+    # The picker's word for a plain build that is a port, not an emulator.
+    local attr
+    attr="$(env_attr "$game" 2>/dev/null)" || attr=""
+    if [[ -n "$attr" && -e "$(env_root "$attr")/share/gotg/native-port" ]]; then
+      name+=" (native)"
+    fi
     printf '%s' "$name"
     return 0
   fi
@@ -372,11 +378,13 @@ steam_display_name() {
   [[ -n "$title" ]] && name="$(sanitize_title "$title")"
   # Already named for this mod — "(rando)" — is left alone, so a title that
   # says it in its own words does not end up saying it twice.
-  case "$name" in
-    *"($variant)"*) printf '%s' "$name" ;;
+  # Case aside: vodka's own title says "(Vodka)".
+  case "${name,,}" in
+    *"(${variant,,})"*) printf '%s' "$name" ;;
     *) printf '%s (%s)' "$name" "$variant" ;;
   esac
 }
+
 
 # The fetched icon's path: grid art is keyed on the unsigned 32-bit appid,
 # whichever way the shortcut spelled it. The vdf is another tool's to write
@@ -903,6 +911,8 @@ _steam_add_one() {
   local game launcher
   game="$(manifest_find "$want")"
   variant="$(game_variant "$game" "$variant")"
+  [[ -n "$variant" ]] ||
+    variant="$(env_default_variant "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)")"
   # env_attr validates the variant, so a typo is caught here rather than
   # becoming a Steam entry that fails at launch.
   local attr
@@ -1007,13 +1017,23 @@ steam_launcher_key() {
   printf '%s/%s' "$platform" "$id"
 }
 
+# A plain entry still under the bare title it was given before names said
+# "(native)". One renamed inside Steam is the person's and is kept.
+steam_plain_name_outdated() {
+  local key="$1" name="$2" game wanted
+  game="$(manifest_find "$key")" || return 1
+  [[ "$name" == "$(sanitize_title "$(manifest_field "$game" title)")" ]] || return 1
+  wanted="$(steam_display_name "$game")" || return 1
+  [[ "$wanted" != "$name" ]]
+}
+
 # Shortcuts gotg did not write, the picker's included, are never touched. With
 # Steam open the sync itself is queued, to be worked out again when it closes.
 steam_sync() {
   [[ $# -eq 0 ]] || die "usage: gotg steam sync"
   manifest_ensure
 
-  local file listing key exe
+  local file listing key exe name
   local -A installed=() listed=()
   local missing=() stale=()
   file="$(steam_shortcuts_file)"
@@ -1023,14 +1043,18 @@ steam_sync() {
 
   if [[ -s "$file" ]]; then
     listing="$(steam_helper --file "$file" list)" || die "could not read $file"
-    while IFS= read -r exe; do
+    while IFS=$'\t' read -r exe name; do
       key="$(steam_launcher_key "$exe")" || continue
-      if [[ -n "${installed[$key]:-}" ]]; then
-        listed[$key]=1
-      else
+      if [[ -z "${installed[$key]:-}" ]]; then
         stale+=("$exe")
+      elif [[ "$(basename -- "$exe")" != "play-${key#*/}.sh" ]]; then
+        listed[$key]=1
+      elif [[ -n "$(env_default_variant "${key%%/*}" "${key#*/}")" ]]; then
+        stale+=("$exe")
+      elif ! steam_plain_name_outdated "$key" "$name"; then
+        listed[$key]=1
       fi
-    done < <(jq -r '.[].exe' <<<"$listing")
+    done < <(jq -r '.[] | [.exe, .name] | @tsv' <<<"$listing")
   fi
   while IFS= read -r key; do
     [[ -n "$key" && -z "${listed[$key]:-}" ]] && missing+=("$key")

@@ -25,7 +25,9 @@ Game Mode with a controller.
 
 ### From an install link
 
-An admin's invite comes with an install link, `https://<server>/install#<code>`.
+A signed-in person makes their own on the website's Install tab
+(`dcraw.net/games`, then Install), and an admin's invite comes with one too:
+`https://<server>/install#<code>`.
 Open it on the Deck in Desktop Mode, name the machine (`deck`), and press
 **Download installer**. In *Downloads*, double-click **Install GOTG** and choose
 *Execute*. It opens a terminal and runs the line above with `--claim <link>

@@ -148,6 +148,8 @@ class AdminRoutes:
         # or because {auth_url}/auth/whoami said so, and that reply is parsed
         # unvalidated. Nothing can currently make a peer say "admin", but the
         # gate on the credential store should not rest on that staying true.
+        if self.listener == "public":
+            return False
         return bool(self.config.admin_token) and hmac.compare_digest(self._bearer(), self.config.admin_token.encode())
 
     def _is_admin(self, principal: str) -> bool:

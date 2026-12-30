@@ -17,7 +17,8 @@
 //!   let go, and held again to come back.
 //!   Y switches that seat's game port off or on (danstick's `port`): off, the
 //!   game hears nothing from that pad while its player keeps their seat and
-//!   can still open this menu.
+//!   can still open this menu. Select switches that seat's rumble off or on
+//!   (danstick's `rumble`).
 //! - **The game's controller**, below the line, where every seated player's
 //!   presses show as they happen, the owner's included. A cursor stands on
 //!   the whole drawing, or -- moved by the d-pad -- on one of its buttons.
@@ -128,6 +129,11 @@ pub enum Action {
         player: i32,
         open: bool,
     },
+    /// Seat `player`'s rumble on or off.
+    Rumble {
+        player: i32,
+        on: bool,
+    },
     /// The saves are wanted: the loop asks the client and says how many with
     /// `saves_listed`.
     ListSaves,
@@ -206,6 +212,8 @@ pub struct Row {
     pub icon: Option<u8>,
     /// The game does not hear this seat (its port is off).
     pub off: bool,
+    /// The pad in this seat never shakes (its rumble is off).
+    pub rumble_off: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -671,6 +679,7 @@ impl Menu {
         let y_pressed = pressed(&["y"], &self.last);
         let x_pressed = pressed(&["x"], &self.last);
         let start_pressed = pressed(&["start"], &self.last);
+        let select_pressed = pressed(&["back"], &self.last);
         self.last = down.clone();
 
         let mut action = None;
@@ -741,6 +750,18 @@ impl Menu {
             action = Some(Action::Port {
                 player: self.focus() as i32 + 1,
                 open: off,
+            });
+        }
+        // Select: the seat's rumble, off or on.
+        if select_pressed
+            && self.stop == Stop::Line
+            && self.carried.is_none()
+            && action.is_none()
+            && self.seated(self.focus())
+        {
+            action = Some(Action::Rumble {
+                player: self.focus() as i32 + 1,
+                on: self.rows[self.focus()].rumble_off,
             });
         }
         if x_pressed && self.carried.is_none() && action.is_none() && self.seated(self.focus()) {
@@ -1249,6 +1270,7 @@ mod tests {
             .map(|at| Row {
                 icon: (at < seated).then_some(at as u8),
                 off: false,
+                rumble_off: false,
             })
             .collect()
     }
@@ -1308,11 +1330,13 @@ mod tests {
             Row {
                 icon: Some(0),
                 off: false,
+                rumble_off: false,
             },
             Row::default(),
             Row {
                 icon: Some(1),
                 off: false,
+                rumble_off: false,
             },
         ];
         let mut menu = Menu::open(1, gap, &held(&[])).with_configure(21, false);
@@ -1438,11 +1462,13 @@ mod tests {
             Row {
                 icon: Some(0),
                 off: false,
+                rumble_off: false,
             },
             Row::default(),
             Row {
                 icon: Some(2),
                 off: false,
+                rumble_off: false,
             },
         ]);
         assert_eq!(menu.view(0.1).guest, Some(1));
@@ -2350,6 +2376,32 @@ mod tests {
         menu.tick(&held(&[]), 0.35);
         tap(&mut menu, "dpdown", 0.4);
         assert_eq!(menu.tick(&held(&["y"]), 0.6), None, "Exit has no port to switch");
+    }
+
+    #[test]
+    fn select_switches_a_seats_rumble_off_and_back_on() {
+        let mut menu = opened(1);
+        assert_eq!(
+            menu.tick(&held(&["back"]), 0.1),
+            Some(Action::Rumble { player: 1, on: false })
+        );
+        assert_eq!(menu.tick(&held(&["back"]), 0.15), None, "a press, not a repeat");
+        menu.tick(&held(&[]), 0.2);
+        let mut rows = room(2, 4);
+        rows[0].rumble_off = true;
+        menu.seats(rows);
+        assert_eq!(
+            menu.tick(&held(&["back"]), 0.3),
+            Some(Action::Rumble { player: 1, on: true }),
+            "a seat with rumble off is switched back on"
+        );
+        menu.tick(&held(&[]), 0.35);
+        tap(&mut menu, "dpdown", 0.4);
+        assert_eq!(
+            menu.tick(&held(&["back"]), 0.6),
+            None,
+            "the game's controller has no rumble to switch"
+        );
     }
 
     #[test]

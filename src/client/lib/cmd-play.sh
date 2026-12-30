@@ -14,6 +14,8 @@ cmd_install() {
      then:      gotg library <that directory>"
   game="$(manifest_find "$want")"
   variant="$(game_variant "$game" "$variant")"
+  [[ -n "$variant" ]] ||
+    variant="$(env_default_variant "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)")"
   lattr="$(library_attr "$game" "$variant")"
   root="$(library_games_dir)/$lattr"
 

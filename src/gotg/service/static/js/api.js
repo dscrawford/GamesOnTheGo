@@ -135,6 +135,8 @@ async function call(path, opts) {
 }
 
 export const me = () => call("/auth/whoami");
+/** A single-use install link for one of the signed-in person's devices: {user, code, install_url, expires_in}. */
+export const installLink = () => call("/auth/install", { method: "POST", body: "" });
 
 /** How a game plays: {mode: "browser", experimental, note, ...} or
  * {mode: "launcher", nix}. Null when the service has no player (/play/plan 404). */
