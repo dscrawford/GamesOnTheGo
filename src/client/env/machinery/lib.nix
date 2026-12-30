@@ -675,6 +675,8 @@ let
         );
         # {state}-relative path -> file; bundle.nix puts each one's text in the spec.
         files = lib.mapAttrs (_: sourceOf) winConfig;
+        # {name, script}: what the website's zip of the game adds (nix/windows/runtimes.nix).
+        download = windows.download or null;
         manifest = {
           version = 2;
           inherit name saves;

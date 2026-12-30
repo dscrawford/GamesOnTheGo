@@ -75,8 +75,10 @@ export async function detail(root, ctx) {
   const machinesAt = h("div", { class: "stream" });
   const installs = h("div", { class: "installs" });
   const mods = h("div", { class: "mods" });
+  const download = game.files.length ? downloadButton(game, total, pick) : null;
   // An install ending or another build chosen: both lists read the hosts again.
   const changed = () => {
+    download?.refresh();
     installRows(game, installs, pick.variant, changed);
     machinesAt.querySelector(".chooser")?.refresh();
   };
@@ -96,6 +98,7 @@ export async function detail(root, ctx) {
     const plainRuns = said?.plain_runs !== false;
     const offered = builds(list, plainRuns);
     pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "", star });
+    download?.know(said?.runtimes, list || []);
     if (pick.variant) askPlan();
     if (offered.length < 2 && !pick.variant) return;
     const rows = modsChoices(offered, list);
@@ -123,7 +126,7 @@ export async function detail(root, ctx) {
         mods,
         stream,
         installs,
-        game.files.length ? downloadButton(game, total) : null,
+        download,
         h("a", { class: "row", href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
       machinesAt,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
@@ -136,17 +139,46 @@ export async function detail(root, ctx) {
 }
 
 /** The one download of a game: its file as it is, or every file as one zip.
+ * It follows the Mods choice: a variant with a Windows runtime (`runtimes` from
+ * /ports) downloads as the zip with that runtime beside the game's files.
  * Resolved on click: the byte host's port moves when its tunnel reconnects,
  * and the token is minted only when someone wants it. */
-export function downloadButton(game, total) {
+export function downloadButton(game, total, pick = { variant: "" }) {
   const [only] = game.files.length === 1 ? game.files : [];
-  const button = h("button", { class: "row download", id: "download" },
-    `⬇ Download (${bytes(total)}${only ? "" : `, ${game.files.length} files as .zip`})`);
+  const button = h("button", { class: "row download", id: "download" });
+  let runtimes = {};
+  let named = {};
+  const runtime = () => (pick.variant ? runtimes[pick.variant] : undefined);
+  button.refresh = () => {
+    const rt = runtime();
+    if (rt) {
+      button.replaceChildren(`⬇ ${game.title} + ${rt.name} for Windows, ${bytes(total + rt.size)}`,
+        h("br"), h("small", { class: "dim", id: "download-note" },
+          `${game.files.length} game files with ${rt.files.join(" and ")}, as one .zip`));
+      return;
+    }
+    const plain = `⬇ Download (${bytes(total)}${only ? "" : `, ${game.files.length} files as .zip`})`;
+    // A mod picked that brings nothing to Windows: say the download is the game alone.
+    const mod = pick.variant && named[pick.variant] !== undefined ? named[pick.variant] || pick.variant : "";
+    button.replaceChildren(plain, ...(mod
+      ? [h("br"), h("small", { class: "dim", id: "download-note" }, `${mod} adds nothing on Windows: this is the game alone`)]
+      : []));
+  };
+  /** What /ports said: each variant's runtime, and the variants by the name the Mods row shows. */
+  button.know = (said, list = []) => {
+    runtimes = said || {};
+    named = Object.fromEntries(list.map((b) => [b.variant, b.label || b.name || b.variant]));
+    button.refresh();
+  };
+  button.refresh();
   button.onclick = async () => {
     button.disabled = true;
+    const rt = runtime();
     try {
-      const href = only ? await api.fileUrl(game.platform, game.id, only.name) : await api.gameZipUrl(game.platform, game.id);
-      const a = h("a", { href, download: only ? only.name.split("/").pop() : `${game.id}.zip` });
+      const href = rt ? await api.gameZipUrl(game.platform, game.id, pick.variant)
+        : only ? await api.fileUrl(game.platform, game.id, only.name) : await api.gameZipUrl(game.platform, game.id);
+      const name = rt ? `${game.id}.${pick.variant}.zip` : only ? only.name.split("/").pop() : `${game.id}.zip`;
+      const a = h("a", { href, download: name });
       document.body.append(a);
       a.click();
       a.remove();

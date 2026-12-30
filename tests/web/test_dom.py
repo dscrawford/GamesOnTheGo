@@ -196,3 +196,32 @@ def test_install_gotg_leads_with_what_this_device_wants(browser, base, agent, fi
     playwright.expect(page.locator("#view section").first).to_have_attribute("id", first)
     playwright.expect(page.locator("#view section")).to_have_count(2)
     context.close()
+
+
+def test_download_follows_the_mods_choice(page, base):
+    page.goto(f"{base}/ui/#/game/{MOD_ONLY}")
+    download, note = page.locator("#download"), page.locator("#download-note")
+    # vodka, the default, has no Windows runtime: the game alone, and the button says so.
+    playwright.expect(page.locator("#mod")).to_have_value("vodka")
+    playwright.expect(download).to_contain_text("⬇ Download (194.6 GiB, 130 files as .zip)")
+    playwright.expect(note).to_have_text("vodka adds nothing on Windows: this is the game alone")
+
+    page.select_option("#mod", "darner")
+    playwright.expect(download).to_contain_text("⬇ Grand Theft Auto VI + Darner for Windows, 194.7 GiB")
+    playwright.expect(note).to_have_text("130 game files with Start Darner.cmd and darner.exe, as one .zip")
+    with page.expect_download() as zipped:
+        download.click()
+    assert zipped.value.url == f"{base}/games/{MOD_ONLY}?variant=darner"
+    assert zipped.value.suggested_filename == "world.grand_theft_auto_vi.darner.zip"
+
+    page.select_option("#mod", "larp")
+    playwright.expect(download).to_contain_text("⬇ Download (194.6 GiB, 130 files as .zip)")
+    with page.expect_download() as zipped:
+        download.click()
+    assert zipped.value.url == f"{base}/games/{MOD_ONLY}"
+
+
+def test_a_game_without_mods_keeps_its_plain_download(page, base):
+    page.goto(f"{base}/ui/#/game/{GAME}")
+    playwright.expect(page.locator("h1")).to_be_visible()
+    playwright.expect(page.locator("#download-note")).to_have_count(0)
