@@ -131,6 +131,34 @@ SHIM
   grep -qF "build $GOTG_LIBRARY#n64.usa.zelda.rando -o $(GAMES)/n64.usa.zelda.rando" "$NIX_LOG"
 }
 
+# Steam's entry for GTA VI is `gotg play <id>`, no variant: it ran plain larp,
+# which crashes at +0x4dcbc9d, while the picker and the stream offered vodka.
+@test "a game whose plain build does not run plays its default variant" {
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.rando.nix"
+  printf '{"plain_runs": false, "default_variant": "rando"}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+}
+
+@test "a default variant does not move a game whose plain build runs" {
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.rando.nix"
+  printf '{"default_variant": "rando"}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"n64.usa.zelda ran with:"* ]]
+}
+
+@test "a default variant with no file of its own leaves the plain build" {
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  printf '{"plain_runs": false, "default_variant": "gone"}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"n64.usa.zelda ran with:"* ]]
+}
+
 @test "a game the library's pin does not have yet updates the catalog, once, and runs" {
   export LIBRARY_LACKS=n64.usa.zelda TEST_TMP
   gotg play usa.zelda

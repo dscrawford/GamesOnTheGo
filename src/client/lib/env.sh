@@ -57,6 +57,18 @@ env_variant_of() {
   printf '%s' "${found:-$name}"
 }
 
+# The variant a game plays when none is asked for: its <id>.json's
+# default_variant when plain_runs is false (the picker's and /ports' rule,
+# gotg_ui/variants.py), else none. A default with no file of its own is ignored.
+env_default_variant() {
+  local platform="$1" id="$2" json default
+  json="$GOTG_ENV_DIR/games/$platform/$id.json"
+  [[ -f "$json" ]] || return 0
+  default="$(jq -r 'if .plain_runs == false then .default_variant // "" else "" end' "$json" 2>/dev/null || true)"
+  [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$default.nix" ]] || return 0
+  printf '%s' "$default"
+}
+
 # The other way: the name each variant on stdin goes by, one per line.
 env_variant_names_shown() {
   local platform="$1" id="$2" json

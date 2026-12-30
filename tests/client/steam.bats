@@ -939,6 +939,74 @@ install_here() {
   [ "$(helper list | jq 'length')" -eq 1 ]
 }
 
+# A Steam entry says what it opens: "Grand Theft Auto VI" ran plain larp, which
+# crashed, while the picker offered vodka.
+default_variant_here() {
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR/games/gamecube"
+  : >"$GOTG_ENV_DIR/games/gamecube/usa.super_mario_sunshine.bse.nix"
+  printf '{"plain_runs": false, "default_variant": "bse"}' >"$GOTG_ENV_DIR/games/gamecube/usa.super_mario_sunshine.json"
+  fake_env env-gamecube-usa_super_mario_sunshine-bse
+}
+
+@test "a game whose plain build does not run goes in Steam as its default variant" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  default_variant_here
+  install_here gamecube usa.super_mario_sunshine.rvz
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  run helper list
+  [ "$(jq -r '[.[].name] | join(",")' <<<"$output")" = "Super Mario Sunshine (bse)" ]
+  [[ "$(jq -r '.[0].exe' <<<"$output")" == */play-usa.super_mario_sunshine-bse.sh ]]
+}
+
+@test "sync replaces the plain entry of a game whose plain build does not run" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  install_here gamecube usa.super_mario_sunshine.rvz
+  gotg steam add usa.super_mario_sunshine
+  default_variant_here
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  run helper list
+  [ "$(jq -r '[.[].name] | join(",")' <<<"$output")" = "Super Mario Sunshine (bse)" ]
+}
+
+@test "a native port says so in its Steam name, and sync renames the bare one" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR/games/gamecube"
+  : >"$GOTG_ENV_DIR/games/gamecube/usa.super_mario_sunshine.nix"
+  install_here gamecube usa.super_mario_sunshine.rvz
+  gotg steam add usa.super_mario_sunshine
+  run helper list
+  [ "$(jq -r '.[0].name' <<<"$output")" = "Super Mario Sunshine" ]
+
+  fake_env env-gamecube-usa_super_mario_sunshine
+  : >"$GOTG_ROOTS_DIR/env-gamecube-usa_super_mario_sunshine/share/gotg/native-port"
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  run helper list
+  [ "$(jq -r '[.[].name] | join(",")' <<<"$output")" = "Super Mario Sunshine (native)" ]
+}
+
+@test "sync leaves a name somebody gave the entry in Steam" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR/games/gamecube"
+  : >"$GOTG_ENV_DIR/games/gamecube/usa.super_mario_sunshine.nix"
+  install_here gamecube usa.super_mario_sunshine.rvz
+  gotg steam add usa.super_mario_sunshine
+  helper add --name "Sunshine!" --exe "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine.sh" \
+    --start-dir "$GOTG_GAMES_DIR/gamecube" >/dev/null
+  fake_env env-gamecube-usa_super_mario_sunshine
+  : >"$GOTG_ROOTS_DIR/env-gamecube-usa_super_mario_sunshine/share/gotg/native-port"
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"already matches"* ]]
+  run helper list
+  [ "$(jq -r '.[0].name' <<<"$output")" = "Sunshine!" ]
+}
+
 @test "sync while Steam runs queues one sync, worked out again when it closes" {
   export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
   install_here n64 usa.legend_of_zelda_majoras_mask.z64
