@@ -242,7 +242,8 @@ def tool(names=("ares.exe",)) -> tuple[str, bytes]:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
         for name in names:
-            z.writestr(name, f"contents of {name}")
+            # A fixed date: the bytes, and so the test ids xdist compares, stay put.
+            z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), f"contents of {name}")
     body = buffer.getvalue()
     return f"ares-v146-{hashlib.sha256(body).hexdigest()[:8]}", body
 
