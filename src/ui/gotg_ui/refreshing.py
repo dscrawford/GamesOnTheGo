@@ -1,8 +1,8 @@
-"""Select on the grid: `gotg refresh`, the grid reloaded from it, then `gotg
-update --check`, all on a worker so the grid keeps moving.
+"""Select's Refresh catalog (`gotg refresh`, the grid reloaded from it) and
+Check for updates (`gotg update --check`), each on a worker so the grid keeps moving.
 
 The picker read the catalog once at start, so a game imported that day only
-showed after a restart. The loop polls `Refresh` and says each stage on the chip.
+showed after a restart. The loop polls `Refresh` and says what it came to on the chip.
 """
 
 from __future__ import annotations
@@ -31,23 +31,23 @@ CHECKING = "Checking for updates…"
 UNREACHED = "Can't reach the server — catalog unchanged"
 FAILED = "Catalog refresh failed"
 NOTHING_NEW = "Catalog up to date"
-# Long enough for the slowest stage; the loop replaces it when the stage ends.
-WORKING_SECONDS = REFRESH_TIMEOUT + CHECK_TIMEOUT
+CHECK_FAILED = "Update check failed"
+UP_TO_DATE = "GOTG is up to date"
+# Long enough for the slowest job; the loop replaces it when the job ends.
+WORKING_SECONDS = max(REFRESH_TIMEOUT, CHECK_TIMEOUT)
 
-# What Select means on the grid.
+# What the drop-down's Update row means for this press.
 UPDATE = "update"
-REFRESH = "refresh"
-NOTHING = "nothing"
+CHECK = "check"
+# A Refresh runs one job, CATALOG or CHECK; one at a time, as both move the library's lock.
+CATALOG = "catalog"
 
 
-def select_action(report: updates.Report | None, running_root: str | None, refreshing: bool) -> str:
-    """Select pressed: the update the chip offers, as before; else a refresh,
-    unless one is already running."""
-    if refreshing:
-        return NOTHING
+def select_action(report: updates.Report | None, running_root: str | None) -> str:
+    """The update the chip offers, else a check for one."""
     if updates.chip(report, running_root) in (updates.UPDATE_AVAILABLE, updates.RESTART_TO_UPDATE):
         return UPDATE
-    return REFRESH
+    return CHECK
 
 
 @dataclass(frozen=True)
@@ -86,39 +86,47 @@ def _gained(landed: Landed, new_titles: tuple[str, ...]) -> str | None:
     return None
 
 
-def landed_words(landed: Landed, new_titles: tuple[str, ...]) -> str:
-    """What the chip says while the check runs, once the catalog has landed."""
-    gained = _gained(landed, new_titles)
-    return f"{gained} · {CHECKING}" if gained else CHECKING
-
-
 def done_words(landed: Landed, new_titles: tuple[str, ...], report: updates.Report | None) -> str | None:
     """The last word, or None to let the report's "Update available" speak:
     an update waiting matters more than a catalog that only moved."""
     gained = _gained(landed, new_titles)
-    if landed.reached and not landed.failed and report is not None and report.writable and report.available:
+    if landed.reached and not landed.failed and _offered(report):
         return None
     return gained or NOTHING_NEW
+
+
+def checked_words(code: int | None, report: updates.Report | None) -> str | None:
+    """Check for updates' last word, or None to let "Update available" speak."""
+    if code != 0:
+        return CHECK_FAILED
+    return None if _offered(report) else UP_TO_DATE
+
+
+def _offered(report: updates.Report | None) -> bool:
+    return report is not None and report.writable and report.available
 
 
 Runner = Callable[[list[str], float, dict[str, str]], int | None]
 
 
 class Refresh:
-    """One press's work on its own thread. `reload` reads the cache again (on
-    the worker: parsing five thousand rows is frames); `wait` is the check
-    already running at start, waited for so two `flake update`s do not race
-    on one lock. The children run in their own process groups at a lower
-    priority, so `stop` can kill the lot when the picker becomes a game."""
+    """One press's work on its own thread: with `reload`, the catalog, read
+    again on the worker (parsing five thousand rows is frames); without it,
+    the update check. `wait` is the check already running at start, waited
+    for so two `flake update`s do not race on one lock. The child runs in
+    its own process group at a lower priority, so `stop` can kill it when
+    the picker becomes a game."""
 
     def __init__(
         self,
-        reload: Callable[[], Library],
+        reload: Callable[[], Library] | None,
         *,
         wait: Callable[[], None] | None = None,
         run: Runner | None = None,
     ) -> None:
-        self.catalog: Future[Landed] = Future()
+        self.kind = CHECK if reload is None else CATALOG
+        # None for a check; `checked` is None for a catalog refresh.
+        self.catalog: Future[Landed | None] = Future()
         self.checked: Future[int | None] = Future()
         self._reload = reload
         self._wait = wait
@@ -133,6 +141,13 @@ class Refresh:
         try:
             if self._wait is not None:
                 self._wait()
+            if self._reload is None:
+                self.catalog.set_result(None)
+                # Every press asks GitHub for gotg's head (updates.sh).
+                code = self._run(["update", "--check"], CHECK_TIMEOUT, {"GOTG_UPDATE_REV_TTL": "0"})
+                trace.say("refresh-check", code=code)
+                self.checked.set_result(code)
+                return
             code = self._run(["refresh", "--strict"], REFRESH_TIMEOUT, {})
             try:
                 library = self._reload()
@@ -141,10 +156,7 @@ class Refresh:
                 library = None
             trace.say("refresh-catalog", code=code, games=None if library is None else len(library))
             self.catalog.set_result(Landed(code, library))
-            # Every press asks GitHub for gotg's head (updates.sh).
-            self.checked.set_result(None if self._stopped else self._run(
-                ["update", "--check"], CHECK_TIMEOUT, {"GOTG_UPDATE_REV_TTL": "0"}
-            ))
+            self.checked.set_result(None)
         except Exception as error:  # noqa: BLE001 - the grid outlives a broken worker
             trace.say("refresh-failed", why=str(error))
             if not self.catalog.done():
@@ -153,7 +165,7 @@ class Refresh:
                 self.checked.set_result(None)
 
     def landed(self) -> Landed | None:
-        """The catalog stage's result, once, the first poll after it ends."""
+        """The catalog's result, once, the first poll after it lands; never for a check."""
         if self._taken or not self.catalog.done():
             return None
         self._taken = True

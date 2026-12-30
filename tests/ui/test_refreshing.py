@@ -1,6 +1,7 @@
 """Property under test: Select's catalog refresh and update check run behind
-the grid -- the press returns at once, the grid keeps moving while the client
-works, and what landed (new games, no server, an update) is said."""
+the grid, each on its own row -- the press returns at once, the grid keeps
+moving while the client works, and what landed (new games, no server, an
+update) is said."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import time
 from gotg_ui import refreshing, updates
 from gotg_ui.browser import Browser
 from gotg_ui.catalog import Game, Library
-from gotg_ui.refreshing import REFRESH, UPDATE, Landed, Refresh, select_action
+from gotg_ui.refreshing import CHECK, UPDATE, Landed, Refresh, select_action
 
 
 def games(*titles: str, platform: str = "wii") -> list[Game]:
@@ -55,23 +56,16 @@ def wait_for(predicate, seconds: float = 5.0) -> None:
 # --- what Select means ---------------------------------------------------------
 
 
-def test_select_still_takes_the_update_the_chip_offers():
-    assert select_action(report(available=True), None, refreshing=False) == UPDATE
-    assert (
-        select_action(report(picker="/new", picker_current=True), "/old", refreshing=False) == UPDATE
-    )
+def test_the_update_row_takes_the_update_the_chip_offers():
+    assert select_action(report(available=True), None) == UPDATE
+    assert select_action(report(picker="/new", picker_current=True), "/old") == UPDATE
 
 
-def test_select_refreshes_when_the_chip_offers_nothing():
-    assert select_action(None, None, refreshing=False) == REFRESH
-    assert select_action(report(), None, refreshing=False) == REFRESH
-    # A store-copy library has no chip: Select still refreshes what it can.
-    assert select_action(report(available=True, writable=False), None, refreshing=False) == REFRESH
-
-
-def test_a_second_select_while_one_runs_does_nothing():
-    assert select_action(report(available=True), None, refreshing=True) == refreshing.NOTHING
-    assert select_action(None, None, refreshing=True) == refreshing.NOTHING
+def test_the_update_row_checks_when_the_chip_offers_nothing():
+    assert select_action(None, None) == CHECK
+    assert select_action(report(), None) == CHECK
+    # A store-copy library has no chip: the row still checks.
+    assert select_action(report(available=True, writable=False), None) == CHECK
 
 
 # --- off the UI thread -----------------------------------------------------------
@@ -98,14 +92,26 @@ def test_the_press_returns_at_once_and_the_grid_moves_while_the_client_works():
     landed = job.landed()
     assert landed == Landed(0, new)
     assert job.landed() is None  # once
-    assert not job.done()  # the update check is still running
     assert refreshing.added(browser.library, landed.library) == ("Mario Party Trinity",)
 
+    wait_for(job.done)
+    # Refresh catalog runs no update check: that is its own row.
+    assert [argv for argv, _ in client.calls] == [["refresh", "--strict"]]
+    assert job.kind == refreshing.CATALOG and job.checked.result() is None
+
+
+def test_a_check_runs_the_check_alone_and_reads_no_catalog():
+    client = Client()
+    job = Refresh(None, run=client)
+    wait_for(lambda: client.calls)
+    assert job.kind == CHECK and not job.done()
+    assert job.landed() is None
     client.go["update"].set()
     wait_for(job.done)
-    assert [argv for argv, _ in client.calls] == [["refresh", "--strict"], ["update", "--check"]]
+    assert [argv for argv, _ in client.calls] == [["update", "--check"]]
     # Every press asks GitHub for gotg's head, as the opening's check does.
-    assert client.calls[1][1] == {"GOTG_UPDATE_REV_TTL": "0"}
+    assert client.calls[0][1] == {"GOTG_UPDATE_REV_TTL": "0"}
+    assert job.checked.result() == 0 and job.catalog.result() is None
 
 
 def test_the_reload_runs_on_the_worker_not_the_loop():
@@ -142,7 +148,7 @@ def test_a_check_already_running_is_waited_for_before_the_lock_moves_again():
     assert order == []
     let_go.set()
     wait_for(job.done)
-    assert order == ["check ended", "refresh", "update"]
+    assert order == ["check ended", "refresh"]
 
 
 # --- what is said ------------------------------------------------------------------
@@ -155,7 +161,6 @@ def test_a_server_that_does_not_answer_is_said_and_the_grid_keeps_what_it_had():
     wait_for(job.done)
     landed = job.landed()
     assert not landed.reached
-    assert refreshing.landed_words(landed, ()) == f"{refreshing.UNREACHED} · {refreshing.CHECKING}"
     assert refreshing.done_words(landed, (), report(available=True)) == refreshing.UNREACHED
 
 
@@ -180,8 +185,6 @@ def test_a_client_that_hung_is_a_failure_not_nothing_new():
 
 def test_the_words_name_one_new_game_and_count_more():
     ok = Landed(0, Library(games("Zelda")))
-    assert refreshing.landed_words(ok, ()) == refreshing.CHECKING
-    assert refreshing.landed_words(ok, ("Mario Party Trinity",)) == "New: Mario Party Trinity · Checking for updates…"
     assert refreshing.done_words(ok, ("Mario Party Trinity",), report()) == "New: Mario Party Trinity"
     assert refreshing.done_words(ok, ("A", "B"), report()) == "2 new games"
     assert refreshing.done_words(ok, (), report()) == refreshing.NOTHING_NEW
@@ -192,6 +195,15 @@ def test_an_update_found_lets_the_update_chip_speak():
     assert refreshing.done_words(ok, ("Mario Party Trinity",), report(available=True)) is None
     # Not for a library nothing here could move.
     assert refreshing.done_words(ok, (), report(available=True, writable=False)) == refreshing.NOTHING_NEW
+
+
+def test_a_check_says_up_to_date_failed_or_lets_the_update_chip_speak():
+    assert refreshing.checked_words(0, report()) == refreshing.UP_TO_DATE
+    assert refreshing.checked_words(0, report(available=True)) is None
+    assert refreshing.checked_words(0, report(available=True, writable=False)) == refreshing.UP_TO_DATE
+    # Non-zero, or killed for taking too long.
+    assert refreshing.checked_words(1, report()) == refreshing.CHECK_FAILED
+    assert refreshing.checked_words(None, report(available=True)) == refreshing.CHECK_FAILED
 
 
 # --- the real client, as a process --------------------------------------------------
@@ -207,18 +219,18 @@ def test_stop_kills_the_client_so_a_game_does_not_share_its_cpu(fake_client, tmp
     job.stop()
     wait_for(job.done)
     assert time.monotonic() - began < 5
-    # Killed in the refresh, so the check never started.
+    # Killed in the refresh, the only thing it runs.
     assert started.read_text().split("\n")[0] == "refresh --strict"
     assert job.checked.result() is None
 
 
-def test_the_client_is_asked_for_a_strict_refresh_then_the_check(fake_client, tmp_path):
+def test_the_client_is_asked_for_a_strict_refresh_alone(fake_client, tmp_path):
     seen = tmp_path / "seen"
     script = pathlib.Path(fake_client.path)
     script.write_text(f"#!/bin/sh\necho \"$* ttl=$GOTG_UPDATE_REV_TTL\" >>{seen}\nexit 0\n")
     job = Refresh(lambda: Library(games("Zelda")))
     wait_for(job.done)
-    assert seen.read_text().splitlines() == ["refresh --strict ttl=", "update --check ttl=0"]
+    assert seen.read_text().splitlines() == ["refresh --strict ttl="]
     landed = job.landed()
     assert landed.code == 0 and [g.title for g in landed.library.games] == ["Zelda"]
 

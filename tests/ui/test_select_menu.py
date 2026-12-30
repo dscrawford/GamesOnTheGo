@@ -1,35 +1,51 @@
-"""Select's drop-down: Update as Select did before, and Sync Steam."""
+"""Select's drop-down: Update GOTG and Refresh catalog as rows of their own, and Sync Steam."""
 
 from __future__ import annotations
 
 from gotg_ui import plans, refreshing
-from gotg_ui.select_menu import SYNC_STEAM, UPDATE, SelectMenu
+from gotg_ui.select_menu import REFRESH_CATALOG, SYNC_STEAM, UPDATE, SelectMenu
 
 
-def test_update_offered_is_the_first_row_and_selected():
+def labels(menu: SelectMenu) -> list[str]:
+    return [row.label for row in menu.rows]
+
+
+def test_update_and_refresh_are_rows_of_their_own():
     menu = SelectMenu.open(refreshing.UPDATE)
-    assert [row.label for row in menu.rows] == ["Update GOTG", "Sync Steam with installed games"]
+    assert labels(menu) == ["Update GOTG", "Refresh catalog", "Sync Steam with installed games"]
+    assert menu.confirm() == UPDATE
+    assert menu.move(1).confirm() == REFRESH_CATALOG
+    assert menu.move(1).move(1).confirm() == SYNC_STEAM
+
+
+def test_no_update_waiting_offers_a_check_beside_the_refresh():
+    menu = SelectMenu.open(refreshing.CHECK)
+    assert labels(menu)[:2] == ["Check for updates", "Refresh catalog"]
     assert menu.confirm() == UPDATE
 
 
-def test_no_update_waiting_offers_a_check():
-    menu = SelectMenu.open(refreshing.REFRESH)
-    assert menu.rows[0].label == "Check for updates"
-    assert menu.move(1).confirm() == SYNC_STEAM
-
-
-def test_a_check_running_greys_update_and_starts_on_sync():
-    menu = SelectMenu.open(refreshing.NOTHING)
-    assert menu.rows[0].action is None
+def test_a_check_running_greys_both_and_starts_on_sync():
+    menu = SelectMenu.open(refreshing.CHECK, refreshing.CHECK)
+    assert labels(menu)[:2] == ["Checking for updates…", "Refresh catalog"]
+    assert [row.action for row in menu.rows[:2]] == [None, None]
     assert menu.confirm() == SYNC_STEAM
     assert menu.move(-1).confirm() == SYNC_STEAM
     assert menu.at(0).confirm() == SYNC_STEAM
+    assert menu.at(1).confirm() == SYNC_STEAM
+
+
+def test_a_catalog_refresh_running_greys_both_and_says_so():
+    # Both move the library's lock, so an update waits for the refresh too.
+    menu = SelectMenu.open(refreshing.UPDATE, refreshing.CATALOG)
+    assert labels(menu)[:2] == ["Update GOTG", "Refreshing catalog…"]
+    assert [row.action for row in menu.rows[:2]] == [None, None]
+    assert menu.confirm() == SYNC_STEAM
 
 
 def test_moves_stop_at_the_ends():
-    menu = SelectMenu.open(refreshing.REFRESH)
+    menu = SelectMenu.open(refreshing.CHECK)
     assert menu.move(-1).selected == 0
-    assert menu.move(1).move(1).selected == 1
+    assert menu.move(1).move(1).move(1).selected == 2
 
 
 def test_a_finished_sync_leaves_its_summary_on_the_chip():
