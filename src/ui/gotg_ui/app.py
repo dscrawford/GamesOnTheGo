@@ -45,6 +45,7 @@ from . import (
     played,
     refreshing,
     remembered,
+    stars,
     stream_install,
     streaming,
     syncing,
@@ -84,6 +85,7 @@ from .keyboard import Keyboard
 from .keys import KeyHold
 from .leaving import Leaving
 from .machines import Offer
+from .menu import CANCEL as CANCEL_CHOICE
 from .menu import INSTALL_ON, STREAM, Menu
 from .nav import Nav
 from .pointer import IGNORED, Pointer, moved_line
@@ -100,7 +102,7 @@ from .select_menu import UPDATE as SELECT_UPDATE
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
 from .theme import WINDOW
-from .variants import describe, disabled_for, listed, plain_and_default
+from .variants import describe, disabled_for, listed, plain_and_default, rooted
 from .versions import forget as forget_versions
 from .versions import names as version_names
 from .versions import remembered as remembered_versions
@@ -199,6 +201,7 @@ def run(
     installed_only: bool = False,
     told: str | None = None,
     reload: Callable[[], Library] | None = None,
+    choose: Game | None = None,
 ) -> tuple | Restart | None:
     """Run the picker until somebody chooses an action or quits, and say which.
 
@@ -207,7 +210,8 @@ def run(
     update self`, which the caller execs: this pid into the new picker
     (restart.py); or None for a quit.
     `installed_only` shows only what is on disk; `told` is how the last
-    stream ended, for the chip.
+    stream ended, for the chip. `choose` opens as the chooser over that game
+    (`gotg-ui --choose`): its menu, and leaving it leaves.
 
     The window is the session's (display.session) and outlives this call:
     the caller runs the game under it (stay_window.py), and the grid comes
@@ -617,6 +621,10 @@ def run(
     typing: Keyboard | None = None
     typing_from = ""  # the search before typing began, for Escape
     menu: Menu | None = None
+    # A star changed in a menu, on its way to the client; the next one waits behind it.
+    star_asker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stars")
+    if choose is None:
+        star_asker.submit(stars.pull)
     # The filter panel, while it is open. None is the grid.
     panel: Filters | None = None
     # The controller layer. Absent is a state rather than a failure: a machine
@@ -737,6 +745,10 @@ def run(
             streamable=streaming.others(stream_hosts),
             plain_runs=plain_runs,
             default_variant=default_variant,
+            star=stars.star_of(game),
+            rooted=rooted(game, variants),
+            download_bytes=None if browser.is_installed(game) else game.size_bytes,
+            choosing=choose is not None,
             last_variant=(installs.variant(game.key) or "") if installs.running(game.key) else builds.last(game),
             checking_mods=check,
             shown=describe(game, variants),
@@ -944,8 +956,14 @@ def run(
                 confirm_select(select.at(hits[-1]))
 
     def confirm_menu() -> None:
-        nonlocal menu
+        nonlocal menu, running
         verb = menu.confirm()
+        if menu.choosing and verb == CANCEL_CHOICE:
+            running = False
+            return
+        if menu.choosing and verb == "play" and menu.dont_ask:
+            # Before the game starts: a launch from Steam reads it next time.
+            stars.change(menu.game, menu.variant or "")
         release = menu.picked_release(verb) if verb is not None else None
         if release is not None:
             menu = menu_for(release)
@@ -962,13 +980,21 @@ def run(
     def on_menu(event) -> None:
         # While the menu is open it owns the input: the grid must not move
         # invisibly underneath the panel.
-        nonlocal menu
-        said = _intent(event)
+        nonlocal menu, running
+        said, pressed = _heard(event)
+        if pressed == pads.Y or (event.type == pygame.KEYDOWN and event.key == pygame.K_y):
+            # The star: "don't ask again" for a launch naming no build.
+            if menu.toggle_star():
+                star_asker.submit(stars.change, menu.game, menu.star)
+                trace.say("star", game=menu.game.key, star=menu.star)
+            return
         if said == BACK:
             # Out of the variants first, then out of the menu: one button, one
-            # step at a time.
+            # step at a time. The chooser's menu is the whole window.
             if menu.expanded:
                 menu.close_list()
+            elif menu.choosing:
+                running = False
             else:
                 menu = None
         elif said.dy:
@@ -981,7 +1007,8 @@ def run(
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             hits = menu_rows_at(event.pos)
             if not hits:
-                menu = None  # a click that misses the panel closes it
+                if not menu.choosing:
+                    menu = None  # a click that misses the panel closes it
             elif menu.select(hits[-1]):
                 confirm_menu()
 
@@ -1318,6 +1345,10 @@ def run(
     # anything that is not an event (a refresh, a sort landing) says so too.
     settled = _at(browser)
 
+    # The chooser opens on its game's menu, which is the whole of it.
+    if choose is not None:
+        menu = menu_for(choose)
+
     try:
         while running:
             _say_moved("refresh", settled, browser)
@@ -1553,6 +1584,8 @@ def run(
         played_asker.shutdown(wait=False, cancel_futures=True)
         chooser_asker.shutdown(wait=False, cancel_futures=True)
         menu_asker.shutdown(wait=False, cancel_futures=True)
+        # A star asked for is the person's word: it is written before this goes.
+        star_asker.shutdown(wait=True)
         host_install_asker.shutdown(wait=False, cancel_futures=True)
         # danstick goes on listening for a hold (but not for a stream; below). It used to be told to stop
         # here, on the theory that a game has its own idea of what a button

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from . import updates
 from .chip import ChipState
+from .launch import PLAIN_BUILD
 from .restart import said_root
 
 IGNORE = "ignore"
@@ -95,6 +96,9 @@ def plan_pick(
         return Pick(CANCEL_INSTALL)
     if verb == "update":
         return Pick(UPDATE)
+    if verb == "uninstall-build":
+        # One build: `gotg uninstall <id> <variant>`, `plain` for the plain game beside its mods.
+        return Pick(PREPARE, ("uninstall",), variant=variant or PLAIN_BUILD, after="uninstall", sets_after=True)
     if verb == "uninstall":
         # Through the loader like steam-add, so what was removed is read
         # rather than guessed; then the badges are asked for again. No
