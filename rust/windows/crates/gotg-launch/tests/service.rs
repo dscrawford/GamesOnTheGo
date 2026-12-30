@@ -38,6 +38,17 @@ fn example(name: &str) -> Vec<u8> {
     fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (cargo test builds the examples)", path.display()))
 }
 
+/// A library file as the catalog takes it: absolute, POSIX-shaped. On
+/// Windows that is the path without its drive, which the service (started
+/// in `root`) reads on the same drive.
+fn catalog_path(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    match s.split_once(':') {
+        Some((drive, rest)) if cfg!(windows) && drive.len() == 1 => rest.to_string(),
+        _ => s,
+    }
+}
+
 /// What rars.rs runs in the unrar tool.
 fn unrar_name() -> &'static str {
     if cfg!(windows) { "UnRAR.exe" } else { "unrar" }
@@ -107,6 +118,8 @@ fn start(proxy: &str, root: &Path) -> Service {
         };
         let child = cmd
             .env("PYTHONUNBUFFERED", "1")
+            // On Windows, a drive-relative catalog path (catalog_path) resolves on this one's drive.
+            .current_dir(root)
             .env("PORT", port.to_string())
             .env("GOTG_PROXY_TOKEN", "test-token")
             .env("GOTG_SAVES_DIR", root.join("service-saves"))
@@ -175,7 +188,8 @@ fn publish(
             .unwrap()
             .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(mtime))
             .unwrap();
-        let mut row = json!({"name": name, "path": path, "size_bytes": bytes.len(), "mtime": mtime});
+        let mut row =
+            json!({"name": name, "path": catalog_path(&path), "size_bytes": bytes.len(), "mtime": mtime});
         let mut spec_row = json!({"name": name, "size_bytes": bytes.len(), "mtime": mtime});
         if hashed {
             row["sha256"] = json!(sha256_hex(bytes));
@@ -184,10 +198,20 @@ fn publish(
         rows.push(row);
         spec_rows.push(spec_row);
     }
-    ureq::put(format!("{}/catalog/{platform}/{id}", svc.url))
+    let resp = ureq::put(format!("{}/catalog/{platform}/{id}", svc.url))
         .header("Authorization", "Bearer index-token")
+        .config()
+        .http_status_as_error(false)
+        .build()
         .send_json(json!({"handler": handler, "title": "A Game", "files": rows}))
         .unwrap();
+    let status = resp.status().as_u16();
+    assert_eq!(
+        status,
+        200,
+        "catalog PUT: {}",
+        resp.into_body().read_to_string().unwrap_or_default()
+    );
     json!({"id": id, "platform": platform, "handler": handler, "title": "A Game", "files": spec_rows})
 }
 
