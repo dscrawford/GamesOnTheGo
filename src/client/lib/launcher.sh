@@ -68,8 +68,16 @@ launcher_write() {
   content="${content//@REF@/$(escape_replacement "$ref")}"
   # Rendered as a whole argument or as nothing at all, so a launcher with no
   # variant is byte-identical to what it was before variants existed.
+  # `plain` is the plain build by name (docs/builds.md); a game of more than
+  # one build is its Steam entry, which runs its star or asks which build.
   content="${content//@VARIANT@/$(
-    if [[ -n "$variant" ]]; then printf ' "%s"' "$(escape_replacement "$variant")"; fi
+    if [[ "$variant" == plain ]]; then
+      printf ' --plain'
+    elif [[ -z "$variant" ]] && steam_asks "$game"; then
+      printf ' --ask'
+    elif [[ -n "$variant" ]]; then
+      printf ' "%s"' "$(escape_replacement "$variant")"
+    fi
   )}"
   content="${content//@TITLE@/$(escape_replacement "$title")}"
   content="${content//@FLAKE@/$(escape_replacement "$(gotg_library || true)")}"

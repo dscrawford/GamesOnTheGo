@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from gotg_ui.catalog import Game
-from gotg_ui.launch import LaunchError, command_for, play, run_and_wait
+from gotg_ui.launch import LaunchError, build_word, command_for, play, run_and_wait
 
 SRC_UI = Path(__file__).resolve().parents[2] / "src" / "ui"
 
@@ -31,8 +31,8 @@ def test_the_id_is_always_qualified_by_platform(monkeypatch):
     # Ids are unique per platform and not globally — usa.bugs_life is on both
     # n64 and snes — so the grid, which knows which one you were looking at,
     # must say. A bare id throws that away.
-    assert command_for(game()) == ["gotg", "play", "n64/usa.zelda"]
-    assert command_for(game(platform="snes")) == ["gotg", "play", "snes/usa.zelda"]
+    assert command_for(game())[:3] == ["gotg", "play", "n64/usa.zelda"]
+    assert command_for(game(platform="snes"))[:3] == ["gotg", "play", "snes/usa.zelda"]
 
 
 def test_the_binary_can_be_pointed_somewhere_else(monkeypatch):
@@ -115,10 +115,20 @@ def test_a_variant_rides_after_the_id():
     assert command_for(game, "configure", "rando")[1] == "configure"
 
 
-def test_no_variant_is_the_command_it_always_was():
+def test_the_plain_game_is_no_build_word_and_plain_never_one(tmp_path, monkeypatch):
+    # The client has no variant called plain; with no build it plays the plain game, or a starred mod.
+    monkeypatch.setenv("GOTG_STATE_DIR", str(tmp_path))
     game = Game(id="usa.zelda", platform="n64", title="Z", handler="single_file")
-    assert command_for(game, "play") == command_for(game, "play", None)
-    assert len(command_for(game, "play")) == 3
+    assert command_for(game, "play")[-1] == "n64/usa.zelda"
+    assert command_for(game, "play", "dx")[-1] == "dx"
+    assert command_for(game, "configure")[-1] == "n64/usa.zelda"
+    assert build_word("install", None, game) is None and build_word("uninstall", None, game) is None
+    assert build_word("steam add", None, game) == "--plain"
+    (tmp_path / "stars.json").write_text('{"stars": {"n64/usa.zelda": ""}}')
+    assert command_for(game, "play")[-1] == "n64/usa.zelda"
+    (tmp_path / "stars.json").write_text('{"stars": {"n64/usa.zelda": "rando"}}')
+    assert command_for(game, "play")[-1] == "--plain" and build_word("install", None, game) == "--plain"
+    assert build_word("configure", None, game) is None
 
 
 def test_a_play_from_the_grid_is_written_where_steam_keeps_the_log(tmp_path, monkeypatch, capfd):

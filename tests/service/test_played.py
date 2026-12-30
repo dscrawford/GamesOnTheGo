@@ -128,3 +128,54 @@ def test_the_history_is_capped_at_the_newest(tmp_path, clock):
         clock.now += 1
         store.play("alice", "n64", f"usa.game{n}")
     assert [r["id"] for r in store.recent("alice")] == ["usa.game4", "usa.game3", "usa.game2"]
+
+
+def stars(svc, token):
+    status, body = call(svc, "GET", "/stars", token)
+    assert status == 200 and body["version"] == 1
+    return {(s["platform"], s["id"]): s["variant"] for s in body["stars"]}
+
+
+def test_a_star_follows_the_user_and_a_new_one_replaces_it(svc, tok):
+    assert call(svc, "PUT", "/stars/gamecube/usa.super_mario_sunshine", tok["alice-deck"], {"variant": "bse"})[0] == 200
+    assert stars(svc, tok["alice-pc"]) == {("gamecube", "usa.super_mario_sunshine"): "bse"}
+    call(svc, "PUT", "/stars/gamecube/usa.super_mario_sunshine", tok["alice-pc"], {"variant": ""})
+    assert stars(svc, tok["alice-deck"]) == {("gamecube", "usa.super_mario_sunshine"): ""}
+    assert stars(svc, tok["bob-pc"]) == {}
+
+
+def test_an_unstar_drops_it_and_says_whether_there_was_one(svc, tok):
+    call(svc, "PUT", "/stars/n64/usa.super_mario_64", tok["alice-pc"], {"variant": "60fps"})
+    assert call(svc, "DELETE", "/stars/n64/usa.super_mario_64", tok["alice-deck"]) == (200, {"removed": True})
+    assert call(svc, "DELETE", "/stars/n64/usa.super_mario_64", tok["alice-deck"]) == (200, {"removed": False})
+    assert stars(svc, tok["alice-pc"]) == {}
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/stars/n64/usa.x", {"variant": "../x"}),
+        ("/stars/n64/usa.x", {"variant": "Bse"}),
+        ("/stars/n64/usa.x", {"variant": None}),
+        ("/stars/n64/usa.x", ["bse"]),
+        ("/stars/N64/usa.x", {"variant": "bse"}),
+        ("/stars/n64/mario", {"variant": "bse"}),
+        ("/stars/n64", {"variant": "bse"}),
+    ],
+)
+def test_only_a_game_and_a_variant_name_make_a_star(svc, tok, path, body):
+    assert call(svc, "PUT", path, tok["alice-pc"], body)[0] in (400, 404)
+    assert stars(svc, tok["alice-pc"]) == {}
+
+
+def test_a_service_token_has_no_stars(svc):
+    assert call(svc, "GET", "/stars", ADMIN)[0] in (401, 403)
+    assert call(svc, "PUT", "/stars/n64/usa.x", STREAM, {"variant": ""})[0] == 401
+
+
+def test_stars_are_capped_at_the_newest(tmp_path, clock):
+    store = PlayedStore(db=tmp_path / "s.db", clock=clock, keep=2)
+    for n in range(3):
+        clock.now += 1
+        store.star("alice", "n64", f"usa.game{n}", "")
+    assert [s["id"] for s in store.stars("alice")] == ["usa.game1", "usa.game2"]

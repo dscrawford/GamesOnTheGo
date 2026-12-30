@@ -13,6 +13,12 @@ row it always was, which is the point of putting the choice above the verbs
 instead of beside them. Builds that are one choice made several ways (split
 for two, three or four; 60 or 120 fps; join or host) are one row there too,
 which opens them.
+
+The star on a build is "don't ask again": the game's Steam entry runs it,
+where a game with two or more builds would otherwise ask in the chooser
+(`gotg-ui --choose`), which is this menu opened `choosing`: Mods:, a
+"Don't ask again" row, Play and Cancel. Y stars the build under the cursor, or
+takes the star off, which is the way back to being asked.
 """
 
 from __future__ import annotations
@@ -47,6 +53,15 @@ INSTALL: tuple[str, str] = ("Install", "install")
 # Play: the thing the exclamation mark on the tile is about. Play would do
 # the same on its way to the game; this does it now, without playing.
 UPDATE: tuple[str, str] = ("Update", "update")
+# One build of a game with mods, built here: its root goes, the game and its saves stay.
+UNINSTALL_BUILD = "uninstall-build"
+# The chooser's rows. DONT_ASK is the menu's own; CANCEL leaves without playing.
+DONT_ASK = "dont-ask"
+CANCEL = "cancel"
+CHOOSE_PLAY: tuple[str, str] = ("Play", "play")
+CHOOSE_CANCEL: tuple[str, str] = ("Cancel", CANCEL)
+# What a starred build carries in a list.
+STAR = "★"
 # While one is on its way, the same row is the way to stop it.
 CANCEL_INSTALL: tuple[str, str] = ("Cancel install", "cancel-install")
 # Going back to an earlier save: a screen in this program, like storage. Only
@@ -106,6 +121,10 @@ class Menu:
         labels: dict[str | None, str] | None = None,
         shown: dict[str | None, Shown] | None = None,
         releases: Sequence[Game] = (),
+        star: str | None = None,
+        rooted: frozenset[str | None] = frozenset(),
+        download_bytes: int | None = None,
+        choosing: bool = False,
     ):
         self.game = game
         self.releases = tuple(releases)
@@ -135,6 +154,14 @@ class Menu:
         self._plain_said = plain_runs
         self.plain_runs = plain_runs or not self.variants
         self.default_variant = default_variant
+        # The starred build ("" the plain game), None for none: the build a launch naming none runs.
+        self.star = star
+        # Which builds have a root here (None the plain game), and what one that does not would fetch.
+        self.rooted = rooted
+        self.download_bytes = download_bytes
+        # The chooser the game's Steam entry opens, and whether its pick becomes the star.
+        self.choosing = choosing
+        self.dont_ask = False
         # The build chosen last time ("" the plain game): it wins over the default while it is offered.
         self.last_variant = last_variant
         # Which variant the verbs act on; None is the plain game.
@@ -153,17 +180,17 @@ class Menu:
     def actions(self) -> list[tuple[str, str]]:
         """The rows as they stand: the verbs, or whichever list is open."""
         if self.expanded == MODS:
-            rows = [("Back", BACK)] + ([(self.label(None), "variant:")] if self.plain_runs else [])
+            rows = [("Back", BACK)] + ([(self.listed(None), "variant:")] if self.plain_runs else [])
             for name in self.variants:
                 group = self._group(name)
                 if group is None:
-                    rows.append((self.shown(name), f"variant:{name}"))
+                    rows.append((self.listed(name), f"variant:{name}"))
                 elif group[0] == name:
                     rows.append((f"{self.of(name).group} …", GROUP_ROW + self.of(name).group))
             return rows
         if self.expanded == GROUP:
             rows = [("Back", BACK)]
-            return rows + [(self.of(n).member, f"variant:{n}") for n in self._members(self.group)]
+            return rows + [(self.marked(n, self.of(n).member or ""), f"variant:{n}") for n in self._members(self.group)]
         if self.expanded == RELEASES:
             return [("Back", BACK)] + [(self.release_label(g), f"{RELEASE}{i}") for i, g in enumerate(self.releases)]
         if self.expanded == VERSIONS:
@@ -179,10 +206,15 @@ class Menu:
                 (c.label, f"{INSTALL_ON if c.install else 'stream:'}{c.machine.name}") for c in self.chooser.choices
             ]
 
+        if self.choosing:
+            mods = [(f"Mods: {self.marked(self.variant, self.shown(self.variant))}", MODS)] if self.variants else []
+            ask = (f"Don't ask again: {'on' if self.dont_ask else 'off'}", DONT_ASK)
+            return [*mods, ask, CHOOSE_PLAY, CHOOSE_CANCEL]
         if self.installed:
             own = [SAVES] if self.variant in self.saves else []
             update = [UPDATE] if self.outdated and not self.installing else []
-            verbs = [ACTIONS[0], *update, *own, *ACTIONS[1:], UNINSTALL]
+            build = [(f"Uninstall {self.label(self.variant)} only", UNINSTALL_BUILD)] if self.build_removable else []
+            verbs = [ACTIONS[0], *update, *own, *ACTIONS[1:], *build, UNINSTALL]
         else:
             verbs = [ACTIONS[0], CANCEL_INSTALL if self.installing else INSTALL, *ACTIONS[1:]]
         # Above the verbs, because they decide what every row under them means.
@@ -193,7 +225,7 @@ class Menu:
         if len(self.releases) > 1:
             chooser.append((f"Release: {self.release_label(self.game)}", RELEASES))
         if self.variants:
-            chooser.append((f"Mods: {self.shown(self.variant)}", MODS))
+            chooser.append((f"Mods: {self.marked(self.variant, self.shown(self.variant))}", MODS))
         if len(self.versions) > 1:
             chooser.append((f"Version: {self.version or AUTOMATIC}", VERSIONS))
         return chooser + verbs
@@ -235,6 +267,47 @@ class Menu:
         members = self._members(self.of(name).group)
         return members if len(members) > 1 else None
 
+    def starred(self, name: str | None) -> bool:
+        return self.star is not None and (self.star or None) == name
+
+    def marked(self, name: str | None, text: str) -> str:
+        """A build's words with its star, if it has the star."""
+        return f"{text} {STAR}" if self.starred(name) else text
+
+    def listed(self, name: str | None) -> str:
+        """A build's row in Mods: its label and star, and in the chooser whether it is here."""
+        text = self.marked(name, self.label(name))
+        if not self.choosing:
+            return text
+        if name in self.rooted:
+            return f"{text} · installed"
+        fetch = f", {size_words(self.download_bytes)} to fetch" if self.download_bytes else ""
+        return f"{text} · builds first{fetch}"
+
+    @property
+    def build_removable(self) -> bool:
+        """Whether the current build can go alone: a mod, or the plain game beside mods, built here."""
+        return bool(self.variants) and self.variant in self.rooted
+
+    def toggle_star(self) -> bool:
+        """Y: star the build under the cursor in Mods (else the current one), or take its star off;
+        whether `star` changed. In the chooser it is the "Don't ask again" row."""
+        if self.choosing:
+            self.dont_ask = not self.dont_ask
+            return False
+        name: str | None = self.variant
+        if self.expanded in (MODS, GROUP):
+            verb = self.action
+            if not verb.startswith("variant:"):
+                return False
+            name = verb[len("variant:") :] or None
+        elif self.expanded is not None or not self.variants:
+            return False
+        if name is None and not self.plain_runs:
+            return False
+        self.star = None if self.starred(name) else (name or "")
+        return True
+
     def shown(self, name: str | None) -> str:
         """The current build on the Mods: row; one in a drop-down says which it is of."""
         if self._group(name) is None:
@@ -264,6 +337,10 @@ class Menu:
             return None
         if self.last_variant in self.variants:
             return self.last_variant
+        if self.star == "" and self.plain_runs:
+            return None
+        if self.star in self.variants:
+            return self.star
         if self.default_variant in self.variants:
             return self.default_variant
         return None if self.plain_runs else self.variants[0]
@@ -409,6 +486,9 @@ class Menu:
         if verb.startswith(("variant:", "version:")):
             self.choose(verb)
             return None
+        if verb == DONT_ASK:
+            self.dont_ask = not self.dont_ask
+            return None
         return verb
 
     def move(self, delta: int) -> None:
@@ -420,3 +500,10 @@ class Menu:
             return False
         self.selected = index
         return True
+
+
+def size_words(size: int) -> str:
+    """A download as a person reads it: 2.1 GB, 640 MB."""
+    if size >= 1_000_000_000:
+        return f"{size / 1_000_000_000:.1f} GB"
+    return f"{max(1, round(size / 1_000_000))} MB"

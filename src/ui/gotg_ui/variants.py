@@ -288,3 +288,15 @@ def arrange(
 def labels_for(game: Game, variants: tuple[str, ...], where: Path | None = None) -> dict[str | None, str]:
     """Each build's row alone (describe's label)."""
     return {name: shown.label for name, shown in describe(game, variants, where).items()}
+
+
+def rooted(game: Game, variants: tuple[str, ...], where: Path | None = None) -> frozenset[str | None]:
+    """Which builds are here: a root under games/ (None the plain game), as the client's library_attr names them."""
+    games = where if where is not None else state_dir() / "games"
+    attr = f"{game.platform}.{game.id}"
+    try:
+        return frozenset(
+            name for name in (None, *variants) if os.path.lexists(games / (attr if name is None else f"{attr}.{name}"))
+        )
+    except OSError:
+        return frozenset()

@@ -35,6 +35,18 @@ export function modsChoices(offered, ports) {
   return rows;
 }
 
+/** The STAR mark: Mods choices (modsChoices) with the starred build's label, or its drop-down's, marked. */
+export const STAR = "★";
+export function markStar(rows, star) {
+  if (star === null || star === undefined) return rows;
+  return rows.map((r) => {
+    if (r.members?.some((m) => m.variant === star)) {
+      return { ...r, label: `${r.label} ${STAR}`, members: r.members.map((m) => (m.variant === star ? { ...m, label: `${m.label} ${STAR}` } : m)) };
+    }
+    return r.value === star ? { ...r, label: `${r.label} ${STAR}` } : r;
+  });
+}
+
 /** The builds to offer for a game: the plain one ("") first, unless /ports says it does not run, then each variant. */
 export function builds(ports, plainRuns = true) {
   // By name, as the picker lists them: a file sort puts pc-2p before pc.
@@ -45,9 +57,10 @@ export function builds(ports, plainRuns = true) {
   return plainRuns || !mods.length ? ["", ...mods] : mods;
 }
 
-/** The build the game menu's Mods: starts on: the game's declared default, else the plain game where it runs,
- * else the first mod. */
-export function firstBuild(offered, { plainRuns = true, defaultVariant = "" } = {}) {
+/** The build the game menu's Mods: starts on: the caller's star, else the game's declared default, else the
+ * plain game where it runs, else the first mod. */
+export function firstBuild(offered, { plainRuns = true, defaultVariant = "", star = null } = {}) {
+  if (star !== null && offered.includes(star) && (star || plainRuns)) return star;
   if (defaultVariant && offered.includes(defaultVariant)) return defaultVariant;
   if (offered.includes("") && plainRuns) return "";
   return offered[0] ?? "";

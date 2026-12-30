@@ -49,6 +49,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="skip the grid and hand this id straight to the client, as picking it would",
     )
+    parser.add_argument(
+        "--choose",
+        metavar="ID",
+        default=None,
+        help="ask which build of this game to play, then play it: what `gotg play <id>` opens for a game with mods",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -78,16 +84,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"page 1 of {library.pages} · {len(library)} games", file=sys.stderr)
         return 0
 
-    if args.play:
+    if args.play or args.choose:
         # The same handoff picking a game makes, reachable without a screen.
-        found = [g for g in library.games if args.play in (g.id, f"{g.platform}/{g.id}")]
+        want = args.play or args.choose
+        found = [g for g in library.games if want in (g.id, f"{g.platform}/{g.id}")]
         if not found:
-            print(f"error: no game in the catalog is {args.play!r}", file=sys.stderr)
+            print(f"error: no game in the catalog is {want!r}", file=sys.stderr)
             return 2
         if len({g.platform for g in found}) > 1:
             names = ", ".join(sorted(f"{g.platform}/{g.id}" for g in found))
-            print(f"error: {args.play!r} is on more than one platform — say which: {names}", file=sys.stderr)
+            print(f"error: {want!r} is on more than one platform — say which: {names}", file=sys.stderr)
             return 2
+        if args.choose:
+            return _choose(found[0])
         return _play(found[0])
 
     from . import alone
@@ -121,6 +130,40 @@ def main(argv: list[str] | None = None) -> int:
             library = reload()
         except CatalogError as error:
             print(f"gotg-ui: keeping the catalog it had: {error}", file=sys.stderr)
+
+
+def _choose(game) -> int:
+    """The chooser: the game's menu alone, then the build picked, played as this pid."""
+    from . import alone
+
+    if alone.claim() is None:
+        # A picker is open and holds the session: the launch takes the game's default rather than wait.
+        print(f"gotg-ui: already open (pid {alone.holder()}); playing the default build", file=sys.stderr)
+        return _play_default(game)
+
+    from .app import run
+    from .restart import Restart
+
+    chosen = run(Library([game]), choose=game)
+    if chosen is None:
+        return 0
+    if isinstance(chosen, Restart):
+        return _restart(chosen)
+    return _play(*chosen)
+
+
+def _play_default(game) -> int:
+    """`gotg play <id>` with nothing asked: the star, else the game's default."""
+    import os
+
+    from .launch import gotg_bin
+
+    command = [gotg_bin(), "play", f"{game.platform}/{game.id}"]
+    try:
+        os.execvp(command[0], command)
+    except OSError as error:
+        print(f"error: could not start {command[0]}: {error}", file=sys.stderr)
+    return 2
 
 
 def _view(games, args) -> Library:

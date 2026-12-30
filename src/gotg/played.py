@@ -4,11 +4,15 @@ Kept by user, not by machine: a game started on the Deck is the first thing the
 desktop and the browser show too. A play is an upsert of one row; nothing here
 knows the catalog, so a game it has never heard of costs a row and is ignored
 by whoever draws the list.
+
+The same database keeps each user's starred build of a game: the mod a launch
+that names none runs, on every machine and in the website's Mods: chooser.
 """
 
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 import threading
 import time
@@ -17,6 +21,9 @@ from pathlib import Path
 
 from ._db import connect
 from .contract import ENTRY_ID_RE, PLATFORM_RE
+
+# A variant as the client names its files (env.sh); "" is the plain game.
+VARIANT_RE = re.compile(r"^(?:[a-z0-9][a-z0-9_-]{0,63})?$")
 
 # A shelf, not a diary: the oldest beyond this are dropped on the next play.
 KEEP = 500
@@ -35,6 +42,14 @@ CREATE INDEX IF NOT EXISTS played_recent ON played(user, last_played DESC);
 -- A user whose save pushes have been read in as plays, once.
 CREATE TABLE IF NOT EXISTS seeded (
     user TEXT PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS stars (
+    user TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    id TEXT NOT NULL,
+    variant TEXT NOT NULL,
+    starred_at INTEGER NOT NULL,
+    PRIMARY KEY (user, platform, id)
 );
 """
 
@@ -154,3 +169,40 @@ class PlayedStore:
                 (user, self.keep),
             ).fetchall()
         return [_record(r) for r in rows]
+
+    def star(self, user: str, platform: str, game_id: str, variant: str) -> dict:
+        """Star one build of a game ("" the plain one), replacing its star. Raises ValueError for a bad name."""
+        if not valid_game(platform, game_id) or not VARIANT_RE.match(variant):
+            raise ValueError("not a platform, game id and variant")
+        now = self.now()
+        with self._write_lock, self._write:
+            self._write.execute(
+                "INSERT INTO stars (user, platform, id, variant, starred_at) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT (user, platform, id) DO UPDATE SET variant = excluded.variant,"
+                " starred_at = excluded.starred_at",
+                (user, platform, game_id, variant, now),
+            )
+            self._write.execute(
+                "DELETE FROM stars WHERE user = ? AND rowid NOT IN"
+                " (SELECT rowid FROM stars WHERE user = ? ORDER BY starred_at DESC, rowid DESC LIMIT ?)",
+                (user, user, self.keep),
+            )
+        return {"platform": platform, "id": game_id, "variant": variant, "starred_at": now}
+
+    def unstar(self, user: str, platform: str, game_id: str) -> bool:
+        """Drop a game's star; False when it had none. Raises ValueError for a bad id."""
+        if not valid_game(platform, game_id):
+            raise ValueError("not a platform and game id")
+        with self._write_lock, self._write:
+            gone = self._write.execute(
+                "DELETE FROM stars WHERE user = ? AND platform = ? AND id = ?", (user, platform, game_id)
+            ).rowcount
+        return gone > 0
+
+    def stars(self, user: str) -> list[dict]:
+        """This user's starred builds, by game."""
+        with self._read() as conn:
+            rows = conn.execute(
+                "SELECT platform, id, variant, starred_at FROM stars WHERE user = ? ORDER BY platform, id", (user,)
+            ).fetchall()
+        return [dict(r) for r in rows]

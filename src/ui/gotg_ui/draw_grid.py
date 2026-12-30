@@ -15,7 +15,7 @@ from . import display, spinner
 from .browser import SHELF
 from .gridview import GridView, row_under_text, status_line
 from .layout import MARGIN_FRACTION, corner, details, grid, mark, shelf, shelf_at, shelf_details, tile_at
-from .menu import ASKING, MODS, Menu
+from .menu import ASKING, MODS, STAR, Menu
 from .recent import Recent
 from .select_menu import SelectMenu
 from .theme import ATTENTION, BACKGROUND, TEXT, TEXT_DIM, TEXT_GREYED, TILE, TILE_SELECTED
@@ -423,7 +423,11 @@ def menu_rects(menu: Menu, tiles, font_at, bounds=None) -> list[tuple[int, int, 
     row_h = font_at(22).get_height() + 14
     # Room for a spinner kept on the rows that can have one, so the panel does not narrow when it stops.
     spin = spinner_room(font_at)
-    width = max(font_at(22).size(label)[0] + (spin if verb in (MODS, ASKING) else 0) for label, verb in menu.actions)
+    star = star_room(font_at)
+    width = max(
+        font_at(22).size(label)[0] + (spin if verb in (MODS, ASKING) else 0) + (star if STAR in label else 0)
+        for label, verb in menu.actions
+    )
     width += 32
     height = row_h * len(menu.actions) + 8
     gap = 10
@@ -434,6 +438,26 @@ def menu_rects(menu: Menu, tiles, font_at, bounds=None) -> list[tuple[int, int, 
         y = max(4, min(y, screen_height - height - 4))
         x = max(4, min(x, screen_width - width - 4))
     return [(x, y + 4 + i * row_h, width, row_h) for i in range(len(menu.actions))]
+
+
+# A starred build's mark (menu.STAR), gold where the theme says nothing.
+STAR_COLOUR = (240, 196, 64)
+
+
+def star_room(font_at) -> int:
+    """The width a drawn star takes after its words."""
+    return int(font_at(22).get_height() * 0.9)
+
+
+def draw_star(screen, centre, radius: float, colour) -> None:
+    """A five-pointed star, point up."""
+    cx, cy = centre
+    points = []
+    for i in range(10):
+        r = radius if i % 2 == 0 else radius * 0.45
+        angle = math.pi / 2 + i * math.pi / 5
+        points.append((cx + r * math.cos(angle), cy - r * math.sin(angle)))
+    pygame.draw.polygon(screen, colour, points)
 
 
 def draw_menu(screen, menu: Menu, tiles, font_at) -> None:
@@ -451,11 +475,23 @@ def draw_menu(screen, menu: Menu, tiles, font_at) -> None:
             colour = TEXT_GREYED
         else:
             colour = TEXT if index == menu.selected else TEXT_DIM
-        text = font_at(22).render(label, True, colour)
-        screen.blit(text, (rx + 16, ry + (rh - text.get_height()) // 2 - 2))
+        # The font has no star, so the star is drawn: the words before it, the star, the rest of the row.
+        before, starred, after = label.partition(f" {STAR}")
+        text = font_at(22).render(before, True, colour)
+        middle = ry + (rh - text.get_height()) // 2 - 2
+        screen.blit(text, (rx + 16, middle))
+        end = rx + 16 + text.get_width()
+        if starred:
+            radius = font_at(22).get_height() * 0.32
+            draw_star(screen, (end + star_room(font_at) // 2, ry + (rh - 4) // 2), radius, STAR_COLOUR)
+            end += star_room(font_at)
+            if after:
+                rest = font_at(22).render(after, True, colour)
+                screen.blit(rest, (end, middle))
+                end += rest.get_width()
         if menu.waiting(index):
             behind = TILE_SELECTED if index == menu.selected else TILE
-            centre = (rx + 16 + text.get_width() + spinner_room(font_at) // 2, ry + (rh - 4) // 2)
+            centre = (end + spinner_room(font_at) // 2, ry + (rh - 4) // 2)
             draw_spinner(screen, centre, font_at(22).get_height() * 0.5, behind, colour, time.monotonic())
 
 

@@ -3,8 +3,13 @@
 
 cmd_install() {
   local want="${1:-}"
-  [[ -n "$want" ]] || die "usage: gotg install <id> [variant]"
+  [[ -n "$want" ]] || die "usage: gotg install <id> [variant | --plain]"
   local variant="${2:-}"
+  if [[ "$variant" == --plain ]]; then
+    # shellcheck disable=SC2034 # read by env_default_variant, in env.sh
+    GOTG_PLAIN_ASKED=1
+    variant=""
+  fi
   manifest_ensure
 
   local library game lattr root launcher
@@ -43,9 +48,10 @@ cmd_install() {
     download_game "$game"
   fi
 
-  launcher="$(launcher_write "$game")"
+  # This build's own launcher; the plain one is the game's when it has no mods.
+  launcher="$(launcher_write "$game" "${variant:-$(steam_entry_build "$game" plain)}")"
   log ""
-  log "installed: $(manifest_field "$game" title)"
+  log "installed: $(manifest_field "$game" title)${variant:+ ($variant)}"
   log "launcher:  $launcher"
   log ""
   # `gotg steam add` does those six manual steps, artwork and all; printing
@@ -78,7 +84,6 @@ cmd_play() {
     variant="$1"
     shift
   fi
-
   # --version picks which update of the game to run. Pulled out of the
   # arguments rather than passed through: everything after them belongs to the
   # emulator, and a Switch update is not an emulator's business.
@@ -101,6 +106,19 @@ cmd_play() {
       # typed. --force-emu is here because it is what it was asked for by.
       --emulate | --force-emu)
         variant=emulate
+        shift
+        ;;
+      # The plain build, not the star: a launcher or a picker that means it.
+      --plain)
+        [[ -z "$variant" ]] || die "--plain asks for the plain game; $variant is one of its mods"
+        # shellcheck disable=SC2034 # read by env_default_variant, in env.sh
+        GOTG_PLAIN_ASKED=1
+        shift
+        ;;
+      # The game's Steam entry: no star, so ask which build (builds.sh).
+      --ask)
+        # shellcheck disable=SC2034 # read by builds_should_ask, in builds.sh
+        GOTG_ASK=1
         shift
         ;;
       *)

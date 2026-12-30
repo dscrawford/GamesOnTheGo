@@ -1655,7 +1655,7 @@ EOF
   SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 sway_run stream game
   [ "$status" -eq 0 ]
   run cat "$TEST_TMP/gamescope.log"
-  [[ "${lines[0]}" == "-W 1280 -H 800 -w 1200 -h 800 -S fit -r 60 -f -- "*"/gotg play $GAME" ]]
+  [[ "${lines[0]}" == "-W 1280 -H 800 -w 1200 -h 800 -S fit -r 60 -f -- "*"/gotg play $GAME --plain" ]]
   [ "${lines[1]}" = PULSE_SINK=gotg-stream ]
   [ "${lines[2]}" = "GOTG_STREAM_SESSION=g$id" ]
   [ "${lines[3]}" = "XDG_RUNTIME_DIR=$GOTG_STREAM_DIR/g$id/runtime" ]
@@ -1814,7 +1814,7 @@ on_desk() {
   gotg stream inbox
   [ "$status" -eq 0 ]
   wait_for 10 request_is "$id" ended
-  grep -qx "install $GAME GOTG_PROGRESS_LINES=1 GOTG_API_FILE=" "$TEST_TMP/install.log"
+  grep -qx "install $GAME --plain GOTG_PROGRESS_LINES=1 GOTG_API_FILE=" "$TEST_TMP/install.log"
   [ "$(on_desk)" = '[true,["","larp","vodka"]]' ]
 }
 
@@ -1889,7 +1889,8 @@ fake_installer() {
     'while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done' \
     'printf "progress\t50\t100\t10\tthe game\n" >&2' \
     'if [ -n "${INSTALL_RC:-}" ]; then echo "error: no such game in the catalog" >&2; exit "$INSTALL_RC"; fi' \
-    'g="${2%%/*}.${2#*/}"; mkdir -p "$GOTG_STATE_DIR/games/$g${3:+.$3}"'
+    'g="${2%%/*}.${2#*/}"; v="${3:-}"; [ "$v" != --plain ] || v=' \
+    'mkdir -p "$GOTG_STATE_DIR/games/$g${v:+.$v}"'
 }
 
 ask_install() {
@@ -1920,7 +1921,7 @@ metroid_on_desk() {
   request_says "$id" "ended installed on desk"
   [ "$(metroid_on_desk)" = '{"installed":true,"runnable":true}' ]
   # The desk's own login installs, not the owner's file the inbox reads with.
-  grep -qx 'install gba/usa.metroid_fusion GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
+  grep -qx 'install gba/usa.metroid_fusion --plain GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
   [ ! -e "$GOTG_STATE_DIR/stream-installs/gba.usa.metroid_fusion.pid" ]
 }
 
@@ -1938,7 +1939,7 @@ metroid_on_desk() {
   run --separate-stderr env GOTG_API_FILE="$OWNER_API" "$GOTG_BIN" stream inbox
   [ "$status" -eq 0 ]
   wait_for 10 grep -q '^install gba/usa.metroid_fusion ' "$TEST_TMP/install.log"
-  grep -qx 'install gba/usa.metroid_fusion GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
+  grep -qx 'install gba/usa.metroid_fusion --plain GOTG_PROGRESS_LINES=1 GOTG_API_FILE=' "$TEST_TMP/install.log"
   wait_for 10 eval '[ "$(curl -fsS -H "Authorization: Bearer $OWNER_TOKEN" "$GOTG_SERVICE_URL/stream/requests/'"$id"'" | jq -r .state)" = ended ]'
 }
 
@@ -2622,7 +2623,7 @@ kwin_place_run() {
   local id="$output"
   SUNSHINE_CLIENT_WIDTH=1280 SUNSHINE_CLIENT_HEIGHT=800 SUNSHINE_CLIENT_FPS=60 kde_run stream game
   [ "$status" -eq 0 ]
-  [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == "-W 1280 -H 800 "*"/gotg play $GAME" ]]
+  [[ "$(head -n1 "$TEST_TMP/gamescope.log")" == "-W 1280 -H 800 "*"/gotg play $GAME --plain" ]]
   local script="$GOTG_STATE_DIR/stream-kwin-place.js"
   grep -q "loadScript ss $script gotg-stream-place" "$TEST_TMP/busctl.log"
   grep -q 'org.kde.kwin.Scripting start' "$TEST_TMP/busctl.log"

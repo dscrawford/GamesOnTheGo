@@ -39,10 +39,17 @@ usage: gotg <command> [args]
   launch --spec <f>  a game as its Nix output runs it; --refresh moves the
                      library to the newest gotg and catalog first
   play <id> [variant] build it from the library if needed, then launch
-                     --version <v> runs a particular update of the game
-  install <id>       fetch it, build it from the library, write a Steam launcher
+                     --version <v> runs a particular update of the game;
+                     no variant runs the starred one, --plain the plain game
+  install <id> [variant]
+                     fetch it, build it from the library, write a Steam launcher
   download <id>      fetch a game without setting up a launcher
-  uninstall <id>     remove the game and its launchers; saves stay
+  uninstall <id> [variant]
+                     remove the game and its launchers, or one mod; saves stay
+  star <id> [<variant> | --plain]
+                     the build a launch that names none runs, on every machine;
+                     with none, a game with mods asks; unstar <id> asks again
+  builds <id>        the game's builds: installed, starred, the default
   refresh            move the library's catalog pin, and show that
   versions <id> [variant]
                      which updates of a game are here, and which one runs
@@ -98,9 +105,12 @@ command_help() {
     refresh) echo "usage: gotg refresh [--strict]  — move the library's catalog pin to what the server has, and show that (--strict: exit 3 when it could not be moved)" ;;
     versions) echo "usage: gotg versions <id> [variant]  — which installed versions there are, and which one a launch would run" ;;
     download | get) echo "usage: gotg download <id>    — fetch a game without a launcher" ;;
-    install) echo "usage: gotg install <id>    — fetch it, build its environment, write a Steam launcher" ;;
-    uninstall) echo "usage: gotg uninstall <id>    — remove the game's files and launchers; saves and settings stay" ;;
-    play) echo "usage: gotg play <id> [variant] [emulator args...]    — build it from the library if needed, then launch" ;;
+    install) echo "usage: gotg install <id> [variant | --plain]    — fetch it, build its environment, write a Steam launcher; with no variant, the starred build (gotg star)" ;;
+    uninstall) echo "usage: gotg uninstall <id> [variant]    — remove the game's files and launchers, or one mod's build, launcher and Steam entry; saves and settings stay" ;;
+    play) echo "usage: gotg play <id> [variant | --plain] [--ask] [emulator args...]    — build it from the library if needed, then launch; with no variant, the starred build (gotg star); --ask, as Steam's entry for the game does, asks which when there is no star" ;;
+    star) echo "usage: gotg star <id> [<variant> | --plain]    — the build play, install and Steam run when none is named; gotg unstar <id> drops it, gotg star --json lists them" ;;
+    unstar) echo "usage: gotg unstar <id>    — drop the game's star: its Steam entry asks again" ;;
+    builds) echo "usage: gotg builds <id> [--json]    — the game's builds: which are installed, starred, the default, and the one running (GOTG_GAME/GOTG_BUILD)" ;;
     launch) echo "usage: gotg launch --spec <file> [--version v] [emulator args...]    — a game as its Nix output runs it (docs/nix-games.md); \`launch <id>\` is \`play\`" ;;
     configure)
       cat <<'EOF'
@@ -126,7 +136,7 @@ main() {
 
   # Every leaf command answers -h/--help. The group commands handle their own.
   case "$cmd" in
-    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions | library | clean)
+    login | refresh | download | get | install | uninstall | play | launch | configure | update | versions | library | clean | star | unstar | builds)
       case "${1:-}" in
         -h | --help) command_help "$cmd"; return 0 ;;
       esac
@@ -156,6 +166,9 @@ main() {
     stream) cmd_stream "$@" ;;
     machines) cmd_machines "$@" ;;
     played) cmd_played "$@" ;;
+    star) cmd_star "$@" ;;
+    builds) cmd_builds "$@" ;;
+    unstar) cmd_unstar "$@" ;;
     logs) cmd_logs "$@" ;;
     controllers) cmd_controllers "$@" ;;
     configure) cmd_configure "$@" ;;

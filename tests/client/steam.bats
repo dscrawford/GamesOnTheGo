@@ -227,6 +227,9 @@ EOF
   gotg steam add usa.super_mario_sunshine bse
   run helper list
   [ "$(jq 'length' <<<"$output")" -eq 2 ]
+  # The game's own entry is the one that asks which build (docs/builds.md).
+  grep -qF 'play "usa.super_mario_sunshine" --ask "$@"' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine.sh"
+  grep -qF 'play "usa.super_mario_sunshine" "bse" "$@"' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine-bse.sh"
 }
 
 @test "a variant environment's own title names the Steam entry, and says which mod" {
@@ -929,14 +932,52 @@ install_here() {
   [ "$(helper list | jq 'length')" -eq 1 ]
 }
 
-@test "a game in Steam as one of its mods is not added again" {
+@test "a game with mods and nothing built is its own entry, which asks, not a mod's" {
   export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
   install_here gamecube usa.super_mario_sunshine.rvz
   gotg steam add usa.super_mario_sunshine bse
   gotg steam sync
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"already matches the 1 game installed"* ]]
-  [ "$(helper list | jq 'length')" -eq 1 ]
+  [ "$(helper list | jq -r '[.[].name] | join(",")')" = "Super Mario Sunshine" ]
+  grep -qF 'play "usa.super_mario_sunshine" --ask "$@"' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine.sh"
+  gotg steam sync
+  [[ "$stderr" == *"already matches the 1 entry installed"* ]]
+}
+
+# docs/builds.md: the game's own entry, and one per root under games/.
+root_here() {
+  mkdir -p "$GOTG_STATE_DIR/games/$1/bin"
+  printf '%s' library >"$GOTG_STATE_DIR/games/$1.by"
+}
+
+@test "every build here gets its own entry beside the game's, and goes when its root does" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  install_here gamecube usa.super_mario_sunshine.rvz
+  root_here gamecube.usa.super_mario_sunshine
+  root_here gamecube.usa.super_mario_sunshine.bse
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Steam sync: 3 added, 0 removed."* ]]
+  run helper list
+  [ "$(jq -r '[.[].name] | sort | join(",")' <<<"$output")" = \
+    "Super Mario Sunshine,Super Mario Sunshine (bse),Super Mario Sunshine (emulate)" ]
+  grep -qF -- '--plain' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine-plain.sh"
+  [ "$(jq '[.[].name] | unique | length' <<<"$output")" -eq 3 ]
+
+  rm -rf "$GOTG_STATE_DIR/games/gamecube.usa.super_mario_sunshine.bse"
+  gotg steam sync
+  [[ "$stderr" == *"Steam sync: 0 added, 1 removed."* ]]
+  run helper list
+  [ "$(jq '[.[] | select(.name == "Super Mario Sunshine (bse)")] | length' <<<"$output")" -eq 0 ]
+}
+
+@test "a build here of a game with no files here still gets its entry" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  root_here gamecube.usa.super_mario_sunshine.bse
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  run helper list
+  [ "$(jq -r '[.[].name] | sort | join(",")' <<<"$output")" = "Super Mario Sunshine,Super Mario Sunshine (bse)" ]
 }
 
 # A Steam entry says what it opens: "Grand Theft Auto VI" ran plain larp, which
@@ -1012,7 +1053,7 @@ default_variant_here() {
   install_here n64 usa.legend_of_zelda_majoras_mask.z64
   GOTG_STEAM_RUNNING=1 gotg steam sync
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"1 game to add, 0 to remove, once Steam closes"* ]]
+  [[ "$stderr" == *"1 entry to add, 0 to remove, once Steam closes"* ]]
   [ ! -f "$SHORTCUTS" ]
   [ "$(jq -c '[.[] | [.op, .id]]' "$(pending_file)")" = '[["sync","all"]]' ]
 
