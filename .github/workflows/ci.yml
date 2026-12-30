@@ -378,8 +378,8 @@ jobs:
         distro: ["debian:stable", "ubuntu:24.04", "archlinux:latest", "fedora:latest", "fedora-coreos"]
     env:
       DISTRO: ${{ matrix.distro }}
-      # The VM reaches the runner through QEMU's gateway; a container shares its network.
-      HOST: ${{ matrix.distro == 'fedora-coreos' && '10.0.2.2' || '127.0.0.1' }}
+      # A container shares the runner's network; the VM gets the server through an ssh tunnel.
+      HOST: 127.0.0.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Room for a Nix store

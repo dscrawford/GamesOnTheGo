@@ -34,14 +34,21 @@ vm() {
     -o ConnectTimeout=5 -o ServerAliveInterval=30 core@127.0.0.1 "$@"
 }
 
+# The server as the VM's own 127.0.0.1: the client takes an http claim only from loopback.
+tunnel() {
+  ssh -q -f -N -i key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R 8787:127.0.0.1:8787 core@127.0.0.1
+}
+
 boot
+tunnel
 vm 'cat /etc/os-release; getenforce; findmnt -no FSTYPE,OPTIONS /; ls -l /run/ostree-booted'
 tar -C "$src" --exclude=.git --exclude='./result*' -czf - . | vm 'mkdir -p src && tar -C src -xzf -'
 
 reboot_vm() {
   vm 'sudo systemctl reboot' || true
   sleep 30
-  for _ in $(seq 60); do vm true 2>/dev/null && return 0; sleep 5; done
+  for _ in $(seq 60); do vm true 2>/dev/null && { tunnel; return 0; }; sleep 5; done
   tail -50 serial.log >&2
   return 1
 }

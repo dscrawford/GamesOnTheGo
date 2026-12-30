@@ -21,7 +21,9 @@ case "$image" in
           useradd -m -s /bin/bash -G wheel gamer' ;;
   *) echo "no recipe for $image" >&2; exit 2 ;;
 esac
-# A person types a password here; CI has nobody to.
+# A person types a password here; CI has nobody to. The container's own resolver
+# would take the host network's 127.0.0.53 and answer nothing (Fedora's did).
+prep+=$'\nsystemctl mask systemd-resolved.service systemd-networkd.service 2>/dev/null || true'
 prep+=$'\necho "gamer ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/gamer && chmod 440 /etc/sudoers.d/gamer'
 
 docker rm -f "$name" >/dev/null 2>&1 || true
