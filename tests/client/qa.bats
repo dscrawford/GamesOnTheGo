@@ -19,6 +19,9 @@ setup_file() {
   $ff -f lavfi -i testsrc2=duration=6:size=320x240:rate=30 "$QA_FIX/moving.mkv"
   $ff -f lavfi -i color=black:duration=6:size=320x240:rate=30 "$QA_FIX/black.mkv"
   $ff -f lavfi -i color=red:duration=6:size=320x240:rate=30 "$QA_FIX/still.mkv"
+  # As wf-recorder writes a screen that never changes: its first and last frames.
+  $ff -f lavfi -i color=black:duration=6:size=320x240:rate=30 \
+    -vf "select='eq(n\\,0)+eq(n\\,179)'" -fps_mode vfr "$QA_FIX/sparse.mkv"
 }
 
 setup() {
@@ -56,6 +59,12 @@ setup() {
 @test "video: a black clip is black, and also frozen" {
   run -0 qa_video_stats "$QA_FIX/black.mkv" 1
   [ "$(jq '.black_total > 4' <<<"$output")" = "true" ]
+}
+
+@test "video: a capture with no frames in the window is black and frozen there" {
+  run -0 qa_video_stats "$QA_FIX/sparse.mkv" 1
+  [ "$(jq '.black_in_window > 4' <<<"$output")" = "true" ]
+  [ "$(jq '.freeze_in_window > 4' <<<"$output")" = "true" ]
 }
 
 @test "video: a still frame freezes without being black" {
