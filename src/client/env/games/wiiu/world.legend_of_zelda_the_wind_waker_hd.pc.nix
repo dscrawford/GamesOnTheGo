@@ -65,6 +65,7 @@ in
     pkgs.util-linux # flock: four co-op copies start at once
   ];
 
+  # Replaces wiiu.nix's, which feeds the keys to Cemu: there is no Cemu here.
   # Setup works in the tree and the marker is written only when it finished,
   # so a failed one leaves nothing the next launch trusts.
   preLaunch = ''

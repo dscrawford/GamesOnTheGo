@@ -1,47 +1,66 @@
-# The Wind Waker HD's first launch without a disc: missing keys keep nothing;
-# setup links placeholder game code and the launcher starts it.
-{ pkgs, packages }:
+# The Wind Waker HD's first launch, on a stub port: missing keys or a failed
+# setup keep nothing; a good setup gets the server's keys.txt for both keys, is
+# stamped and not redone, and the launcher starts what it installed.
+{ pkgs }:
 let
-  port = packages.wwhd;
-  game = import ../../src/client/env/games/wiiu/world.legend_of_zelda_the_wind_waker_hd.pc.nix {
-    inherit pkgs;
-    gotgPkgs.wwhd = port;
-  };
+  port = import ./wwhd-stub-port.nix { inherit pkgs; };
+  gameOf =
+    decomp:
+    import ../../src/client/env/games/wiiu/world.legend_of_zelda_the_wind_waker_hd.pc.nix {
+      inherit pkgs decomp;
+      gotgPkgs.wwhd = port;
+    };
+  game = gameOf false;
   launch = pkgs.writeText "wwhd-prelaunch.sh" game.preLaunch;
+  launchDecomp = pkgs.writeText "wwhd-prelaunch-decomp.sh" (gameOf true).preLaunch;
 in
 pkgs.runCommand "check-wwhd-prelaunch"
   {
     nativeBuildInputs = [
       pkgs.python3
       pkgs.util-linux
-      pkgs.file
     ];
   }
   ''
     fail() { echo "FAIL: $*" >&2; exit 1; }
-    export HOME=$TMPDIR/home XDG_STATE_HOME=$TMPDIR/xdg-state
+    export HOME=$TMPDIR/home XDG_STATE_HOME=$TMPDIR/xdg-state FAKE_RUNS=$TMPDIR/runs
     mkdir -p "$HOME"
+    : >"$FAKE_RUNS"
+    trees() { ls -A "$XDG_STATE_HOME/gotg/wwhd" 2>/dev/null | grep -v '\.lock$' || true; }
 
     state=$TMPDIR/state target=$TMPDIR/game.wux
     mkdir -p "$state"
     : >"$target"
     (export state target; bash ${launch}) >nokeys.log 2>&1 && fail "started without keys"
     grep -q 'wiiu/keys.txt' nokeys.log || fail "no word about the keys: $(cat nokeys.log)"
-    [ -z "$(ls -A "$XDG_STATE_HOME/gotg/wwhd" | grep -v '\.lock$')" ] || fail "kept a tree without keys"
+    [ -z "$(trees)" ] || fail "kept a tree without keys"
+    [ ! -s "$FAKE_RUNS" ] || fail "ran setup without keys"
 
-    # The tree the launcher runs, prepared from placeholder game code.
-    tree="$(grep -oE 'gotg/wwhd/[^"]+' ${launch} | head -1)"
-    data="$XDG_STATE_HOME/$tree"
-    python3 -I ${port.src}/tools/recomp/stubgen.py "$TMPDIR/gen-stub" --online-hooks
-    WWHD_TOOLCHAIN_DIR=${port.zig} WWHD_SETUP_NO_DIALOGS=1 python3 -I ${port}/share/wwhd/tools/installer/setup.py \
-      --yes --no-launch --no-shortcuts --no-desktop-entry --gen-dir "$TMPDIR/gen-stub" --data-dir "$data" ||
-      fail "setup from the store"
-    exe="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["exe"])' "$data/install.json")"
-    case "$exe" in /*) ;; *) exe="$data/$exe" ;; esac
-    file "$exe" | grep -q x86-64 || fail "not an x86-64 game: $(file "$exe")"
+    # The server's file: every disc's key, commented, the common key among them.
+    mkdir -p "$state/keys"
+    for i in $(seq 1 500); do printf '%032x # disc %d\n' "$i" "$i"; done >"$state/keys/keys.txt"
 
-    ${game.emulator}/bin/${game.bin} --game "$TMPDIR/nogame" --save "$state/save" --user-dir "$state/user" \
-      >run.log 2>&1 || true
-    grep -q "cannot load" run.log || fail "the launcher did not start the game: $(cat run.log)"
+    (export state target FAKE_FAIL=1; bash ${launch}) >fail.log 2>&1 && fail "a failed setup launched"
+    grep -q 'setup failed' fail.log || fail "no word about the failed setup: $(cat fail.log)"
+    [ -z "$(trees)" ] || fail "kept a failed setup's tree: $(trees)"
+
+    (export state target; bash ${launch}) >ok.log 2>&1 || fail "setup: $(cat ok.log)"
+    grep -q -- "--image $target --disc-key $state/keys/keys.txt --common-key $state/keys/keys.txt" "$FAKE_RUNS" ||
+      fail "setup was not given the server's keys: $(cat "$FAKE_RUNS")"
+    grep -q -- '--recomp' "$FAKE_RUNS" || fail "pc did not ask for the recompiled build"
+    [ "$(trees)" = "$(basename ${port})-recomp" ] || fail "tree: $(trees)"
+    [ -f "$XDG_STATE_HOME/gotg/wwhd/$(trees)/.gotg-wwhd" ] || fail "a good setup was not stamped"
+
+    (export state target; bash ${launch}) >again.log 2>&1 || fail "second launch: $(cat again.log)"
+    [ "$(wc -l <"$FAKE_RUNS")" = 2 ] || fail "a stamped tree was set up again"
+
+    (export state target; bash ${launchDecomp}) >decomp.log 2>&1 || fail "decomp: $(cat decomp.log)"
+    tail -1 "$FAKE_RUNS" | grep -q -- '--decomp' || fail "decomp did not ask for the decomp build"
+    [ "$(trees | sort | tr '\n' ' ')" = "$(basename ${port})-decomp $(basename ${port})-recomp " ] ||
+      fail "decomp shares or replaced the recomp tree: $(trees)"
+
+    data="$XDG_STATE_HOME/gotg/wwhd/$(basename ${port})-recomp"
+    out_=$(${game.emulator}/bin/${game.bin} --save "$state/save") || fail "the launcher did not start the game"
+    [ "$out_" = "--game $data/game --save $state/save" ] || fail "the game was started with: $out_"
     touch $out
   ''
