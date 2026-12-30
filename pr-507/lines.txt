@@ -1,0 +1,2 @@
+BEFORE 030000005e040000130b000001000000,danstick Player 1,lefttrigger:+a2,righttrigger:+a5,-leftx:-a0,+leftx:+a0,platform:Linux,
+AFTER 030000005e040000130b000001000000,danstick Player 1,lefttrigger:a2,righttrigger:a5,-leftx:-a0,+leftx:+a0,platform:Linux,
