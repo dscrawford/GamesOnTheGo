@@ -150,7 +150,7 @@ header nav { overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
 }
 
 /* Install GOTG: the header's way to the app or the Linux installer, on every page. */
-.chip.install { text-decoration:none; color:var(--bg); background:var(--ok); }
+.chip.install { white-space:nowrap; text-decoration:none; color:var(--bg); background:var(--ok); }
 .chip.install.active { background:var(--selected); color:var(--fg); }
 #install-linux .copy, #install-made .copy { display:flex; gap:.5rem; margin:.4rem 0; }
 #install-linux input.command { flex:1; min-width:0; font:13px/1.4 ui-monospace, monospace; background:var(--bg); color:var(--fg);
