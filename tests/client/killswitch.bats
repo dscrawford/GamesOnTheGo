@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 # The controller's way out of a running game.
 #
-# The combination itself — both shoulders and Start, held for three seconds —
-# is decided in C and tested on a clock the test owns (killswitch_test.c, run
-# by the killswitch flake check). What is tested here is the wiring: that every
-# launch starts the watcher, that it is told the pid that becomes the emulator,
-# and that a machine without one still plays games.
+# The menu chord itself -- both shoulders and Select, held half a second -- is
+# decided in Rust and tested there (chords.rs, killswitch.rs). What is tested
+# here is the wiring: that every launch starts the watcher, that it is told
+# the pid that becomes the emulator, and that a machine without one still
+# plays games.
 
 bats_require_minimum_version 1.5.0
 
@@ -36,7 +36,7 @@ teardown() {
 }
 
 # A stand-in watcher: records how it was called and leaves. The real one is
-# SDL, a controller and three seconds, none of which a build sandbox has.
+# SDL, a controller and a held chord, none of which a build sandbox has.
 fake_watcher() {
   local script="$TEST_TMP/fake-killswitch"
   {
@@ -197,7 +197,6 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   fake_watcher
   gotg play usa.zelda
   [[ "$stderr" == *"L + R and Select for half a second for the menu"* ]]
-  [[ "$stderr" == *"L + R and Start for 3s stops the game"* ]]
 }
 
 @test "the watcher is told whose saves to push when the menu stops the game" {
@@ -291,7 +290,7 @@ have_killswitch() {
   run "$KS" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"shoulders"* ]]
-  [[ "$output" == *"Start"* ]]
+  [[ "$output" == *"Select"* ]]
 }
 
 @test "it refuses to run without something to watch" {

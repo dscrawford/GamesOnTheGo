@@ -128,9 +128,9 @@ qa_phash() {
 # draws it (scene.rs: the bar is 8.5% of the screen's height, at least 48 px,
 # and the menu is a panel 55% of the height at the top centre, wider than the
 # drawing of a controller): the mean green -- the panel is dark, and green is
-# the channel no tile's red Exit lights -- inside the panel, four bars wide
-# from the first bar down, and in a strip at either edge of the screen beside
-# it, past the widest the panel is drawn.
+# the channel no tile's red Exit lights -- in each third of a region four bars
+# wide from the first bar down inside the panel, and in a strip at either edge
+# of the screen beside it, past the widest the panel is drawn.
 qa_overlay_signature() {
   local frame="$1" size w h bar
   size="$(magick identify -format '%w %h' "$frame" 2>/dev/null)" || {
@@ -141,9 +141,9 @@ qa_overlay_signature() {
   bar=$(((h * 85 + 500) / 1000))
   ((bar >= 48)) || bar=48
   local name x width green out='{"read": true}'
-  for name in panel left right; do
+  for name in panel0 panel1 panel2 left right; do
     case "$name" in
-      panel) width=$((bar * 4)) x=$((w / 2 - bar * 2)) ;;
+      panel?) width=$((bar * 4 / 3)) x=$((w / 2 - bar * 2 + width * ${name#panel})) ;;
       left) width=$((bar / 2)) x=8 ;;
       right) width=$((bar / 2)) x=$((w - 8 - bar / 2)) ;;
     esac
@@ -162,13 +162,15 @@ qa_region_mean() {
 # Two signatures, before the chord and with the menu down, to a verdict. The
 # panel in a real capture is translucent -- the game shows through, so nothing
 # about it is dark in absolute terms -- and the game moves between the two
-# frames. So what is graded is change: the panel's green fell by at least
-# GOTG_QA_DIM_MIN more than the strips beside it did on average (the scene
-# brightening or darkening as a whole cancels out).
+# frames. So what is graded is change: every third of the panel's green fell
+# by at least GOTG_QA_DIM_MIN more than the strips beside it did on average.
+# A scene darkening as a whole cancels out; one brightening, or a moving game
+# darkening part of the panel, does not pass for the menu.
 qa_overlay_judge() {
   jq -n --argjson before "$1" --argjson after "$2" --argjson dim_min "${GOTG_QA_DIM_MIN:-0.02}" '
     def fell($k): ($before[$k].green // 0) - ($after[$k].green // 0);
-    ((fell("panel") - ((fell("left") + fell("right")) / 2)) * 1000 | round / 1000) as $dim |
+    ([(fell("left") + fell("right")) / 2, 0] | max) as $scene |
+    (([fell("panel0"), fell("panel1"), fell("panel2")] | min) - $scene | . * 1000 | round / 1000) as $dim |
     {pass: (($before.read // false) and ($after.read // false) and $dim >= $dim_min),
      dimmed: $dim, before: $before, after: $after}'
 }
