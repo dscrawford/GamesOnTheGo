@@ -27,6 +27,8 @@ NIX_INSTALLER_OSTREE="${GOTG_NIX_INSTALLER_OSTREE:-https://install.determinate.s
 OS_RELEASE="${GOTG_OS_RELEASE:-/etc/os-release}"
 OSTREE_BOOTED="${GOTG_OSTREE_BOOTED:-/run/ostree-booted}"
 SYSTEMD_DIR="${GOTG_SYSTEMD_DIR:-/run/systemd/system}"
+PREPARE_ROOT="${GOTG_PREPARE_ROOT:-/etc/ostree/prepare-root.conf}"
+NIX_DIR="${GOTG_NIX_DIR:-/nix}"
 UDEV_PATH="${GOTG_UDEV_PATH:-/etc/udev/rules.d/99-gotg-uinput.rules}"
 UINPUT="${GOTG_UINPUT:-/dev/uinput}"
 UHID="${GOTG_UHID:-/dev/uhid}"
@@ -170,9 +172,68 @@ install_nix_steamos() {
   change nix_installer --no-daemon
 }
 
+# composefs (Fedora 42+, Bazzite) gives / no way to take a new directory, so
+# the installer's `chattr -i /; mkdir /nix` fails. ostree's transient root lays a
+# tmpfs over / at boot, where /nix can be made each boot; the store stays in /var.
+root_takes_nix() {
+  [[ -e "$NIX_DIR" ]] && return 0
+  [[ "$(findmnt -no OPTIONS / 2>/dev/null)" == rw* ]]
+}
+
+transient_root_asked() { grep -qsE '^[[:space:]]*transient[[:space:]]*=[[:space:]]*(true|yes|1)' "$PREPARE_ROOT"; }
+
+# 0: rebooting is what is left to do; the run stops there.
+ask_transient_root() {
+  if transient_root_asked; then
+    say ""
+    say "  / is set to take /nix from the next boot. Reboot, then run this again."
+    return 0
+  fi
+  if [[ -e "$PREPARE_ROOT" ]] && grep -qsE '^\[root\]' "$PREPARE_ROOT"; then
+    die "$PREPARE_ROOT already has a [root] section; add transient = true to it, run
+     sudo rpm-ostree initramfs-etc --track=$PREPARE_ROOT, reboot, and run this again"
+  fi
+  say ""
+  say "  This system's / cannot take a /nix directory (composefs). The fix is ostree's"
+  say "  own transient root: / is rebuilt from the image each boot, and /nix with it."
+  say "  It writes $PREPARE_ROOT and tracks it in the initramfs; then a reboot."
+  confirm "   Set that up?" || [[ "$DRY_RUN" == "1" ]] ||
+    die "without it Nix cannot go on this machine; see docs/install.md"
+  step "letting / take /nix at boot (ostree root.transient)"
+  need_sudo
+  if [[ "$DRY_RUN" == "1" ]]; then
+    change append "[composefs] enabled = yes, [root] transient = true" to "$PREPARE_ROOT"
+  else
+    printf '[composefs]\nenabled = yes\n[root]\ntransient = true\n' | sudo tee -a "$PREPARE_ROOT" >/dev/null ||
+      die "could not write $PREPARE_ROOT"
+  fi
+  change sudo rpm-ostree initramfs-etc --track="$PREPARE_ROOT" || die "rpm-ostree could not track $PREPARE_ROOT"
+  say ""
+  say "  Reboot, then run this again: Nix goes on after the reboot."
+}
+
+# On a transient root `chattr -i /` has nothing to do and fails, which would
+# fail the unit that makes /nix each boot; the mkdir is what matters.
+tolerate_chattr() {
+  local dropin=/etc/systemd/system/nix-directory.service.d/gotg-transient-root.conf
+  [[ -e "$dropin" ]] && return 0
+  if [[ "$DRY_RUN" == "1" ]]; then
+    change write "ExecStartPre=-chattr -i /" to "$dropin"
+    return 0
+  fi
+  sudo mkdir -p "$(dirname "$dropin")" || die "could not make $(dirname "$dropin")"
+  printf '[Service]\nExecStartPre=\nExecStartPre=-chattr -i /\nExecStopPost=\nExecStopPost=-chattr +i /\n' |
+    sudo tee "$dropin" >/dev/null || die "could not write $dropin"
+}
+
 install_nix_ostree() {
+  if ! root_takes_nix; then
+    ask_transient_root
+    [[ "$DRY_RUN" == "1" ]] || exit 0
+  fi
   step "installing Nix for an ostree system (Determinate's installer, /nix kept in /var)"
   need_sudo
+  ! transient_root_asked || tolerate_chattr
   local args=(install ostree)
   [[ "$YES" != "1" ]] || args+=(--no-confirm)
   change nix_installer_ostree "${args[@]}"

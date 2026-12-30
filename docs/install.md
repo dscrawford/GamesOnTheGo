@@ -28,6 +28,15 @@ a phone it installs the web app instead. An invite's install link runs it with
 | Debian, Ubuntu | the same | `debian:stable`, `ubuntu:24.04` containers |
 | Arch Linux | the same | `archlinux` container |
 
+**On composefs (Fedora 42+ Atomic, Bazzite)** `/` cannot take a new
+directory, so `/nix` cannot be made where Nix needs it. The first run says so
+and, once you agree, turns on ostree's own transient root
+(`[root] transient = true` in `/etc/ostree/prepare-root.conf`, tracked with
+`rpm-ostree initramfs-etc`). `/` is then rebuilt from the image at each boot,
+and `/nix` is made on it each time, with the store kept in `/var/home/nix`.
+Reboot, then run the same line again. To undo it, remove the file and run
+`rpm-ostree initramfs-etc --untrack=/etc/ostree/prepare-root.conf`.
+
 On every one of them the udev rules go in `/etc/udev/rules.d` and tag the
 device `uaccess`, which systemd-logind hands to whoever is at the seat. No
 `input` group is needed. On ostree `/etc` is writable and kept across

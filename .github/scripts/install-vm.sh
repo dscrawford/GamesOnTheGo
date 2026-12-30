@@ -38,19 +38,33 @@ boot
 vm 'cat /etc/os-release; getenforce; findmnt -no FSTYPE,OPTIONS /; ls -l /run/ostree-booted'
 tar -C "$src" --exclude=.git --exclude='./result*' -czf - . | vm 'mkdir -p src && tar -C src -xzf -'
 
+reboot_vm() {
+  vm 'sudo systemctl reboot' || true
+  sleep 30
+  for _ in $(seq 60); do vm true 2>/dev/null && return 0; sleep 5; done
+  tail -50 serial.log >&2
+  return 1
+}
+
 line="curl --proto '=file' -fsSL file://\$HOME/src/install.sh | GOTG_FLAKE_REF=path:\$HOME/src bash -s -- --yes --server $server"
 echo "::group::install.sh"
-vm "$line --claim $claim"
+vm "$line --claim $claim" 2>&1 | tee install.log
 echo "::endgroup::"
+# composefs: the first run sets up a transient root and asks for a reboot.
+if grep -q 'Reboot, then run this again' install.log; then
+  echo "::group::install.sh, after the reboot it asked for"
+  reboot_vm
+  vm 'findmnt -no OPTIONS /; cat /etc/ostree/prepare-root.conf'
+  vm "$line --claim $claim"
+  echo "::endgroup::"
+fi
 echo "::group::verify"
 vm "bash src/.github/scripts/install-verify.sh \"$line\""
 echo "::endgroup::"
 
 # /nix on ostree is a bind mount from /var that a unit brings up at boot.
 echo "::group::verify, after a reboot"
-vm 'sudo systemctl reboot' || true
-sleep 30
-for _ in $(seq 60); do vm true 2>/dev/null && break; sleep 5; done
+reboot_vm
 vm 'findmnt /nix'
 vm "bash src/.github/scripts/install-verify.sh \"$line\""
 echo "::endgroup::"

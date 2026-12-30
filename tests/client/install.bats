@@ -27,6 +27,7 @@ setup() {
   # The machine running the tests is not the one being asked about.
   export GOTG_OSTREE_BOOTED="$TMP/no-ostree-booted" GOTG_SYSTEMD_DIR="$TMP/systemd"
   export GOTG_FLATPAK_BIN="$TMP/no-flatpak"
+  export GOTG_NIX_DIR="$TMP" GOTG_PREPARE_ROOT="$TMP/prepare-root.conf"
   unset GOTG_AWAKE GOTG_YES
 }
 
@@ -1051,6 +1052,11 @@ the_deck() {
   load_installer
   stub_side_effects
   steamos-readonly() { printf 'enabled\n'; }
+  # Reads the rule, as tee does: a writer whose reader left early dies of SIGPIPE under load.
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != tee ]] || cat >/dev/null
+  }
   run write_udev_rule "$GOTG_UDEV_PATH" "$UDEV_RULE" uinput
   [ "$status" -eq 0 ]
   grep -qx "sudo tee $GOTG_UDEV_PATH" "$SIDE"
@@ -1130,4 +1136,61 @@ the_deck() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"would run: $FLATPAK_BIN override --user --talk-name=org.freedesktop.Flatpak --filesystem=$GOTG_STATE_DIR/launchers:ro com.valvesoftware.Steam"* ]]
   [[ "$output" == *"would run: $FLATPAK_BIN run com.valvesoftware.Steam -shutdown"* ]]
+}
+
+@test "a composefs root is set up for /nix and told to reboot, before any Nix" {
+  bazzite
+  export GOTG_NIX_DIR="$TMP/no-nix"
+  load_installer
+  stub_side_effects
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != tee ]] || cat >>"$GOTG_PREPARE_ROOT"
+  }
+  findmnt() { echo "ro,relatime,seclabel"; }
+  nix_installer_ostree() { printf 'ostree %s\n' "$*" >>"$SIDE"; }
+  YES=1 run install_nix_ostree
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Reboot, then run this again"* ]]
+  grep -qx 'transient = true' "$GOTG_PREPARE_ROOT"
+  grep -qx "sudo rpm-ostree initramfs-etc --track=$GOTG_PREPARE_ROOT" "$SIDE"
+  ! grep -q '^ostree' "$SIDE"
+
+  # Run again before the reboot: nothing more is written.
+  : >"$SIDE"
+  YES=1 run install_nix_ostree
+  [[ "$output" == *"Reboot, then run this again"* ]]
+  [ "$(grep -c transient "$GOTG_PREPARE_ROOT")" -eq 1 ]
+  ! grep -q 'rpm-ostree\|^ostree' "$SIDE"
+}
+
+@test "after the reboot / takes /nix, and the installer runs with chattr tolerated" {
+  bazzite
+  export GOTG_NIX_DIR="$TMP/no-nix"
+  printf '[root]\ntransient = true\n' >"$GOTG_PREPARE_ROOT"
+  load_installer
+  stub_side_effects
+  sudo() {
+    printf 'sudo %s\n' "$*" >>"$SIDE"
+    [[ "$1" != tee ]] || cat >/dev/null
+  }
+  findmnt() { echo "rw,relatime"; }
+  nix_installer_ostree() { printf 'ostree %s\n' "$*" >>"$SIDE"; }
+  YES=1 run install_nix_ostree
+  [ "$status" -eq 0 ]
+  grep -q 'sudo tee /etc/systemd/system/nix-directory.service.d/gotg-transient-root.conf' "$SIDE"
+  grep -qx "ostree install ostree --no-confirm" "$SIDE"
+}
+
+@test "a prepare-root.conf with a [root] of its own is not edited behind the person's back" {
+  bazzite
+  export GOTG_NIX_DIR="$TMP/no-nix"
+  printf '[root]\ntransient = false\n' >"$GOTG_PREPARE_ROOT"
+  load_installer
+  stub_side_effects
+  findmnt() { echo "ro"; }
+  YES=1 run install_nix_ostree
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"add transient = true"* ]]
+  [ ! -s "$SIDE" ]
 }
