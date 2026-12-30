@@ -344,7 +344,7 @@ def _seat_alone(room: Room, pad: FakePad, tries: int = 3) -> tuple[float, float,
 
     Nothing else is in flight, so nothing is lost to the bug -- this is how
     each test fills the seats its situation starts from. A hold that nobody
-    read is held again, as a person would; see Picker.claim.
+    read is held again, as a person would; see Room.claim.
     """
     for _ in range(tries):
         pressed = room.now()

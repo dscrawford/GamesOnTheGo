@@ -16,7 +16,7 @@ import time
 
 import pytest
 from fakepad import ABS_X, ABS_Y, BTN_TL, BTN_TR, FakePad
-from test_controllers import PATIENCE, Picker, _socket
+from test_controllers import PATIENCE, Room, _socket
 
 # Opens the first gamepad SDL3 lists, as aurora does, and reports what it reads until stdin closes.
 PROBE = r"""
@@ -103,11 +103,11 @@ def _play(daemon, sdl) -> tuple[dict, dict]:
     if not os.path.exists(os.environ.get("GOTG_E2E_LIBSDL3", "")):
         pytest.fail("no SDL3 here (GOTG_E2E_LIBSDL3): run this through `nix run .#test-controllers`")
     with FakePad("E2E Native Pad", vendor=0x2DC8, product=0x3106) as pad:
-        picker = Picker(_socket(daemon), sdl)
+        room = Room(_socket(daemon), sdl)
         try:
-            picker.run(1.0)
-            assert picker.claim(pad, 1), "the pad took no seat"
-            picker.run(1.0)
+            room.run(1.0)
+            assert room.claim(pad, 1), "the pad took no seat"
+            room.run(1.0)
             game = subprocess.Popen(
                 ["danstick", "exec", "--", sys.executable, "-c", PROBE],
                 env={**os.environ, **daemon.env, **LAUNCH},
@@ -124,16 +124,16 @@ def _play(daemon, sdl) -> tuple[dict, dict]:
                     pad.axis(code, value)
                 pad.down(BTN_TL)
                 pad.down(BTN_TR)
-                picker.run(0.1)
+                room.run(0.1)
                 for code in (ABS_X, ABS_Y):
                     pad.axis(code, 0)
                 pad.up(BTN_TL)
                 pad.up(BTN_TR)
-                picker.run(0.1)
+                room.run(0.1)
             out, _ = game.communicate("\n", timeout=PATIENCE)
             return hello, json.loads(out.strip().splitlines()[-1])
         finally:
-            picker.close()
+            room.close()
 
 
 def test_a_native_port_reads_the_360_clone_s_left_stick(daemon360, sdl):
