@@ -15,4 +15,6 @@ named {
   shipwright = callPackage ./shipwright.nix { };
   "2ship" = callPackage ./2ship.nix { };
   battleship = callPackage ./battleship.nix { };
+  vodka = callPackage ./vodka.nix { };
+  unrar = callPackage ./unrar.nix { };
 }

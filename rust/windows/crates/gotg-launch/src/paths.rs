@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(d.games, PathBuf::from("/g"));
         assert_eq!(d.state("env-n64"), PathBuf::from("/s"));
         assert_eq!(
-            dirs(&[("HOME", "/h"), ("GOTG_LOCAL_DIR", "/l2")]).saves,
+            dirs(&[("HOME", "/h"), ("APPDATA", "/a"), ("GOTG_LOCAL_DIR", "/l2")]).saves,
             PathBuf::from("/l2").join("saves")
         );
     }

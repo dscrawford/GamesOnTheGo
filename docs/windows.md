@@ -1,8 +1,8 @@
 # Windows: games built by Nix, played without it
 
-Status: the ares platforms' ares alternatives, Dolphin (GameCube, Wii) and
-the Harkinian ports (Ship of Harkinian, 2 Ship 2 Harkinian, BattleShip),
-as one exe per game.
+Status: the ares platforms' ares alternatives, Dolphin (GameCube, Wii), the
+Harkinian ports (Ship of Harkinian, 2 Ship 2 Harkinian, BattleShip) and
+Grand Theft Auto VI on vodka, as one exe per game.
 
 Nix stays where it is. A Linux machine with Nix builds a game's **Windows
 build** and pushes it to the server like a `.run`. A Windows user downloads
@@ -393,6 +393,47 @@ The ports' official Windows releases (`nix/windows/emulators/shipwright.nix`,
   Ship of Harkinian and BattleShip carried their settings and no save, on
   Linux too; `harkinianPort { saveGlobs }` fixed it for both systems.
 - Split-screen variants (2p/3p/4p) have no facet.
+
+## vodka (Grand Theft Auto VI)
+
+`xboxseries.world.grand_theft_auto_vi.vodka.gotgWindows`. vodka runs
+natively on Windows, with no Proton and no Wine. The facet is in the game's
+own file (`env/games/xboxseries/world.grand_theft_auto_vi.vodka.nix`). The
+Linux environment, and its drvPath, are unchanged.
+
+- **Tools.** `vodka` is the release zip's `vodka.exe`, `vodka-launcher.exe`,
+  `shader-replace\` and `scripts\` (`nix/windows/emulators/vodka.nix`, the
+  same zip as `pkgs/vodka`). `vodka-runtimes` runs vodka's own
+  `get-runtimes.ps1 -Destination {out} -Components D3D12,DLSS,Streamline,MFG,FSR,SDL3`
+  once: the runtimes may not be redistributed, and the script pins their
+  SHA-256s and checks Authenticode. `vodka-play` is a view of the two,
+  because vodka.exe loads the Agility SDK from `.\D3D12\` beside itself.
+  `unrar` is there for a dump that arrives as rar volumes. GTA VI's catalog
+  row is `xbox_series_dump`, a tree of 127 files, so it is not used today.
+- **Command line.** `vodka.exe run {target}\game\game_scarlett_master.exe --execute --console series-s`
+  (the README's form). On Linux, run.sh forms it.
+- **Kept from Linux:** the upscaler (DLSS), 3440x1440, 60 fps, 2x frame
+  generation, reflex boost, texture detail "2 levels down".
+- **Frame generation: DLSS FG**, through vodka's built-in MFG-Unlocker
+  (`LARP_MFG_UNLOCKER`, `LARP_STREAMLINE_DIR`), as the README recommends on
+  Windows. Linux uses FSR FG only because DLSS FG's NGX init fails under Wine.
+  `LARP_FSR_PATH` points at the runtimes' `fsr\` rather than larp's.
+- **GPU-hang mitigations kept:** `LARP_ASYNC_COMPUTE=0` (vodka #165,
+  illegal barriers on compute lists: vodka's own bug, not Wine's), the four
+  a nine-hour session ran clean with (`ONE_QUEUE=1`,
+  `COALESCE_LIST_BARRIERS=0`, `TRANSITION_RUNS=0`, `PROMOTE_BINDINGS=0`),
+  `CARD_WAIT_BOUND_S=120` and `D3D12_DRED=1`. Each one changes what vodka
+  records into command lists, whatever the OS, so none of them is known to
+  be Wine's. The play test can drop them one at a time.
+- **Dropped:** `LARP_TITLE_WATCHDOG=lock-retry` (a Proton diagnostic),
+  `VKD3D_CONFIG` (vkd3d-proton), `WINE_AUDIO_DRIVER`, `WINEALSA_SPATIAL`,
+  `WINEPREFIX`, `LARP_HOME`, `LARP_LINUX_DATA`/`LARP_LINUX_CACHE` (their
+  Windows names are `LARP_DATA_DIR`/`LARP_CACHE_DIR`), and the FSR borrowed
+  from larp.
+- **Saves.** `saves_of` is the larp environment, as on Linux, and
+  `LARP_DATA_DIR={saves}/larp/data`. So `larp/data/*/saves/**`,
+  `larp/data/settings.ini` and `larp/data/larp/bindings.ini` are the same
+  files on both systems.
 
 ## Not yet
 
