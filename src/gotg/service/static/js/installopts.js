@@ -2,7 +2,7 @@
 
 export const GITHUB_INSTALL_SH = "https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh";
 
-// The same function as install_page.INSTALL_LINE_JS (tests/web/test_install_options.py holds them together).
+// install_page.INSTALL_LINE_JS, word for word (test_install_options.py).
 export function installLine(installSh, claim, machine) {
   let line = "curl --proto '=https' --tlsv1.2 -fsSL " + installSh + " | bash";
   if (claim) line += " -s -- --claim " + claim;

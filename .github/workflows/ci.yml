@@ -45,6 +45,7 @@ jobs:
       tier: ${{ steps.tier.outputs.tier }}
       envs: ${{ steps.plan.outputs.envs }}
       env_groups: ${{ steps.plan.outputs.env_groups }}
+      installer: ${{ steps.installer.outputs.installer }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/nix
@@ -117,6 +118,19 @@ jobs:
             jq -r '"Checks to build: \(.checks | join(", ") | if . == "" then "none" else . end)",
                    "Environments to build: \(.envs | length)"' plan.json
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Does it change the installer?
+        id: installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.base.outputs.base }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          changed=true
+          if [[ -n "$BASE" ]]; then
+            files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$SHA" --paginate -q '.files[].filename')"
+            grep -qE '^(install\.sh|uninstall\.sh|templates/library/|\.github/scripts/install-)' <<<"$files" || changed=false
+          fi
+          echo "installer=$changed" | tee -a "$GITHUB_OUTPUT"
       - name: No fetch a device clones in full
         run: .github/scripts/full-history-fetches.sh
 
@@ -279,7 +293,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: shellcheck install.sh uninstall.sh
+      - run: shellcheck install.sh uninstall.sh .github/scripts/install-*.sh
       - run: bash -n install.sh && bash -n uninstall.sh
       - run: bash install.sh --server https://gotg.example.org --dry-run
 
@@ -349,13 +363,58 @@ jobs:
             "tests/stream=$PWD/runner-1/bin/gotg-bats" \
             "tests/stream-host=$PWD/runner-2/bin/gotg-bats"
 
+  # The real installer, `curl | bash` with --yes, on each distro it supports
+  # (docs/install.md): a systemd container each, and Fedora CoreOS under KVM
+  # for ostree, where no container can be a composefs root with SELinux on.
+  install-distros:
+    name: install on ${{ matrix.distro }}
+    needs: plan
+    if: needs.plan.outputs.tier == 'full' || needs.plan.outputs.installer == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ["debian:stable", "ubuntu:24.04", "archlinux:latest", "fedora:latest", "fedora-coreos"]
+    env:
+      DISTRO: ${{ matrix.distro }}
+      # The VM reaches the runner through QEMU's gateway; a container shares its network.
+      HOST: ${{ matrix.distro == 'fedora-coreos' && '10.0.2.2' || '127.0.0.1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Room for a Nix store
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: KVM and QEMU
+        if: matrix.distro == 'fedora-coreos'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-system-x86 qemu-utils
+      - name: A GOTG server, and an invite
+        id: server
+        run: |
+          name="ci-$(tr -c 'a-z0-9\n' - <<<"${DISTRO%%:*}")"
+          echo "claim=$(.github/scripts/install-server.sh "$RUNNER_TEMP/server" 8787 "$name" "$HOST")" >>"$GITHUB_OUTPUT"
+      - name: Install, verify, install again
+        env:
+          CLAIM: ${{ steps.server.outputs.claim }}
+        run: |
+          if [[ "$DISTRO" == fedora-coreos ]]; then
+            .github/scripts/install-vm.sh "$RUNNER_TEMP/vm" "$CLAIM" "http://$HOST:8787"
+          else
+            .github/scripts/install-distro.sh "$DISTRO" "$CLAIM" "http://$HOST:8787"
+          fi
+      - name: The server's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/server/service.log"; tail -100 "$RUNNER_TEMP/vm/serial.log" 2>/dev/null || true
+
   # The one status to require, `ci ok` on development and `ci ok (full)` on
   # master: matrix entries that never start report nothing, so their names
   # cannot be required. Skipped counts as passed.
   ci-ok:
     name: ${{ needs.plan.outputs.tier == 'full' && 'ci ok (full)' || 'ci ok' }}
     if: always()
-    needs: [plan, nix-check, environments, packages, promotion, picker-lint, k8s-manifests, install-script, bats-stress]
+    needs: [plan, nix-check, environments, packages, promotion, picker-lint, k8s-manifests, install-script, install-distros, bats-stress]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
