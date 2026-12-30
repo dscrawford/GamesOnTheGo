@@ -6,7 +6,7 @@ import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
 import { hosts } from "./views/hosts.js";
 import { device } from "./views/device.js";
-import { install } from "./views/install.js";
+import { appPrompt, install } from "./views/install.js";
 import { padNav } from "./gamepad.js";
 import { steam } from "./steamhid.js";
 
@@ -23,7 +23,13 @@ const routes = {
   "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device, install,
 };
 
+// Signed out, the header's Install GOTG still works: neither the app nor the line needs an account.
 function notSignedIn() {
+  if (!notSignedIn.listening) {
+    notSignedIn.listening = true;
+    addEventListener("hashchange", notSignedIn);
+  }
+  if (parse(location.hash).segs[0] === "install") return void install(view, { ...ctx, segs: [] });
   view.replaceChildren(
     h("div", { class: "card" },
       h("h2", {}, "Sign in"),
@@ -84,6 +90,7 @@ async function render() {
   const { segs, q } = parse(location.hash);
   const name = segs[0] ?? "";
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === (name === "game" || name === "" ? "browse" : name)));
+  document.getElementById("install-gotg").classList.toggle("active", name === "install");
   strip.textContent = "";
   view.replaceChildren(h("p", { class: "dim" }, "Loading…"));
   try {
@@ -146,20 +153,16 @@ async function syncSaves() {
   }
 }
 
+// Chrome's app install is kept for the header's Install GOTG page, which asks when pressed.
 function offerInstall() {
-  const button = document.getElementById("install-app");
-  const QUIET_KEY = "gotg.install-dismissed";
-  if (matchMedia("(display-mode: standalone)").matches) return;
   addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
-    if (Number(localStorage.getItem(QUIET_KEY) || 0) > Date.now()) return;
-    button.hidden = false;
-    button.onclick = async () => {
-      button.hidden = true;
-      e.prompt();
-      const { outcome } = await e.userChoice;
-      if (outcome !== "accepted") localStorage.setItem(QUIET_KEY, String(Date.now() + 30 * 86400000));
-    };
+    appPrompt.event = e;
+    appPrompt.onChange();
+  });
+  addEventListener("appinstalled", () => {
+    appPrompt.event = null;
+    appPrompt.onChange();
   });
 }
 
@@ -186,7 +189,6 @@ async function start() {
   ctx.admin = await api.isAdmin(ctx.who);
   document.getElementById("who").textContent = ctx.who.user || ctx.who.name;
   document.querySelector('[data-nav="admin"]').hidden = !ctx.admin;
-  document.querySelector('[data-nav="install"]').hidden = !ctx.who.user;
   addEventListener("hashchange", render);
   render();
 }

@@ -24,11 +24,16 @@ setup() {
   export XDG_CONFIG_HOME="$TMP/config"
   export GOTG_STATE_DIR="$TMP/state" GOTG_CONFIG_DIR="$TMP/config/gotg"
   export GOTG_INHIBIT_BIN="$TMP/no-inhibit"
-  unset GOTG_AWAKE
+  # The machine running the tests is not the one being asked about.
+  export GOTG_OSTREE_BOOTED="$TMP/no-ostree-booted" GOTG_SYSTEMD_DIR="$TMP/systemd"
+  export GOTG_FLATPAK_BIN="$TMP/no-flatpak"
+  unset GOTG_AWAKE GOTG_YES
 }
 
 steamos() { printf 'ID=steamos\nID_LIKE=arch\nNAME="SteamOS"\n' >"$GOTG_OS_RELEASE"; }
 other_linux() { printf 'ID=ubuntu\nID_LIKE=debian\nNAME="Ubuntu"\n' >"$GOTG_OS_RELEASE"; }
+bazzite() { printf 'NAME="Bazzite"\nID=bazzite\nID_LIKE="fedora"\nVARIANT_ID=bazzite-deck\nPRETTY_NAME="Bazzite 43"\n' >"$GOTG_OS_RELEASE"; }
+fedora_workstation() { printf 'ID=fedora\nVARIANT_ID=workstation\nPRETTY_NAME="Fedora Linux 43 (Workstation Edition)"\n' >"$GOTG_OS_RELEASE"; }
 
 load_installer() {
   # shellcheck disable=SC1090
@@ -941,7 +946,7 @@ the_deck() {
     printf 'sudo %s\n' "$*" >>"$SIDE"
     [[ "$1" != tee ]]
   }
-  run bash -c "$(declare -f); $(declare -p | grep -E ' (GOTG_|UHID|UDEV|DRY_RUN|SIDE|C_)' ); set -euo pipefail; ensure_uhid; echo AFTER"
+  run bash -c "$(declare -f); $(declare -p | grep -E ' (GOTG_|UHID|UDEV|DRY_RUN|SIDE|C_|OS_RELEASE|OSTREE)' ); set -euo pipefail; ensure_uhid; echo AFTER"
   [ "$status" -eq 0 ]
   [[ "$output" == *"AFTER"* ]]
   [[ "$output" == *"$UHID_WHY"* ]]
@@ -998,4 +1003,131 @@ the_deck() {
   run "$TMP/run-installer" 3>&-
   [ "$status" -eq 1 ]
   [[ "$output" == *"error: sudo said no"* ]]
+}
+
+# --- every distro: ostree, the tools Nix's installer needs, Flatpak Steam -------
+
+@test "Bazzite is an ostree system by its os-release, not SteamOS" {
+  bazzite
+  load_installer
+  [ "$(machine_kind)" = ostree ]
+  [ "$(machine_name)" = "Bazzite 43" ]
+}
+
+@test "a booted ostree is ostree whatever its os-release says" {
+  fedora_workstation
+  : >"$GOTG_OSTREE_BOOTED"
+  load_installer
+  [ "$(machine_kind)" = ostree ]
+}
+
+@test "Fedora Workstation, Debian and Arch are generic" {
+  load_installer
+  fedora_workstation
+  [ "$(machine_kind)" = generic ]
+  other_linux
+  [ "$(machine_kind)" = generic ]
+  printf 'ID=arch\nPRETTY_NAME="Arch Linux"\n' >"$GOTG_OS_RELEASE"
+  [ "$(machine_kind)" = generic ]
+}
+
+@test "ostree gets Nix from the ostree planner, and --yes confirms it" {
+  bazzite
+  load_installer
+  stub_side_effects
+  sudo() { printf 'sudo %s\n' "$*" >>"$SIDE"; }
+  nix_installer() { printf 'upstream %s\n' "$*" >>"$SIDE"; }
+  nix_installer_ostree() { printf 'ostree %s\n' "$*" >>"$SIDE"; }
+  run install_nix_ostree
+  [ "$status" -eq 0 ]
+  grep -qx "ostree install ostree" "$SIDE"
+  YES=1 run install_nix_ostree
+  grep -qx "ostree install ostree --no-confirm" "$SIDE"
+  ! grep -q '^upstream' "$SIDE"
+}
+
+@test "on ostree the udev rule goes straight into /etc, with no steamos-readonly" {
+  bazzite
+  load_installer
+  stub_side_effects
+  steamos-readonly() { printf 'enabled\n'; }
+  run write_udev_rule "$GOTG_UDEV_PATH" "$UDEV_RULE" uinput
+  [ "$status" -eq 0 ]
+  grep -qx "sudo tee $GOTG_UDEV_PATH" "$SIDE"
+  ! grep -q steamos-readonly "$SIDE"
+}
+
+@test "a generic machine with systemd gets the daemon; without it, Nix for one user" {
+  other_linux
+  load_installer
+  stub_side_effects
+  ensure_tools() { :; }
+  nix_installer() { printf 'upstream %s\n' "$*" >>"$SIDE"; }
+  mkdir -p "$GOTG_SYSTEMD_DIR"
+  YES=1 run install_nix_generic
+  grep -qx "upstream --daemon --yes" "$SIDE"
+  rmdir "$GOTG_SYSTEMD_DIR"
+  run install_nix_generic
+  [[ "$output" == *"no systemd here"* ]]
+  grep -qx "upstream --no-daemon" "$SIDE"
+}
+
+@test "a missing xz is named by its Debian package and installed with --yes" {
+  other_linux
+  load_installer
+  stub_side_effects
+  command() {
+    if [[ "$1" == -v && "$2" == xz ]]; then return 1; fi
+    if [[ "$1" == -v && "$2" == apt-get ]]; then echo apt-get; return 0; fi
+    builtin command "$@"
+  }
+  YES=1 run ensure_tools curl xz
+  [ "$status" -eq 0 ]
+  grep -q "apt-get install -y xz-utils" "$SIDE"
+}
+
+@test "a missing xz with nobody to ask stops, saying which package" {
+  printf 'ID=arch\n' >"$GOTG_OS_RELEASE"
+  load_installer
+  stub_side_effects
+  have_terminal() { return 1; }
+  confirm() { return 1; }
+  command() {
+    if [[ "$1" == -v && ( "$2" == xz || "$2" == apt-get ) ]]; then return 1; fi
+    if [[ "$1" == -v && "$2" == pacman ]]; then echo pacman; return 0; fi
+    builtin command "$@"
+  }
+  run ensure_tools xz
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install xz and run this again"* ]]
+  [ ! -s "$SIDE" ]
+}
+
+@test "a library made from another GOTG follows it, not the template's" {
+  other_linux
+  GOTG_FLAKE_REF="path:/src" load_installer
+  LIBRARY_DIR="$TMP/lib"
+  mkdir -p "$LIBRARY_DIR"
+  printf '    gotg.url = "github:dscrawford/GamesOnTheGo";\n' >"$LIBRARY_DIR/flake.nix"
+  set_library_gotg
+  grep -qx '    gotg.url = "path:/src";' "$LIBRARY_DIR/flake.nix"
+}
+
+@test "a Flatpak Steam is let start GOTG on the host, and is closed and opened as a Flatpak" {
+  other_linux
+  load_installer
+  stub_side_effects
+  unset GOTG_STEAM_BIN
+  FLATPAK_BIN="$TMP/bin/flatpak"
+  mkdir -p "$TMP/bin"
+  printf '#!%s\nprintf "flatpak %%s\\n" "$*" >>%q\n' "$(command -v bash)" "$SIDE" >"$FLATPAK_BIN"
+  chmod +x "$FLATPAK_BIN"
+  command() { if [[ "$1" == -v && "$2" == steam ]]; then return 1; fi; builtin command "$@"; }
+  DRY_RUN=1
+  have_terminal() { return 0; }
+  pgrep() { return 0; }
+  run add_to_steam
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"would run: $FLATPAK_BIN override --user --talk-name=org.freedesktop.Flatpak --filesystem=$GOTG_STATE_DIR/launchers:ro com.valvesoftware.Steam"* ]]
+  [[ "$output" == *"would run: $FLATPAK_BIN run com.valvesoftware.Steam -shutdown"* ]]
 }

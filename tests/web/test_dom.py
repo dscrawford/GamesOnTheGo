@@ -11,6 +11,7 @@ import pytest
 playwright = pytest.importorskip("playwright.sync_api")
 from mock_server import serve  # noqa: E402
 
+GITHUB_INSTALL_SH = "https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
 GAME = "n64/usa.game_00"
 MOD_ONLY = "xboxseries/world.grand_theft_auto_vi"
 
@@ -145,18 +146,48 @@ def test_under_a_path_prefix_every_request_stays_under_it(page, base):
 
 def test_a_signed_in_person_makes_an_install_link(page, base):
     page.goto(f"{base}/ui/#/install")
-    playwright.expect(page.locator('nav a[data-nav="install"]')).to_be_visible()
+    playwright.expect(page.locator("#install-gotg")).to_have_class("chip install active")
     page.get_by_role("button", name="Make an install link").click()
     playwright.expect(page.locator("#install-url")).to_have_text("http://mock/install#gotgi_MOCKINSTALL")
     playwright.expect(page.locator("#install-here")).to_have_attribute("href", "http://mock/install#gotgi_MOCKINSTALL")
     playwright.expect(page.locator("#install-made")).to_contain_text("admin-<machine>")
+    playwright.expect(page.locator("#install-claim-command")).to_have_value(
+        "curl --proto '=https' --tlsv1.2 -fsSL "
+        + GITHUB_INSTALL_SH
+        + " | bash -s -- --claim http://mock/claim/gotgi_MOCKINSTALL --machine deck"
+    )
 
 
-def test_nobody_signed_in_sees_install_or_admin(browser, base):
+def test_nobody_signed_in_sees_install_gotg_but_not_admin(browser, base):
     context = browser.new_context()
     page = context.new_page()
     page.goto(f"{base}/ui/")
     playwright.expect(page.locator("#login")).to_be_visible()
-    playwright.expect(page.locator('nav a[data-nav="install"]')).to_be_hidden()
     playwright.expect(page.locator('nav a[data-nav="admin"]')).to_be_hidden()
+    page.locator("#install-gotg").click()
+    playwright.expect(page.locator("#install-command")).to_have_value(
+        "curl --proto '=https' --tlsv1.2 -fsSL " + GITHUB_INSTALL_SH + " | bash"
+    )
+    playwright.expect(page.locator("#install-make")).to_have_count(0)
+    context.close()
+
+
+@pytest.mark.parametrize(
+    ("agent", "first"),
+    [
+        (
+            "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+            "install-app-section",
+        ),
+        ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", "install-linux"),
+    ],
+    ids=["phone", "linux"],
+)
+def test_install_gotg_leads_with_what_this_device_wants(browser, base, agent, first):
+    context = browser.new_context(user_agent=agent)
+    context.add_cookies([{"name": "gotg_session", "value": "admin", "url": base}])
+    page = context.new_page()
+    page.goto(f"{base}/ui/#/install")
+    playwright.expect(page.locator("#view section").first).to_have_attribute("id", first)
+    playwright.expect(page.locator("#view section")).to_have_count(2)
     context.close()
