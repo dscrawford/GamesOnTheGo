@@ -477,6 +477,11 @@ class CatalogStore:
             entry["seen_at"] = row["seen_at"]
         return entry
 
+    def entry(self, platform: str, game_id: str) -> dict | None:
+        """One game as the catalog shows it, files and hashes included; None when absent."""
+        with self._read() as conn:
+            return self._entry(conn, platform, game_id, full=False)
+
     @staticmethod
     def _file_view(row: sqlite3.Row, *, full: bool, paths: bool = False) -> dict:
         view = {"name": row["name"], "size_bytes": row["size_bytes"], "mtime": row["mtime"], "sha256": row["sha256"]}

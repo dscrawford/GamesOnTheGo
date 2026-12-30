@@ -77,10 +77,12 @@ export async function detail(root, ctx) {
   const mods = h("div", { class: "mods" });
   const download = game.files.length ? downloadButton(game, total, pick) : null;
   const files = game.files.length ? filesSection(game, total, pick) : null;
+  const script = wantsScript(game, total) ? scriptRow(game, pick) : null;
   // An install ending or another build chosen: both lists read the hosts again.
   const changed = () => {
     download?.refresh();
     files?.refresh();
+    script?.refresh();
     installRows(game, installs, pick.variant, changed);
     machinesAt.querySelector(".chooser")?.refresh();
   };
@@ -102,6 +104,7 @@ export async function detail(root, ctx) {
     pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "", star });
     download?.know(said?.runtimes, list || []);
     files?.know(said?.runtimes);
+    script?.know(said?.runtimes);
     if (pick.variant) askPlan();
     if (offered.length < 2 && !pick.variant) return;
     const rows = modsChoices(offered, list);
@@ -130,6 +133,7 @@ export async function detail(root, ctx) {
         stream,
         installs,
         download,
+        script,
         h("a", { class: "row", href: `#/saves/${encodeURIComponent(platform)}/${encodeURIComponent(id)}` }, "Saves for this game")),
       machinesAt,
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
@@ -157,7 +161,7 @@ export function downloadButton(game, total, pick = { variant: "" }) {
           `${game.files.length} game files with ${rt.files.map((x) => x.name).join(" and ")}, as one .zip`));
       return;
     }
-    const plain = `⬇ Download (${bytes(total)}${only ? "" : `, ${game.files.length} files as .zip`})`;
+    const plain = `⬇ Download (${bytes(total)}${only ? "" : `, ${game.files.length} files as .zip, no resume`})`;
     // A mod picked that brings nothing to Windows: say the download is the game alone.
     const mod = pick.variant && named[pick.variant] !== undefined ? named[pick.variant] || pick.variant : "";
     button.replaceChildren(plain, ...(mod
@@ -241,6 +245,65 @@ export function filesSection(game, total, pick = { variant: "" }) {
   };
   section.refresh();
   return section;
+}
+
+// Past this, a browser download that cannot resume is a gamble on one connection lasting.
+const SCRIPT_FROM = 4 * 1024 ** 3;
+
+/** Whether to offer the script: a zip of several files never resumes, nor does one big file once its token is gone. */
+export const wantsScript = (game, total) => game.files.length > 1 || total >= SCRIPT_FROM;
+
+/** "Download with a script": the game file by file, each resumed and checked, by running it again after a cut-off.
+ * With a mod picked that has a Windows runtime, the script fetches its files into the game's folder too. */
+export function scriptRow(game, pick = { variant: "" }) {
+  let runtimes = {};
+  const runtime = () => (pick.variant ? runtimes[pick.variant] : undefined);
+  const hint = h("p", { class: "dim script-hint" });
+  const plainHint = () => {
+    const rt = runtime();
+    hint.replaceChildren("Saves a small script; run it and it fetches the game file by file, picking up where it stopped "
+      + `if run again${rt ? `, with ${rt.files.map((x) => x.name).join(" and ")} for ${rt.name}` : ""}. `
+      + "Its sign-in reads this game alone, for a week.");
+  };
+  const save = (shell, label) => {
+    const button = h("button", { class: "script", "data-shell": shell }, label);
+    button.onclick = async () => {
+      button.disabled = true;
+      const variant = runtime() ? pick.variant : "";
+      try {
+        const name = `gotg-download-${game.id}${variant ? `.${variant}` : ""}.${shell}`;
+        const href = URL.createObjectURL(await api.downloadScript(game.platform, game.id, shell, variant));
+        const a = h("a", { href, download: name });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 60_000);
+        hint.replaceChildren("Saved. Now run it where the game should go: ",
+          h("code", {}, shell === "sh" ? `sh ${name}` : `powershell -ExecutionPolicy Bypass -File ${name}`));
+      } catch (e) {
+        if (e.login) location.href = api.loginUrl();
+        else alert(`Could not make the script: ${e.message}`);
+      } finally {
+        button.disabled = false;
+      }
+    };
+    return button;
+  };
+  const lead = h("span", {});
+  const row = h("div", { class: "row script-row", id: "download-script" },
+    lead, save("sh", "Linux / macOS / Deck"), " ", save("ps1", "Windows"), hint);
+  row.refresh = () => {
+    const rt = runtime();
+    lead.replaceChildren(`⬇ Download with a script${rt ? ` (+ ${rt.name} for Windows)` : ""}: `);
+    plainHint();
+  };
+  /** What /ports said: each variant's Windows runtime. */
+  row.know = (said) => {
+    runtimes = said || {};
+    row.refresh();
+  };
+  row.refresh();
+  return row;
 }
 
 /** "Release: <region · revision>", the game's other regions and revisions; each is its own page, saves and installs. */

@@ -53,6 +53,23 @@ Providers are called with urllib only, redirects not followed.
   The browser player asks for one and keeps it in memory. It is an ordinary
   personal token: listed under `/admin`, revocable, and expiring after 6 h.
   A request that already carries a bearer gets 400.
+- `POST /auth/download` (cookie session only, `Origin` must be this site), body
+  `{"platform", "id", "shell": "sh" | "ps1", "variant"?}` -> the game's download script as an
+  attachment (`gotg-download-<id>.<shell>`, `Cache-Control: no-store`, the token's
+  name in `X-Gotg-Token-Name`). The script fetches every file with `curl -C -`,
+  across every byte host, checks each sha256, and resumes when it is run again.
+  It asks `GET /catalog/<platform>/<id>` for today's `files_urls` first, because a
+  byte host's port moves. With a `variant` whose Windows runtime ships (Darner),
+  it also fetches those files into the game's folder through
+  `/games/<platform>/<id>/<file>?runtime=<variant>` (`gotg-download-<id>.<variant>.<shell>`;
+  404 for a variant with no runtime, 409 for an unhashed or clashing one). Its token, `<user>-dl-<hex>`, lasts 7 days and is
+  **scoped** to that game: GET/HEAD under `/games/<platform>/<id>`, that game's
+  catalog row and `/auth/whoami` (which reports `scope`, so a byte host asking
+  `GOTG_AUTH_URL` keeps it), and 401 anywhere else, as a header, `?token=` or a
+  cookie. 404 for a game with no files, 409 when a file has no sha256, 503 with no
+  byte host up. The game page offers it for a game of several files or over 4 GiB,
+  whose zip cannot resume.
+  A request that already carries a bearer gets 400.
   `admin` is true only for a cookie session whose user is in `GOTG_ADMIN_USERS`.
 - Cookie-authenticated writes whose `Origin` is not the web origin (`GOTG_WEB_URL`'s, else `GOTG_PUBLIC_URL`) get 403.
 

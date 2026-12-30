@@ -131,6 +131,9 @@ class AdminRoutes:
         reply["admin"] = self._is_admin(principal)
         # So the picker and the web UI can hide what this user cannot use.
         reply["stream"] = bool(user) and self.token_store is not None and self.token_store.has_grant(user, "stream")
+        if self.scope is not None:
+            # A byte host that asks about a download token learns its game here, and grants no more.
+            reply.update(scope=self.scope, admin=False, stream=False)
         self._json(200, reply)
 
     def _session_admin(self, principal: str) -> bool:

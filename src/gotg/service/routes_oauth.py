@@ -13,10 +13,15 @@ import html
 import json
 import secrets
 import sys
+import time
 import urllib.parse
 
+from .. import runtimes
+from ..ports import available
 from ..tokens import is_web_session
+from . import download_script
 from .oauth import ProviderError, allowed, pkce_pair, safe_next, user_slug
+from .routes_catalog import advertised_hosts
 
 STATE_COOKIE = "gotg_oauth_state"
 MAX_FORM = 4096
@@ -31,11 +36,15 @@ ROUTES = {
     "auth/device/approve",
     "auth/bearer",
     "auth/install",
+    "auth/download",
 }
 
 # A bearer minted for a signed-in browser, for byte hosts on another origin
 # (they never see this site's cookie). Short: a page load mints one.
 BEARER_TTL = 6 * 3600
+
+# A download script's token: one game's files, long enough for a slow line to finish 200 GiB.
+DOWNLOAD_TTL = 7 * 24 * 3600
 
 # A self-made install link: a day to reach the device, a few open at once.
 INSTALL_TTL = 24 * 3600
@@ -62,6 +71,7 @@ class OAuthRoutes:
             "auth/device/approve": ("POST",),
             "auth/bearer": ("POST",),
             "auth/install": ("POST",),
+            "auth/download": ("POST",),
         }[clean]
         if self.command not in verbs and not (self.command == "HEAD" and "GET" in verbs):
             self._problem(405, f"{clean} takes {' or '.join(verbs)}", close=True)
@@ -76,6 +86,7 @@ class OAuthRoutes:
             "auth/device/approve": self._device_approve,
             "auth/bearer": self._session_bearer,
             "auth/install": self._session_install,
+            "auth/download": self._session_download,
         }[clean]
         handler()
 
@@ -280,6 +291,84 @@ class OAuthRoutes:
             200,
             {"user": user, "code": code, "expires_in": INSTALL_TTL, "install_url": f"{base}/install#{code}"},
             {"Cache-Control": "no-store"},
+        )
+
+    def _session_download(self) -> None:
+        """`POST /auth/download` `{platform, id, shell, variant?}`: a script that downloads that
+        game file by file, resuming, with a token that reads that game alone
+        (`DOWNLOAD_TTL`), plus the variant's Windows runtime files when it has one.
+        Cookie session and this site's Origin only, as /auth/bearer."""
+        if self.headers.get("Origin") != self._origin():
+            self._problem(403, "make a download script from this site's own pages")
+            return
+        body = self._read_small()
+        if body is None:
+            return
+        if self._bearer():
+            self._problem(400, "this request already carries a bearer")
+            return
+        user = self._session_user()
+        if not user:
+            self._problem(401, "sign in first at /auth/login")
+            return
+        try:
+            asked = json.loads(body or b"{}")
+            platform, game_id, shell = asked["platform"], asked["id"], asked.get("shell", "sh")
+            variant = asked.get("variant") or ""
+        except (ValueError, TypeError, KeyError, AttributeError):
+            self._problem(400, "the body is {platform, id, shell, variant?}")
+            return
+        if shell not in download_script.SHELLS or not all(isinstance(v, str) for v in (platform, game_id, variant)):
+            self._problem(400, f"shell is one of {', '.join(download_script.SHELLS)}")
+            return
+        game = self.catalog.entry(platform, game_id) if self.catalog is not None else None
+        if not game or not game["files"]:
+            self._problem(404, f"no game with files at {platform}/{game_id}")
+            return
+        if not all(f.get("sha256") for f in game["files"]):
+            self._problem(409, "this game's files have no sha256 yet, so a script could not check them")
+            return
+        runtime = None
+        if variant:
+            # As the runtime-file route decides, so the script never asks for what it would refuse.
+            known = {e["variant"] for e in available(self.games_dir, platform, game_id)}
+            runtime = runtimes.find(self.runtimes_dir, platform, game_id, variant) if variant in known else None
+            if runtime is None:
+                self._problem(404, f"{platform}/{game_id} has no Windows runtime for {variant}")
+                return
+            if clash := {f.name for f in runtime.files} & {f["name"] for f in game["files"]}:
+                self._problem(409, f"{variant}'s runtime would overwrite {sorted(clash)[0]} in {game_id}")
+                return
+            if not all(f.sha256 for f in runtime.files):
+                self._problem(409, f"{variant}'s runtime files have no sha256, so a script could not check them")
+                return
+        hosts = advertised_hosts(self.config.files_preferred_url, self._files_url())
+        if not hosts:
+            self._problem(503, "no byte host is up right now; try again shortly")
+            return
+        name = f"{user}-dl-{secrets.token_hex(3)}"
+        token = self.token_store.issue(name, user, DOWNLOAD_TTL, scope=f"{platform}/{game_id}")
+        base = self.config.public_url or self._origin() + self.config.base_path
+        page = f"{self._origin()}{self.config.base_path}/ui/#/game/{platform}/{game_id}"
+        expires = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(self.clock() + DOWNLOAD_TTL))
+        script = download_script.render(
+            shell,
+            game=game,
+            token=token,
+            api=base,
+            hosts=hosts,
+            page=page,
+            expires=expires,
+            runtime=None
+            if runtime is None
+            else (variant, runtime.name, [{"name": f.name, "size": f.size, "sha256": f.sha256} for f in runtime.files]),
+        )
+        disposition = f'attachment; filename="{download_script.filename(game_id, shell, variant if runtime else "")}"'
+        self._send(
+            200,
+            script.encode(),
+            "text/x-shellscript; charset=utf-8" if shell == "sh" else "text/plain; charset=utf-8",
+            {"Cache-Control": "no-store", "Content-Disposition": disposition, "X-Gotg-Token-Name": name},
         )
 
     # --- device flow ---------------------------------------------------------
