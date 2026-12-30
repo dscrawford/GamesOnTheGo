@@ -55,6 +55,7 @@ clientTests.shards
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
+  gbaStickDpad = import ./gba-stick-dpad.nix { inherit pkgs packages; };
   # Full tier only (docs/ci-flow.md): built on promotion to master, not per PR.
   inheritsPlatform = pkgs.lib.addMetaAttrs { ciTier = "full"; } (
     import ./inherits-platform.nix { inherit pkgs packages; }
