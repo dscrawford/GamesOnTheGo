@@ -5,14 +5,9 @@ is still the old one, with the old client on its PATH. Rather than tell the
 person to quit and come back, the loop ends with a Restart and `__main__`
 execs this pid into the new root's `gotg-ui`.
 
-The pid is the point. danstick's daemon was started `--follow <pid>` and
-follows *this* pid; `execvpe` keeps it, and keeps the environment it reads
-(`DANSTICK_SKIP_DAEMON_CHECK`, `DANSTICK_FOLLOW`, danstick.py), so the new
-picker's `ensure_daemon` returns at once and the seats people took survive
-the update. A new danstick shipped with the update runs against the old
-daemon until the next session: the seats are worth more than the newer
-daemon for the rest of one evening. Pure apart from the exec, so the
-command and the client's word can be tested.
+`execvpe` keeps the pid, so Steam's session and the one-picker lock
+(alone.py) carry over. Pure apart from the exec, so the command and the
+client's word can be tested.
 """
 
 from __future__ import annotations

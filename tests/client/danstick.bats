@@ -160,8 +160,8 @@ EOF
 }
 
 @test "a check that failed is asked again next time" {
-  # The latch used to be set on the way out regardless, so one bad start at
-  # the picker disabled the check for every game launched from it.
+  # The latch used to be set on the way out regardless, so one bad start
+  # disabled the check for the rest of the process.
   FAKE_DANSTICK_EXIT=1 run danstick_ensure
   [ "$status" -eq 0 ]
   FAKE_DANSTICK_EXIT=1 danstick_ensure
@@ -206,25 +206,16 @@ EOF
   [ "$(grep -c "^ensure-daemon --follow $game\$" "$DANSTICK_LOG")" -eq 1 ]
 }
 
-@test "a picker waiting on the launch keeps the daemon on its pid" {
-  # The picker spawns the client and waits: the seats are the picker's, and
-  # outlive the game. $PPID is this test's shell's parent, an ancestor.
+@test "a game's daemon follows the game, whatever a picker waiting on it says" {
+  # One daemon per game: a DANSTICK_FOLLOW left by an older picker is not
+  # where the seats belong any more.
   DANSTICK_FOLLOW="$PPID" run danstick_ensure
   [ "$status" -eq 0 ]
-  grep -q "danstick ensure-daemon --fresh --follow $PPID\$" "$DANSTICK_LOG"
-}
-
-@test "a DANSTICK_FOLLOW that is no ancestor is from another evening" {
-  sleep 5 &
-  local stranger=$!
-  DANSTICK_FOLLOW="$stranger" run danstick_ensure
-  kill "$stranger"
-  [ "$status" -eq 0 ]
-  ! grep -q "follow $stranger" "$DANSTICK_LOG"
+  ! grep -q "follow $PPID\$" "$DANSTICK_LOG"
   grep -q "danstick ensure-daemon --fresh --follow [0-9]" "$DANSTICK_LOG"
 }
 
-@test "the keeper starts a daemon that has gone on the waiting picker's pid" {
+@test "the keeper restarts a gone daemon on the game's pid, not a picker's" {
   keeper_daemon "no daemon running" "daemon is current"
   sleep 1.2 &
   local game=$!
@@ -232,7 +223,7 @@ EOF
   local keeper=$!
   wait "$game"
   wait_for 5 has_exited "$keeper"
-  [ "$(grep -c "^ensure-daemon --follow $PPID\$" "$DANSTICK_LOG")" -eq 1 ]
+  [ "$(grep -c "^ensure-daemon --follow $game\$" "$DANSTICK_LOG")" -eq 1 ]
 }
 
 @test "the keeper leaves a daemon running older code alone" {
@@ -693,9 +684,8 @@ pads_manifest() {
 }
 
 @test "applying it exports the identity and asks past the daemon latch" {
-  # The picker started its daemon mirrored and latched the check on its way
-  # here; without clearing it nothing would ask, and the game would get the
-  # picker's clones.
+  # A latch inherited from whatever started this launch would mean nothing
+  # asks, and the game would get mirrored clones.
   fake_env env-dk64
   pads_manifest env-dk64 <<<'{"emulator":"ares","identity":"xbox360"}'
   export DANSTICK_SKIP_DAEMON_CHECK=1
@@ -706,7 +696,7 @@ pads_manifest() {
 
 @test "under fixed slots no identity is applied: the slots are 360 pads already" {
   # Applying one clears the latch, and a daemon of another identity is
-  # replaced -- every seat taken in the picker gone at the launch.
+  # replaced, seats and all.
   fake_env env-dk64
   pads_manifest env-dk64 <<<'{"emulator":"ares","identity":"xbox360"}'
   export DANSTICK_SLOTS=fixed DANSTICK_SKIP_DAEMON_CHECK=1
@@ -745,7 +735,7 @@ pads_manifest() {
   mkdir -p "$TEST_TMP/data"
   cp "$(dirname "$GOTG_BIN")/../share/gotg/data/ares-pads.json" "$TEST_TMP/data/"
   export GOTG_DATA="$TEST_TMP/data"
-  # The launch that a pick from the grid is: the picker's latch already set.
+  # A latch inherited from whatever started the launch.
   export DANSTICK_SKIP_DAEMON_CHECK=1
   cat >"$FAKE_BIN/danstick" <<EOF
 #!$(command -v bash)

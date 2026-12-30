@@ -1,43 +1,33 @@
-"""What Steam leaves in the picker's environment, taken back out.
-
-On a Deck in Game Mode a Steam Controller paired -- danstick seated it, the
-picker drew the seat -- and then nothing it pressed moved anything. Steam
-hands everything it launches SDL_GAMECONTROLLER_IGNORE_DEVICES naming the
-controllers Steam Input handles, and danstick's clone of a Steam Controller
-wears the Steam Controller's own ids, so the picker's SDL ignored the one
-device it was meant to listen to.
-"""
+"""What the picker's environment holds before SDL starts."""
 
 from __future__ import annotations
 
-from gotg_ui import steam_leftovers
+import importlib
+import os
 
 
-def test_steam_s_ignore_lists_are_taken_out():
-    environ = {
-        "SDL_GAMECONTROLLER_IGNORE_DEVICES": "0x28de/0x1304,0x28de/0x1205",
-        "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT": "0x28de/0x11ff",
-        "HOME": "/home/deck",
-    }
-    assert steam_leftovers(environ) == (
-        "SDL_GAMECONTROLLER_IGNORE_DEVICES",
-        "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT",
-    )
-
-
-def test_nothing_is_taken_where_steam_left_nothing():
-    assert steam_leftovers({"HOME": "/home/deck"}) == ()
-
-
-def test_the_picker_started_by_steam_sees_danstick_s_clones(monkeypatch):
-    # The import is what runs before SDL starts, so it is the import that has
-    # to have cleared them.
-    import importlib
-
+def test_steam_s_ignore_lists_are_kept(monkeypatch):
+    # Steam Input mirrors these pads as its virtual gamepad; heard raw too, each press would step twice.
     import gotg_ui
 
     monkeypatch.setenv("SDL_GAMECONTROLLER_IGNORE_DEVICES", "0x28de/0x1304")
     importlib.reload(gotg_ui)
-    import os
+    assert os.environ["SDL_GAMECONTROLLER_IGNORE_DEVICES"] == "0x28de/0x1304"
 
-    assert "SDL_GAMECONTROLLER_IGNORE_DEVICES" not in os.environ
+
+def test_the_picker_turns_sdls_hidapi_off(monkeypatch):
+    import gotg_ui
+
+    monkeypatch.delenv("SDL_JOYSTICK_HIDAPI", raising=False)
+    importlib.reload(gotg_ui)
+    assert os.environ.get("SDL_JOYSTICK_HIDAPI") == "0"
+
+
+def test_an_older_picker_s_daemon_latch_is_not_handed_to_games(monkeypatch):
+    import gotg_ui
+
+    monkeypatch.setenv("DANSTICK_SKIP_DAEMON_CHECK", "1")
+    monkeypatch.setenv("DANSTICK_FOLLOW", "4242")
+    importlib.reload(gotg_ui)
+    assert "DANSTICK_SKIP_DAEMON_CHECK" not in os.environ
+    assert "DANSTICK_FOLLOW" not in os.environ

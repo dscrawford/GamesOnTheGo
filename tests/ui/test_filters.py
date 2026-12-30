@@ -381,23 +381,3 @@ def test_no_offer_no_row():
         assert filters.Filters.opened(words).rows == filters.ROWS, words
     for words in (updates.RESTART_TO_UPDATE, updates.UPDATE_FAILED):
         assert filters.Filters.opened(words).rows[0] == filters.UPDATE, words
-
-
-# --- who is seated here -----------------------------------------------------------
-
-
-def test_seats_are_the_bottom_row_and_only_when_there_are_any():
-    assert filters.Filters.opened(None, "").rows == filters.ROWS
-    panel = filters.Filters.opened(None, "P1 Xbox 360 Controller")
-    assert panel.rows == (*filters.ROWS, filters.CONNECTED)
-    assert filters.rows_for(browser(), panel)[-1][:2] == ("Connected", "P1 Xbox 360 Controller")
-
-
-def test_the_connected_row_only_reads():
-    ours = browser()
-    panel = filters.Filters.opened(None, "P1 Keyboard")
-    panel.move(-1)
-    assert panel.row == filters.CONNECTED
-    assert panel.press(ours) is None and not panel.open
-    panel.adjust(ours, 1)
-    assert filters.rows_for(ours, panel)[-1][1] == "P1 Keyboard"

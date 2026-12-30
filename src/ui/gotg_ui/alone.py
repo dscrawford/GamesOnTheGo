@@ -1,9 +1,9 @@
-"""One picker per user: a second one must leave the first one's danstick alone.
+"""One picker per user, so one game at a time: each game's danstick daemon is the only one.
 
 In Game Mode, pressing GOTG while the first picker waits on a game that is
-still starting opens another picker. Its `ensure_daemon --fresh --follow <pid>`
-names a new session, so danstick replaced the daemon and the game lost every
-controller. The lock is a flock: it goes with the process, however that ends.
+still starting opens another picker, and a game from it would replace the first
+game's daemon and every seat in it. The lock is a flock: it goes with the
+process, however that ends.
 """
 
 from __future__ import annotations

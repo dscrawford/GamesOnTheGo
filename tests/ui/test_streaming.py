@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gotg_ui.streaming import Host, ask, parse, who
+from gotg_ui.streaming import Host, ask, parse
 
 # Recorded from the registry's own service (feat/stream-registry): alice's
 # token, two hosts of hers and one cluster host.
@@ -90,14 +90,3 @@ def test_an_older_client_no_service_and_no_client_are_all_no_hosts(fake_client, 
     assert ask() is None
     monkeypatch.setenv("GOTG_BIN", str(tmp_path / "missing"))
     assert ask() is None
-
-
-def test_who_is_connected_is_the_seats_in_player_order():
-    players = [
-        {"player": 1, "name": "Xbox 360 Controller", "node": "/dev/input/event20"},
-        {"player": 2, "name": "", "node": "/dev/input/event21"},
-        {"player": 3, "name": "Keyboard", "node": "keyboard"},
-    ]
-    assert who(players) == "P1 Xbox 360 Controller · P2 · P3 Keyboard"
-    assert who([]) == ""
-    assert who([{"player": "1", "name": "x"}, "junk"]) == ""

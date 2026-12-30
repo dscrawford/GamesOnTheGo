@@ -20,8 +20,7 @@
 # older than what is installed.
 #
 # Once per process: DANSTICK_SKIP_DAEMON_CHECK is danstick's own flag for exactly
-# this, and the picker sets it before launching a game so a launch from the
-# grid does not ask again.
+# this. Every game asks for its own daemon; the picker never starts one.
 # Overridable, like every other tool this shells out to: a test needs a
 # stand-in that records how it was called, and the packaged client puts the
 # real one first on PATH where a test's copy cannot win.
@@ -43,37 +42,28 @@ danstick_ensure() {
   # here on is newer than this file, and anything older is a leftover.
   local marker said
   marker="$(mktemp)"
-  # Unseated, and for as long as this shell -- and the emulator it execs
-  # into -- lives. danstick treats the pair as a session name: a daemon already
-  # following this pid (the picker's, when the picker started us) is left
-  # alone; one belonging to no session, or another, is replaced.
+  # One daemon per game, unseated, for as long as this shell (the emulator it execs into) lives.
+  # danstick takes the pair as a session name, so another game's daemon is replaced.
   # No session opened by the daemon itself, and no seat but by a hold: a pad
   # danstick remembers a mapping for was seated the moment it was seen, which
   # --fresh does not stop. The daemon reads these, so they are set before it
   # is started, and left alone when somebody set them themselves.
   export DANSTICK_NO_AUTOSETUP="${DANSTICK_NO_AUTOSETUP:-1}" DANSTICK_NO_AUTOATTACH="${DANSTICK_NO_AUTOATTACH:-1}"
-  # And how long a hold takes to claim a seat. The picker and the gate ask for
+  # And how long a hold takes to claim a seat. The overlay asks for
   # this on every `seating`, but an assignment session -- danstick's own wizard
   # -- takes the daemon's, so it is set here as well. danstick keeps its quarter
   # second for anything outside 0.05..10, and an older daemon ignores it.
   export DANSTICK_HOLD_SECONDS="${DANSTICK_HOLD_SECONDS:-1.5}"
   # Fixed slots: four controllers from the daemon's start, bound by the
   # emulators before anybody sits down, which any pad takes at any point in
-  # any game. The picker asks for the same (gotg_ui/danstick.py): danstick
-  # replaces a daemon on other slots, and the seats go with it.
+  # any game.
   export DANSTICK_SLOTS="${DANSTICK_SLOTS:-fixed}"
-  # Which session this daemon is, for the gate that runs next: seats taken in
-  # the picker a moment ago belong to this launch -- the picker waits on this
-  # shell, so its pid is the session's -- and seats a daemon has held since
-  # yesterday do not.
-  local follow
-  follow="$(danstick_follow_pid)"
-  export DANSTICK_FOLLOW="$follow"
+  local follow="$$"
   if ! said="$("$(danstick_bin)" ensure-daemon --fresh --follow "$follow" 2>&1)"; then
     warn "danstick has no current daemon; controllers will be whatever SDL finds"
     rm -f "$marker"
     # Not latched: this failure is worth asking about again. The latch used
-    # to be set on the way out regardless, so one bad start at the picker
+    # to be set on the way out regardless, so one bad start
     # disabled the check for every game launched from it afterwards.
     return 0
   fi
@@ -92,27 +82,6 @@ danstick_ensure() {
     rm -f "$marker"
   fi
   export DANSTICK_SKIP_DAEMON_CHECK=1
-}
-
-# The pid the daemon follows: the picker's when a picker is waiting on this
-# launch (its DANSTICK_FOLLOW, and one of this shell's ancestors), so the
-# seats outlive the game; else this shell's, which the emulator becomes. A
-# DANSTICK_FOLLOW that is no ancestor is from another evening.
-danstick_follow_pid() {
-  local want="${DANSTICK_FOLLOW:-}" pid="$$" stat rest
-  if [[ "$want" =~ ^[0-9]+$ ]] && ((want > 1)); then
-    while ((pid > 1)); do
-      [[ "$pid" != "$want" ]] || {
-        printf '%s' "$want"
-        return 0
-      }
-      stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || break
-      # The name may hold spaces and parentheses; what follows its last ")" does not.
-      rest="${stat##*) }"
-      read -r _ pid _ <<<"$rest"
-    done
-  fi
-  printf '%s' "$$"
 }
 
 # ensure-daemon returns once the daemon is *running*, which is before it has
@@ -152,11 +121,9 @@ danstick_wait_published() {
 # ensure-daemon --check exits 1 for both, so the reason is read off what it
 # prints rather than off its status.
 danstick_keeper_start() {
-  local pid="$1" follow
+  local pid="$1"
   [[ "${GOTG_DANSTICK_KEEPER:-1}" != "0" ]] || return 0
   command -v "$(danstick_bin)" >/dev/null 2>&1 || return 0
-  follow="$(danstick_follow_pid)"
-  [[ "$follow" != "$$" ]] || follow="$pid"
   (
     interval="${GOTG_DANSTICK_KEEPER_INTERVAL:-5}"
     while kill -0 "$pid" 2>/dev/null; do
@@ -164,9 +131,9 @@ danstick_keeper_start() {
       kill -0 "$pid" 2>/dev/null || break
       said="$("$(danstick_bin)" ensure-daemon --check 2>&1)" && continue
       [[ "$said" == *"no daemon running"* ]] || continue
-      # Following the game -- or the picker waiting on it -- and not fresh:
-      # the seats it had are the ones the level is being played with.
-      if "$(danstick_bin)" ensure-daemon --follow "$follow" >/dev/null 2>&1; then
+      # Following the game, and not fresh: the seats it had are the ones the
+      # level is being played with.
+      if "$(danstick_bin)" ensure-daemon --follow "$pid" >/dev/null 2>&1; then
         warn "danstick had stopped; started it again"
       else
         warn "danstick stopped and would not start again"
@@ -291,10 +258,9 @@ danstick_reserve() {
 # Hand that identity to the daemon this launch is about to use.
 #
 # Before the daemon is asked after, because the daemon reads the variable
-# when it publishes a clone. And past the latch: the picker started a daemon
-# in the default identity and exported DANSTICK_SKIP_DAEMON_CHECK on its way
-# here, so without clearing it nothing would ask, and the game would get the
-# picker's mirrored clones. danstick counts a daemon running a different
+# when it publishes a clone. And past the latch: a DANSTICK_SKIP_DAEMON_CHECK
+# inherited from whatever started this launch would mean nothing asks, and the
+# game would get mirrored clones. danstick counts a daemon running a different
 # identity as not current and replaces it -- but only when it is asked.
 #
 # Somebody who set DANSTICK_PAD_IDENTITY themselves keeps it: that is a person

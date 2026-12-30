@@ -34,7 +34,6 @@ SORT = "sort"
 CLEAR = "clear"
 VIEW = "view"
 UPDATE = "update"
-CONNECTED = "connected"
 
 # In the order somebody reaches for them: what console, then where it is from,
 # then whether it is on this machine. Search last because typing is the slow
@@ -51,7 +50,6 @@ LABELS = {
     CLEAR: "Clear all",
     VIEW: "View",
     UPDATE: "Update GOTG",
-    CONNECTED: "Connected",
 }
 
 # What the chip can say that a press acts on. The rest (updating, up to date)
@@ -102,19 +100,12 @@ class Filters:
     choice: Choice | None = None
     # The chip's words when it offers an update: the row a pad reaches it by.
     offer: str | None = None
-    connected: str = ""
 
     @classmethod
-    def opened(cls, chip_words: str | None, connected: str = "") -> Filters:
-        """The panel as Start opens it: an update on offer is the top row, who
-        is seated here the bottom one, when there are any."""
+    def opened(cls, chip_words: str | None) -> Filters:
+        """The panel as Start opens it: an update on offer is the top row."""
         offer = chip_words if chip_words in OFFERS else None
-        rows = (
-            *((UPDATE,) if offer else ()),
-            *ROWS,
-            *((CONNECTED,) if connected else ()),
-        )
-        return cls(rows=rows, offer=offer, connected=connected)
+        return cls(rows=(*((UPDATE,) if offer else ()), *ROWS), offer=offer)
 
     @property
     def row(self) -> str:
@@ -266,8 +257,6 @@ def rows_for(browser, panel: Filters, typing: str | None = None) -> list[tuple[s
             return f"{typing}_"
         if row == UPDATE:
             return panel.offer or ""
-        if row == CONNECTED:
-            return panel.connected
         return value_of(browser, row)
 
     return [(LABELS[row], shown(row), index == panel.index) for index, row in enumerate(panel.rows)]

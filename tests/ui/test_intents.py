@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from gotg_ui import intents
-from gotg_ui.intents import BACK, MOVE, NONE, OK, SPACE, Key, intent, keyboard_heard
+from gotg_ui.intents import BACK, MOVE, NONE, OK, SPACE, Key, intent
 
 A, B = "a", "b"
 
@@ -81,17 +81,6 @@ def test_the_keycodes_are_the_ones_sdl_sends():
         1073741904,
         1073741903,
     )
-
-
-def test_before_a_seat_only_the_space_bar_is_heard():
-    assert keyboard_heard(Key.SPACE, drives=False)
-    for key in (Key.RETURN, Key.ESCAPE, Key.B, Key.UP, Key.DOWN, Key.KP_ENTER, ord("q"), None):
-        assert not keyboard_heard(key, drives=False)
-
-
-def test_with_a_seat_every_key_is_heard():
-    for key in (Key.SPACE, Key.RETURN, Key.ESCAPE, ord("q"), None):
-        assert keyboard_heard(key, drives=True)
 
 
 def test_no_module_here_needs_pygame():

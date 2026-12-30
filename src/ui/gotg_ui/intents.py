@@ -6,14 +6,9 @@ opts in with `confirms(space=True)`); typing and the grid have keys of their own
 and do not ask this at all.
 
 No pygame: the caller resolves the event to the three things this needs -- the
-key of a KEYDOWN, the name of the pad button, the pad's direction -- and the
-last two are already None for a pad danstick has not published (`pads.py`), so
-an unseated pad is `NONE` here without this having to know about seats. The
+key of a KEYDOWN, the name of the pad button, the pad's direction. The
 keycodes are SDL's, written down so this stays testable; `app.py` asserts them
 against pygame at import, the way `pads.py` does for the button numbering.
-
-`keyboard_heard` is the other half of the keyboard rule (`keys.py`): until the
-keyboard has a seat the only key heard anywhere is the space bar that asks.
 """
 
 from __future__ import annotations
@@ -78,7 +73,7 @@ def MOVE(step: tuple[int, int]) -> Intent:  # noqa: N802 -- reads as the others 
 
 def intent(key: int | None = None, button: str | None = None, step: tuple[int, int] | None = None) -> Intent:
     """The meaning of one event: `key` for a key going down, else the pad's
-    `button` name and `step` direction (both None for anything unseated).
+    `button` name and `step` direction (both None for anything else).
 
     A direction wins over a button, as it did where the branches were written
     by hand; a d-pad press is never also A or B.
@@ -100,13 +95,3 @@ def intent(key: int | None = None, button: str | None = None, step: tuple[int, i
     if button == A:
         return OK
     return NONE
-
-
-def keyboard_heard(key: int | None, drives: bool) -> bool:
-    """Whether a keyboard event is read at all.
-
-    `drives` is `keys.drives(...)`: whether danstick has seated the keyboard.
-    Without it the space bar is still heard, because a keyboard that cannot
-    ask for a seat cannot be given one -- and nothing else is.
-    """
-    return key == Key.SPACE or drives

@@ -28,7 +28,7 @@ import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
-from . import config, trace
+from gotg_ui import config
 
 # How long to wait for the connect itself. A unix socket either answers at once
 # or is not there; this is only so a stale socket file cannot hang the frame.
@@ -268,7 +268,6 @@ class Danstick:
                 if event.get("event") == "state":
                     self.state = event
                 self.heard += 1
-                trace.progress_gap(event)
                 yield event
 
     # --- the commands the picker sends --------------------------------------

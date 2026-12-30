@@ -31,7 +31,6 @@ from .buttons import (
     name_for,
     step_for,
 )
-from .clones import Owners, is_clone
 
 __all__ = [
     "A", "B", "BACK", "DOWN", "LB", "LEFT", "RB", "RIGHT", "START", "UP", "X", "Y",
@@ -56,50 +55,17 @@ assert STANDARD[pygame.CONTROLLER_BUTTON_A] == A
 # all there is.
 _mapped: set[int] = set()
 
-# What each open pad is called, and its GUID, by SDL instance id. A raw pad
-# reaches this program whenever danstick is not holding it -- a failed grab, a
-# Steam Controller it cannot grab, or its own seating mode, which grabs
-# nothing on purpose -- and acting on those presses is the picker taking
-# orders from a controller nobody has assigned. See `clones.py`: the rule
-# has no off switch but GOTG_ANY_PAD.
-_owners = Owners()
-
-
-def _allowed(event) -> bool:
-    """Whether this event came from a pad danstick published.
-
-    `instance_id` on everything SDL2 sends, and `joy` for the older spelling,
-    so a pygame that answers only the second is not a picker that answers
-    nothing. An id this has never opened is nobody's, and is refused.
-    """
-    instance = getattr(event, "instance_id", None)
-    if instance is None:
-        instance = getattr(event, "joy", None)
-    return _owners.may_drive(instance)
-
-
-def player(event) -> int | None:
-    """Which seat this event came from, or None for a pad that has none.
-
-    The seat number is in the clone's name and in its GUID's CRC, so it costs
-    nothing to know -- and a screen that draws a press against the player who
-    made it is the difference between "a button works" and "your button
-    works". See `clones.player_of`.
-    """
-    instance = getattr(event, "instance_id", None)
-    if instance is None:
-        instance = getattr(event, "joy", None)
-    return _owners.player(instance)
+# What each open pad is called, by SDL instance id, for the trace.
+_names: dict[int, str] = {}
 
 
 def button(event) -> str | None:
     """The name of the button this event is, or None if it is not one."""
     if event.type not in (pygame.CONTROLLERBUTTONDOWN, pygame.JOYBUTTONDOWN):
         return None
-    allowed = _allowed(event)
-    if allowed and event.type == pygame.CONTROLLERBUTTONDOWN:
+    if event.type == pygame.CONTROLLERBUTTONDOWN:
         name = name_for(event.button, standard=True)
-    elif allowed and getattr(event, "instance_id", None) not in _mapped:
+    elif getattr(event, "instance_id", None) not in _mapped:
         name = name_for(event.button, standard=False)
     else:
         name = None
@@ -108,18 +74,17 @@ def button(event) -> str | None:
         trace.say(
             "press",
             instance=instance,
-            device=_owners.names.get(instance, "?"),
+            device=_names.get(instance, "?"),
             raw=event.type == pygame.JOYBUTTONDOWN,
             button=event.button,
-            allowed=allowed,
             taken=name,
         )
     return name
 
 
 def released(event) -> str | None:
-    """The name of the button coming back up, on a pad danstick published."""
-    if event.type not in (pygame.CONTROLLERBUTTONUP, pygame.JOYBUTTONUP) or not _allowed(event):
+    """The name of the button coming back up."""
+    if event.type not in (pygame.CONTROLLERBUTTONUP, pygame.JOYBUTTONUP):
         return None
     if event.type == pygame.CONTROLLERBUTTONUP:
         return name_for(event.button, standard=True)
@@ -129,7 +94,7 @@ def released(event) -> str | None:
 
 
 def axis_move(event) -> tuple[int, float] | None:
-    """A standard axis and where it is, on a pad danstick published.
+    """A standard axis and where it is.
 
     SDL's own axis order (0 leftx, 1 lefty, 2 rightx, 3 righty, 4 and 5 the
     triggers), which holds for every pad it maps -- so which stick is being
@@ -137,8 +102,6 @@ def axis_move(event) -> tuple[int, float] | None:
     particular controller.
     """
     if event.type != pygame.CONTROLLERAXISMOTION:
-        return None
-    if not _allowed(event):
         return None
     return (event.axis, axis_fraction(event.value))
 
@@ -150,8 +113,6 @@ def direction(event) -> tuple[int, int] | None:
     through the joystick one; a screen should not have to know which it got.
     """
     if event.type == pygame.JOYHATMOTION:
-        if not _allowed(event):
-            return None
         # A mapped pad's d-pad arrives as buttons as well; taking the hat too
         # would step twice.
         if getattr(event, "instance_id", None) in _mapped:
@@ -167,10 +128,8 @@ def pad_of(event) -> int | None:
 
 
 def pushed(event) -> tuple[int, int] | None:
-    """A d-pad direction going down, on a pad danstick published -- read
-    quietly: the screen that acts on the press is what traces it."""
-    if not _allowed(event):
-        return None
+    """A d-pad direction going down, read quietly: the screen that acts on
+    the press is what traces it."""
     if event.type == pygame.CONTROLLERBUTTONDOWN:
         return step_for(name_for(event.button, standard=True))
     if event.type == pygame.JOYHATMOTION and pad_of(event) not in _mapped:
@@ -179,10 +138,8 @@ def pushed(event) -> tuple[int, int] | None:
 
 
 def let_go(event) -> tuple[int, int] | None:
-    """A d-pad direction coming back up, on a pad danstick published. A hat
-    centring is (0, 0): it lets go of whichever way it was held."""
-    if not _allowed(event):
-        return None
+    """A d-pad direction coming back up. A hat centring is (0, 0): it lets go
+    of whichever way it was held."""
     if event.type == pygame.CONTROLLERBUTTONUP:
         return step_for(name_for(event.button, standard=True))
     if event.type == pygame.JOYHATMOTION and pad_of(event) not in _mapped and tuple(event.value) == (0, 0):
@@ -250,17 +207,12 @@ class Pads:
                 stick = pygame.joystick.Joystick(index)
                 instance = stick.get_instance_id()
                 self._open[instance] = stick
-            # The name and the GUID, because SDL will rename a clone that
-            # mirrors a pad it recognises and only the GUID still says what the
-            # device was really called. phys is not asked for: SDL does not
-            # answer it, and danstick sets it best-effort anyway.
-            _owners.opened(instance, stick.get_name() or "", stick.get_guid() or "")
+            _names[instance] = stick.get_name() or ""
             trace.say(
                 "pad-opened",
                 instance=instance,
                 name=stick.get_name(),
                 guid=stick.get_guid(),
-                clone=is_clone(stick.get_name(), guid=stick.get_guid()),
                 mapped=instance in _mapped,
             )
         except (pygame.error, AttributeError):
@@ -269,10 +221,10 @@ class Pads:
             return
 
     def remove(self, instance_id: int) -> None:
-        trace.say("pad-gone", instance=instance_id, name=_owners.names.get(instance_id, "?"))
+        trace.say("pad-gone", instance=instance_id, name=_names.get(instance_id, "?"))
         self._open.pop(instance_id, None)
         _mapped.discard(instance_id)
-        _owners.closed(instance_id)
+        _names.pop(instance_id, None)
 
     def open_all(self) -> None:
         for index in range(pygame.joystick.get_count()):

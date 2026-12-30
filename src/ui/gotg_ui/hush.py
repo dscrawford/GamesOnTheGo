@@ -1,15 +1,14 @@
 """Controllers that are also keyboards, and keeping them quiet.
 
-The joystick rule in `clones.py` holds: a pad danstick has not published cannot
-move the cursor through SDL's joystick or controller events. Then a Steam
-Controller moved it anyway, and so did an Xbox pad over Bluetooth -- because
-neither reached SDL as a joystick. The Steam Controller Puck is, in hardware,
-four keyboards and four mice (lizard mode: the d-pad is arrow keys, A is
-Enter, the trackpad is a mouse) until something opens its hidraw and tells it
-to stop. An Xbox pad over Bluetooth carries `Keyboard`, `Mouse` and `Consumer
-Control` collections of its own. The picker takes the keyboard and the mouse
-on purpose, and cannot tell those from a real one: SDL delivers a key, not the
-device it came from.
+Any pad drives the picker through SDL's joystick and controller events, and any
+keyboard drives it too. A Steam Controller and an Xbox pad over Bluetooth then
+moved it twice per press, as a pad and as a keyboard. The Steam Controller Puck
+is, in hardware, four keyboards and four mice (lizard mode: the d-pad is arrow
+keys, A is Enter, the trackpad is a mouse) until something opens its hidraw and
+tells it to stop. An Xbox pad over Bluetooth carries `Keyboard`, `Mouse` and
+`Consumer Control` collections of its own. The picker takes the keyboard and
+the mouse on purpose, and cannot tell those from a real one: SDL delivers a
+key, not the device it came from.
 
 So this works one layer down. Every input node that is a keyboard or a mouse
 *and belongs to a controller* is opened and held with EVIOCGRAB for as long as
@@ -22,10 +21,9 @@ Which nodes are a controller's is decided from /proc/bus/input/devices, with
 no kernel calls, so it can be tested against a copy of that file -- and the
 copy in the tests is the one this machine produced with both pads attached.
 
-danstick turns lizard mode off itself when it opens a Puck, and that is the
-better fix for that half; this covers the moment before it has, the machine
-where it has not started, and the Bluetooth pad's extra collections, which
-nobody turns off.
+danstick turns lizard mode off when it opens a Puck, but danstick runs only
+beside a game, never beside the picker; and the Bluetooth pad's extra
+collections nobody turns off.
 """
 
 from __future__ import annotations
@@ -38,8 +36,6 @@ from dataclasses import dataclass, field
 from . import trace
 
 DEVICES = "/proc/bus/input/devices"
-SYS = "/sys"
-
 # Valve. A Steam Controller's lizard keyboard and mouse carry its vendor id
 # and no joystick sibling at all -- the pad itself is hidraw-only -- so they
 # are known by who made them.
@@ -140,75 +136,6 @@ def a_controllers(nodes: list[Node]) -> list[Node]:
     return out
 
 
-def _usb_device(syspath: str) -> str | None:
-    """The USB device a sysfs node hangs off, if any."""
-    here = os.path.realpath(syspath)
-    while here not in ("", "/"):
-        if os.path.isfile(os.path.join(here, "idVendor")) and os.path.isfile(os.path.join(here, "busnum")):
-            return here
-        here = os.path.dirname(here)
-    return None
-
-
-def _hidraw_ids(name: str, sys_root: str) -> tuple[int, str]:
-    """A hidraw node's vendor and HID uniq, from its uevent."""
-    vendor, uniq = 0, ""
-    try:
-        with open(os.path.join(sys_root, "class/hidraw", name, "device/uevent")) as uevent:
-            for line in uevent:
-                key, _, value = line.strip().partition("=")
-                if key == "HID_ID" and value.count(":") == 2:
-                    vendor = int(value.split(":")[1], 16)
-                elif key == "HID_UNIQ":
-                    uniq = value
-    except (OSError, ValueError):
-        pass
-    return vendor, uniq
-
-
-def pads_own(players: list | None, text: str | None = None, sys_root: str = SYS) -> set[str]:
-    """The keyboard and mouse `eventN` nodes that belong to a seated pad.
-
-    The same ties danstick holds a seated pad's siblings by: one Uniq, both
-    Valve's, or (for a hidraw pad) one USB device. Never Phys.
-    """
-    if text is None:
-        try:
-            with open(DEVICES) as devices:
-                text = devices.read()
-        except OSError:
-            return set()
-    nodes = parse(text)
-    by_event = {node.event: node for node in nodes if node.event}
-    ties: list[tuple[str, int, str | None]] = []
-    for player in players or []:
-        if not isinstance(player, dict) or player.get("keyboard") is True:
-            continue
-        seat = os.path.basename(str(player.get("node") or ""))
-        if seat.startswith("hidraw"):
-            vendor, uniq = _hidraw_ids(seat, sys_root)
-            ties.append((uniq, vendor, _usb_device(os.path.join(sys_root, "class/hidraw", seat, "device"))))
-        elif seat in by_event:
-            ties.append((by_event[seat].uniq, by_event[seat].vendor, None))
-    if not ties:
-        return set()
-    owned = set()
-    for node in nodes:
-        if node.event is None or node.is_joystick or not node.is_keyboard_or_mouse:
-            continue
-        usb = None
-        for uniq, vendor, pad_usb in ties:
-            if (uniq and node.uniq == uniq) or (vendor == VALVE and node.vendor == VALVE):
-                owned.add(node.event)
-                break
-            if pad_usb is not None:
-                usb = usb or _usb_device(os.path.join(sys_root, "class/input", node.event, "device"))
-                if usb == pad_usb:
-                    owned.add(node.event)
-                    break
-    return owned
-
-
 @dataclass
 class Hush:
     """The grabs, held for as long as this object is.
@@ -271,6 +198,6 @@ class Hush:
         os.close(fd)
 
     def release(self) -> None:
-        """Let every node go. The picker is leaving; the game is next."""
+        """Let every node go: the picker is leaving, and the game's danstick holds them next."""
         for event in list(self.held):
             self._release(event)

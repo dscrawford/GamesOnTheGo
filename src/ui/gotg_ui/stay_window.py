@@ -36,13 +36,9 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
             time.sleep(IDLE_SECONDS)
         return
 
-    from . import danstick as danstick_mod
-    from . import draw_staying, intents, keys, pads, trace
+    from . import draw_staying, intents, pads, trace
 
     sticks = None
-    # Read-only: who is seated, for the keyboard rule. The overlay keeps seating.
-    seats = danstick_mod.Danstick()
-    seats.connect()
     state = Stay(title, time.monotonic())
     began = state.began
     signalled = killed = aside = False
@@ -62,8 +58,6 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
             elif not listens and sticks is not None:
                 sticks.close_all()
                 sticks = None
-            for _ in seats.poll():
-                pass
             for event in pygame.event.get():
                 shown.mouse(event)
                 if event.type == pygame.JOYDEVICEADDED:
@@ -80,7 +74,7 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
                 # A press in the game must never reach this window.
                 if not listens:
                     continue
-                kind = _kind(pygame, event, keys.heard(seats.players, seats.connected), intents, pads)
+                kind = _kind(pygame, event, intents, pads)
                 if kind is not None:
                     before = state.phase(now)
                     state = state.press(kind, now)
@@ -100,14 +94,13 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
     finally:
         if aside:
             shown.fullscreen(True)
-        seats.close()
         pads.drop_repeats()
 
 
-def _kind(pygame, event, keyboard: bool, intents, pads) -> str | None:
-    """ "back" or "ok" from a seated pad, or a seated keyboard; None for anything else."""
+def _kind(pygame, event, intents, pads) -> str | None:
+    """ "back" or "ok" from a pad or the keyboard; None for anything else."""
     if event.type == pygame.KEYDOWN:
-        return intents.intent(key=event.key).kind if keyboard else None
+        return intents.intent(key=event.key).kind
     if event.type in (pygame.CONTROLLERBUTTONDOWN, pygame.JOYBUTTONDOWN):
         return intents.intent(button=pads.button(event)).kind
     return None

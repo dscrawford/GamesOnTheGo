@@ -73,16 +73,6 @@ def ask() -> tuple[Host, ...] | None:
     return None if out is None else parse(out)
 
 
-def who(players: list[dict]) -> str:
-    """Who is connected to this session: its seated players, in order, as the
-    panel's one line (danstick's `players`, already sorted by `Danstick`)."""
-    return " · ".join(
-        f"P{p['player']} {p['name']}" if isinstance(p.get("name"), str) and p["name"] else f"P{p['player']}"
-        for p in players
-        if isinstance(p, dict) and type(p.get("player")) is int
-    )
-
-
 # "Stream" on a game: the owner's machines that could run it, each with its
 # state, from registry v2 (`gotg stream hosts --game <platform>/<id>`).
 GAME_VERSION = 2

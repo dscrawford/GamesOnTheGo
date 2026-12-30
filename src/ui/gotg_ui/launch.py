@@ -1,9 +1,9 @@
 """Handing a game to the client.
 
 From the grid the client is spawned and waited on, so the picker can come back
-when the game is over (leaving.py): its pid is the danstick session's, and the
-game is a child of it, so the seats outlive the game. `--play`, a single game
-with no grid behind it, still execs.
+when the game is over (leaving.py). The game starts its own danstick daemon and
+its seats end with it. `--play`, a single game with no grid behind it, still
+execs.
 
 Nothing here knows how a game runs. `gotg play` already resolves the
 environment, builds it, downloads what is missing and pulls the saves, and all

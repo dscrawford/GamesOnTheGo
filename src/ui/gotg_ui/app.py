@@ -11,9 +11,8 @@ that owns input, apply what the models decided, paint that screen, present.
 The screens, all drawn over one scaled window (display.py): the grid and the
 shelf (browser.py) with cover art decoded off the loop; the per-game menu;
 the filters panel; the storage, saves and prepare screens; and the "Update
-available" chip at the top right. Input is the controller requirement from
-CLAUDE.md -- pads danstick has published, the keyboard once it has a seat,
-nothing else -- with the mouse as the way out of an unpaired window.
+available" chip at the top right. Every pad SDL opens, the keyboard and the
+mouse drive it; danstick and its seats are the game's, never the picker's.
 
 `run()` returns the choice rather than launching it; `__main__` execs it once
 the display is given back.
@@ -31,13 +30,11 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import pygame
 
 from . import (
-    beside,
     config,
     details,
     display,
     filters,
     intents,
-    keys,
     machines,
     meter,
     pads,
@@ -50,7 +47,6 @@ from . import (
     streaming,
     syncing,
     trace,
-    uilog,
     updates,
 )
 from .art import ArtStore
@@ -60,7 +56,6 @@ from .builds import Builds
 from .buttons import B, step_for
 from .catalog import Game, Library, load
 from .chip import TOLD_SECONDS, ChipState
-from .danstick import DaemonWatch, Danstick, ensure_daemon
 from .decode import PENDING, Decoder
 from .draw_grid import (
     draw,
@@ -81,9 +76,8 @@ from .gridview import GridView
 from .hush import Hush
 from .installed import installed_games
 from .installs import Installs
-from .intents import BACK, Intent, keyboard_heard
+from .intents import BACK, Intent
 from .keyboard import Keyboard
-from .keys import KeyHold
 from .leaving import Leaving
 from .machines import Offer
 from .menu import CANCEL as CANCEL_CHOICE
@@ -156,8 +150,7 @@ def _intent(event) -> Intent:
 
     The pad's button is read once and its direction taken from it, rather than
     asking `pads.direction` and `pads.button` in turn -- each traces the press,
-    and the screens that asked both wrote it down twice. A pad danstick has not
-    published gives None for both and so means nothing (`pads.py`).
+    and the screens that asked both wrote it down twice.
     """
     return _heard(event)[0]
 
@@ -176,7 +169,7 @@ def _heard(event) -> tuple[Intent, str | None]:
 
 
 def _steered(steer: Nav, event, now: float) -> Nav:
-    """A held direction's start and end, from a pad danstick published. The
+    """A held direction's start and end, from any pad. The
     press itself is the screens' to act on; a stick has no press, so its first
     step is posted here, as the d-pad press it stands for."""
     pad = pads.pad_of(event)
@@ -231,18 +224,17 @@ def run(
     # the controller API, which is what makes "the right bumper" mean the same
     # button on every pad rather than index 5 on an Xbox one.
     sticks = pads.init()
+    # And every keyboard and mouse that is really a controller -- a Steam
+    # Controller's lizard mode, a Bluetooth Xbox pad's extra collections --
+    # held so the compositor never sees them: to SDL a lizard-mode d-pad *is*
+    # the arrow keys. See hush.py.
+    hush = Hush()
+    hush.refresh()
     # Where a frame's time goes. Silent unless GOTG_UI_FPS=1 or a trace is
     # running: "it feels slow" is two different problems -- this program
     # drawing, and SDL presenting what it drew -- and they are fixed in
     # different places. See meter.py.
     fps = meter.Meter()
-
-    # And every keyboard and mouse that is really a controller -- a Steam
-    # Controller's lizard mode, a Bluetooth Xbox pad's extra collections --
-    # held so the compositor never sees them. The joystick rule cannot reach
-    # those: to SDL a lizard-mode d-pad *is* the arrow keys. See hush.py.
-    hush = Hush()
-    hush.refresh()
 
     fonts: dict[int, pygame.font.Font] = {}
 
@@ -463,7 +455,6 @@ def run(
     def open_panel() -> Filters:
         return Filters.opened(
             chip.words(learned.report, updates.self_root(), time.monotonic()),
-            streaming.who(danstick.players),
         )
 
     def apply_badges() -> None:
@@ -525,9 +516,9 @@ def run(
         trace.say("refresh", kind=refresh.kind)
         chip = chip.tell(words, time.monotonic(), refreshing.WORKING_SECONDS)
 
-    def run_update(said: str) -> None:
-        """The drop-down's Update row, doing what it said when it opened."""
-        if said == refreshing.UPDATE:
+    def run_update() -> None:
+        """The drop-down's Update row (refreshing.select_action)."""
+        if refreshing.select_action(learned.report, updates.self_root()) == refreshing.UPDATE:
             self_update()
         else:
             start_refresh(None, refreshing.CHECKING)
@@ -573,9 +564,9 @@ def run(
         final = done_pending.pop()
         landed = final.catalog.result()
         if landed is None:
-            words = refreshing.checked_words(final.checked.result(), learned.report, updates.self_root())
+            words = refreshing.checked_words(final.checked.result(), learned.report)
         else:
-            words = refreshing.done_words(landed, refresh_titles, learned.report, updates.self_root())
+            words = refreshing.done_words(landed, refresh_titles, learned.report)
         chip = chip.tell(words, time.monotonic()) if words else ChipState(rect=chip.rect)
 
     def finish_restart(root: str) -> None:
@@ -588,7 +579,6 @@ def run(
             ask_machines()
         elif plan.action == plans.REFUSE:
             trace.say("restart-refused", root=root)
-            uilog.say(plans.plan_restart_failed(root, "not a store path with bin/gotg-ui").log)
             say_chip(plan.chip)
         else:
             trace.say("restart", root=root)
@@ -640,49 +630,7 @@ def run(
         star_asker.submit(stars.pull)
     # The filter panel, while it is open. None is the grid.
     panel: Filters | None = None
-    # The controller layer. Absent is a state rather than a failure: a machine
-    # with no daemon running is what every machine looks like before anybody
-    # has set a controller up.
-    danstick = Danstick()
-    # Started rather than waited for: the picker is usually the first thing
-    # open on this machine, so if it does not start the daemon nothing will.
-    # A failure is a line in the trace, not a reason to refuse to draw.
-    # No session, ever, from the grid. danstick opens one by itself the first
-    # time it meets a pad it has no mapping for -- which grabs every
-    # controller, takes the screen, and is exactly the pairing detour this
-    # picker is supposed to have stopped needing. A seat comes from a hold,
-    # and what a button means is asked over the game, by the overlay. Set
-    # before the daemon is started, since it is the daemon that reads it, and
-    # left alone when somebody set it themselves.
-    os.environ.setdefault("DANSTICK_NO_AUTOSETUP", "1")
-    # And no seat but by a hold. danstick seats a pad it has a stored mapping
-    # for the moment it sees it, which --fresh does not stop: the Xbox pad
-    # was player one two seconds after the grid opened, nobody had held
-    # anything. Seen in a trace, not reasoned about.
-    os.environ.setdefault("DANSTICK_NO_AUTOATTACH", "1")
-    # Unseated, and for as long as this process lives -- through every game
-    # played from here, which are its children. Nobody is seated when the
-    # picker opens; a hold seats them; the daemon goes when the session does.
-    # Back from a game the daemon is already ours, and this returns at once.
-    danstick_trouble = ensure_daemon(fresh=True, follow=os.getpid())
-    trace.say(
-        "start",
-        pid=os.getpid(),
-        danstick_on_path=bool(__import__("shutil").which("danstick")),
-        daemon_trouble=danstick_trouble,
-        any_pad=os.environ.get("GOTG_ANY_PAD"),
-        pads_open=len(sticks),
-        held=hush.refresh(),
-    )
-    danstick.connect()
-    # The overlay's bar over this window, as over a game: see beside.py. It is
-    # what keeps danstick listening for a hold, and what shows somebody joining.
-    overlay = beside.start(os.getpid())
-    # And asked after again whenever the connection is gone -- see DaemonWatch
-    # for why reconnecting alone was not enough.
-    danstick_watch = DaemonWatch()
-    # Where that asking happens, so the grid keeps drawing while it does.
-    restarter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="danstick-start")
+    trace.say("start", pid=os.getpid(), pads_open=len(sticks), held=hush.refresh())
     # Before a game starts, which save it starts with: the client is asked on
     # a worker (it bundles and hashes the saves), and a conflict opens a
     # choice between the two. See saves_choice.py.
@@ -694,10 +642,6 @@ def run(
     # the client bundles and hashes to say which save is the one here.
     saves: Saves | None = None
     listing: Future | None = None
-    restarting: Future | None = None
-    # The space bar: tapped it opens the menu as it always did; held, danstick
-    # seats the keyboard and the release is nothing. Decided on release.
-    space = KeyHold()
     # B held on the grid: leaving GOTG takes a hold, a tap only says so.
     leave = Leaving()
     # The storage screen, and the path being typed to add to it.
@@ -944,7 +888,7 @@ def run(
             return
         select = None
         if action == SELECT_UPDATE:
-            run_update(chosen.update)
+            run_update()
         elif action == REFRESH_CATALOG:
             refresh_catalog()
         elif action == SYNC_STEAM:
@@ -1132,9 +1076,7 @@ def run(
             state.turn(1)
         elif event.key == pygame.K_PAGEUP:
             state.turn(-1)
-        elif event.key == pygame.K_SPACE:
-            space.down(time.monotonic())
-        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+        elif event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER):
             if state.game is not None:
                 menu = menu_for(state.game)
         elif event.key == pygame.K_i:
@@ -1195,12 +1137,6 @@ def run(
             # No button 4/5 here: SDL2 reports a wheel as MOUSEWHEEL *and* as
             # those two for compatibility, so handling both turns the page
             # twice for one scroll.
-        elif event.type == pygame.KEYUP and event.key == pygame.K_SPACE:
-            # A tap is the menu, as space always was; a hold that finished has
-            # already seated the keyboard and this is just the key coming back
-            # up.
-            if space.up(time.monotonic()) and state.game is not None:
-                menu = menu_for(state.game)
         elif event.type == pygame.MOUSEWHEEL:
             browser.grid.turn(-1 if event.y > 0 else 1)
         else:
@@ -1368,7 +1304,6 @@ def run(
         while running:
             _say_moved("refresh", settled, browser)
             state = browser.grid
-            heard = danstick.heard
             # Repeats due now, posted as d-pad presses before this frame's
             # events are read, so every screen takes them as it takes a press.
             # A held direction keeps the frames coming, or the repeat would
@@ -1390,10 +1325,8 @@ def run(
                     running = False
                     continue
 
-                # Before any screen, because every screen needs it. Seating a
-                # controller *replaces* it: danstick publishes `danstick Player
-                # N` in its place. A picker holding only the handles it opened
-                # at startup goes dead at exactly the moment somebody joins.
+                # Before any screen, because every screen needs it: a pad
+                # switched on with the grid open drives it at once.
                 if event.type == pygame.JOYDEVICEADDED:
                     sticks.add(event.device_index)
                     hush.refresh()
@@ -1406,22 +1339,6 @@ def run(
 
                 if not pads.is_repeat(event):
                     steer = _steered(steer, event, time.monotonic())
-
-                # The keyboard takes a seat like everything else.
-                #
-                # It used to be the fallback underneath the pad rule -- no
-                # daemon, no seat, no problem -- and that was the hole the
-                # rule exists to close: a controller is a keyboard in
-                # hardware, so "anything that types" included pads nobody had
-                # assigned. Until danstick has seated it, the only key heard is
-                # the space bar that asks for the seat. See keys.py.
-                if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT):
-                    # The space bar is always heard: a keyboard that cannot
-                    # ask for a seat cannot be given one.
-                    drives = keys.heard(danstick.players, danstick.connected)
-                    if not keyboard_heard(getattr(event, "key", None), drives):
-                        trace.say("key-refused", key=getattr(event, "key", None))
-                        continue
 
                 if event.type == pygame.MOUSEMOTION:
                     pointer, hovers = pointer.moved(tuple(event.rel))
@@ -1516,44 +1433,15 @@ def run(
                         again=prepared_again,
                     )
                 )
-            # Reconnected here rather than on a timer: connect() on an absent
-            # socket fails at once with ENOENT, and a daemon started while the
-            # picker is open should be picked up without restarting it.
-            if not danstick.connected:
-                if restarting is None and danstick_watch.due(time.monotonic()):
-                    danstick_watch.mark(time.monotonic())
-                    # Not fresh: a daemon that died mid-session restores the
-                    # seats it had, which is what somebody halfway through an
-                    # evening wants back.
-                    #
-                    # And not here: starting a daemon is a subprocess waited
-                    # on for up to ten seconds, and it used to be waited on
-                    # inside a frame -- the grid froze for as long as danstick
-                    # took to come back. A thread starts it; the frame only
-                    # looks to see whether it has finished.
-                    restarting = restarter.submit(ensure_daemon, force=True, follow=os.getpid())
-                if restarting is not None and restarting.done():
-                    trace.say("daemon-restarted", trouble=restarting.result())
-                    restarting = None
-                danstick.connect()
-            # Keeping up with danstick, once a frame: what it said is who is
-            # seated, which is who the keyboard rule and pads.py ask about.
-            # Keeping it listening for a hold is the overlay's (beside.py).
-            for said in danstick.poll():
-                if trace.on() and said.get("event") != "progress":
-                    trace.say("danstick", **{k: v for k, v in said.items() if k not in ("lines", "build")})
-
             painting = time.perf_counter()
             painters[current_screen()]()
 
             drawn = time.perf_counter()
             now = time.monotonic()
-            # Moving on its own clock, or the daemon talking: full rate. Idle
+            # Moving on its own clock: full rate. Idle
             # is only ever a screen with nothing on it that changes by itself.
             if (
-                danstick.heard != heard
-                or space.since is not None
-                or leave.showing(now)
+                leave.showing(now)
                 or preparer is not None
                 or (menu is not None and menu.spinning)
                 # A failed install's ring is a mark that stays, not a motion.
@@ -1564,7 +1452,7 @@ def run(
             presented = time.perf_counter()
             # The loader only mirrors streamed text; 30fps halves the redundant
             # re-render of a mostly-unchanged tail across a minutes-long build.
-            shown.rest(cap=30 if preparer is not None else None, woken=danstick.pending)
+            shown.rest(cap=30 if preparer is not None else None)
             ticked = time.perf_counter()
             said = fps.frame(drawn - painting, presented - drawn, ticked - presented, ticked)
             if said is not None:
@@ -1602,17 +1490,7 @@ def run(
         # A star asked for is the person's word: it is written before this goes.
         star_asker.shutdown(wait=True)
         host_install_asker.shutdown(wait=False, cancel_futures=True)
-        # danstick goes on listening for a hold (but not for a stream; below). It used to be told to stop
-        # here, on the theory that a game has its own idea of what a button
-        # does -- but the daemon seats only pads that hold no seat, so a
-        # button in a game reseats nobody, and a second player arriving
-        # mid-level is exactly who this is for. Seating outlives this client
-        # in the daemon, which is what lets it.
+        # The controllers' keyboards are the game's danstick's to hold from here on.
+        hush.release()
 
-    # The controllers' keyboards are danstick's to hold from here on.
-    hush.release()
-    # And the bar: the game gets its own, which knows its console.
-    beside.stop(overlay)
-    # A stream keeps every seat: Moonlight sends the clones, already mapped
-    # (docs/stream-controllers.md), and the host seats them as they arrive.
     return restart if restart is not None else chosen
