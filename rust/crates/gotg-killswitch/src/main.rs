@@ -41,7 +41,7 @@ use gotg_killswitch::loading;
 use gotg_killswitch::menu::{Focused, GUEST};
 use gotg_killswitch::overlay;
 use gotg_killswitch::padlink::Link;
-use gotg_killswitch::painter::{self, Painter};
+use gotg_killswitch::painter::{self, Painter, Surface};
 use gotg_killswitch::pressing::Held;
 use gotg_killswitch::procstat;
 use gotg_killswitch::rebind::Rebind;
@@ -1069,10 +1069,12 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             }
             link.send(&line);
         }
-        if let Some(player) = listeners
-            .rebind
-            .due(clock)
-            .filter(|_| options.draw && !options.overlay_only && walkable)
+        // Not walked unseen: it would be cancelled at once, and its seat not offered again.
+        if painter.surface() != Surface::Lost
+            && let Some(player) = listeners
+                .rebind
+                .due(clock)
+                .filter(|_| options.draw && !options.overlay_only && walkable)
         {
             if !options.quiet {
                 say!("player {player}'s pad has no buttons yet; walking them");
@@ -1226,12 +1228,15 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             },
             &options.client,
             &options.saves,
+            painter.surface(),
             clock,
         );
-        if let Some(Step::Close { owner }) = step
-            && (!options.quiet || painter::streamed())
-        {
-            say!("menu up for player {owner}");
+        if let Some(Step::Close { owner }) = step {
+            if painter.surface() == Surface::Lost {
+                say!("menu up for player {owner}: nothing can draw it");
+            } else if !options.quiet || painter::streamed() {
+                say!("menu up for player {owner}");
+            }
         }
         match step {
             Some(Step::Close { owner }) => close_menu(owner, &mut link, &listeners.focused, &mut bar, clock),
@@ -1364,6 +1369,12 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         // nobody joins or leaves never has one -- and a machine with no
         // display is one whose painter exits at once and is asked again less
         // and less often.
+        if painter.surface() == Surface::Lost
+            && let Some(line) = listeners.rebind.abandon(clock)
+        {
+            say!("walk cancelled: nothing can draw it");
+            link.send(&line);
+        }
         let rebinding = listeners.rebind.view(clock);
         // A Deck in the hand is drawn beside the game's pad while a button is added.
         let in_hand = rebinding.as_ref().filter(|view| view.adding).and_then(|view| {

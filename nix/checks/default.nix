@@ -54,6 +54,7 @@ clientTests.shards
   library = import ./library.nix { inherit pkgs flake; };
   hmModule = import ./hm-module.nix { inherit pkgs flake; };
   fullscreen = import ./fullscreen.nix { inherit pkgs; };
+  overlay-software = import ./overlay-software.nix { inherit pkgs packages; };
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };

@@ -29,11 +29,17 @@
 use crate::say;
 use std::ffi::{CStr, c_int, c_void};
 use std::fmt;
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use sdl3_sys::everything::*;
 use wayland_client::backend::{Backend, ObjectId};
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
+use wayland_client::protocol::wl_buffer::{self, WlBuffer};
+use wayland_client::protocol::wl_shm::{self, WlShm};
+use wayland_client::protocol::wl_shm_pool::WlShmPool;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_region::WlRegion, wl_registry::WlRegistry};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
@@ -324,13 +330,16 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for LayerState {
     }
 }
 
-/// Our objects on SDL's Wayland connection, on a queue of our own.
+/// Our objects on SDL's Wayland connection, on a queue of our own -- or, for
+/// drawing in software, on a connection and surface that are ours too.
 struct LayerSurface {
     connection: Connection,
     queue: EventQueue<LayerState>,
     state: LayerState,
     shell: ZwlrLayerShellV1,
     layer: ZwlrLayerSurfaceV1,
+    /// The surface, when it is ours rather than SDL's.
+    own: Option<WlSurface>,
     /// The width SDL was last told: a custom surface is told nothing about
     /// its size by the compositor, so SDL has to be.
     width: u32,
@@ -347,15 +356,38 @@ impl LayerSurface {
         // SAFETY: per this function's contract; foreign objects are left to SDL.
         let backend = unsafe { Backend::from_foreign_display(display.cast()) };
         let connection = Connection::from_backend(backend);
-        let (globals, mut queue) =
-            registry_queue_init::<LayerState>(&connection).map_err(|e| e.to_string())?;
-        let handle = queue.handle();
-        let shell: ZwlrLayerShellV1 = globals.bind(&handle, 1..=4, ()).map_err(|e| e.to_string())?;
-        let compositor: WlCompositor = globals.bind(&handle, 1..=1, ()).map_err(|e| e.to_string())?;
+        let (globals, queue) = registry_queue_init::<LayerState>(&connection).map_err(|e| e.to_string())?;
         // SAFETY: `surface` is a live wl_surface proxy, per the contract.
         let id = unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.cast()) }
             .map_err(|e| e.to_string())?;
         let surface = WlSurface::from_id(&connection, id).map_err(|e| e.to_string())?;
+        Self::on(connection, &globals, queue, surface, false, bar)
+    }
+
+    /// A layer surface of our own, on a connection of our own, and the
+    /// compositor's shared memory to fill it from.
+    fn own(bar: u32) -> Result<(Self, WlShm), String> {
+        let connection = Connection::connect_to_env().map_err(|e| e.to_string())?;
+        let (globals, queue) = registry_queue_init::<LayerState>(&connection).map_err(|e| e.to_string())?;
+        let handle = queue.handle();
+        let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).map_err(|e| e.to_string())?;
+        let shm: WlShm = globals.bind(&handle, 1..=1, ()).map_err(|e| e.to_string())?;
+        let surface = compositor.create_surface(&handle, ());
+        let layer = Self::on(connection, &globals, queue, surface, true, bar)?;
+        Ok((layer, shm))
+    }
+
+    fn on(
+        connection: Connection,
+        globals: &GlobalList,
+        mut queue: EventQueue<LayerState>,
+        surface: WlSurface,
+        own: bool,
+        bar: u32,
+    ) -> Result<Self, String> {
+        let handle = queue.handle();
+        let shell: ZwlrLayerShellV1 = globals.bind(&handle, 1..=4, ()).map_err(|e| e.to_string())?;
+        let compositor: WlCompositor = globals.bind(&handle, 1..=1, ()).map_err(|e| e.to_string())?;
 
         let layer =
             shell.get_layer_surface(&surface, None, Layer::Overlay, "gotg-overlay".into(), &handle, ());
@@ -376,6 +408,9 @@ impl LayerSurface {
         if !state.configured || state.closed {
             layer.destroy();
             shell.destroy();
+            if own {
+                surface.destroy();
+            }
             return Err("the compositor did not configure the layer surface".into());
         }
         Ok(Self {
@@ -384,12 +419,20 @@ impl LayerSurface {
             state,
             shell,
             layer,
+            own: own.then_some(surface),
             width: 0,
         })
     }
 
     /// Whatever the compositor has said since: a new width to pass on to SDL.
     fn pump(&mut self) -> Option<u32> {
+        // SDL reads its own connection; ours, nobody else will.
+        if self.own.is_some() {
+            let _ = self.connection.flush();
+            if let Some(guard) = self.queue.prepare_read() {
+                let _ = guard.read();
+            }
+        }
         let _ = self.queue.dispatch_pending(&mut self.state);
         (self.state.width > 0 && self.state.width != self.width).then(|| {
             self.width = self.state.width;
@@ -403,7 +446,231 @@ impl Drop for LayerSurface {
         // Before SDL destroys the surface under it.
         self.layer.destroy();
         self.shell.destroy();
+        if let Some(surface) = &self.own {
+            surface.destroy();
+        }
         let _ = self.connection.flush();
+    }
+}
+
+// --- layer-shell in software -------------------------------------------------------
+
+impl Dispatch<WlSurface, ()> for LayerState {
+    fn event(
+        _: &mut Self,
+        _: &WlSurface,
+        _: <WlSurface as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlShm, ()> for LayerState {
+    fn event(
+        _: &mut Self,
+        _: &WlShm,
+        _: <WlShm as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlShmPool, ()> for LayerState {
+    fn event(
+        _: &mut Self,
+        _: &WlShmPool,
+        _: <WlShmPool as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlBuffer, Arc<AtomicBool>> for LayerState {
+    fn event(
+        _: &mut Self,
+        _: &WlBuffer,
+        event: wl_buffer::Event,
+        busy: &Arc<AtomicBool>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            busy.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Buffers the compositor may hold at once: one on screen, one being filled.
+const BUFFERS_MOST: usize = 3;
+
+/// One wl_shm buffer and the memory behind it.
+struct Buffer {
+    buffer: WlBuffer,
+    pool: WlShmPool,
+    map: *mut u8,
+    len: usize,
+    width: u32,
+    height: u32,
+    /// The compositor has it and has not said it is done with it.
+    busy: Arc<AtomicBool>,
+}
+
+impl Buffer {
+    fn new(shm: &WlShm, handle: &QueueHandle<LayerState>, width: u32, height: u32) -> Result<Self, String> {
+        let len = width as usize * height as usize * 4;
+        // SAFETY: a name literal; the fd is checked before it is owned.
+        let fd = unsafe { libc::memfd_create(c"gotg-overlay".as_ptr(), libc::MFD_CLOEXEC) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // SAFETY: memfd_create returned a descriptor nothing else owns.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: a descriptor we own; the length is the buffer's.
+        if unsafe { libc::ftruncate(fd.as_raw_fd(), len as libc::off_t) } < 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // SAFETY: a fresh shared mapping of `len` bytes of our own memfd.
+        let map = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                len,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                fd.as_raw_fd(),
+                0,
+            )
+        };
+        if map == libc::MAP_FAILED {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        let pool = shm.create_pool(fd.as_fd(), len as i32, handle, ());
+        let busy = Arc::new(AtomicBool::new(false));
+        let buffer = pool.create_buffer(
+            0,
+            width as i32,
+            height as i32,
+            (width * 4) as i32,
+            wl_shm::Format::Argb8888,
+            handle,
+            busy.clone(),
+        );
+        Ok(Self {
+            buffer,
+            pool,
+            map: map.cast(),
+            len,
+            width,
+            height,
+            busy,
+        })
+    }
+}
+
+impl Drop for Buffer {
+    fn drop(&mut self) {
+        self.buffer.destroy();
+        self.pool.destroy();
+        // SAFETY: our mapping, of this length, unmapped once.
+        unsafe { libc::munmap(self.map.cast(), self.len) };
+    }
+}
+
+/// The bar in software when SDL has no renderer for its window: SDL's Wayland
+/// driver has no framebuffer without EGL (no GPU userspace, or no VRAM left),
+/// so its software renderer draws in memory, copied into wl_shm buffers here.
+struct Shm {
+    layer: LayerSurface,
+    shm: WlShm,
+    buffers: Vec<Buffer>,
+    /// What SDL's software renderer draws on, the layer surface's size.
+    pixels: *mut SDL_Surface,
+}
+
+impl Shm {
+    fn new(panel: u32) -> Result<Self, String> {
+        let (layer, shm) = LayerSurface::own(panel)?;
+        Ok(Self {
+            layer,
+            shm,
+            buffers: Vec::new(),
+            pixels: std::ptr::null_mut(),
+        })
+    }
+
+    /// The pixels the software renderer is to draw on, made again at this
+    /// size. The old ones' renderer must be gone first.
+    fn resize(&mut self, width: u32, height: u32) -> Result<*mut SDL_Surface, String> {
+        // SAFETY: ours, made by SDL_CreateSurface, destroyed once.
+        unsafe {
+            if !self.pixels.is_null() {
+                SDL_DestroySurface(self.pixels);
+            }
+            self.pixels = SDL_CreateSurface(width as c_int, height as c_int, SDL_PIXELFORMAT_ARGB8888);
+        }
+        self.buffers.retain(|b| b.width == width && b.height == height);
+        if self.pixels.is_null() {
+            return Err(sdl_error());
+        }
+        Ok(self.pixels)
+    }
+
+    /// What was drawn, onto the screen: copied into a buffer the compositor
+    /// is not holding, attached and committed. A frame with no buffer free is
+    /// dropped; the painter draws again on the next.
+    fn present(&mut self) {
+        // SAFETY: the surface is live and ours; SDL keeps its fields current.
+        let (width, height, pitch, from) = unsafe {
+            let p = &*self.pixels;
+            (p.w as u32, p.h as u32, p.pitch as usize, p.pixels.cast::<u8>())
+        };
+        let handle = self.layer.queue.handle();
+        let free = match self.buffers.iter().position(|b| !b.busy.load(Ordering::Relaxed)) {
+            Some(at) => at,
+            None if self.buffers.len() < BUFFERS_MOST => match Buffer::new(&self.shm, &handle, width, height)
+            {
+                Ok(buffer) => {
+                    self.buffers.push(buffer);
+                    self.buffers.len() - 1
+                }
+                Err(why) => {
+                    say!("no shared-memory buffer: {why}");
+                    return;
+                }
+            },
+            None => return,
+        };
+        let buffer = &self.buffers[free];
+        let row = width as usize * 4;
+        // SAFETY: both are at least `height` rows: SDL's of `pitch` bytes,
+        // ours of `row`, and `row <= pitch`. They do not overlap.
+        unsafe {
+            for y in 0..height as usize {
+                std::ptr::copy_nonoverlapping(from.add(y * pitch), buffer.map.add(y * row), row);
+            }
+        }
+        buffer.busy.store(true, Ordering::Relaxed);
+        if let Some(surface) = &self.layer.own {
+            surface.attach(Some(&buffer.buffer), 0, 0);
+            surface.damage(0, 0, width as i32, height as i32);
+            surface.commit();
+        }
+        let _ = self.layer.connection.flush();
+    }
+}
+
+impl Drop for Shm {
+    fn drop(&mut self) {
+        self.buffers.clear();
+        if !self.pixels.is_null() {
+            // SAFETY: ours, destroyed once, after the renderer that drew on it.
+            unsafe { SDL_DestroySurface(self.pixels) };
+        }
     }
 }
 
@@ -538,6 +805,8 @@ pub struct Overlay {
     bar_height: f32,
     vsync: bool,
     layer: Option<LayerSurface>,
+    /// Drawing in software on a layer surface of our own, instead of SDL's window.
+    shm: Option<Shm>,
     x11: Option<X11>,
     /// Each drawing at each height it has been drawn at, and its width:
     /// rasterised once. A pad's is a white silhouette, tinted per seat; a
@@ -617,6 +886,7 @@ impl Overlay {
                 bar_height: 0.0,
                 vsync: false,
                 layer: None,
+                shm: None,
                 x11: None,
                 textures: HashMap::new(),
                 words: HashMap::new(),
@@ -692,9 +962,24 @@ impl Overlay {
 
             overlay.renderer = SDL_CreateRenderer(overlay.window, std::ptr::null());
             // No GPU userspace this program can load (a nix build on SteamOS
-            // run without the package's foreign-GL script): software draws a
-            // strip of flat shapes in well under a frame. X11 only, in
-            // practice -- SDL's Wayland backend has no framebuffer without EGL.
+            // run without the package's foreign-GL script), or no memory left
+            // on the GPU: software draws a strip of flat shapes in well under
+            // a frame. On X11 into SDL's window; SDL's Wayland backend has no
+            // framebuffer without EGL, so there into wl_shm buffers of ours.
+            if overlay.renderer.is_null() && kind == Kind::LayerShell {
+                let why = sdl_error();
+                say!("no renderer for the window ({why}); drawing in software on shared memory");
+                SDL_DestroyWindow(overlay.window);
+                overlay.window = std::ptr::null_mut();
+                let shm = Shm::new(panel as u32)
+                    .map_err(|e| fail(format!("{why}; and no shared-memory surface: {e}")))?;
+                overlay.shm = Some(shm);
+                overlay.follow_the_compositor();
+                if overlay.renderer.is_null() {
+                    return Err(fail(format!("{why}; and no software renderer: {}", sdl_error())));
+                }
+                return Ok(overlay);
+            }
             if overlay.renderer.is_null() {
                 overlay.renderer = SDL_CreateRenderer(overlay.window, SDL_SOFTWARE_RENDERER);
             }
@@ -789,6 +1074,32 @@ impl Overlay {
     /// A layer surface's width is the compositor's to say, and a custom
     /// surface is told nothing about it: SDL is told here.
     fn follow_the_compositor(&mut self) {
+        if self.shm.is_some() {
+            let Some(width) = self.shm.as_mut().and_then(|shm| shm.layer.pump()) else {
+                return;
+            };
+            let panel = panel_height(self.screen_height) as u32;
+            self.forget_textures();
+            // SAFETY: the renderer is ours, its textures gone, destroyed
+            // before the pixels it drew on; the new one draws on live ones.
+            unsafe {
+                if !self.renderer.is_null() {
+                    SDL_DestroyRenderer(self.renderer);
+                }
+                self.renderer = match self.shm.as_mut().map(|shm| shm.resize(width, panel)) {
+                    Some(Ok(pixels)) => SDL_CreateSoftwareRenderer(pixels),
+                    None => std::ptr::null_mut(),
+                    Some(Err(why)) => {
+                        say!("no surface to draw on: {why}");
+                        std::ptr::null_mut()
+                    }
+                };
+                if !self.renderer.is_null() {
+                    SDL_SetRenderDrawBlendMode(self.renderer, SDL_BLENDMODE_BLEND);
+                }
+            }
+            return;
+        }
         let Some(width) = self.layer.as_mut().and_then(LayerSurface::pump) else {
             return;
         };
@@ -817,8 +1128,24 @@ impl Overlay {
     }
 
     /// Whether the compositor has taken the surface away.
-    fn closed(&self) -> bool {
+    pub fn closed(&self) -> bool {
         self.layer.as_ref().is_some_and(|layer| layer.state.closed)
+            || self.shm.as_ref().is_some_and(|shm| shm.layer.state.closed)
+    }
+
+    /// Every texture made on the renderer, before it goes.
+    fn forget_textures(&mut self) {
+        // SAFETY: each texture is ours, destroyed once, before the maps forget it.
+        unsafe {
+            for (texture, _) in self.textures.values() {
+                SDL_DestroyTexture(*texture);
+            }
+            for (texture, _, _) in self.words.values() {
+                SDL_DestroyTexture(*texture);
+            }
+        }
+        self.textures.clear();
+        self.words.clear();
     }
 
     /// Flat shapes, as SDL triangles with their colours.
@@ -1017,7 +1344,7 @@ impl Overlay {
     /// over them, presented.
     pub fn draw(&mut self, drawing: &Drawing) {
         self.follow_the_compositor();
-        if self.closed() {
+        if self.closed() || self.renderer.is_null() {
             return;
         }
         // SAFETY: the renderer is live.
@@ -1036,6 +1363,9 @@ impl Overlay {
         }
         // SAFETY: the renderer is live.
         unsafe { SDL_RenderPresent(self.renderer) };
+        if let Some(shm) = &mut self.shm {
+            shm.present();
+        }
         if self.kind == Kind::X11
             && let Some(x11) = &mut self.x11
         {
@@ -1048,18 +1378,14 @@ impl Drop for Overlay {
     fn drop(&mut self) {
         self.layer = None;
         self.x11 = None;
+        self.forget_textures();
         // SAFETY: each is SDL's, destroyed once: textures before their
-        // renderer, the renderer before its window.
+        // renderer, the renderer before its window or pixels.
         unsafe {
-            for (texture, _) in self.textures.values() {
-                SDL_DestroyTexture(*texture);
-            }
-            for (texture, _, _) in self.words.values() {
-                SDL_DestroyTexture(*texture);
-            }
             if !self.renderer.is_null() {
                 SDL_DestroyRenderer(self.renderer);
             }
+            self.shm = None;
             if !self.window.is_null() {
                 SDL_DestroyWindow(self.window);
             }
