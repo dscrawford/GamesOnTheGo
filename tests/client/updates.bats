@@ -906,6 +906,98 @@ record_inhibit() {
   grep -qF 'inputs.gotg.url = "github:dscrawford/GamesOnTheGo/master";' "$GOTG_LIBRARY/flake.nix"
 }
 
+# --- GOTG from the server's /source (the repository is private) -------------------
+
+lock_source_at() {
+  jq -n --arg rev "$1" '{nodes: {gotg: {original: {type: "tarball", url: "https://gotg.example/source/HEAD"},
+                                       locked: {type: "tarball", rev: $rev, url: "https://gotg.example/source/\($rev).tar.gz"}}}}' \
+    >"$GOTG_LIBRARY/flake.lock"
+}
+
+# A curl for service_curl that answers (or refuses) and records what it was asked.
+source_curl() {
+  printf '#!%s\ncat >/dev/null\nprintf "%%s\\n" "$*" >>"%s/curl-calls"\nexit %s\n' "$BASH" "$TEST_TMP" "$1" >"$TEST_TMP/curl"
+  chmod +x "$TEST_TMP/curl"
+  export GOTG_CURL="$TEST_TMP/curl"
+}
+
+@test "a library on the server's /source asks it for the head, and a lock behind it is behind" {
+  lock_source_at "aaaaaaaa"
+  export LIBRARY_LATEST="bbbbbbbb"
+  gotg update --check
+  [ "$status" -eq 0 ]
+  grep -qx "flake metadata --refresh --json tarball+https://gotg.example/source/HEAD" "$NIX_LOG"
+  [ "$(jq -r .gotg.url <<<"$output")" = tarball+https://gotg.example/source/HEAD ]
+  [ "$(jq -r .gotg.behind <<<"$output")" = true ]
+}
+
+@test "library --branch moves a /source library's branch; HEAD is the default branch" {
+  printf '{\n  inputs.gotg.url = "tarball+https://gotg.example/source/HEAD";\n}\n' >"$GOTG_LIBRARY/flake.nix"
+  gotg library --branch
+  [ "$output" = "the repository's default branch" ]
+  prep_self_update
+  tools_current
+  gotg library --branch development
+  [ "$status" -eq 0 ]
+  grep -qF 'inputs.gotg.url = "tarball+https://gotg.example/source/development";' "$GOTG_LIBRARY/flake.nix"
+  gotg library --branch
+  [ "$output" = development ]
+}
+
+@test "an update moves a GitHub library to its server's /source, keeping the branch" {
+  printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo/development";\n  server = "https://gotg.example";\n}\n' \
+    >"$GOTG_LIBRARY/flake.nix"
+  source_curl 0
+  prep_self_update
+  tools_current
+  gotg update self
+  [ "$status" -eq 0 ]
+  grep -qF 'inputs.gotg.url = "tarball+https://gotg.example/source/development";' "$GOTG_LIBRARY/flake.nix"
+  grep -q "https://gotg.example/source/development" "$TEST_TMP/curl-calls"
+}
+
+@test "the move to /source points this user's Nix at the netrc, with no new login" {
+  # Logged in before /source, beside root's /etc/nix/netrc: login only
+  # warned then, and a plain `nix flake update` would 401 after the move.
+  printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n  server = "https://gotg.example";\n}\n' \
+    >"$GOTG_LIBRARY/flake.nix"
+  : >"$TEST_TMP/generated-netrc"
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/system-netrc"
+  ln -s "$TEST_TMP/generated-netrc" "$GOTG_SYSTEM_NETRC"
+  source_curl 0
+  prep_self_update
+  tools_current
+  gotg update self
+  [ "$status" -eq 0 ]
+  grep -qx "netrc-file = $GOTG_CONFIG_DIR/netrc" "$XDG_CONFIG_HOME/nix/nix.conf"
+  grep -qx "machine gotg.example login gotg password $(jq -r .token "$GOTG_CONFIG_DIR/api.json")" "$GOTG_CONFIG_DIR/netrc"
+}
+
+@test "GOTG_KEEP_GITHUB=1 leaves a GitHub library as it is" {
+  printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n  server = "https://gotg.example";\n}\n' \
+    >"$GOTG_LIBRARY/flake.nix"
+  cp "$GOTG_LIBRARY/flake.nix" "$TEST_TMP/flake-before"
+  source_curl 0
+  prep_self_update
+  tools_current
+  GOTG_KEEP_GITHUB=1 gotg update self
+  [ "$status" -eq 0 ]
+  cmp "$GOTG_LIBRARY/flake.nix" "$TEST_TMP/flake-before"
+  [ ! -e "$TEST_TMP/curl-calls" ]
+}
+
+@test "a server with no /source yet leaves a GitHub library as it is" {
+  printf '{\n  inputs.gotg.url = "github:dscrawford/GamesOnTheGo";\n  server = "https://gotg.example";\n}\n' \
+    >"$GOTG_LIBRARY/flake.nix"
+  cp "$GOTG_LIBRARY/flake.nix" "$TEST_TMP/flake-before"
+  source_curl 22
+  prep_self_update
+  tools_current
+  gotg update self
+  [ "$status" -eq 0 ]
+  cmp "$GOTG_LIBRARY/flake.nix" "$TEST_TMP/flake-before"
+}
+
 @test "library --branch refuses a name github: cannot take, and a url it does not recognise" {
   printf '{ inputs.gotg.url = "github:dscrawford/GamesOnTheGo"; }\n' >"$GOTG_LIBRARY/flake.nix"
   gotg library --branch feat/x

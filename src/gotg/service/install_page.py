@@ -10,9 +10,6 @@ claim does. Strings rather than files for the reason admin_page gives.
 
 from __future__ import annotations
 
-# Until this server serves its own install.sh (#332, for a private repository).
-GITHUB_INSTALL_SH = "https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
-
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -82,12 +79,11 @@ li { margin-bottom: 6px; }
 [hidden] { display: none !important; }
 """
 
-SCRIPT = (
-    r"""
+SCRIPT = r"""
 "use strict";
 (function () {
-  const GITHUB_INSTALL_SH = "__GITHUB_INSTALL_SH__";
-  let installSh = GITHUB_INSTALL_SH;
+  // This server's own copy, served without a token: GitHub's is private.
+  const installSh = new URL("install.sh", location.href).href;
   const $ = (id) => document.getElementById(id);
   const code = location.hash.slice(1);
   let invite = null;
@@ -147,10 +143,6 @@ SCRIPT = (
     if (reply.status === 410) return fail("This invite was already used or has expired. Ask for a new one.");
     if (!reply.ok) return fail("The server answered " + reply.status + ".");
     invite = await reply.json();
-    try {
-      const own = await fetch("install.sh", { cache: "no-store" });
-      if (own.ok) installSh = new URL("install.sh", location.href).href;
-    } catch (error) { /* GitHub's copy, then */ }
     $("user").textContent = invite.user;
     $("machine").maxLength = Math.max(1, 31 - invite.user.length);
     $("expires").textContent = new Date(invite.expires_at * 1000).toLocaleString();
@@ -189,7 +181,6 @@ SCRIPT = (
   });
 })();
 """
-).replace("__GITHUB_INSTALL_SH__", GITHUB_INSTALL_SH)
 
 ROUTES: dict[str, tuple[bytes, str]] = {
     "install": (PAGE.encode(), "text/html; charset=utf-8"),

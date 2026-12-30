@@ -24,6 +24,8 @@ setup() {
   export XDG_CONFIG_HOME="$TMP/config"
   export GOTG_STATE_DIR="$TMP/state" GOTG_CONFIG_DIR="$TMP/config/gotg"
   export GOTG_INHIBIT_BIN="$TMP/no-inhibit"
+  # The token an install nobody is at is given; a claim is spent by curl.
+  export GOTG_TOKEN="test-token"
   unset GOTG_AWAKE
 }
 
@@ -240,7 +242,13 @@ stub_side_effects() {
   SIDE="$TMP/side-effects"
   : >"$SIDE"
   sudo() { printf 'sudo %s\n' "$*" >>"$SIDE"; }
-  curl() { printf 'curl %s\n' "$*" >>"$SIDE"; }
+  curl() {
+    printf 'curl %s\n' "$*" >>"$SIDE"
+    [[ "$*" != *"/claim" ]] || {
+      printf 'claim %s\n' "$(cat)" >>"$SIDE"
+      if [[ -n "${CLAIM_REFUSE:-}" ]]; then printf '{"error":"%s"}\n400' "$CLAIM_REFUSE"; else printf '{"token":"claimed-token","name":"them"}\n200'; fi
+    }
+  }
   pgrep() { return 1; }
   # The launcher the library builds, standing in: it records what it is asked.
   mkdir -p "$GOTG_STATE_DIR/app/bin"
@@ -746,8 +754,12 @@ EOF
   stub_side_effects
   run install_gotg
   [ "$status" -eq 0 ]
-  grep -qx "run $FLAKE#login -- --server https://gotg.dcraw.net" "$NIX_CALLS"
-  [ "$(grep -n "login\|#update" "$NIX_CALLS" | head -n1 | cut -d: -f2-)" = "run $FLAKE#login -- --server https://gotg.dcraw.net" ]
+  grep -qx "run $FLAKE#login -- --server https://gotg.dcraw.net --token-stdin" "$NIX_CALLS"
+  [ "$(head -n1 "$NIX_CALLS")" = "run $FLAKE#login -- --server https://gotg.dcraw.net --token-stdin" ]
+  # Written before Nix is asked for anything: GOTG itself is behind the token.
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine gotg.dcraw.net login gotg password test-token" ]
+  [ "$(stat -c %a "$GOTG_CONFIG_DIR/netrc")" = 600 ]
+  [ "$FLAKE" = "tarball+https://gotg.dcraw.net/source/master" ]
 }
 
 @test "an invite link is the login" {
@@ -756,21 +768,110 @@ EOF
   load_installer
   stub_nix
   stub_side_effects
-  CLAIM="https://gotg.example/claim/gotgi_x" run install_gotg
+  local code="gotgi_$(printf 'x%.0s' {1..43})"
+  SERVER="https://gotg.example" CLAIM="https://gotg.example/claim/$code" run install_gotg
   [ "$status" -eq 0 ]
-  grep -qx "run $FLAKE#login -- --claim https://gotg.example/claim/gotgi_x" "$NIX_CALLS"
-  ! grep -q -- "--server" "$NIX_CALLS"
+  # The claim is spent by curl, its code in the body; the login takes the token.
+  grep -qxF 'curl -sS -w \n%{http_code} --connect-timeout 10 --max-time 30 -X POST --data-binary @- https://gotg.example/claim' "$SIDE"
+  grep -qx "claim {\"code\":\"$code\"}" "$SIDE"
+  ! grep -q "$code" "$NIX_CALLS"
+  grep -qx "run $FLAKE#login -- --server https://gotg.example --token-stdin" "$NIX_CALLS"
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine gotg.example login gotg password claimed-token" ]
 }
 
-@test "an invite link with a machine name passes it to the login" {
+@test "the installer's netrc keeps every other host's line, and replaces only its own" {
+  load_installer
+  mkdir -p "$GOTG_CONFIG_DIR"
+  printf 'machine cache.example login a password one\nmachine gotg.example login gotg password old\n' \
+    >"$GOTG_CONFIG_DIR/netrc"
+  write_netrc https://gotg.example new-token
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine cache.example login a password one
+machine gotg.example login gotg password new-token" ]
+  [ "$(stat -c %a "$GOTG_CONFIG_DIR/netrc")" = 600 ]
+  [ -z "$(find "$GOTG_CONFIG_DIR" -name 'netrc.*')" ]
+}
+
+@test "the installer's netrc takes a multi-line entry whole, and keeps default last" {
+  # A netrc is tokens: an old entry's login and password on their own lines
+  # are that entry's, not the one above's.
+  load_installer
+  mkdir -p "$GOTG_CONFIG_DIR"
+  printf 'machine cache.example\n  login a\n  password one\nmachine gotg.example\n  login gotg\n  password old\ndefault login anon password x\n' \
+    >"$GOTG_CONFIG_DIR/netrc"
+  write_netrc https://gotg.example new-token
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine cache.example login a password one
+machine gotg.example login gotg password new-token
+default login anon password x" ]
+}
+
+@test "the installer leaves a netrc with a macdef alone" {
+  load_installer
+  mkdir -p "$GOTG_CONFIG_DIR"
+  printf 'machine cache.example login a password one\nmacdef init\n\n' >"$GOTG_CONFIG_DIR/netrc"
+  run write_netrc https://gotg.example new-token
+  [ "$status" -ne 0 ]
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "$(printf 'machine cache.example login a password one\nmacdef init')" ]
+}
+
+@test "an invite link names the server, the source and all" {
+  other_linux
+  load_installer
+  stub_steps
+  install_gotg() { printf 'SERVER=%s FLAKE=%s\n' "$SERVER" "$FLAKE"; }
+  run main --dry-run --claim https://games.example.org/claim/gotgi_y
+  [[ "$output" == *"SERVER=https://games.example.org FLAKE=tarball+https://games.example.org/source/master"* ]]
+}
+
+@test "a library already here on GitHub is moved to the server's /source, keeping its branch" {
+  other_linux
+  export GOTG_LIBRARY_DIR="$TMP/library"
+  mkdir -p "$TMP/library"
+  printf '{ inputs.gotg.url = "github:dscrawford/GamesOnTheGo/development"; }\n' >"$TMP/library/flake.nix"
+  load_installer
+  stub_nix
+  stub_side_effects
+  run install_gotg
+  [ "$status" -eq 0 ]
+  grep -qF 'inputs.gotg.url = "tarball+https://gotg.dcraw.net/source/development";' "$TMP/library/flake.nix"
+}
+
+@test "an invite link with a machine name sends it with the claim" {
   other_linux
   export GOTG_LIBRARY_DIR="$TMP/library"
   load_installer
   stub_nix
   stub_side_effects
-  CLAIM="https://gotg.example/claim/gotgi_x" MACHINE=deck run install_gotg
+  local code="gotgi_$(printf 'x%.0s' {1..43})"
+  SERVER="https://gotg.example" CLAIM="https://gotg.example/claim/$code" MACHINE=deck run install_gotg
   [ "$status" -eq 0 ]
-  grep -qx "run $FLAKE#login -- --claim https://gotg.example/claim/gotgi_x --machine deck" "$NIX_CALLS"
+  grep -qx "claim {\"code\":\"$code\",\"machine\":\"deck\"}" "$SIDE"
+  [ "$(cat "$GOTG_CONFIG_DIR/netrc")" = "machine gotg.example login gotg password claimed-token" ]
+}
+
+@test "a refused claim says why, and signs nothing in" {
+  other_linux
+  export GOTG_LIBRARY_DIR="$TMP/library"
+  load_installer
+  stub_nix
+  stub_side_effects
+  local code="gotgi_$(printf 'x%.0s' {1..43})"
+  CLAIM_REFUSE="alice-deck is taken" SERVER="https://gotg.example" CLAIM="https://gotg.example/claim/$code" MACHINE=deck \
+    run install_gotg
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the claim was refused (400): alice-deck is taken"* ]]
+  [ ! -e "$GOTG_CONFIG_DIR/netrc" ]
+}
+
+@test "a machine name that would break the claim's JSON is refused before it is sent" {
+  other_linux
+  export GOTG_LIBRARY_DIR="$TMP/library"
+  load_installer
+  stub_nix
+  stub_side_effects
+  local code="gotgi_$(printf 'x%.0s' {1..43})"
+  SERVER="https://gotg.example" CLAIM="https://gotg.example/claim/$code" MACHINE='a","x":"y' run install_gotg
+  [ "$status" -ne 0 ]
+  ! grep -q "^claim" "$SIDE"
 }
 
 @test "--machine reaches the login from the command line" {

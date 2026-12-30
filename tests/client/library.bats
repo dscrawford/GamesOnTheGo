@@ -96,7 +96,7 @@ SHIM
 # The catalog is a private flake input, fetched with the token login keeps
 # in a netrc. A nix.conf that is not the user's to write (Home Manager's, in
 # the store) never named it, and a build died on the catalog's 401: so every
-# nix this runs is handed the netrc, unless Nix has one of its own.
+# nix this runs is handed the netrc, unless this user's Nix names one.
 @test "a build is handed the netrc login keeps" {
   export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
   printf 'machine 127.0.0.1 login gotg password tok\n' >"$GOTG_CONFIG_DIR/netrc"
@@ -105,13 +105,23 @@ SHIM
   grep -qx "netrc-file = $GOTG_CONFIG_DIR/netrc" "$TEST_TMP/nix-config.log"
 }
 
-@test "a netrc Nix already reads is not hidden behind ours" {
+@test "a netrc this user's Nix names is not hidden behind ours" {
+  export GOTG_SYSTEM_NETRC="$TEST_TMP/no-system-netrc"
+  mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/nix"
+  printf 'netrc-file = %s\n' "$TEST_TMP/theirs" >"${XDG_CONFIG_HOME:-$HOME/.config}/nix/nix.conf"
+  printf 'machine 127.0.0.1 login gotg password tok\n' >"$GOTG_CONFIG_DIR/netrc"
+  gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  ! grep -q "netrc-file" "$TEST_TMP/nix-config.log"
+}
+
+@test "root's netrc doesn't stop the handing: this user never could read it" {
   export GOTG_SYSTEM_NETRC="$TEST_TMP/system-netrc"
   : >"$GOTG_SYSTEM_NETRC"
   printf 'machine 127.0.0.1 login gotg password tok\n' >"$GOTG_CONFIG_DIR/netrc"
   gotg play usa.zelda
   [ "$status" -eq 0 ]
-  ! grep -q "netrc-file" "$TEST_TMP/nix-config.log"
+  grep -qx "netrc-file = $GOTG_CONFIG_DIR/netrc" "$TEST_TMP/nix-config.log"
 }
 
 @test "no netrc, nothing handed" {

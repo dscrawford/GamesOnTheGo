@@ -32,7 +32,7 @@ the picker asks. Nothing here is meant to be typed. From a library made by
   nix run gotg#update                    rebuild the picker and every game here
   nix run gotg#login                     the token for its server
 
-and from this repository: nix run github:dscrawford/GamesOnTheGo#{admin,qa,controllers}.
+and from a checkout of this repository: nix run .#{admin,qa,controllers}.
 
 usage: gotg <command> [args]
 
@@ -94,7 +94,7 @@ EOF
 # controllers) print their own, richer, subcommand help and are not here.
 command_help() {
   case "$1" in
-    login) echo "usage: gotg login [--claim <url> [--machine <name>]] [--server <url>]    — save the server URL and token (a claim url is a single-use invite; --machine names this machine when the invite leaves it open; --server skips the url question), stored mode 600" ;;
+    login) echo "usage: gotg login [--claim <url> [--machine <name>]] [--server <url> [--token-stdin]]    — save the server URL and token (a claim url is a single-use invite; --machine names this machine when the invite leaves it open; --server skips the url question; --token-stdin reads the token from stdin), stored mode 600" ;;
     refresh) echo "usage: gotg refresh [--strict]  — move the library's catalog pin to what the server has, and show that (--strict: exit 3 when it could not be moved)" ;;
     versions) echo "usage: gotg versions <id> [variant]  — which installed versions there are, and which one a launch would run" ;;
     download | get) echo "usage: gotg download <id>    — fetch a game without a launcher" ;;

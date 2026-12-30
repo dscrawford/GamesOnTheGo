@@ -231,13 +231,17 @@ homeless_shelter() {
   rm -rf "$home" || log "could not remove $home"
 }
 
+# This image's commit, from the service the session's netrc is for: the
+# repository is private.
+session_source() { printf 'tarball+%s/source/%s' "${GOTG_SERVICE_URL%/}" "$1"; }
+
 session_library() {
   local rev="${GOTG_STREAM_REV:-$GOTG_REV}" locked lock="$GOTG_LIBRARY/flake.lock"
   [[ -n "$rev" ]] || return 0
   locked="$(jq -r '.nodes.gotg.locked.rev // empty' "$lock" 2>/dev/null)" || locked=""
   [[ "$locked" != "$rev" ]] || return 0
   log "pinning $GOTG_LIBRARY's GOTG to this image's ${rev:0:12} (was ${locked:-unlocked})"
-  "${GOTG_NIX:-nix}" flake lock --override-input gotg "github:dscrawford/GamesOnTheGo/$rev" "$GOTG_LIBRARY" >&2 ||
+  "${GOTG_NIX:-nix}" flake lock --override-input gotg "$(session_source "$rev")" "$GOTG_LIBRARY" >&2 ||
     log "could not pin the library's GOTG; games run ${locked:-what it locks}"
 }
 

@@ -152,7 +152,7 @@
         }
       );
 
-      # `nix run github:dscrawford/GamesOnTheGo#install` -- the other way in,
+      # `nix run tarball+https://gotg.dcraw.net/source/HEAD#install` -- the other way in,
       # for a machine that already has nix and wants the rest. And the
       # client's commands a person still runs, each its own app: nothing of
       # the client goes in a profile (docs/nix-games.md, phase 7).

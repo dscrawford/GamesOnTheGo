@@ -6,11 +6,13 @@
 #
 # The catalog is the server's, pinned here by flake.lock; the website updates
 # it, and `nix flake update catalog` brings that here. It is private: Nix
-# fetches it with the token `gotg login` keeps in ~/.config/gotg/netrc.
+# fetches it with the token `gotg login` keeps in ~/.config/gotg/netrc, and
+# GOTG itself the same way: the server serves its source (/source), HEAD
+# being the default branch (`gotg library --branch` moves it).
 # See docs/nix-games.md in the GOTG repository.
 {
   inputs = {
-    gotg.url = "github:dscrawford/GamesOnTheGo";
+    gotg.url = "tarball+https://gotg.dcraw.net/source/HEAD";
     catalog = {
       url = "file+https://gotg.dcraw.net/catalog";
       flake = false;
