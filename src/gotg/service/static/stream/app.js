@@ -536,6 +536,7 @@ $("sound").addEventListener("click", () => {
 window.addEventListener("pagehide", () => stop());
 // The pad drives this bar until a stream starts. /ui/ ships in another image,
 // so the page still plays when it cannot load the module.
+import("../../../ui/js/steamhid.js").catch(() => {});
 import("../../../ui/js/gamepad.js").then(({ padNav }) => padNav({
   root: $("bar"),
   active: () => !pc,
