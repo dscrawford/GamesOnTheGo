@@ -840,6 +840,8 @@ class Handler(
             self._machines(rest, body, principal)
         elif prefix == "played":
             self._played(rest, body, principal)
+        elif prefix == "stars":
+            self._stars(rest, body, principal)
         elif prefix == "logs":
             self._logs(rest, body, principal)
         elif prefix == "catalog":
