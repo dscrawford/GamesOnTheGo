@@ -221,12 +221,12 @@ def test_with_no_mod_left_plain_is_all_there_is(env):
     assert plain_and_default(game(), ()) == (True, None)
 
 
-def test_the_real_gta_vi_starts_on_vodka(monkeypatch):
+def test_the_real_gta_vi_starts_on_darner(monkeypatch):
     from pathlib import Path
 
     monkeypatch.setenv("GOTG_UI_ENV", str(Path(__file__).resolve().parents[2] / "src" / "client" / "env"))
     gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
-    assert plain_and_default(gta, ("larp", "vodka")) == (False, "vodka")
+    assert plain_and_default(gta, ("darner", "larp", "vodka")) == (False, "darner")
 
 
 def test_listing_reads_the_files_and_never_asks(env, tmp_path, monkeypatch):
