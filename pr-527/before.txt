@@ -1,0 +1,9 @@
+### sm64Coop
+AssertionError: p2 /build/state-2/coop/p2/sm64config.txt: music_volume is None, expected [0]
+exit 1
+### wwhdCoop
+AssertionError: p2 /build/state-2/coop/p2/user/settings.ini: audioMusicVolume is None, expected [0]
+exit 1
+### ootCoop
+AssertionError: p2 /build/state-2/coop/p2/shipofharkinian.json: MainMusic is None, expected [0]
+exit 1
