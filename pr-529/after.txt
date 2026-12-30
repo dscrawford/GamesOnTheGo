@@ -1,0 +1,11 @@
+  Tetris (Japan).zip                                 -> jpn.tetris
+  Tetris (Japan) (Mega Drive Mini).zip               -> jpn.tetris_mega_drive_mini
+  Card e-Reader (Japan).zip                          -> jpn.card_e_reader
+  Card e-Reader+ (Japan).zip                         -> jpn.card_e_reader_plus
+  Golden Sun - The Lost Age (USA, Europe).zip        -> world.golden_sun_the_lost_age
+  Golden Sun - Die Vergessene Epoche (Germany).zip   -> eur.golden_sun_die_vergessene_epoche
+  Golden Sun - La Edad Perdida (Spain).zip           -> eur.golden_sun_la_edad_perdida
+  Cool Hand (Europe).zip                             -> (not planned)
+  Cool Hand (Europe) (Fr,De).zip                     -> eur.cool_hand
+  Ace Combat 3D - Cross Rumble (Japan).zip           -> jpn.ace_combat_3d_cross_rumble
+  Ace Combat 3D - Cross Rumble+ (Japan).zip          -> jpn.ace_combat_3d_cross_rumble_plus
