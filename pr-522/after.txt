@@ -1,0 +1,1 @@
+{"black_in_window":120.000,"freeze_in_window":120.053}
