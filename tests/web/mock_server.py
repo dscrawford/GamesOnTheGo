@@ -220,6 +220,9 @@ INSTALL_STEPS = [
 REFUSED = "n64/usa.game_03"
 REFUSAL = "error: no space left on device"
 # GET /played: what admin played last, newest first; POST /played/<platform>/<id> adds one.
+# GET /stars, PUT and DELETE /stars/<platform>/<id>: the build a launch naming none runs.
+STARS: dict[str, dict[tuple[str, str], str]] = {}
+
 PLAYED = {
     "admin": [
         {"platform": "gb", "id": "world.tetris", "last_played": 1_766_000_000, "plays": 3},
@@ -343,6 +346,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._hosts(who, query)
         if path == "/played":
             return self._json(200, {"version": 1, "now": int(time.time()), "played": PLAYED.get(who, [])})
+        if path == "/stars":
+            mine = STARS.get(who, {})
+            stars = [{"platform": k[0], "id": k[1], "variant": v, "starred_at": 0} for k, v in mine.items()]
+            return self._json(200, {"version": 1, "stars": stars})
+        m = re.fullmatch(r"/stars/([a-z0-9_-]+)/([a-z]{3,5}\.[a-z0-9_]+)", path)
+        if m and self.command == "PUT":
+            STARS.setdefault(who, {})[m.groups()] = json.loads(body or b"null")["variant"]
+            return self._json(200, {"platform": m[1], "id": m[2], "variant": STARS[who][m.groups()]})
+        if m and self.command == "DELETE":
+            return self._json(200, {"removed": STARS.get(who, {}).pop(m.groups(), None) is not None})
         m = re.fullmatch(r"/played/([a-z0-9_-]+)/([a-z]{3,5}\.[a-z0-9_]+)", path)
         if m and self.command == "POST":
             mine = [p for p in PLAYED.get(who, []) if (p["platform"], p["id"]) != m.groups()]

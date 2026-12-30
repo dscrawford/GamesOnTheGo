@@ -220,6 +220,15 @@ export function art(platform, id) {
 }
 
 /** This user's plays, newest first, from any machine; [] when the service keeps none. */
+/** The caller's starred builds as {"<platform>/<id>": variant}, "" the plain game; {} when the service keeps none. */
+export const stars = () => call("/stars")
+  .then((r) => Object.fromEntries((r.stars || []).map((s) => [`${s.platform}/${s.id}`, s.variant])))
+  .catch((e) => { if (e.login) throw e; return {}; });
+/** Star one build of a game ("" plain), or with null take the star off: a launch naming no build then asks. */
+export const setStar = (platform, id, variant) => {
+  const at = `/stars/${encodeURIComponent(platform)}/${encodeURIComponent(id)}`;
+  return variant === null ? call(at, { method: "DELETE" }) : call(at, { method: "PUT", body: { variant } });
+};
 export const played = () => call("/played").then((r) => r.played).catch((e) => { if (e.login) throw e; return []; });
 export const saveList = () => call("/saves").then((r) => r.saves);
 export const saveMeta = (attr) => call(`/saves/${attr}/meta`).catch((e) => { if (e.status === 404) return null; throw e; });
