@@ -79,6 +79,33 @@ if [[ "$path" == *.gotgPortable ]]; then
   exit 0
 fi
 
+# A Windows build (nix/windows/bundle.nix): a directory of the game's exe
+# (gotg.exe, its spec, the spec's length, GOTGSPEC) and the tools it names,
+# as the server checks them. NIX_FAIL_WINDOWS makes the build fail.
+if [[ "$path" == *.gotgWindows ]]; then
+  [[ -z "${NIX_FAIL_WINDOWS:-}" ]] || exit 1
+  name="${path%.gotgWindows}"
+  store="${TEST_TMP:-/tmp}/store"
+  work="$store/win-$name"
+  rm -rf "$work"
+  mkdir -p "$work/tools" "$work/emu"
+  printf 'ares' >"$work/emu/ares.exe"
+  touch -d @0 "$work/emu/ares.exe"
+  (cd "$work/emu" && TZ=UTC zip -q -X "$work/tools/ares.zip" ares.exe) || exit 1
+  tool="ares-v146-$(sha256sum "$work/tools/ares.zip" | cut -c1-8)"
+  mv "$work/tools/ares.zip" "$work/tools/$tool.zip"
+  rm -rf "$work/emu"
+  spec="$(printf '{"output":"%s","windows":{"version":2,"tools":[{"name":"ares","id":"%s"}]}}' "$name" "$tool")"
+  {
+    printf 'MZ %s\n' "$name"
+    printf '%s' "$spec"
+    printf "\\x$(printf %02x "${#spec}")\\0\\0\\0\\0\\0\\0\\0"
+    printf 'GOTGSPEC'
+  } >"$work/gotg-$name.exe"
+  ln -sfn "$work" "$out"
+  exit 0
+fi
+
 spec_only=""
 if [[ "$path" == *.gotgSpecFile ]]; then
   spec_only=1

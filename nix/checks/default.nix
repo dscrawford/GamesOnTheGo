@@ -143,4 +143,12 @@ clientTests.shards
   settings-melonds = import ./settings-melonds.nix { inherit pkgs packages; };
   settings-ryujinx = import ./settings-ryujinx.nix { inherit pkgs packages; };
   settings-stream = import ./settings-stream.nix { inherit pkgs packages; };
+  rustSaves = import ./rust-saves.nix { inherit pkgs packages; };
+  windowsFacet = import ./windows-facet.nix { inherit pkgs; };
+  windowsPlatforms = import ./windows-platforms.nix { inherit pkgs packages; };
+  windowsDolphin = import ./windows-dolphin.nix { inherit pkgs packages; };
+  windowsVodka = import ./windows-vodka.nix { inherit pkgs packages; };
+  windowsHarkinian = import ./windows-harkinian.nix { inherit pkgs packages; };
+  windowsLauncher = import ./windows-launcher.nix { inherit pkgs packages; };
+  windowsBundle = import ./windows-bundle.nix { inherit pkgs packages flake; };
 }

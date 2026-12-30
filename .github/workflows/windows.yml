@@ -1,0 +1,82 @@
+name: Windows
+
+# gotg.exe's tests on real Windows (docs/windows.md, "Tests"), against the
+# real service run by Windows' own Python: a game's exe from Downloads, the
+# login, resumable downloads, the tool store and gc, the self-update's rename
+# and re-run, a console break, saves between two machines. Wine runs the
+# same flow in checks.windowsLauncher; this is the OS itself. No GPU, so no
+# vodka and no game is shown. Only when a path windows-paths.sh names moved.
+on:
+  pull_request:
+  push:
+    branches: [master, development]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: does this need Windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.paths.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch || -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            echo needed=true >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mapfile -t paths < <(.github/scripts/windows-paths.sh)
+          changed="$(git diff --name-only "$BASE" HEAD)"
+          needed=false
+          for p in "${paths[@]}"; do
+            if [[ "$p" == */ ]]; then grep -q "^$p" <<<"$changed" && needed=true; else grep -qxF "$p" <<<"$changed" && needed=true; fi
+          done
+          echo "needed=$needed" >>"$GITHUB_OUTPUT"
+          echo "Windows tests needed: $needed"
+
+  gotg-exe:
+    name: gotg.exe on Windows
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The workspace's rust-version; the runner's rustup installs it.
+      - name: toolchain
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --component clippy
+          rustup default 1.98.1
+          python --version
+      - name: build
+        working-directory: rust/windows
+        run: cargo test --locked --no-run
+      - name: unit tests
+        working-directory: rust/windows
+        run: cargo test --locked --lib --bins
+      - name: against the service
+        working-directory: rust/windows
+        env:
+          GOTG_TEST_PROXY: ${{ github.workspace }}\tests\windows\proxy.py
+          PYTHONUTF8: "1"
+        run: cargo test --locked -p gotg-launch --test service -- --test-threads 4
+      - name: clippy
+        working-directory: rust/windows
+        run: cargo clippy --locked --all-targets -- -D warnings
