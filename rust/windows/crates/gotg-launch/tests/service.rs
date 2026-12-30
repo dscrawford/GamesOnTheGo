@@ -351,7 +351,7 @@ impl Machine {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn().unwrap();
+        let mut child = spawn(&mut cmd);
         let mut input = child.stdin.take().unwrap();
         if let Some(s) = stdin {
             input.write_all(s.as_bytes()).unwrap();
@@ -1176,4 +1176,19 @@ fn saves_follow_the_player_between_machines() {
     assert!(err.contains("saves not synced"), "{err}");
     assert!(err.contains("saves were not pushed"), "{err}");
     let _ = fs::remove_dir_all(&root);
+}
+
+/// Another test thread's fork can briefly hold a just-written exe open for
+/// writing (ETXTBSY on Linux); that passes once the fork execs.
+fn spawn(cmd: &mut Command) -> Child {
+    let mut tries = 0;
+    loop {
+        match cmd.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            r => return r.unwrap(),
+        }
+    }
 }
