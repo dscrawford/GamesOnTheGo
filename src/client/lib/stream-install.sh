@@ -142,7 +142,7 @@ stream_install_run() {
     local desk="$STREAM_DESK_API_FILE"
     [[ "$desk" != "$(stream_api_file)" ]] || desk=""
     if [[ -n "$desk" ]]; then export GOTG_API_FILE="$desk"; else unset GOTG_API_FILE; fi
-    GOTG_PROGRESS_LINES=1 exec "$(stream_gotg)" install "$game" ${variant:+"$variant"} 2>&1
+    GOTG_PROGRESS_LINES=1 exec "$(stream_gotg)" install "$game" "${variant:---plain}" 2>&1
   ) | stream_install_watch "$key" || rc=$?
   if ((rc != 0)); then
     why="$(cat "$dir/$key.last" 2>/dev/null)"
