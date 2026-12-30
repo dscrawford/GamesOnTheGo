@@ -81,7 +81,7 @@ _GRID_PRESSES = {
     # Start is the button somebody presses looking for options, so it opens the
     # filter panel, which is where everything that narrows the library lives.
     buttons.START: "panel",
-    # Select: a drop-down of Update and Sync Steam (select_menu.py).
+    # Select: a drop-down of Update, Refresh catalog and Sync Steam (select_menu.py).
     buttons.BACK: "select",
 }
 

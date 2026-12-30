@@ -95,7 +95,7 @@ from .saves_draw import draw_saves
 from .saves_list import Saves, has_own_saves
 from .saves_list import fetch as fetch_saves
 from .screens import Screen, grid_press, screen_of
-from .select_menu import SYNC_STEAM, SelectMenu
+from .select_menu import REFRESH_CATALOG, SYNC_STEAM, SelectMenu
 from .select_menu import UPDATE as SELECT_UPDATE
 from .storage import Storage
 from .texting import CANCEL, COMMIT, EDITED, edit
@@ -505,22 +505,31 @@ def run(
     def on_select() -> None:
         """Select on the grid: its drop-down, with the update row's words for now."""
         nonlocal select
-        select = SelectMenu.open(refreshing.select_action(learned.report, updates.self_root(), refresh is not None))
+        select = SelectMenu.open(
+            refreshing.select_action(learned.report, updates.self_root()),
+            None if refresh is None else refresh.kind,
+        )
+
+    def start_refresh(reload_with, words: str) -> None:
+        """A Refresh: the catalog with `reload_with`, else the update check."""
+        nonlocal refresh, chip
+        if refresh is not None:
+            return
+        check = update_check
+        refresh = refreshing.Refresh(reload_with, wait=check.wait if check is not None else None)
+        trace.say("refresh", kind=refresh.kind)
+        chip = chip.tell(words, time.monotonic(), refreshing.WORKING_SECONDS)
 
     def run_update() -> None:
         """The drop-down's Update row (refreshing.select_action)."""
-        nonlocal refresh, chip
-        action = refreshing.select_action(learned.report, updates.self_root(), refresh is not None)
-        if action == refreshing.UPDATE:
+        if refreshing.select_action(learned.report, updates.self_root()) == refreshing.UPDATE:
             self_update()
-        elif action == refreshing.REFRESH:
-            trace.say("refresh")
-            check = update_check
-            refresh = refreshing.Refresh(
-                reload or (lambda: Library(load())),
-                wait=check.wait if check is not None else None,
-            )
-            chip = chip.tell(refreshing.REFRESHING, time.monotonic(), refreshing.WORKING_SECONDS)
+        else:
+            start_refresh(None, refreshing.CHECKING)
+
+    def refresh_catalog() -> None:
+        """The drop-down's Refresh catalog row."""
+        start_refresh(reload or (lambda: Library(load())), refreshing.REFRESHING)
 
     def sync_steam() -> None:
         """The drop-down's Sync Steam row: `gotg steam sync` on the loader, which
@@ -534,7 +543,7 @@ def run(
         prepare_failed = False
 
     def land_refresh() -> None:
-        nonlocal refresh, refresh_titles, chip
+        nonlocal refresh, refresh_titles
         if refresh is None:
             return
         landed = refresh.landed()
@@ -543,23 +552,25 @@ def run(
             if landed.library is not None:
                 refresh_titles = refreshing.added(browser.library, landed.library)
                 browser.set_library(landed.library)
-            words = refreshing.landed_words(landed, refresh_titles)
-            chip = chip.tell(words, time.monotonic(), refreshing.WORKING_SECONDS)
         if refresh.done():
-            done_pending.append(refresh.catalog.result())
+            done_pending.append(refresh)
             refresh = None
             asker.refresh()
 
     # A finished refresh waits for the badges' next answer, so its last word
     # knows whether an update is waiting.
-    done_pending: list[refreshing.Landed] = []
+    done_pending: list[refreshing.Refresh] = []
 
     def say_refresh_done() -> None:
         nonlocal chip
         if not done_pending or asker.busy():
             return
         final = done_pending.pop()
-        words = refreshing.done_words(final, refresh_titles, learned.report)
+        landed = final.catalog.result()
+        if landed is None:
+            words = refreshing.checked_words(final.checked.result(), learned.report)
+        else:
+            words = refreshing.done_words(landed, refresh_titles, learned.report)
         chip = chip.tell(words, time.monotonic()) if words else ChipState(rect=chip.rect)
 
     def finish_restart(root: str) -> None:
@@ -920,6 +931,8 @@ def run(
         select = None
         if action == SELECT_UPDATE:
             run_update()
+        elif action == REFRESH_CATALOG:
+            refresh_catalog()
         elif action == SYNC_STEAM:
             sync_steam()
 
