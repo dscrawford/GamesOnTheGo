@@ -13,7 +13,7 @@ let
       mgba_skip_bios = "ON";
     };
     library = "mGBA";
-    remap = helpers.retroarchAresAB;
+    remap = helpers.retroarchAresAB // helpers.retroarchStickDpad;
     aresSaves = {
       dir = "Game Boy Advance";
       format = "gba";
