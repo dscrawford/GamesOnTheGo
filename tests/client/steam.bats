@@ -939,7 +939,7 @@ install_here() {
   gotg steam sync
   [ "$status" -eq 0 ]
   [ "$(helper list | jq -r '[.[].name] | join(",")')" = "Super Mario Sunshine" ]
-  grep -qF 'play "usa.super_mario_sunshine" "$@"' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine.sh"
+  grep -qF 'play "usa.super_mario_sunshine" --ask "$@"' "$GOTG_GAMES_DIR/gamecube/play-usa.super_mario_sunshine.sh"
   gotg steam sync
   [[ "$stderr" == *"already matches the 1 entry installed"* ]]
 }
