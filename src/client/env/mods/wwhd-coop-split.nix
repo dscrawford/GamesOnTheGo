@@ -59,6 +59,12 @@ in
               gotg_role="host:$gotg_port"
             else
               gotg_role="join:127.0.0.1:$gotg_port"
+              # Only player one plays music: every copy playing its own tune at once clashed.
+              # --user-dir is where the port keeps settings.ini (Sound > Music, a percent).
+              gotg_ini="$gotg_dir/user/settings.ini"
+              touch "$gotg_ini"
+              ${pkgs.gnused}/bin/sed -i '/^audioMusicVolume=/d' "$gotg_ini"
+              printf 'audioMusicVolume=0\n' >>"$gotg_ini"
             fi
             gotg_instance="$(
               ${pkgs.jq}/bin/jq -nc --arg id "p$gotg_n" --arg exe ${lib.escapeShellArg "${base.emulator}/bin/${base.bin}"} \
