@@ -146,7 +146,7 @@ GTA_RUNTIMES = {
         "name": "Darner",
         "script": "Start Darner.cmd",
         "size": 41314762,
-        "files": ["Start Darner.cmd", "darner.exe"],
+        "files": [{"name": "Start Darner.cmd", "size": 458}, {"name": "darner.exe", "size": 41314304}],
     }
 }
 

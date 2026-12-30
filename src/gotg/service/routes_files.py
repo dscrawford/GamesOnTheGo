@@ -147,6 +147,11 @@ class FileRoutes:
         # A member name may nest — a WiiU dump is fetched as its tree.
         platform, game_id = segments[0], segments[1]
         name = "/".join(segments[2:])
+        # A query, not a path segment: a dump may hold a folder named anything.
+        runtime = urllib.parse.parse_qs(parts.query).get("runtime", [""])[-1]
+        if runtime:
+            self._runtime_file(platform, game_id, runtime, name)
+            return
 
         found = self.catalog.open_member(platform, game_id, name)
         if found is None:
@@ -214,6 +219,28 @@ class FileRoutes:
             return
         zip_name = f"{game_id}.{variant}.zip" if runtime is not None else f"{game_id}.zip"
         self._stream_zip(members, MemberReader(openers, seen), zip_name)
+
+    def _runtime_file(self, platform: str, game_id: str, variant: str, name: str) -> None:
+        """`GET /games/<platform>/<id>/<file>?runtime=<variant>`: one file of a variant's Windows runtime, resumable."""
+        known = {e["variant"] for e in available(self.games_dir, platform, game_id)}
+        if not self.catalog.members(platform, game_id) or variant not in known:
+            self._problem(404, f"no such variant: {platform}/{game_id} {variant}")
+            return
+        runtime = runtimes.find(self.runtimes_dir, platform, game_id, variant)
+        file = next((f for f in runtime.files if f.name == name), None) if runtime else None
+        fd = open_contained(file.path, self.runtimes_dir) if file else None
+        if fd is None:
+            self._problem(404, f"no such file in {variant}'s runtime: {name}")
+            return
+        try:
+            st = os.fstat(fd)
+            if st.st_size != file.size:
+                print(f"runtime file is not the size runtime.json says: {name}", file=sys.stderr)
+                self._problem(500, f"{variant}'s runtime is damaged on this server")
+                return
+            self._stream_fd(fd, name, member_etag(file.sha256, st.st_size, st.st_mtime))
+        finally:
+            os.close(fd)
 
     def _stream_zip(self, members: list[gamezip.Member], reader: MemberReader, name: str) -> None:
         streaming = self.command == "GET"

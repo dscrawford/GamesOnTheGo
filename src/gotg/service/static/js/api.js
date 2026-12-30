@@ -31,8 +31,9 @@
  *  GET /ports/<platform>/<id> -> {version:1, available:[{output, variant, description,
  *    build: {output, sha256, size, device, written_at}|null}], plain_runs, default_variant,
  *    windows:[{output, variant, build: {kind:"win", ...}}],
- *    runtimes:{<variant>: {name, script, size, files:[name]}}}; 503 without a store.
- *    runtimes: what GET <files host>/games/<platform>/<id>?variant=<variant> adds to the zip.
+ *    runtimes:{<variant>: {name, script, size, files:[{name, size}]}}}; 503 without a store.
+ *    runtimes: what GET <files host>/games/<platform>/<id>?variant=<variant> adds to the zip;
+ *    one file alone is GET <files host>/games/<platform>/<id>/<name>?runtime=<variant> (resumable).
  *    plain_runs false: the plain game does not run (it needs a mod); default_variant "" when none is declared.
  *    With no ports store: the same list, every build null, windows [], and store: false.
  *  GET /ports/<output>/file -> the build's bytes (a download; the session cookie is the credential).
@@ -199,6 +200,9 @@ export const fileUrl = (platform, id, name) => gamesUrl([platform, id, ...name.s
 
 /** The link for a whole game as one zip of every member, with a variant's Windows runtime when it names one. */
 export const gameZipUrl = (platform, id, variant = "") => gamesUrl([platform, id], variant ? { variant } : {});
+
+/** The link for one file of a variant's Windows runtime (darner.exe), alone and resumable. */
+export const runtimeFileUrl = (platform, id, variant, name) => gamesUrl([platform, id, name], { runtime: variant });
 
 export const catalog = () => (catalogCache ??= (offline ? offlineCatalog() : call("/catalog")).catch((e) => { catalogCache = undefined; throw e; }));
 
