@@ -14,6 +14,8 @@ is given (names and users came from invites) as text, never as markup.
 
 from __future__ import annotations
 
+from .install_page import GITHUB_INSTALL_SH, INSTALL_LINE_JS
+
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -152,6 +154,17 @@ SCRIPT = r"""
   const KEY = "gotg-admin-token";
   const $ = (id) => document.getElementById(id);
   let publicUrl = "";
+  const GITHUB_INSTALL_SH = "__GITHUB_INSTALL_SH__";
+__INSTALL_LINE_JS__
+  // The server's own install.sh when it serves one, as the install page does;
+  // only asked of this origin, the one the policy lets the page reach.
+  async function installSh(base) {
+    if (base !== location.origin) return GITHUB_INSTALL_SH;
+    try {
+      if ((await fetch(base + "/install.sh", { cache: "no-store" })).ok) return base + "/install.sh";
+    } catch (error) { /* GitHub's copy, then */ }
+    return GITHUB_INSTALL_SH;
+  }
 
   function token() { return sessionStorage.getItem(KEY) || ""; }
 
@@ -370,9 +383,8 @@ SCRIPT = r"""
         $("minted-expires").textContent = when(Date.now() / 1000 + body.ttl_days * 86400);
         $("minted-link").value = link;
         $("minted-play").value = "nix run github:dscrawford/GamesOnTheGo#login -- --claim " + link;
-        $("minted-install").value =
-          "curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
-          + " | bash -s -- --claim " + link;
+        // An invite that leaves the machine open names it as the install page's default does.
+        $("minted-install").value = installLine(await installSh(base), link, name ? "" : "deck");
         $("minted").hidden = false;
         $("invite-error").hidden = true;
         $("name").value = "";
@@ -389,7 +401,7 @@ SCRIPT = r"""
     if (token()) enter(); else show(false);
   });
 })();
-"""
+""".replace("__GITHUB_INSTALL_SH__", GITHUB_INSTALL_SH).replace("__INSTALL_LINE_JS__", INSTALL_LINE_JS)
 
 ROUTES: dict[str, tuple[bytes, str]] = {
     "admin": (PAGE.encode(), "text/html; charset=utf-8"),

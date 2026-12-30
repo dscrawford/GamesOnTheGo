@@ -182,6 +182,7 @@ that moves or changes a save is a migration, not a bump.
 | Pokémon Colosseum port (Orre Launcher v0.7.1) | `usa.pokemon_colosseum` (`pc`) | 2026.12.11.1 (efbf022) | v0.7.1 (2026-12-11) | Current; new, built from source |
 | Luigi's Mansion Recompiled | `usa.luigis_mansion` (`pc`) | 1.1.8 | v1.1.8 (2026-12-17) | Current; new |
 | BlueWake | `usa.legend_of_zelda_the_wind_waker` (`pc`) | 0.14.0 | v0.14.0 (2026-12-13) | Current; new; needs AVX2 |
+| ZeldaWWHDRecomp (The Wind Waker HD) | `world.legend_of_zelda_the_wind_waker_hd` (`pc`, `pc-2p/3p/4p`, `decomp`) | devel 5e8c738 (2026-12-29) | v0.6.2 (2026-12-10), without co-op | Ahead of release: co-op (#1150) is on devel only; move to the first tag that has it. Needs `wiiu/keys.txt` on the server, see below |
 | sms-pc-port (SMS Launcher's game, no launcher) | `usa.super_mario_sunshine` (`pc`) | 2026.12.21.1 (8068404) | launcher v1.3.0 (2026-12-21) pins 2026.12.21.1 | Current; new |
 | Foxhollow (Star Fox Adventures, from source) | `usa.star_fox_adventures_rev1` (`pc`) | 1.0.30 | v1.0.30 (2026-10-25; v1.0.31-beta.1 is a prerelease) | Current; new |
 | OpenRAC | `usa.ratchet_and_clank`, `usa.ratchet_and_clank_going_commando_v2_00` (`pc`) | 1.2.0 | launcher-v1.2.0 (2026-12-06) | Current; new |
@@ -1763,3 +1764,25 @@ To keep this off a small root drive:
 ### Not ports, not checked here
 
 Mods, patches and tools pinned beside the ports: Better Sunshine Engine (v4.0.0, latest), BSMSO, MP4DX (2.0.3), fl4sh, nx-optimizer, the TTYD and Luigi's Mansion 2 patches, the Mother 3 translation, poryscript (3.0.2, the version Rogue's `init_deps.sh` pins), paperboat-torch (pinned to PaperBoat 1.0.3's Torch submodule), SplitScreenWrapper (ours), wiimms-szs-tools, pyisotools and ryubing.
+
+## The Wind Waker HD (ZeldaWWHDRecomp)
+
+A static recompilation of the Wii U disc, built from source like upstream's
+Linux release (`pkgs/wwhd`: the runtime, setup and its pinned zig 0.16.0).
+It ships no game code: the first launch runs upstream's `setup.py` on the
+`.wux`, which extracts it, translates `cking.rpx` to C and compiles it with that
+zig into `~/.local/state/gotg/wwhd/<build>-<recomp|decomp>`. That takes several
+minutes and needs about 2 GB. Every variant shares the tree.
+
+- **Keys.** The `.wux` is encrypted. Setup reads the disc key and the Wii U
+  common key from one Cemu-style `keys.txt`, fetched from the server's `wiiu`
+  directory like `prod.keys` is for Switch. Without it the launch says so and
+  stops.
+- **Co-op (`pc-2p/3p/4p`).** One copy per player in SplitScreenWrapper's grid
+  (`mods/wwhd-coop-split.nix`). Player one hosts on a free UDP port, the others
+  join `127.0.0.1` with a fresh join code, and each keeps its own Quest Log in
+  `coop/pN`. Progress is shared (upstream's default), not "Stay together".
+  Voice chat is off.
+- **`decomp`.** Upstream's opt-in build that runs the verified decompilation
+  as C++. Upstream supports it only on the USA disc, has not tested it on Linux
+  hardware, and has no co-op for it yet.

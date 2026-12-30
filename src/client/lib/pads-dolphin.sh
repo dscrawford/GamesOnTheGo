@@ -54,6 +54,7 @@ D-Pad/Up = `Pad N`
 D-Pad/Down = `Pad S`
 D-Pad/Left = `Pad W`
 D-Pad/Right = `Pad E`
+Rumble/Motor = `Motor`
 EOF
 }
 

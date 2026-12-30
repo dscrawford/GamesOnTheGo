@@ -80,18 +80,23 @@ qa_video_stats() {
   # a while to render its first frame), and only black *once the game should be
   # showing something and taking input* is a rendering fault. black_total is
   # kept for the eye; black_in_window is what the verdict grades.
+  # wf-recorder writes frames only on change, so a screen stuck black leaves
+  # none in the window for blackdetect to see. fps puts them back; without
+  # end= it runs past the capture.
+  local window="fps=10,trim=start=$window_start:end=$dur,setpts=PTS-STARTPTS"
+
   local black_total black_in_window
   black_total="$(ffmpeg -hide_banner -nostats -i "$video" \
     -vf "blackdetect=d=0.5:pix_th=${GOTG_QA_BLACK_PIX_TH:-0.10}" -f null - 2>&1 |
     awk -F'black_duration:' '/black_duration/ {s+=$2} END {printf "%.3f", s+0}')"
   black_in_window="$(ffmpeg -hide_banner -nostats -i "$video" \
-    -vf "trim=start=$window_start,setpts=PTS-STARTPTS,blackdetect=d=0.5:pix_th=${GOTG_QA_BLACK_PIX_TH:-0.10}" \
+    -vf "$window,blackdetect=d=0.5:pix_th=${GOTG_QA_BLACK_PIX_TH:-0.10}" \
     -f null - 2>&1 |
     awk -F'black_duration:' '/black_duration/ {s+=$2} END {printf "%.3f", s+0}')"
 
   local freeze_lines window_dur freeze
   freeze_lines="$(ffmpeg -hide_banner -nostats -i "$video" \
-    -vf "trim=start=$window_start,setpts=PTS-STARTPTS,freezedetect=n=${GOTG_QA_FREEZE_DB:--60dB}:d=2" \
+    -vf "$window,freezedetect=n=${GOTG_QA_FREEZE_DB:--60dB}:d=2" \
     -f null - 2>&1 | grep -F 'freezedetect' || true)"
   window_dur="$(jq -n --argjson d "$dur" --argjson w "$window_start" '$d - $w')"
   freeze="$(awk -F': ' -v total="$window_dur" '

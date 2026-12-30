@@ -360,7 +360,22 @@ steam_grid_dir() { printf '%s/grid' "$(dirname "$(steam_shortcuts_file)")"; }
 steam_display_name() {
   local game="$1" variant="${2:-}" name
   name="$(sanitize_title "$(manifest_field "$game" title)")"
+  # The plain build beside the game's own entry, which asks: "(native)", "(emulate)".
+  if [[ "$variant" == plain ]]; then
+    printf '%s (%s)' "$name" "$(builds_label "$game" plain)"
+    return 0
+  fi
+  if [[ -z "$variant" ]] && steam_asks "$game"; then
+    printf '%s' "$name"
+    return 0
+  fi
   if [[ -z "$variant" ]]; then
+    # The picker's word for a plain build that is a port, not an emulator.
+    local attr
+    attr="$(env_attr "$game" 2>/dev/null)" || attr=""
+    if [[ -n "$attr" && -e "$(env_root "$attr")/share/gotg/native-port" ]]; then
+      name+=" (native)"
+    fi
     printf '%s' "$name"
     return 0
   fi
@@ -372,11 +387,13 @@ steam_display_name() {
   [[ -n "$title" ]] && name="$(sanitize_title "$title")"
   # Already named for this mod — "(rando)" — is left alone, so a title that
   # says it in its own words does not end up saying it twice.
-  case "$name" in
-    *"($variant)"*) printf '%s' "$name" ;;
+  # Case aside: vodka's own title says "(Vodka)".
+  case "${name,,}" in
+    *"(${variant,,})"*) printf '%s' "$name" ;;
     *) printf '%s (%s)' "$name" "$variant" ;;
   esac
 }
+
 
 # The fetched icon's path: grid art is keyed on the unsigned 32-bit appid,
 # whichever way the shortcut spelled it. The vdf is another tool's to write
@@ -800,6 +817,15 @@ steam_write_picker_launcher() {
 # not found` while setting up the log it would have written the reason to.
 # So: the timestamp comes from bash itself, and the log is best effort.
 # Nothing here may stand between Steam and the picker starting.
+
+# A Flatpak Steam's sandbox has no /nix: the picker is started on the host,
+# with the display it was given (the installer allows the hop).
+if [ -e /.flatpak-info ] && command -v flatpak-spawn >/dev/null 2>&1; then
+  exec flatpak-spawn --host --watch-bus \
+    --env=DISPLAY="${DISPLAY:-}" --env=WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+    --env=XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" --env=SteamAppId="${SteamAppId:-}" \
+    --env=SteamGameId="${SteamGameId:-}" "$0" "$@"
+fi
 gotg_logs="${XDG_STATE_HOME:-$HOME/.local/state}/gotg/logs"
 if mkdir -p "$gotg_logs" 2>/dev/null; then
   exec >>"$gotg_logs/gotg-ui.log" 2>&1
@@ -898,15 +924,15 @@ steam_add() {
 # One game's shortcut, without the closing paragraph, so a sync says it once.
 # Sets STEAM_QUEUED=1 when the change was queued rather than written.
 _steam_add_one() {
-  local want="$1" variant="${2:-}"
+  local want="$1" variant="${2:-}" named="${3:-}"
 
   local game launcher
   game="$(manifest_find "$want")"
-  variant="$(game_variant "$game" "$variant")"
+  variant="$(steam_entry_build "$game" "$(game_variant "$game" "$variant")")"
   # env_attr validates the variant, so a typo is caught here rather than
   # becoming a Steam entry that fails at launch.
   local attr
-  attr="$(env_attr "$game" "$variant")"
+  if [[ "$variant" == plain ]]; then attr="$(env_attr "$game")"; else attr="$(env_attr "$game" "$variant")"; fi
   # And neither does a mod no version here can run. It would add cleanly, take
   # its place in the library with artwork, and refuse the moment it is pressed
   # — from inside Steam, where the sentence explaining why has nowhere to go.
@@ -923,10 +949,11 @@ _steam_add_one() {
   fi
 
   launcher="$(launcher_path "$game" "$variant")"
-  [[ -f "$launcher" ]] || launcher="$(launcher_write "$game" "$variant")"
+  # Rewritten every time: one written before the chooser may name another build.
+  launcher="$(launcher_write "$game" "$variant")"
 
-  local name
-  name="$(steam_display_name "$game" "$variant")"
+  local name="$named"
+  [[ -n "$name" ]] || name="$(steam_display_name "$game" "$variant")"
 
   local result
   result="$(steam_helper --file "$(steam_shortcuts_file)" add \
@@ -962,6 +989,7 @@ steam_remove() {
     steam_variant_ok "$variant"
     game="$(manifest_find "$want")"
     variant="$(game_variant "$game" "$variant")"
+    [[ "$variant" != --plain ]] || variant=plain
     launcher="$(launcher_path "$game" "$variant")"
   fi
 
@@ -1007,43 +1035,119 @@ steam_launcher_key() {
   printf '%s/%s' "$platform" "$id"
 }
 
+# Whether the game's own entry asks which build (two or more are offered).
+steam_asks() {
+  local builds=()
+  mapfile -t builds < <(builds_offered "$1")
+  ((${#builds[@]} > 1))
+}
+
+# The entry a build goes in Steam as: "" the game's own (it asks, or runs the
+# only build), "plain" the plain build beside it, else the mod. Asked for with
+# no build, a game with one build is that build.
+steam_entry_build() {
+  local game="$1" build="${2:-}" builds=()
+  [[ "$build" != --plain ]] || build=plain
+  [[ -z "$build" || "$build" == plain ]] || {
+    printf '%s' "$build"
+    return 0
+  }
+  mapfile -t builds < <(builds_offered "$game")
+  if ((${#builds[@]} > 1)); then
+    printf '%s' "$build"
+  elif [[ -z "$build" && ${#builds[@]} -eq 1 && "${builds[0]}" != plain ]]; then
+    printf '%s' "${builds[0]}"
+  elif [[ -z "$build" && ${#builds[@]} -eq 0 ]]; then
+    env_default_variant "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)"
+  fi
+}
+
+# The builds here, one "<platform>/<id>\t<build>" per root under games/
+# ("plain" the game's own), each of a game the catalog still has.
+steam_rooted_builds() {
+  local attr platform rest id variant
+  while IFS= read -r attr; do
+    platform="${attr%%.*}"
+    rest="${attr#*.}"
+    # region.name[.variant]: neither a region nor a name holds a dot.
+    id="${rest%%.*}.$(cut -d. -f2 <<<"$rest")"
+    variant="${rest#"$id"}"
+    variant="${variant#.}"
+    manifest_find "$platform/$id" >/dev/null 2>&1 || continue
+    printf '%s/%s\t%s\n' "$platform" "$id" "${variant:-plain}"
+  done < <(library_root_attrs)
+}
+
 # Shortcuts gotg did not write, the picker's included, are never touched. With
 # Steam open the sync itself is queued, to be worked out again when it closes.
+#
+# Steam holds, for each installed game: its own entry when it has two or more
+# builds (it asks which, or runs the star), and one for each build here -- a
+# root under games/. A game with one build has that one, built or not.
 steam_sync() {
   [[ $# -eq 0 ]] || die "usage: gotg steam sync"
   manifest_ensure
 
-  local file listing key exe
-  local -A installed=() listed=()
-  local missing=() stale=()
+  local file listing key exe name build game title
+  local -A wanted=() names=() taken=() kept=() games=()
+  local missing=() stale=() renamed=()
   file="$(steam_shortcuts_file)"
+  while IFS=$'\t' read -r key build; do
+    games[$key]+=" $build"
+  done < <(steam_rooted_builds)
   while IFS= read -r key; do
-    [[ -n "$key" ]] && installed[$key]=1
+    [[ -z "$key" || -n "${games[$key]+x}" ]] || games[$key]=""
   done < <(manifest_installed_keys)
+
+  local -a builds
+  for key in "${!games[@]}"; do
+    game="$(manifest_find "$key")"
+    read -ra builds <<<"${games[$key]}"
+    if ((${#builds[@]} == 0)) || steam_asks "$game"; then
+      builds+=("")
+    fi
+    for build in "${builds[@]+"${builds[@]}"}" ; do
+      build="$(steam_entry_build "$game" "$build")"
+      exe="$(launcher_path "$game" "$build")"
+      [[ -z "${wanted[$exe]:-}" ]] || continue
+      wanted[$exe]="$key"$'\t'"${build:-*}"
+      names[$exe]="$(steam_display_name "$game" "$build" 2>/dev/null)" || names[$exe]=""
+    done
+  done
 
   if [[ -s "$file" ]]; then
     listing="$(steam_helper --file "$file" list)" || die "could not read $file"
-    while IFS= read -r exe; do
+    while IFS=$'\t' read -r exe name; do
       key="$(steam_launcher_key "$exe")" || continue
-      if [[ -n "${installed[$key]:-}" ]]; then
-        listed[$key]=1
-      else
+      if [[ -z "${wanted[$exe]:-}" ]]; then
         stale+=("$exe")
+        continue
       fi
-    done < <(jq -r '.[].exe' <<<"$listing")
+      kept[$exe]=1
+      # A name gotg gave under older rules goes; one given in Steam stays.
+      title="$(sanitize_title "$(manifest_field "$(manifest_find "$key")" title)")"
+      if [[ -n "${names[$exe]}" && "$name" != "${names[$exe]}" &&
+        ("$name" == "$title" || "$name" == "$title (native)") ]]; then
+        renamed+=("$exe")
+      else
+        taken[$name]=1
+      fi
+    done < <(jq -r '.[] | [.exe, .name] | @tsv' <<<"$listing")
   fi
-  while IFS= read -r key; do
-    [[ -n "$key" && -z "${listed[$key]:-}" ]] && missing+=("$key")
-  done < <(printf '%s\n' "${!installed[@]}" | sort)
+  while IFS= read -r exe; do
+    [[ -n "$exe" && -z "${kept[$exe]:-}" ]] && missing+=("$exe")
+  done < <(printf '%s\n' "${!wanted[@]}" | LC_ALL=C sort)
+  missing+=("${renamed[@]+"${renamed[@]}"}")
 
+  local entries=${#wanted[@]}
   if ((${#missing[@]} + ${#stale[@]} == 0)); then
-    log "Steam sync: already matches the $(steam_games "${#installed[@]}") installed."
+    log "Steam sync: already matches the $(steam_entries "$entries") installed."
     return 0
   fi
 
   if steam_running; then
     steam_queue sync all ""
-    log "Steam sync: $(steam_games "${#missing[@]}") to add, ${#stale[@]} to remove, once Steam closes."
+    log "Steam sync: $(steam_entries "${#missing[@]}") to add, ${#stale[@]} to remove, once Steam closes."
     log ""
     log "Steam rewrites its shortcut file when it exits, so the sync waits for"
     log "that. Close Steam and run any gotg steam command, then start Steam."
@@ -1051,29 +1155,36 @@ steam_sync() {
   fi
 
   local added=0 removed=0 failed=0 result code
-  for key in "${missing[@]+"${missing[@]}"}"; do
-    # errexit off out here and on in the subshell: tested by `if` or `||`, a
-    # subshell ignores set -e, and a die in a substitution would walk on.
-    set +e
-    (
-      set -e
-      _steam_add_one "$key"
-    )
-    code=$?
-    set -e
-    if ((code == 0)); then
-      added=$((added + 1))
-    else
-      warn "could not add $key to Steam"
-      failed=$((failed + 1))
-    fi
-  done
+  # Out first, so an entry going frees its name for the one replacing it.
   for exe in "${stale[@]+"${stale[@]}"}"; do
     if result="$(steam_helper --file "$file" remove --exe "$exe")"; then
       [[ "$(jq -r '.action' <<<"$result")" != removed ]] || log "removed: $(jq -r '.name' <<<"$result")"
       removed=$((removed + 1))
     else
       warn "could not remove $exe from Steam"
+      failed=$((failed + 1))
+    fi
+  done
+  for exe in "${missing[@]+"${missing[@]}"}"; do
+    IFS=$'\t' read -r key build <<<"${wanted[$exe]}"
+    [[ "$build" != '*' ]] || build=""
+    # Two entries of one name would be one appid: the second says which build it is.
+    name="${names[$exe]}"
+    [[ -z "$name" || -z "${taken[$name]:-}" ]] || name+=" [${build:-$key}]"
+    [[ -z "$name" ]] || taken[$name]=1
+    # errexit off out here and on in the subshell: tested by `if` or `||`, a
+    # subshell ignores set -e, and a die in a substitution would walk on.
+    set +e
+    (
+      set -e
+      _steam_add_one "$key" "$build" "$name"
+    )
+    code=$?
+    set -e
+    if ((code == 0)); then
+      added=$((added + 1))
+    else
+      warn "could not add $key${build:+ $build} to Steam"
       failed=$((failed + 1))
     fi
   done
@@ -1086,4 +1197,5 @@ steam_sync() {
   ((failed == 0))
 }
 
-steam_games() { [[ "$1" == 1 ]] && printf '1 game' || printf '%s games' "$1"; }
+steam_entries() { [[ "$1" == 1 ]] && printf '1 entry' || printf '%s entries' "$1"; }
+

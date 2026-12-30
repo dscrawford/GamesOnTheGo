@@ -6,7 +6,9 @@ import { saves } from "./views/saves.js";
 import { adminView } from "./views/admin.js";
 import { hosts } from "./views/hosts.js";
 import { device } from "./views/device.js";
+import { appPrompt, install } from "./views/install.js";
 import { padNav } from "./gamepad.js";
+import { steam } from "./steamhid.js";
 
 const view = document.getElementById("view");
 const ctx = { who: null, admin: false };
@@ -18,10 +20,16 @@ export function parse(hash) {
 }
 
 const routes = {
-  "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device,
+  "": browse, game: detail, saves, stream: hosts, admin: adminView, device, downloads: device, install,
 };
 
+// Signed out, the header's Install GOTG still works: neither the app nor the line needs an account.
 function notSignedIn() {
+  if (!notSignedIn.listening) {
+    notSignedIn.listening = true;
+    addEventListener("hashchange", notSignedIn);
+  }
+  if (parse(location.hash).segs[0] === "install") return void install(view, { ...ctx, segs: [] });
   view.replaceChildren(
     h("div", { class: "card" },
       h("h2", {}, "Sign in"),
@@ -60,6 +68,15 @@ const pad = padNav({
   change: (on) => { document.getElementById("pad-chip").hidden = !on; },
 });
 
+// WebHID needs one click per controller; after that it is a pad on every visit.
+const steamButton = document.getElementById("steam-connect");
+if (steam) {
+  const fit = () => { steamButton.hidden = steam.granted(); };
+  steam.onChange(fit);
+  steam.ready.then(fit);
+  steamButton.addEventListener("click", () => steam.connect().catch(() => {}).then(fit));
+}
+
 // The picker's top strip: the full title of the game under the cursor, a pointer's or a pad's.
 const strip = document.getElementById("focus-title");
 const name = (e) => {
@@ -73,6 +90,7 @@ async function render() {
   const { segs, q } = parse(location.hash);
   const name = segs[0] ?? "";
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === (name === "game" || name === "" ? "browse" : name)));
+  document.getElementById("install-gotg").classList.toggle("active", name === "install");
   strip.textContent = "";
   view.replaceChildren(h("p", { class: "dim" }, "Loading…"));
   try {
@@ -135,20 +153,16 @@ async function syncSaves() {
   }
 }
 
+// Chrome's app install is kept for the header's Install GOTG page, which asks when pressed.
 function offerInstall() {
-  const button = document.getElementById("install-app");
-  const QUIET_KEY = "gotg.install-dismissed";
-  if (matchMedia("(display-mode: standalone)").matches) return;
   addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
-    if (Number(localStorage.getItem(QUIET_KEY) || 0) > Date.now()) return;
-    button.hidden = false;
-    button.onclick = async () => {
-      button.hidden = true;
-      e.prompt();
-      const { outcome } = await e.userChoice;
-      if (outcome !== "accepted") localStorage.setItem(QUIET_KEY, String(Date.now() + 30 * 86400000));
-    };
+    appPrompt.event = e;
+    appPrompt.onChange();
+  });
+  addEventListener("appinstalled", () => {
+    appPrompt.event = null;
+    appPrompt.onChange();
   });
 }
 

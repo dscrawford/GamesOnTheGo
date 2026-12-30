@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from . import config
 from .catalog import Game
 from .client import ask
-from .launch import gotg_bin, note
+from .launch import build_word, gotg_bin, note
 
 # Enough scrollback to show why a build failed; nix errors run long.
 TAIL_LINES = 200
@@ -203,7 +203,7 @@ class Preparer:
             gotg_bin(),
             *self.argv,
             *([f"{game.platform}/{game.id}"] if game is not None else []),
-            *([variant] if variant else []),
+            *([word] if (word := build_word(" ".join(self.argv), variant, game)) and game is not None else []),
             *(["--version", version] if version else []),
         ]
         note(command)

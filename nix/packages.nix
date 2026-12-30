@@ -285,6 +285,7 @@ envs
     rocket-r
     project-midas
     bluewake
+    wwhd
     sms-pc-port
     foxhollow
     open-nectar
@@ -323,6 +324,7 @@ envs
     anchor-server
     perfect_dark
     dolphin-gba-audio
+    darner
     ;
 
   # What `gotg qa` runs a game inside: headless compositor, recorders,

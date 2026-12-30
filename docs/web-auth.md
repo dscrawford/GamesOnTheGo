@@ -79,7 +79,19 @@ including the same person's CLI token, is not admin. A write (`POST`/`DELETE`)
 from a session must carry an `Origin` equal to the web origin (a missing
 Origin is refused), on top of `SameSite`. Revoking the session token ends it.
 
-`/admin` is still 404 on a `public` listener and `/auth` is still 404 on the
-`admin` one (a split deployment keeps admin on the tailnet, with the token), so
-session admin applies to a deployment whose single listener serves both. Setting
-it is the decision to expose `/admin` to allowlisted sign-ins there.
+On a split deployment the `public` listener answers `/admin/*` to such a session
+too (a request with a session cookie and no bearer), and `GET /admin` there
+redirects to the web UI's Admin tab (`<web>/ui/#/admin`, so `dcraw.net/games/admin`).
+The admin token is never taken on the public listener: it stays on the `admin`
+one, the tailnet's, where `/auth` is still 404. Setting `GOTG_ADMIN_USERS` is
+the decision to expose `/admin` to those sign-ins on the internet.
+
+## Installing on a device
+
+- `POST /auth/install` (cookie session only, `Origin` must be this site) ->
+  `{"user": "alice", "code": "gotgi_…", "install_url": "https://<public>/install#gotgi_…", "expires_in": 86400}`.
+  The invite an admin would mint, for the caller alone: single use, a day, and
+  the machine named at claim, so it signs in as `alice-<machine>`. At most 3
+  open at once (429). The link names `GOTG_PUBLIC_URL`, the API host the
+  installed client talks to. The web UI's Install tab, shown only to a
+  signed-in user, makes one and opens or copies it.

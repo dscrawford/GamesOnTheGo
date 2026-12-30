@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from harness import send, serve
@@ -290,6 +291,8 @@ def test_the_downloaded_launcher_runs_the_installer_with_the_claim(
         f" | bash -s -- --claim https://gotg.example/claim/{code}{tail}"
     )
     assert got["command"] == want
+    machine_arg = tail.split()[-1] if tail else ""
+    assert want == install_page.install_line(installer, f"https://gotg.example/claim/{code}", machine_arg)
     assert got["name"] == token_name
 
     entry = dict(line.split("=", 1) for line in got["desktop"].splitlines()[1:] if line)
@@ -299,3 +302,16 @@ def test_the_downloaded_launcher_runs_the_installer_with_the_claim(
     # %k, the launcher's own path, is $0: removed once the install (and so the claim) went through.
     run_line = "set -o pipefail; " + want + " && rm -f -- \"$0\"; echo; read -r -p 'Press Enter to close. '"
     assert unquote_exec(entry["Exec"]) == ["bash", "-c", run_line, "%k"]
+
+
+def test_every_install_line_is_the_one_line():
+    """The install page, the admin's invite and docs/install.md show one command."""
+    from gotg.service import admin_page
+
+    for script in (install_page.SCRIPT, admin_page.SCRIPT):
+        assert install_page.INSTALL_LINE_JS in script
+        # Built nowhere else: only INSTALL_LINE_JS spells out the curl.
+        assert script.count("curl --proto") == 1
+        assert "installLine(" in script.replace("function installLine(", "")
+    docs = (Path(__file__).resolve().parents[2] / "docs" / "install.md").read_text()
+    assert install_page.install_line() in docs

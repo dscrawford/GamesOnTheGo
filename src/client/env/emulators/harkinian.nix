@@ -99,8 +99,24 @@ let
             AxisDirectionMappings = stickMappings;
             "Port${toString n}" = portCvars;
           };
+          # The port's own default rumble, which it skips once HasConfig is set.
+          # GotgRumble: given once, so rumble removed in its menu stays removed.
+          rumble = builtins.toJSON {
+            RumbleMappings."P${p}" = {
+              RumbleMappingClass = "SDLRumbleMapping";
+              LowFrequencyIntensity = 50;
+              HighFrequencyIntensity = 50;
+            };
+            "Port${toString n}".RumbleMappingIds = "P${p},";
+          };
+          at = ".CVars.${prefix}.Port${toString n}";
         in
-        ''(if .CVars.${prefix}.Port${toString n}.HasConfig == null then .CVars.${prefix} |= ((. // {}) * ${seed}) else . end)'';
+        ''(if ${at}.HasConfig == null then .CVars.${prefix} |= ((. // {}) * ${seed}) else . end)''
+        + ''
+          | (if ${at}.GotgRumble == null then
+              (if ${at}.RumbleMappingIds == null then .CVars.${prefix} |= (. * ${rumble}) else . end)
+              | ${at}.GotgRumble = 1
+            else . end)'';
     in
     [
       ''(if (env.GOTG_CONTROL_DEFAULTS // "") != "" then del(.CVars.${prefix}) else . end)''

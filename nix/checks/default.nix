@@ -39,6 +39,8 @@ clientTests.shards
   retroarchN64Options = import ./retroarch-n64-options.nix { inherit pkgs; };
   n64Srm = import ./n64-srm.nix { inherit pkgs; };
   n64PortPads = import ./n64-port-pads.nix { inherit pkgs; };
+  dkrrControls = import ./dkr-r-controls.nix { inherit pkgs; };
+  cemuKeys = import ./cemu-keys.nix { inherit pkgs; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
@@ -55,6 +57,7 @@ clientTests.shards
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
+  gbaStickDpad = import ./gba-stick-dpad.nix { inherit pkgs packages; };
   # Full tier only (docs/ci-flow.md): built on promotion to master, not per PR.
   inheritsPlatform = pkgs.lib.addMetaAttrs { ciTier = "full"; } (
     import ./inherits-platform.nix { inherit pkgs packages; }
@@ -89,6 +92,7 @@ clientTests.shards
   jetforcegeminiRecomp = import ./jetforcegemini-recomp.nix { inherit pkgs packages; };
   snowboardkidsRecomp = import ./snowboardkids-recomp.nix { inherit pkgs packages; };
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
+  wwhdCoop = import ./wwhd-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
@@ -96,6 +100,7 @@ clientTests.shards
   papercutPrelaunch = import ./papercut-prelaunch.nix { inherit pkgs packages; };
   mkddNxPrelaunch = import ./mkdd-nx-prelaunch.nix { inherit pkgs packages; };
   bluewakePrelaunch = import ./bluewake-prelaunch.nix { inherit pkgs packages; };
+  wwhdPrelaunch = import ./wwhd-prelaunch.nix { inherit pkgs; };
   icoPcPrelaunch = import ./ico-pc-prelaunch.nix { inherit pkgs packages; };
   burnout3Prelaunch = import ./burnout3-prelaunch.nix { inherit pkgs packages; };
   tekkentagPrelaunch = import ./tekkentag-prelaunch.nix { inherit pkgs packages; };

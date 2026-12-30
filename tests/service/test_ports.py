@@ -175,9 +175,9 @@ def test_no_store_still_lists_a_games_variants_for_the_mods_row():
         assert send(f"{server.url}/ports/gba.jpn_mother_3-english")[0] == 503
 
 
-def test_gta_vi_says_its_plain_build_does_not_run_and_vodka_is_the_default():
+def test_gta_vi_says_its_plain_build_does_not_run_and_darner_is_the_default():
     # Plain GTA VI on env-xboxseries exits by itself after ~32 s (request 026525d20802cb03).
-    assert plain_runs_and_default(GAMES, "xboxseries", "world.grand_theft_auto_vi") == (False, "vodka")
+    assert plain_runs_and_default(GAMES, "xboxseries", "world.grand_theft_auto_vi") == (False, "darner")
 
 
 def test_a_game_without_its_json_runs_plain_with_no_default():
@@ -219,8 +219,8 @@ def test_the_game_route_carries_plain_runs_and_the_default(service):
     status, _, body = send(f"{service}/ports/xboxseries/world.grand_theft_auto_vi", token="client-token")
     assert status == 200
     answer = json.loads(body)
-    assert (answer["plain_runs"], answer["default_variant"]) == (False, "vodka")
-    assert [e["variant"] for e in answer["available"]] == ["larp", "vodka"]
+    assert (answer["plain_runs"], answer["default_variant"]) == (False, "darner")
+    assert [e["variant"] for e in answer["available"]] == ["darner", "larp", "vodka"]
 
 
 def test_a_build_in_a_drop_down_carries_its_group_and_what_it_is_within_it():

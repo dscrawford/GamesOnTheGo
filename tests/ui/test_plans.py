@@ -250,3 +250,10 @@ def test_a_stream_starts_at_once_with_its_variant_and_version():
 def test_installs_first_asks_the_host_and_the_picker_stays():
     p = pick("install-on:desktop", "mod", "v1", installing=False, ready=never_asked)
     assert (p.action, p.variant, p.sets_after) == (plans.HOST_INSTALL, "mod", False)
+
+
+def test_one_build_goes_through_the_loader_and_names_the_plain_one_plain():
+    mod = plans.plan_pick(GAME, "uninstall-build", "dx", None, installing=False, ready=lambda: True)
+    assert (mod.action, mod.args, mod.variant, mod.after) == ("prepare", ("uninstall",), "dx", "uninstall")
+    plain = plans.plan_pick(GAME, "uninstall-build", None, None, installing=False, ready=lambda: True)
+    assert plain.variant == "plain"

@@ -1,0 +1,5 @@
+# env-wiiu-world_legend_of_zelda_the_wind_waker_hd-pc-3p {"identity":"xbox360","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

@@ -148,3 +148,11 @@ header nav { overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
 @media (max-width:640px) {
   table.downloads th:nth-child(2), table.downloads td:nth-child(2) { display:none; }
 }
+
+/* Install GOTG: the header's way to the app or the Linux installer, on every page. */
+.chip.install { white-space:nowrap; text-decoration:none; color:var(--bg); background:var(--ok); }
+.chip.install.active { background:var(--selected); color:var(--fg); }
+#install-linux .copy, #install-made .copy { display:flex; gap:.5rem; margin:.4rem 0; }
+#install-linux .copy button { align-self:flex-start; }
+#install-linux .command { resize:none; word-break:break-all; flex:1; min-width:0; font:13px/1.4 ui-monospace, monospace; background:var(--bg); color:var(--fg);
+  border:1px solid var(--tile); border-radius:6px; padding:.5rem .6rem; }

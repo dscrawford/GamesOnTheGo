@@ -2,7 +2,7 @@ import * as api from "../api.js";
 import { bytes, h } from "../dom.js";
 import { regionOf, releasesOf } from "../model.js";
 import { going, targets } from "../install.js";
-import { builds, choices, firstBuild, modsChoices } from "../stream.js";
+import { builds, choices, firstBuild, markStar, modsChoices } from "../stream.js";
 import { install, progress, runFor } from "./installing.js";
 
 export async function detail(root, ctx) {
@@ -84,7 +84,10 @@ export async function detail(root, ctx) {
   // filled in when the service answers.
   const ports = h("div", { class: "ports" });
   const windows = h("div", { class: "windows" });
-  const offers = api.gameBuilds(platform, id).then((said) => {
+  const starred = api.stars().catch(() => ({}));
+  const offers = Promise.all([api.gameBuilds(platform, id), starred]).then(([said, all]) => {
+    const key = `${platform}/${id}`;
+    const star = key in all ? all[key] : null;
     // A composite has no file of its own for the emulator to run.
     const list = said?.available?.filter((b) => !(game.handler === "composite" && b.variant === "emulate"));
     if (list && list.length && said.store !== false) ports.replaceChildren(...portsSection(game, list));
@@ -92,10 +95,14 @@ export async function detail(root, ctx) {
     // A game whose plain build does not run (its <id>.json, as GTA VI) offers its mods only, even one.
     const plainRuns = said?.plain_runs !== false;
     const offered = builds(list, plainRuns);
-    pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "" });
+    pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "", star });
     if (pick.variant) askPlan();
     if (offered.length < 2 && !pick.variant) return;
-    mods.replaceChildren(modsRow(modsChoices(offered, list), pick, () => { askPlan(); changed(); }));
+    const rows = modsChoices(offered, list);
+    const draw = (now) => mods.replaceChildren(
+      modsRow(markStar(rows, now), pick, () => { askPlan(); changed(); draw(now); }),
+      offered.length > 1 ? dontAsk(platform, id, pick, now, draw) : "");
+    draw(star);
   }).catch(() => { /* the page still works without it */ });
   // Wait for the starting build: a mod-only game must not offer its plain one.
   Promise.all([api.streamHosts(), offers]).then(([data]) => {
@@ -163,6 +170,25 @@ export function releaseRow(releases, game) {
 }
 
 /** "Mods: <build>", one choice for the whole menu as in the picker; a drop-down's builds are a second select. */
+/** "Don't ask again": the star on the build Mods: names, which the game's Steam entry then runs on every
+ * machine instead of asking which (gotg-ui --choose). Unticked, it asks again. */
+export function dontAsk(platform, id, pick, star, redraw) {
+  const box = h("input", { type: "checkbox", id: "dont-ask", checked: star === pick.variant });
+  box.onchange = async () => {
+    const next = box.checked ? pick.variant : null;
+    box.disabled = true;
+    try {
+      await api.setStar(platform, id, next);
+      redraw(next);
+    } catch {
+      box.checked = !box.checked;
+      box.disabled = false;
+    }
+  };
+  return h("label", { class: "dont-ask", title: "A launch from Steam or a terminal plays this build without asking" },
+    " ", box, " Don't ask again");
+}
+
 export function modsRow(rows, pick, chose) {
   const holding = (r) => r.value === pick.variant || r.members?.some((m) => m.variant === pick.variant);
   const select = h("select", { id: "mod", "aria-label": "Mods" },

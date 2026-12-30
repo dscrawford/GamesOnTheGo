@@ -29,6 +29,24 @@ holding the button that pressed Play reads as idle to the host until it lets go
 (`heldBack`). A stream started from a pad may be refused sound, since a pad press
 is not a user gesture; it then plays muted, with a "Sound on" button.
 
+The 2026 Steam Controller (`28de:1302`-`1305`: by cable, by Bluetooth, or
+through the Puck) has no kernel driver, so a browser sees only its lizard-mode
+keyboard and mouse. In Chrome or Edge on a desktop, `js/steamhid.js` reads it
+over WebHID instead. The protocol is ported from SDL3's `SDL_hidapi_steam_triton.c`
+and decoded in the pure `steampad.js`. Each controller becomes a standard-mapping pad in
+`navigator.getGamepads()`, with its own `gamepadconnected` and
+`gamepaddisconnected` events, so the library, `/stream/play/` and `/play/`
+(EmulatorJS) read it like any other pad. While it is a pad, the page sends
+lizard-off every 3 s. When that stops (the tab closes or the controller is
+switched off), the controller turns lizard mode back on by itself. The browser
+asks once: "Connect Steam Controller" in the header opens its chooser and is
+hidden once a controller has been granted. A granted controller comes back on
+every visit. Its index is the lowest one no native pad holds, because
+EmulatorJS reads an index as a place in its list. On Linux the browser
+needs read access to the hidraw node, which Steam's udev rules
+(`steam-devices`) give. With Steam running, Steam Input's virtual Xbox pad
+already works without any of this.
+
 While a stream runs the bar is out of the keyboard's reach (`stream/bar.js`):
 Android also turns a pad's D-pad and A into keys, which would walk and press
 Stop mid-game. Every key but Escape and F11 is swallowed. The bar goes away
@@ -56,4 +74,6 @@ query, because the page's relative URLs resolve against `/ui/`.
 The saves view lists environments from `GET /saves` (`docs/web-api.md`) and
 looks a game up by its candidate names (`env-<platform>[-<id>]`) only to offer a
 first upload where none exists. Identity is `GET /auth/whoami`, whose `admin`
-decides whether the Admin tab shows.
+decides whether the Admin tab shows. Install GOTG shows to everyone; for a
+signed-in user its install line carries a device sign-in, minted on the first
+Copy (`POST /auth/install`, `docs/web-auth.md`).

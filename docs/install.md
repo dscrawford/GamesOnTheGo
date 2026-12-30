@@ -7,6 +7,63 @@ no games: the server it names is one you host, filled with games you own and
 have dumped yourself or bought digitally. See the note at the top of the
 [README](../README.md).
 
+One command, on every system below. In a terminal (Konsole, in a Steam
+Deck's Desktop Mode):
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh | bash
+```
+
+The website's **Install GOTG** button (top right) shows the same line, and on
+a phone it installs the web app instead. Signed in, it adds `--claim` and
+`--machine`, so the machine signs in as you (`<you>-<machine>`) with no token to
+type: Copy mints a one-time sign-in, good for a day. An invite's install link
+runs the same line.
+
+## Supported systems
+
+| system | how Nix goes on | proven in CI (`install distros`) |
+| --- | --- | --- |
+| SteamOS 3.5+ (Steam Deck) | single-user, in the `/nix` Valve ships | no: needs a person (below) |
+| Bazzite, Fedora Silverblue / Kinoite, other Fedora Atomic (ostree) | Determinate's installer, `install ostree`: `/nix` bind-mounted from `/var/home/nix`, an SELinux policy for the store. This is Determinate Nix | Fedora CoreOS VM (rpm-ostree, composefs, SELinux enforcing) |
+| Fedora Workstation | the upstream multi-user installer, daemon under systemd | `fedora:latest` container |
+| Debian, Ubuntu | the same | `debian:stable`, `ubuntu:24.04` containers |
+| Arch Linux | the same | `archlinux` container |
+
+**On composefs (Fedora 42+ Atomic, Bazzite)** `/` cannot take a new
+directory, so `/nix` cannot be made where Nix needs it. The first run says so
+and, once you agree, turns on ostree's own transient root
+(`[root] transient = true` in `/etc/ostree/prepare-root.conf`, tracked with
+`rpm-ostree initramfs-etc`). `/` is then rebuilt from the image at each boot,
+and `/nix` is made on it each time, with the store kept in `/var/home/nix`.
+Reboot, then run the same line again. To undo it, remove the file and run
+`rpm-ostree initramfs-etc --untrack=/etc/ostree/prepare-root.conf`.
+
+On every one of them the udev rules go in `/etc/udev/rules.d` and tag the
+device `uaccess`, which systemd-logind hands to whoever is at the seat. No
+`input` group is needed. On ostree `/etc` is writable and kept across
+updates, so nothing is unlocked and nothing is lost. A machine without
+systemd (a bare container) gets Nix for one user and no daemon. When Nix's
+installer needs `xz`, `tar` or `curl` and they are missing, the installer
+names the package (`xz-utils` on Debian) and installs it with
+apt/pacman/dnf/zypper once you say yes.
+
+Unattended, for a kiosk or CI: `bash -s -- --yes`. Every question takes its
+default, including closing Steam to add the entry.
+
+The Steam entry works with a native Steam (`~/.local/share/Steam`,
+`~/.steam/steam`, as Bazzite and the Deck have it) and with Flathub's
+`com.valvesoftware.Steam`. A Flatpak Steam sees neither `/nix` nor
+`~/.local/state`, so the installer runs `flatpak override --user
+--talk-name=org.freedesktop.Flatpak --filesystem=~/.local/state/gotg/launchers:ro`
+for it, and the picker's launcher restarts itself on the host with
+`flatpak-spawn --host`.
+
+What CI cannot show, and a person checks: Game Mode on a Deck and on
+Bazzite (the entry starts the picker, a controller drives it), a Flatpak
+Steam's entry on Silverblue, and a real controller reaching `/dev/uinput`
+through `uaccess` at a seat.
+
 ## On a Steam Deck
 
 In Desktop Mode, open Konsole and paste:
@@ -25,7 +82,9 @@ Game Mode with a controller.
 
 ### From an install link
 
-An admin's invite comes with an install link, `https://<server>/install#<code>`.
+A signed-in person makes their own on the website's Install tab
+(`dcraw.net/games`, then Install), and an admin's invite comes with one too:
+`https://<server>/install#<code>`.
 Open it on the Deck in Desktop Mode, name the machine (`deck`), and press
 **Download installer**. In *Downloads*, double-click **Install GOTG** and choose
 *Execute*. It opens a terminal and runs the line above with `--claim <link>
@@ -40,11 +99,7 @@ token also cancels that person's open machine-named invites.
 
 ## Anywhere else without Nix
 
-The same line:
-
-```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh | bash
-```
+The same line as above, on any of the supported systems.
 
 ## With Nix already there
 
@@ -165,7 +220,7 @@ Another server than the default: `bash -s -- --server https://games.example.org`
 
 | step | why |
 | --- | --- |
-| install Nix | SteamOS 3.5+ ships `/nix` already, bind-mounted to the home partition and kept across updates; the installer just takes ownership and runs the single-user install. Elsewhere it uses the official multi-user installer. |
+| install Nix | SteamOS 3.5+ ships `/nix` already, bind-mounted to the home partition and kept across updates; the installer just takes ownership and runs the single-user install. On ostree (Bazzite, Silverblue), Determinate's `install ostree`. Elsewhere the official multi-user installer (`GOTG_NIX_INSTALLER`, `GOTG_NIX_INSTALLER_OSTREE` override them). |
 | turn on flakes | GOTG is a flake and they are still behind a flag |
 | a library | `nix flake new ~/.config/gotg/library -t github:dscrawford/GamesOnTheGo#library`, of `https://gotg.dcraw.net` unless `--server <url>` (or `GOTG_SERVER`) says another; or the one here followed to the newest `gotg` |
 | a login | `--claim <url>` redeems an invite link; else the token is asked for. First, because the catalog is a flake input Nix fetches with it |

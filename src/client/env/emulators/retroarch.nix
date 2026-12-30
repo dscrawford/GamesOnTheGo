@@ -86,6 +86,15 @@ in
         4
       ];
 
+  # The left stick presses the D-pad too (ANALOG_DPAD_LSTICK), for a console
+  # whose games read nothing else; RetroArch leaves it off.
+  retroarchStickDpad = lib.genAttrs (map (n: "input_player${toString n}_analog_dpad_mode") [
+    1
+    2
+    3
+    4
+  ]) (_: "1");
+
   retroarchPlatform =
     {
       platform,
