@@ -16,11 +16,19 @@
 # controllers.
 set -euo pipefail
 
-FLAKE="${GOTG_FLAKE_REF:-github:dscrawford/GamesOnTheGo}"
+TEMPLATE_FLAKE="github:dscrawford/GamesOnTheGo"
+FLAKE="${GOTG_FLAKE_REF:-$TEMPLATE_FLAKE}"
 NIX_INSTALLER="${GOTG_NIX_INSTALLER:-https://nixos.org/nix/install}"
+# The only installer with a planner for an ostree root (Bazzite, Silverblue):
+# it bind-mounts /nix from /var and loads an SELinux policy for the store.
+NIX_INSTALLER_OSTREE="${GOTG_NIX_INSTALLER_OSTREE:-https://install.determinate.systems/nix}"
 # Overridable so the tests can put a SteamOS in front of it, and so a rule can
 # be written somewhere harmless. Nothing else has a reason to set them.
 OS_RELEASE="${GOTG_OS_RELEASE:-/etc/os-release}"
+OSTREE_BOOTED="${GOTG_OSTREE_BOOTED:-/run/ostree-booted}"
+SYSTEMD_DIR="${GOTG_SYSTEMD_DIR:-/run/systemd/system}"
+PREPARE_ROOT="${GOTG_PREPARE_ROOT:-/etc/ostree/prepare-root.conf}"
+NIX_DIR="${GOTG_NIX_DIR:-/nix}"
 UDEV_PATH="${GOTG_UDEV_PATH:-/etc/udev/rules.d/99-gotg-uinput.rules}"
 UINPUT="${GOTG_UINPUT:-/dev/uinput}"
 UHID="${GOTG_UHID:-/dev/uhid}"
@@ -38,6 +46,10 @@ TEMPLATE_SERVER="https://gotg.dcraw.net"
 # An invite link, which is the whole of first contact when there is one.
 CLAIM="${GOTG_CLAIM:-}"
 MACHINE=""
+# Unset in a container, a cron job, a systemd unit; sudo and chown need it.
+USER="${USER:-$(id -un)}"
+# --yes: nobody at the keyboard (CI, a kiosk). Every question takes its default.
+YES="${GOTG_YES:-0}"
 
 C_OK=$'\e[32m'; C_WARN=$'\e[33m'; C_ERR=$'\e[31m'; C_DIM=$'\e[2m'; C_OFF=$'\e[0m'
 [[ -t 1 ]] || { C_OK=""; C_WARN=""; C_ERR=""; C_DIM=""; C_OFF=""; }
@@ -68,8 +80,31 @@ is_steamos() {
   grep -qiE '^(ID|ID_LIKE)=.*steamos' "$OS_RELEASE"
 }
 
+# Bazzite, Silverblue, Kinoite, Bluefin...: / is an ostree deployment, read-only
+# (composefs), with /etc and /var writable. Booted is the proof; the variant is
+# for an os-release read where nothing is booted (a container of the image).
+is_ostree() {
+  [[ -e "$OSTREE_BOOTED" ]] && return 0
+  [[ -e "$OS_RELEASE" ]] || return 1
+  grep -qiE '^VARIANT_ID="?(bazzite|silverblue|kinoite|sericea|onyx|cosmic-atomic|bluefin|aurora|coreos|iot)' "$OS_RELEASE"
+}
+
+machine_kind() {
+  # ostree first: a Bazzite that ever names steamos in ID_LIKE must not have
+  # /nix chowned on a root it cannot write.
+  if is_ostree; then echo ostree; elif is_steamos; then echo steamos; else echo generic; fi
+}
+
+machine_name() {
+  local name
+  name="$(sed -nE 's/^PRETTY_NAME="?([^"]*)"?$/\1/p' "$OS_RELEASE" 2>/dev/null | head -n1)"
+  printf '%s' "${name:-this machine}"
+}
+
 # The read-only root is SteamOS's, but the tool is what actually decides.
+# Never on ostree, whose /etc takes the rule as it is, whatever shim it ships.
 readonly_root() {
+  ! is_ostree || return 1
   command -v steamos-readonly >/dev/null 2>&1 || return 1
   [[ "$(steamos-readonly status 2>/dev/null || echo enabled)" != "disabled" ]]
 }
@@ -117,6 +152,7 @@ use_nix() {
 
 # A pipe cannot go through `change`, so the download and the run are one command.
 nix_installer() { curl --proto '=https' --tlsv1.2 -fsSL "$NIX_INSTALLER" | sh -s -- "$@"; }
+nix_installer_ostree() { curl --proto '=https' --tlsv1.2 -fsSL "$NIX_INSTALLER_OSTREE" | sh -s -- "$@"; }
 
 install_nix_steamos() {
   # SteamOS 3.5 and later ship /nix already, bind-mounted to the home
@@ -136,10 +172,132 @@ install_nix_steamos() {
   change nix_installer --no-daemon
 }
 
+# composefs (Fedora 42+, Bazzite) gives / no way to take a new directory, so
+# the installer's `chattr -i /; mkdir /nix` fails. ostree's transient root lays a
+# tmpfs over / at boot, where /nix can be made each boot; the store stays in /var.
+root_takes_nix() {
+  [[ -e "$NIX_DIR" ]] && return 0
+  [[ "$(findmnt -no OPTIONS / 2>/dev/null)" == rw* ]]
+}
+
+transient_root_asked() { grep -qsE '^[[:space:]]*transient[[:space:]]*=[[:space:]]*(true|yes|1)' "$PREPARE_ROOT"; }
+
+# 0: rebooting is what is left to do; the run stops there.
+ask_transient_root() {
+  if transient_root_asked; then
+    say ""
+    say "  / is set to take /nix from the next boot. Reboot, then run this again."
+    return 0
+  fi
+  if [[ -e "$PREPARE_ROOT" ]] && grep -qsE '^\[root\]' "$PREPARE_ROOT"; then
+    die "$PREPARE_ROOT already has a [root] section; add transient = true to it, run
+     sudo rpm-ostree initramfs-etc --track=$PREPARE_ROOT, reboot, and run this again"
+  fi
+  say ""
+  say "  This system's / cannot take a /nix directory (composefs). The fix is ostree's"
+  say "  own transient root: / is rebuilt from the image each boot, and /nix with it."
+  say "  It writes $PREPARE_ROOT and tracks it in the initramfs; then a reboot."
+  confirm "   Set that up?" || [[ "$DRY_RUN" == "1" ]] ||
+    die "without it Nix cannot go on this machine; see docs/install.md"
+  step "letting / take /nix at boot (ostree root.transient)"
+  need_sudo
+  if [[ "$DRY_RUN" == "1" ]]; then
+    change append "[composefs] enabled = yes, [root] transient = true" to "$PREPARE_ROOT"
+  else
+    printf '[composefs]\nenabled = yes\n[root]\ntransient = true\n' | sudo tee -a "$PREPARE_ROOT" >/dev/null ||
+      die "could not write $PREPARE_ROOT"
+  fi
+  change sudo rpm-ostree initramfs-etc --track="$PREPARE_ROOT" || die "rpm-ostree could not track $PREPARE_ROOT"
+  say ""
+  say "  Reboot, then run this again: Nix goes on after the reboot."
+}
+
+# On a transient root `chattr -i /` has nothing to do and fails, which would
+# fail the unit that makes /nix each boot; the mkdir is what matters.
+tolerate_chattr() {
+  local dropin=/etc/systemd/system/nix-directory.service.d/gotg-transient-root.conf
+  [[ -e "$dropin" ]] && return 0
+  if [[ "$DRY_RUN" == "1" ]]; then
+    change write "ExecStartPre=-chattr -i /" to "$dropin"
+    return 0
+  fi
+  sudo mkdir -p "$(dirname "$dropin")" || die "could not make $(dirname "$dropin")"
+  printf '[Service]\nExecStartPre=\nExecStartPre=-chattr -i /\nExecStopPost=\nExecStopPost=-chattr +i /\n' |
+    sudo tee "$dropin" >/dev/null || die "could not write $dropin"
+}
+
+install_nix_ostree() {
+  if ! root_takes_nix; then
+    ask_transient_root
+    [[ "$DRY_RUN" == "1" ]] || exit 0
+  fi
+  step "installing Nix for an ostree system (Determinate's installer, /nix kept in /var)"
+  need_sudo
+  ! transient_root_asked || tolerate_chattr
+  local args=(install ostree)
+  [[ "$YES" != "1" ]] || args+=(--no-confirm)
+  change nix_installer_ostree "${args[@]}"
+}
+
+# The daemon is what multi-user Nix is, and it is a systemd unit: a machine
+# without systemd (a bare container) gets the single-user install instead.
 install_nix_generic() {
+  ensure_tools curl tar xz
+  local args=(--daemon)
+  [[ -d "$SYSTEMD_DIR" ]] || {
+    warn "no systemd here, so Nix is installed for $USER alone, with no daemon"
+    args=(--no-daemon)
+  }
+  [[ "$YES" != "1" ]] || args+=(--yes)
   step "installing Nix"
   need_sudo
-  change nix_installer --daemon
+  # --no-daemon wants /nix to exist and be ours.
+  if [[ "${args[0]}" == --no-daemon && ! -w /nix ]]; then
+    change sudo install -d -o "$USER" /nix
+  fi
+  change nix_installer "${args[@]}"
+}
+
+# The package each tool comes in, by package manager.
+tool_package() {
+  case "$1:$2" in
+    apt-get:xz) echo xz-utils ;;
+    *:*) echo "$2" ;;
+  esac
+}
+
+package_manager() {
+  local pm
+  for pm in apt-get pacman dnf zypper; do
+    command -v "$pm" >/dev/null 2>&1 && { echo "$pm"; return 0; }
+  done
+  return 1
+}
+
+# Nix's own installer is a tarball: xz to unpack it, tar to read it, curl to
+# fetch it. A minimal Debian or a container has none of xz, and Nix's error
+# for that is a page of shell. Missing ones are named and, if allowed, installed.
+ensure_tools() {
+  local tool missing=() pm pkgs=()
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+  done
+  ((${#missing[@]})) || return 0
+  pm="$(package_manager)" || die "this needs ${missing[*]}, and there is no package manager here I know to install them with"
+  for tool in "${missing[@]}"; do pkgs+=("$(tool_package "$pm" "$tool")"); done
+  if [[ "$YES" != "1" && "$DRY_RUN" != "1" ]] &&
+    ! confirm "   Nix's installer needs ${missing[*]}. Install ${pkgs[*]} with $pm?"; then
+    die "install ${pkgs[*]} and run this again"
+  fi
+  step "installing ${pkgs[*]} (for Nix's installer)"
+  need_sudo
+  case "$pm" in
+    apt-get) change sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}" ||
+      { change sudo apt-get update -q && change sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}"; } ;;
+    pacman) change sudo pacman -S --needed --noconfirm "${pkgs[@]}" ;;
+    dnf) change sudo dnf install -y "${pkgs[@]}" ;;
+    zypper) change sudo zypper --non-interactive install "${pkgs[@]}" ;;
+  esac || die "could not install ${pkgs[*]}"
 }
 
 # `nix profile add`, and upgrading a profile entry by name, both arrived in
@@ -166,7 +324,11 @@ ensure_nix() {
     check_nix_version
     return 0
   fi
-  if is_steamos; then install_nix_steamos; else install_nix_generic; fi
+  case "$(machine_kind)" in
+    ostree) install_nix_ostree ;;
+    steamos) install_nix_steamos ;;
+    *) install_nix_generic ;;
+  esac
   # A dry run installed nothing, so there is no Nix to find.
   [[ "$DRY_RUN" != "1" ]] || return 0
   use_nix || die "Nix installed but is not on PATH. Open a new terminal and run this again."
@@ -266,6 +428,8 @@ write_udev_rule() {
   if [[ "$DRY_RUN" == "1" ]]; then
     change write "$rule" to "$path"
   else
+    # A minimal install (a container, a fresh Arch) may have no rules.d yet.
+    sudo mkdir -p "$(dirname "$path")" || die "could not make $(dirname "$path")"
     printf '%s\n' "$rule" | sudo tee "$path" >/dev/null || die "could not write $path"
   fi
   change sudo udevadm control --reload-rules || true
@@ -315,6 +479,7 @@ ensure_library() {
     change nix flake new "$LIBRARY_DIR" -t "$FLAKE#library" ||
       die "could not make a library from $FLAKE#library"
     set_library_server
+    set_library_gotg
   fi
 }
 
@@ -330,6 +495,18 @@ set_library_server() {
     return 0
   fi
   sed -i "s|$TEMPLATE_SERVER|${SERVER%/}|g" "$flake" || die "could not write $SERVER into $flake"
+}
+
+# A library made from another GOTG (a fork, a checkout in CI) follows that one,
+# not the template's: otherwise the installer tested is not the GOTG installed.
+set_library_gotg() {
+  [[ "$FLAKE" != "$TEMPLATE_FLAKE" ]] || return 0
+  local flake="$LIBRARY_DIR/flake.nix"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    change replace "$TEMPLATE_FLAKE" with "$FLAKE" in "$flake"
+    return 0
+  fi
+  sed -i "s|gotg.url = \"$TEMPLATE_FLAKE\"|gotg.url = \"$FLAKE\"|" "$flake" || die "could not write $FLAKE into $flake"
 }
 
 # The token, before anything reads the library: its catalog is a flake input
@@ -403,6 +580,7 @@ install_gotg() {
 confirm() {
   local answer
   [[ "$DRY_RUN" != "1" ]] || return 1
+  [[ "$YES" != "1" ]] || return 0
   # stderr is silenced before /dev/tty is opened, not after: a machine with no
   # controlling terminal fails the redirection itself, and that complaint is
   # the shell's, printed before any redirection on the same line has taken
@@ -420,6 +598,27 @@ have_terminal() { { : </dev/tty; } 2>/dev/null; }
 # program Steam is -- named so a test can stand one in.
 STEAM_WAIT="${STEAM_WAIT:-30}"
 STEAM_BIN="${GOTG_STEAM_BIN:-steam}"
+FLATPAK_STEAM="com.valvesoftware.Steam"
+FLATPAK_BIN="${GOTG_FLATPAK_BIN:-flatpak}"
+
+# Steam from Flathub (Silverblue, Kinoite; Bazzite's own is native), and only
+# where no native one is: the client looks in the native library first too.
+flatpak_steam() {
+  [[ -z "${GOTG_STEAM_BIN:-}" ]] || return 1
+  ! command -v steam >/dev/null 2>&1 || return 1
+  command -v "$FLATPAK_BIN" >/dev/null 2>&1 || return 1
+  "$FLATPAK_BIN" info "$FLATPAK_STEAM" >/dev/null 2>&1
+}
+
+# A Flatpak Steam sees neither /nix nor ~/.local/state, so its entry could not
+# even read the launcher. It is let read GOTG's launchers, and talk to the
+# host's flatpak-spawn, which the launcher uses to start the picker out here.
+allow_flatpak_steam() {
+  step "letting the Flatpak Steam start GOTG on the host"
+  change "$FLATPAK_BIN" override --user --talk-name=org.freedesktop.Flatpak \
+    --filesystem="$STATE_DIR/launchers:ro" "$FLATPAK_STEAM" ||
+    warn "could not change the Flatpak Steam's permissions; its GOTG entry will not start"
+}
 
 # The picker, in Steam's library. Steam rewrites its shortcut file when it
 # exits and reads it once at start, so this only lands while Steam is closed
@@ -431,6 +630,11 @@ add_to_steam() {
   local gotg="$STATE_DIR/app/bin/gotg"
   [[ "$DRY_RUN" == "1" || -x "$gotg" ]] || return 0
   step "putting GOTG in your Steam library"
+  local steam=("$STEAM_BIN")
+  if flatpak_steam; then
+    steam=("$FLATPAK_BIN" run "$FLATPAK_STEAM")
+    allow_flatpak_steam
+  fi
   if ! pgrep -x steam >/dev/null 2>&1; then
     change "$gotg" steam picker || warn "could not add the Steam shortcut; run '$gotg steam picker' yourself"
     return 0
@@ -443,9 +647,9 @@ add_to_steam() {
   fi
   if [[ "$DRY_RUN" == "1" ]]; then
     say "   Steam is open; you would be asked to close it, then GOTG added and Steam started again"
-    change "$STEAM_BIN" -shutdown
+    change "${steam[@]}" -shutdown
     change "$gotg" steam picker
-    change "$STEAM_BIN"
+    change "${steam[@]}"
     return 0
   fi
   if ! confirm "   Steam is open, and can only take a new entry while closed. Close it now?"; then
@@ -456,7 +660,7 @@ add_to_steam() {
   fi
 
   say "   closing Steam"
-  "$STEAM_BIN" -shutdown >/dev/null 2>&1 || true
+  "${steam[@]}" -shutdown >/dev/null 2>&1 || true
   local waited=0
   while pgrep -x steam >/dev/null 2>&1 && ((waited < STEAM_WAIT)); do
     sleep 1
@@ -471,7 +675,7 @@ add_to_steam() {
   "$gotg" steam picker || warn "could not add the Steam shortcut; run '$gotg steam picker' yourself"
   say "   starting Steam again"
   # Detached: Steam must outlive this script, and its output is its own.
-  (setsid "$STEAM_BIN" >/dev/null 2>&1 &)
+  (setsid "${steam[@]}" >/dev/null 2>&1 &)
 }
 
 # A Deck slept mid-build on its idle timer. Held until this shell ends, however
@@ -494,6 +698,7 @@ main() {
     shift
     case "$arg" in
       --dry-run | -n) DRY_RUN=1 ;;
+      --yes | -y) YES=1 ;;
       --server)
         [[ $# -gt 0 ]] || die "--server wants a url"
         SERVER="$1"
@@ -513,8 +718,9 @@ main() {
         ;;
       --machine=*) MACHINE="${arg#--machine=}" ;;
       -h | --help)
-        say "usage: install.sh [--dry-run] [--server <url>] [--claim <url> [--machine <name>]]"
+        say "usage: install.sh [--dry-run] [--yes] [--server <url>] [--claim <url> [--machine <name>]]"
         say "  --dry-run       print what would change, change nothing"
+        say "  --yes           nobody to ask: every question takes its default (also GOTG_YES=1)"
         say "  --server <url>  the GOTG server the library is of (default $TEMPLATE_SERVER; also GOTG_SERVER)"
         say "  --claim <url>   sign in with an invite link (also GOTG_CLAIM); else the token is asked for"
         say "  --machine <name> this machine's name, for an invite that leaves it to you (e.g. deck)"
@@ -525,10 +731,10 @@ main() {
   done
   [[ "$DRY_RUN" == "1" ]] && say "  (dry run: nothing will be changed)"
   say ""
-  say "  GOTG — installing onto $(is_steamos && echo "SteamOS" || echo "this machine")"
+  say "  GOTG — installing onto $(machine_name) ($(machine_kind))"
   say ""
 
-  command -v curl >/dev/null 2>&1 || die "curl is needed and is not here"
+  ensure_tools curl
 
   stay_awake
   ensure_nix
@@ -550,7 +756,7 @@ main() {
   say "  nix search gotg zelda     what there is; nix run gotg#n64.usa.<id> plays one"
   say "  (gotg names $LIBRARY_DIR in your flake registry)"
   say ""
-  if is_steamos; then
+  if [[ "$(machine_kind)" == steamos ]]; then
     say "  Restart Steam to see GOTG in your library. It reads its shortcut file"
     say "  once, at startup."
     say ""

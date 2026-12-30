@@ -33,6 +33,8 @@ pkgs.runCommand "check-python-tests" {
   mkdir -p src/bridge && cp ${../../src/bridge/gotg_stream_bridge.py} src/bridge/gotg_stream_bridge.py
   # The theme and settings the picker reads.
   cp -r ${../../config} config
+  # The one install line, which test_install_link holds the docs to.
+  mkdir -p docs && cp ${../../docs/install.md} docs/install.md
   cp ${../../src/client/lib/common.sh} src/client/lib/common.sh
   # The browser player's cores are packaged from the list the service
   # reads (test_play), and /ports names a game's builds by the

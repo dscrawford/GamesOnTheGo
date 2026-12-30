@@ -93,6 +93,7 @@ stdenvNoCC.mkDerivation {
     makeWrapper $out/share/gotg/bin/gotg $out/bin/gotg \
       --set GOTG_ROOT $out/share/gotg \
       --set GOTG_SELF $out/bin/gotg \
+      --set GOTG_VERSION ${version} \
       --prefix PATH : ${lib.makeBinPath runtimeInputs}
 
     runHook postInstall
