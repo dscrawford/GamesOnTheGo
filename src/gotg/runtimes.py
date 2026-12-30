@@ -22,6 +22,7 @@ from .contract import ENTRY_ID_RE, PLATFORM_RE
 VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 # One plain name in the game's folder: no separator, nothing hidden.
 FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class RuntimeFile:
     name: str
     size: int
     path: Path
+    sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -43,7 +45,12 @@ class Runtime:
 
     def describe(self) -> dict:
         """What /ports says of it, for the Download button's label."""
-        return {"name": self.name, "script": self.script, "size": self.size, "files": [f.name for f in self.files]}
+        return {
+            "name": self.name,
+            "script": self.script,
+            "size": self.size,
+            "files": [{"name": f.name, "size": f.size} for f in self.files],
+        }
 
 
 def find(root: Path | None, platform: str, game_id: str, variant: str) -> Runtime | None:
@@ -63,7 +70,10 @@ def find(root: Path | None, platform: str, game_id: str, variant: str) -> Runtim
         size = entry.get("size") if isinstance(entry, dict) else None
         if not isinstance(name, str) or not FILE_RE.match(name) or not isinstance(size, int) or size < 0:
             return None
-        files.append(RuntimeFile(name, size, here / "files" / name))
+        sha = entry.get("sha256")
+        files.append(
+            RuntimeFile(name, size, here / "files" / name, sha if isinstance(sha, str) and SHA_RE.match(sha) else None)
+        )
     if not files:
         return None
     return Runtime(str(said.get("name") or variant), str(said.get("script") or ""), tuple(files))

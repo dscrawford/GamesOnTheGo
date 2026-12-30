@@ -149,7 +149,7 @@ def test_ports_says_which_variants_carry_a_runtime_and_its_size(base):
             "name": "Darner",
             "script": "Start Darner.cmd",
             "size": sum(len(d) for d in RUNTIME.values()),
-            "files": ["Start Darner.cmd", "darner.exe"],
+            "files": [{"name": n, "size": len(d)} for n, d in sorted(RUNTIME.items())],
         }
     }
 
@@ -174,3 +174,39 @@ def test_a_malformed_runtime_is_no_runtime(tmp_path, runtime_json):
 
 def test_no_runtimes_dir_means_no_runtime():
     assert runtimes.find(None, "xboxseries", GAME, "darner") is None
+
+
+def test_one_runtime_file_downloads_alone_and_resumes(base):
+    url = f"{base}/games/xboxseries/{GAME}/darner.exe?runtime=darner"
+    status, headers, body = send(url)
+    assert status == 200 and body == RUNTIME["darner.exe"]
+    assert headers["Content-Disposition"] == "attachment; filename*=UTF-8''darner.exe"
+    assert headers["Accept-Ranges"] == "bytes" and headers["ETag"] == f'"{"0" * 64}"'
+    status, headers, body = send(url, headers={"Range": "bytes=3-", "If-Range": headers["ETag"]})
+    assert status == 206 and body == RUNTIME["darner.exe"][3:]
+    status, _, body = send(f"{base}/games/xboxseries/{GAME}/Start%20Darner.cmd?runtime=darner")
+    assert status == 200 and body == RUNTIME["Start Darner.cmd"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "nope.exe?runtime=darner",  # not in the runtime
+        "game_scarlett_master.exe?runtime=darner",  # a game file is not a runtime file
+        "runtime.json?runtime=darner",
+        "darner.exe?runtime=vodka",  # not a variant the flake has
+        "darner.exe?runtime=larp",  # a variant with no runtime
+        "darner.exe?runtime=../darner",
+    ],
+)
+def test_a_runtime_file_that_is_not_there_is_a_404(base, path):
+    assert send(f"{base}/games/xboxseries/{GAME}/{path}")[0] == 404
+
+
+def test_a_runtime_file_of_an_unknown_game_is_a_404(base):
+    assert send(f"{base}/games/xboxseries/world.no_game/darner.exe?runtime=darner")[0] == 404
+
+
+def test_a_runtime_file_needs_the_same_credentials_as_a_game_file(base):
+    assert send(f"{base}/games/xboxseries/{GAME}/darner.exe?runtime=darner", token=None)[0] == 401
+    assert send(f"{base}/games/xboxseries/{GAME}/game_scarlett_master.exe", token=None)[0] == 401

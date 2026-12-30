@@ -225,3 +225,34 @@ def test_a_game_without_mods_keeps_its_plain_download(page, base):
     page.goto(f"{base}/ui/#/game/{GAME}")
     playwright.expect(page.locator("h1")).to_be_visible()
     playwright.expect(page.locator("#download-note")).to_have_count(0)
+
+
+def test_every_file_is_a_link_and_darner_adds_its_runtime_files(page, base):
+    page.goto(f"{base}/ui/#/game/{MOD_ONLY}")
+    playwright.expect(page.locator("#mod")).to_have_value("vodka")
+    page.locator("details.files summary").click()
+    files, extra = page.locator("details.files a.file"), page.locator("details.files a.runtime-file")
+    playwright.expect(files).to_have_count(130)
+    playwright.expect(extra).to_have_count(0)
+    with page.expect_download() as one:
+        files.first.click()
+    assert one.value.url == f"{base}/games/{MOD_ONLY}/game/levels.rpf"
+    assert one.value.suggested_filename == "levels.rpf"
+
+    page.select_option("#mod", "darner")
+    playwright.expect(extra).to_have_text(["Start Darner.cmd", "darner.exe"])
+    playwright.expect(page.locator("details.files tr.runtime td:nth-child(2)")).to_have_text(["458 B", "39.4 MiB"])
+    playwright.expect(page.locator("details.files summary")).to_have_text(
+        "Files (130 · 194.6 GiB) + Darner for Windows"
+    )
+    with page.expect_download() as exe:
+        extra.last.click()
+    assert exe.value.url == f"{base}/games/{MOD_ONLY}/darner.exe?runtime=darner"
+    assert exe.value.suggested_filename == "darner.exe"
+    with page.expect_download() as script:
+        extra.first.click()
+    assert script.value.url == f"{base}/games/{MOD_ONLY}/Start%20Darner.cmd?runtime=darner"
+
+    page.select_option("#mod", "larp")
+    playwright.expect(extra).to_have_count(0)
+    playwright.expect(files).to_have_count(130)

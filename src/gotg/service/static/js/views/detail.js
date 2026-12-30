@@ -76,9 +76,11 @@ export async function detail(root, ctx) {
   const installs = h("div", { class: "installs" });
   const mods = h("div", { class: "mods" });
   const download = game.files.length ? downloadButton(game, total, pick) : null;
+  const files = game.files.length ? filesSection(game, total, pick) : null;
   // An install ending or another build chosen: both lists read the hosts again.
   const changed = () => {
     download?.refresh();
+    files?.refresh();
     installRows(game, installs, pick.variant, changed);
     machinesAt.querySelector(".chooser")?.refresh();
   };
@@ -99,6 +101,7 @@ export async function detail(root, ctx) {
     const offered = builds(list, plainRuns);
     pick.variant = firstBuild(offered, { plainRuns, defaultVariant: said?.default_variant || "", star });
     download?.know(said?.runtimes, list || []);
+    files?.know(said?.runtimes);
     if (pick.variant) askPlan();
     if (offered.length < 2 && !pick.variant) return;
     const rows = modsChoices(offered, list);
@@ -132,10 +135,7 @@ export async function detail(root, ctx) {
       h("p", {}, h("code", {}, `gotg play ${game.id}`)),
       windows,
       ports,
-      game.files.length === 0 ? null : h("details", { class: "files" },
-        h("summary", {}, `Files (${game.files.length} · ${bytes(total)})`),
-        h("table", { class: "files" }, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Size")),
-          game.files.map((f) => h("tr", {}, h("td", {}, f.name), h("td", {}, bytes(f.size_bytes)))))))));
+      files)));
 }
 
 /** The one download of a game: its file as it is, or every file as one zip.
@@ -154,7 +154,7 @@ export function downloadButton(game, total, pick = { variant: "" }) {
     if (rt) {
       button.replaceChildren(`⬇ ${game.title} + ${rt.name} for Windows, ${bytes(total + rt.size)}`,
         h("br"), h("small", { class: "dim", id: "download-note" },
-          `${game.files.length} game files with ${rt.files.join(" and ")}, as one .zip`));
+          `${game.files.length} game files with ${rt.files.map((x) => x.name).join(" and ")}, as one .zip`));
       return;
     }
     const plain = `⬇ Download (${bytes(total)}${only ? "" : `, ${game.files.length} files as .zip`})`;
@@ -190,6 +190,57 @@ export function downloadButton(game, total, pick = { variant: "" }) {
     }
   };
   return button;
+}
+
+/** Resolve a link on click, as the byte host's port and the token are, and start the browser's download. */
+async function fetchAs(resolve, name, el) {
+  el.setAttribute("aria-busy", "true");
+  try {
+    const a = h("a", { href: await resolve(), download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  } catch (e) {
+    if (e.login) location.href = api.loginUrl();
+    else alert(`Could not start the download: ${e.message}`);
+  } finally {
+    el.removeAttribute("aria-busy");
+  }
+}
+
+/** The Files table: every file a link of its own, and the picked mod's Windows runtime files under them. */
+export function filesSection(game, total, pick = { variant: "" }) {
+  const link = (name, resolve, cls) => {
+    const a = h("a", { href: "#", class: cls, "data-name": name }, name);
+    a.onclick = (event) => {
+      event.preventDefault();
+      fetchAs(resolve, name.split("/").pop(), a);
+    };
+    return a;
+  };
+  const gameRows = game.files.map((f) => h("tr", {},
+    h("td", {}, link(f.name, () => api.fileUrl(game.platform, game.id, f.name), "file")),
+    h("td", {}, bytes(f.size_bytes))));
+  const table = h("table", { class: "files" });
+  const summary = h("summary", {});
+  let runtimes = {};
+  const section = h("details", { class: "files" }, summary, table);
+  section.refresh = () => {
+    const variant = pick.variant;
+    const rt = variant ? runtimes[variant] : undefined;
+    const rtRows = rt ? [h("tr", { class: "runtime-head" }, h("th", { colspan: 2 }, `${rt.name} for Windows`)),
+      ...rt.files.map(({ name, size }) => h("tr", { class: "runtime" },
+        h("td", {}, link(name, () => api.runtimeFileUrl(game.platform, game.id, variant, name), "runtime-file")),
+        h("td", {}, bytes(size))))] : [];
+    summary.replaceChildren(`Files (${game.files.length} · ${bytes(total)})${rt ? ` + ${rt.name} for Windows` : ""}`);
+    table.replaceChildren(h("tr", {}, h("th", {}, "Name"), h("th", {}, "Size")), ...gameRows, ...rtRows);
+  };
+  section.know = (said) => {
+    runtimes = said || {};
+    section.refresh();
+  };
+  section.refresh();
+  return section;
 }
 
 /** "Release: <region · revision>", the game's other regions and revisions; each is its own page, saves and installs. */
