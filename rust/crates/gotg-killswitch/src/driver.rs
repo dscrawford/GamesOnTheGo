@@ -18,6 +18,7 @@ use crate::hover::Target;
 use crate::leaving::Leave;
 use crate::loading::{self, Listing, SaveLine, Session};
 use crate::menu::{Action, Menu, Row, View};
+use crate::painter::Surface;
 use crate::settings::{self, Layer, Read, Session as Backends, StreamField, Table};
 use crate::settings_apply::{Job, Outcome};
 use crate::settings_menu::Settings;
@@ -508,6 +509,9 @@ impl MenuDriver {
     /// that player has down, from danstick's word while it holds them
     /// (`focus`) and the clone's through SDL besides -- which is all there is
     /// from a danstick that cannot hold them, and nothing once one does.
+    /// `surface` is the painter's: unseen, the menu hears only B; lost, it
+    /// closes, so the pad it held back goes back to the game.
+    #[allow(clippy::too_many_arguments)]
     pub fn drive(
         &mut self,
         rows: impl FnOnce() -> Vec<Row>,
@@ -515,9 +519,14 @@ impl MenuDriver {
         down: impl FnOnce(i32) -> BTreeSet<String>,
         client: &str,
         saves: &str,
+        surface: Surface,
         now: f64,
     ) -> Option<Step> {
         let open = self.menu.as_mut()?;
+        if surface == Surface::Lost {
+            return self.dismiss(client, saves, now);
+        }
+        open.seen(surface == Surface::Up);
         open.seats(rows());
         let owner = open.owner;
         if owner_gone(owner) {
@@ -1065,7 +1074,7 @@ mod tests {
         driver.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
         let held = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<String>>();
         let drive = |driver: &mut MenuDriver, names: &[&str], now: f64| {
-            driver.drive(|| seated(2), |_| false, |_| held(names), "", "", now)
+            driver.drive(|| seated(2), |_| false, |_| held(names), "", "", Surface::Up, now)
         };
         drive(&mut driver, &["dpright"], 0.1);
         drive(&mut driver, &[], 0.15);
@@ -1372,6 +1381,25 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_nobody_can_see_walks_nothing_and_closes_once_the_painter_is_lost() {
+        let mut driver = MenuDriver::new(None);
+        driver.open(Some(1), &BTreeSet::new(), || seated(2), "", "");
+        let held = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<String>>();
+        let mut drive = |names: &[&str], surface: Surface, now: f64| {
+            driver.drive(|| seated(2), |_| false, |_| held(names), "", "", surface, now)
+        };
+        assert_eq!(drive(&["a"], Surface::Starting, 0.1), None);
+        assert_eq!(
+            drive(&[], Surface::Starting, 0.2),
+            None,
+            "no walk while it is still coming up"
+        );
+        assert_eq!(drive(&["x"], Surface::Starting, 0.3), None, "no unseat");
+        assert_eq!(drive(&[], Surface::Lost, 0.4), Some(Step::Close { owner: 1 }));
+        assert!(!driver.is_open(), "the pad goes back to the game");
+    }
+
+    #[test]
     fn driving_a_closed_menu_asks_for_nothing() {
         let mut driver = MenuDriver::new(None);
         let step = driver.drive(
@@ -1380,6 +1408,7 @@ mod tests {
             |_| panic!("nothing down"),
             "",
             "",
+            Surface::Up,
             0.0,
         );
         assert_eq!(step, None);
