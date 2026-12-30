@@ -48,6 +48,19 @@ def note(command: list[str]) -> None:
     print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')}: gotg-ui runs: {words}", file=sys.stderr, flush=True)
 
 
+# The client's word for the plain build. With none named, a game with mods
+# runs its star or asks which build (gotg-ui --choose), and the picker has
+# already chosen.
+PLAIN_BUILD = "plain"
+# The verbs a plain build is named for; the rest read no build as the plain one.
+NAMES_PLAIN = ("play", "install", "steam add")
+
+
+def build_word(verb: str, variant: str | None) -> str | None:
+    """The build argument for `gotg <verb>`: the variant, or `plain` where no build would mean "ask"."""
+    return variant or (PLAIN_BUILD if verb in NAMES_PLAIN else None)
+
+
 def command_for(game: Game, verb: str = "play", variant: str | None = None, version: str | None = None) -> list[str]:
     """`gotg <verb> <platform>/<id> [variant]`.
 
@@ -63,8 +76,9 @@ def command_for(game: Game, verb: str = "play", variant: str | None = None, vers
     host = stream_host(verb)
     head = ["stream", "play", host] if host is not None else [verb]
     command = [gotg_bin(), *head, f"{game.platform}/{game.id}"]
-    if variant:
-        command.append(variant)
+    word = variant if host is not None else build_word(verb, variant)
+    if word:
+        command.append(word)
     # A flag rather than a position: the variant is the environment's name and
     # the version is the game's, and only one of them can be guessed from
     # where it sits.
