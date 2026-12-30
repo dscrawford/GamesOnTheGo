@@ -28,8 +28,11 @@ base
     DARNER_DLSS_PATH = "${gotgPkgs.larp}/share/larp/bin/dlss";
     # Darner fetches FSR only when asked; borrow larp's, as vodka does.
     DARNER_FSR_PATH = "${gotgPkgs.larp}/share/larp/bin/fsr";
-    # Native ultrawide on the retail build; another build refuses to start.
-    DARNER_RESOLUTION = "3440x1440";
+    # Unset, this release's DLSS default is native (DLAA), every pixel drawn.
+    DARNER_UPSCALER_SCALE = "performance";
+    # No DARNER_RESOLUTION: Darner then fits its output to Windows' primary
+    # display once. A size there isn't (3440x1440 on a 2560x1440 primary)
+    # renders past the window, and one the title doesn't list draws in full.
     DARNER_DISPLAY_MODE = "borderless";
     # What vodka runs with, so the two compare.
     DARNER_FRAME_RATE = "60";
