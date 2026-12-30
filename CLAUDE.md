@@ -3,7 +3,7 @@
 A game library for a living room: a credential-holding service and indexer
 (`src/gotg`, Python, stdlib-only), a bash client that builds per-emulator Nix
 environments and launches games (`src/client`), and a pygame picker driven by
-danstick-published controllers (`src/ui`). Everything is built and checked
+any pad or keyboard (`src/ui`); danstick is the games'. Everything is built and checked
 through the Nix flake.
 
 ## Setup
@@ -111,7 +111,7 @@ gotg admin scan                                  # what the catalog gained
 
 ```bash
 PYTHONPATH=src/ui:src python -m pytest tests/service tests/indexer tests/ui -q   # unit, ~40s
-PYTHONPATH=src/ui:src python -m pytest tests/ui/test_keys.py::test_name -q      # one test
+PYTHONPATH=src/ui:src python -m pytest tests/ui/test_menu.py::test_name -q      # one test
 nix build .#checks.x86_64-linux.python-tests --max-jobs 2 --cores 4              # same, in the sandbox
 nix build .#checks.x86_64-linux.client-tests --max-jobs 2 --cores 4              # bats, whole suite
 nix run .#test-controllers --max-jobs 2 --cores 4 -- -q                          # controller e2e, real devices
@@ -220,7 +220,7 @@ rust/crates          gotg-pads (what SDL sees) and gotg-killswitch (the menu cho
                      the overlay: joining, pairing, rebinding; pure models +
                      overlay/painter)                                  (cargo)
 src/ui/gotg_ui       the picker: app.py loop; models in menu/filters/browser/nav;
-                     the controller rule in clones/pads/keys/hush
+                     pads.py reads every pad SDL opens
 src/ui/assets        controller and pad SVGs, embedded by gotg-killswitch
 config/              controllers/*.yaml, theme, icon rules -- meant to be edited by people
 nix/checks           every CI gate, one file each; nix/checks/default.nix lists them
@@ -230,32 +230,23 @@ docs/controllers-usability.md   the controller plan and its decisions
 ```
 
 The picker depends on the client the way a person does — through `gotg` —
-never by importing it. The overlay runs beside both: the client starts it
-beside every game, the picker beside itself (`beside.py`, `--overlay-only`).
+never by importing it. The overlay runs beside every game, started by the
+client; the picker has none.
 
 ## The controller requirement
 
-One thing drives the picker: a controller danstick has published -- and the
-keyboard is one of them. It used to be the fallback that always worked, which
-was the hole the rule exists to close: a controller is a keyboard in hardware,
-so "anything that types" meant pads nobody had assigned. The keyboard now
-takes a seat like everything else (`keys.py`, danstick's `seat_keyboard`), and
-until it has, **the only key heard anywhere is the space bar that asks for the
-seat**. Nothing else drives
-anything, not when danstick is missing, down, or too old. The mouse is still the
-mouse: danstick has no seat for one, and it is the way out of a window whose
-keyboard has not paired. `GOTG_ANY_PAD=1` is the only override, and it is
-never set by anything.
-A controller that is also a keyboard or mouse (a Steam Controller's lizard
-mode, a Bluetooth Xbox pad's extra HID collections) is held with `EVIOCGRAB`
-while the picker runs -- `hush.py` -- because SDL delivers a key, not the
-device it came from. A controller is published by being held, from
-wherever the picker or game is — never from a screen somebody had to find.
+**The picker is plain SDL; danstick is each game's.** Every pad SDL opens,
+the keyboard and the mouse drive the picker, and it starts no daemon, opens no
+socket and holds no device (decision 7 in `docs/controllers-usability.md`).
+`SDL_JOYSTICK_HIDAPI=0` and Steam's ignore lists stay, so a Deck's or Steam
+Controller's hidraw is left for the game's danstick and a pad Steam Input
+mirrors is not heard twice. A controller is published by being held over the
+game, never from a screen somebody had to find.
 
 **Pairing is the overlay's, over whatever is on screen.** Nothing asks about
 controllers before a game any more: `gotg-killswitch` is on danstick's socket
-in every session -- beside the picker, over a game started from the picker,
-from Steam or from a terminal -- and it keeps danstick's `seating` open
+over every game -- started from the picker, from Steam or from a terminal --
+and it keeps danstick's `seating` open
 (`seating.rs`: on each connection, and again when a `state` says danstick
 stopped listening with a seat free and no session open). A hold on any pad
 takes a seat and the bar draws it filling, beside every seat already taken in
@@ -294,14 +285,12 @@ the game (`focus`). A pad that goes away (switched off, a flat battery) gives
 up its seat: danstick keeps it for the pad's return, so the overlay asks for
 it back on the `controller` `removed` event (`departures.rs`), and a menu
 that pad opened closes. A game with nobody seated says "No controllers connected".
-Every session — picker or game — starts with nobody seated; danstick's daemon
-is started `--fresh --follow <pid>` and ends with the session. Seats survive a
-launch because the daemon follows the picker's pid, and the picker waits on the
-game as its child (`DANSTICK_FOLLOW`, kept only when it names an ancestor):
-what somebody paired in the picker is what they play with, and still have when
-they come back to it, and a daemon from another evening is still forgotten. Enforced
-by `tests/e2e`; the picker's half of the rule is `clones.py` (match the GUID's
-name-CRC, because SDL renames clones) and `keys.py`.
+Every game starts with nobody seated: the client asks for its own daemon,
+`--fresh --follow <its pid>` (`danstick_ensure`), and the daemon ends with the
+game. One game at a time per user is assumed: `alone.py` keeps one picker, the
+picker waits on its game, and danstick's socket is per user, so a second game
+from Steam or a terminal replaces the first one's daemon. Enforced by
+`tests/e2e`.
 
 **UI controls are fixed; only the game's can be changed.** The picker and the
 overlay are driven by each pad's own controls (its standard layout: d-pad or
@@ -317,7 +306,7 @@ and four directions. A walk thinner than that is never saved (a finish
 hold before then keeps nothing) and a stored one is passed over as unwalked and
 reported as `thin`, so the overlay walks that seat again over the game. This
 came from the Deck on 2026-12-20: a three-button walk became the pad's whole
-profile and the picker went dead but for the stick
+profile and the picker (then driven by danstick) went dead but for the stick
 (`docs/controllers-usability.md`, decision 6).
 
 ## Boundaries / Do Not Touch
@@ -361,7 +350,7 @@ profile and the picker went dead but for the stick
   a platform, no longer breaks evaluation.)
 - SDL renames a danstick clone that mirrors a pad it knows (`Xbox 360
   Controller`), so device *names* cannot identify danstick's pads. The GUID's
-  bytes 2–3 carry a CRC-16 of the real name; that is what `clones.py` reads.
+  bytes 2–3 carry a CRC-16 of the real name.
 - **Dolphin does not use that rename.** Under `danstick-rs exec` it lists a
   clone as `SDL/0/danstick Player N` (its CI log says so: `Added device:`),
   while gotg-pads reports the same clone as `Xbox 360 Controller` -- which is
@@ -376,10 +365,8 @@ profile and the picker went dead but for the stick
   Steam Controller Puck is four keyboards and four mice in hardware until
   something sends lizard-off over hidraw; a Bluetooth Xbox pad has
   `Keyboard`/`Mouse`/`Consumer Control` nodes on the same `Uniq` as its
-  joystick. A launch screen that did not hold them once took lizard mode's
-  Enter (A pressed) as "start now". Anything with a keyboard shortcut runs
-  `hush.Hush()` for its own lifetime, and danstick holds a seated pad's
-  siblings itself. Over Bluetooth every device's `Phys` is the
+  joystick. The picker hears them as keys, which is how a Puck with no Steam
+  running drives it; over a game danstick holds a seated pad's siblings. Over Bluetooth every device's `Phys` is the
   *adapter's* address (the phone's media keys share it with the pad), so
   siblings are matched by `Uniq`, never by `Phys`.
   The keyboard seat names the node(s) whose space bar took it (danstick's
@@ -387,10 +374,8 @@ profile and the picker went dead but for the stick
   (`keys.heard`, `hush.pads_own`). A Puck join once seated its lizard
   keyboard as player 2 and every press moved the picker twice (danstick#60).
 - The picker spawns the client and waits (`launch.play_and_wait`), so a game
-  can come back to it: the daemon follows the picker's pid, the client's
-  `--follow` is that pid too (`danstick_follow_pid`), and the client leads a
-  process group of its own so the overlay's group kill never reaches the
-  picker. The overlay's Back/Exit/chord says which way out in `GOTG_LEAVE`.
+  can come back to it. The client leads a process group of its own so the
+  overlay's group kill never reaches the picker. The overlay's Back/Exit/chord says which way out in `GOTG_LEAVE`.
   `gotg-ui --play` and `gotg play` from Steam or a terminal still exec.
 - **Latency is a thing the tests measure.** `tests/e2e` times a press from
   the source's `write()` to the clone's `read()`: under a frame (16.7 ms),
@@ -410,8 +395,8 @@ profile and the picker went dead but for the stick
   Only the decompiled ports ask for `xbox360`, and `danstick.sh` refuses it for
   Ryujinx: every clone is one GUID under it and Ryujinx blanks the name CRC
   to make its device id. Applying it clears `DANSTICK_SKIP_DAEMON_CHECK`,
-  because the picker's daemon was started mirrored and danstick only replaces
-  a differently-identified daemon when it is asked.
+  because danstick only replaces a differently-identified daemon when it is
+  asked.
 - Emulator port bindings must be written *after* danstick has published
   (`danstick_launch_ready`), from its clones (`pads_seating` takes them by
   GUID). Written before, they name raw pads that `danstick-rs exec` then
@@ -469,8 +454,7 @@ profile and the picker went dead but for the stick
 - When the picker does something on a real machine the tests do not show:
   `GOTG_UI_TRACE=/tmp/gotg-trace.log gotg-ui`, ask the person to press the
   buttons in a numbered order, then read the file (one JSON object per
-  line: pads opened and whether they are clones, every press and its
-  verdict, danstick events and commands, keyboard nodes held). Two real bugs
+  line: pads opened and every press). Two real bugs
   were found that way in one evening; neither reproduced with fake pads.
 - The Deck answers `ssh -i ~/.ssh/deck_debug deck@192.168.0.80` from here
   (no password; the default key is refused; tailnet 100.80.53.67). It runs

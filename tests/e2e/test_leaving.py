@@ -1,9 +1,9 @@
-"""A game started from the picker ends back in the picker, with its seats.
+"""A game started from the picker ends back in the picker, its daemon gone with it.
 
 The picker waits on the client rather than exec'ing into it (launch.py), and
 the overlay over the game says which way out was taken (leaving.rs). Here that
-runs for real: a stand-in picker (picker_stand_in.py) with the picker's own
-daemon start, pad rule and `play_and_wait`; the client's own danstick and
+runs for real: a stand-in picker (picker_stand_in.py) reading every pad and
+calling `play_and_wait`; the client's own danstick and
 overlay wiring (stub_gotg.sh sources lib/danstick.sh and lib/killswitch.sh);
 the real `gotg-killswitch`; a real daemon and fake pads. Only the game is a
 stand-in: `sleep`.
@@ -62,7 +62,7 @@ class Run:
             **daemon.env,
             "GOTG_BIN": client,
             "E2E_DIR": str(self.dir),
-            # So ensure_daemon asks: the latch belongs to whoever ran last.
+            # So the client asks: the latch belongs to whoever ran last.
             "DANSTICK_SKIP_DAEMON_CHECK": "0",
             **env,
         }
@@ -87,6 +87,21 @@ class Run:
     def game_pid(self) -> int:
         return int((self.dir / "game").read_text().strip())
 
+    def socket(self) -> str:
+        return os.path.join(self.env["XDG_RUNTIME_DIR"], "danstick", "danstick.sock")
+
+    def seat(self, pad: FakePad) -> dict:
+        """Over the game: the overlay keeps `seating` open. The daemon's state, once seated."""
+        for _ in range(3):
+            pad.hold(BTN_SOUTH, PAIR)
+            watcher = Daemon(self.socket())
+            try:
+                if any(p.get("player") == 1 for p in watcher.players):
+                    return next(e for e in reversed(watcher.seen) if e.get("event") == "state")
+            finally:
+                watcher.close()
+        pytest.fail(f"the pad took no seat over the game\n{self.stderr()}")
+
 
 class Session(Run):
     """The stand-in picker as a process, and what it has said."""
@@ -103,8 +118,7 @@ class Session(Run):
             text=True,
         )
         threading.Thread(target=self._read, daemon=True).start()
-        ready = self.wait("ready")
-        assert ready is not None and ready.get("trouble") is None, f"the picker's daemon: {ready}\n{self.stderr()}"
+        assert self.wait("ready") is not None, f"the picker never started\n{self.stderr()}"
 
     def _read(self) -> None:
         for line in self.process.stdout:
@@ -121,14 +135,6 @@ class Session(Run):
                     return said
             time.sleep(0.05)
         return None
-
-    def seat(self, pad: FakePad, player: int = 1) -> None:
-        """Hold until seated, as a person does, while the picker keeps `seating` open."""
-        for _ in range(3):
-            pad.hold(BTN_SOUTH, PAIR)
-            if self.wait("players", lambda e: player in e["players"], seconds=4.0):
-                return
-        pytest.fail(f"the pad took no seat in the picker\n{self.stderr()}")
 
     def start_game(self) -> None:
         open(self.go, "w").close()
@@ -177,20 +183,24 @@ def _menu(pad: FakePad, moves: tuple[tuple[int, int], ...]) -> None:
         time.sleep(0.35)
 
 
+def _gone(pid: int) -> bool:
+    end = time.monotonic() + 10
+    while _running(pid) and time.monotonic() < end:
+        time.sleep(0.1)
+    return not _running(pid)
+
+
 def _back_and_driving(session: Session, pad: FakePad) -> None:
-    """The picker is back, player one still seated, and a tap of A moves it."""
+    """The picker is back and a tap of A moves it, with no daemon to seat anybody."""
     left = session.wait("left")
     assert left is not None, f"the picker never came back\n{session.stderr()}"
     assert left["word"] == "back", f"left by {left['word']}\n{session.stderr()}"
-    assert session.wait("players", lambda e: 1 in e["players"]), (
-        f"player one lost their seat over the game: {session.said}"
-    )
     for _ in range(10):
         pad.tap(BTN_SOUTH, 0.1)
         if session.wait("pressed", lambda e: e["button"] == "a", seconds=0.5):
             break
     else:
-        pytest.fail(f"the pad seated before the game does not move the picker after it: {session.said}")
+        pytest.fail(f"the pad played with does not move the picker after the game: {session.said}")
 
 
 # The tiles with no saves or states offered: Change bindings, Try buttons, Back,
@@ -199,43 +209,36 @@ RIGHT, DOWN = (ABS_X, 32767), (ABS_Y, 32767)
 TO_BACK, TO_EXIT = (RIGHT, RIGHT), (DOWN,)
 
 
-def test_back_brings_the_picker_back_with_its_seats_and_daemon(daemon, tmp_path):
-    # E2E_ASK_DAEMON: the client asks danstick again, as a launch whose
-    # identity differs does; following anything but the picker would start a
-    # fresh daemon and empty the seat.
-    with FakePad("E2E Xbox Pad") as pad, Session(daemon, tmp_path, E2E_ASK_DAEMON="1") as session:
-        session.seat(pad)
+def test_back_brings_the_picker_back_and_the_games_daemon_ends(daemon, tmp_path):
+    with FakePad("E2E Xbox Pad") as pad, Session(daemon, tmp_path) as session:
         session.start_game()
+        state = session.seat(pad)
+        assert state.get("following") == session.game_pid(), f"the daemon follows {state.get('following')}"
+        theirs = state.get("pid")
+        assert isinstance(theirs, int), f"no daemon pid in {state}"
         _menu(pad, TO_BACK)
         _back_and_driving(session, pad)
         assert "leaving: back" in session.stderr()
         assert not _running(session.game_pid()), "the game is still running"
-        following = session.wait("players", lambda e: e.get("following") is not None, seconds=2.0)
-        assert following and following["following"] == session.process.pid
+        assert _gone(theirs), "the game's daemon outlived the game"
 
 
-def test_exit_gotg_ends_the_picker_and_its_daemon(daemon, tmp_path):
+def test_exit_gotg_ends_the_picker_and_the_games_daemon(daemon, tmp_path):
     with FakePad("E2E Xbox Pad") as pad, Session(daemon, tmp_path) as session:
-        session.seat(pad)
-        watcher = Daemon(os.path.join(daemon.env["XDG_RUNTIME_DIR"], "danstick", "danstick.sock"))
-        theirs = watcher.pid
-        watcher.close()
-        assert theirs, "no daemon pid from the picker's daemon"
         session.start_game()
+        theirs = session.seat(pad).get("pid")
+        assert isinstance(theirs, int), "no daemon pid from the game's daemon"
         _menu(pad, TO_EXIT)
         left = session.wait("left")
         assert left is not None and left["word"] == "exit", f"{left}\n{session.stderr()}"
         session.process.wait(timeout=10)
-        end = time.monotonic() + 10
-        while _running(theirs) and time.monotonic() < end:
-            time.sleep(0.1)
-        assert not _running(theirs), "the daemon outlived the picker"
+        assert _gone(theirs), "the daemon outlived the game"
 
 
 def test_the_saves_are_pushed_before_the_picker_comes_back(daemon, tmp_path):
     with FakePad("E2E Xbox Pad") as pad, Session(daemon, tmp_path, E2E_PUSH_SECONDS="3") as session:
-        session.seat(pad)
         session.start_game()
+        session.seat(pad)
         _menu(pad, TO_BACK)
         left = session.wait("left")
         assert left is not None and left["word"] == "back", f"{left}\n{session.stderr()}"
@@ -274,19 +277,6 @@ class Alone(Run):
             if argv and argv[0].endswith("gotg-killswitch") and "--paint" not in argv:
                 return argv
         return []
-
-    def seat(self, pad: FakePad) -> None:
-        """Over the game: the overlay keeps `seating` open."""
-        path = os.path.join(self.env["XDG_RUNTIME_DIR"], "danstick", "danstick.sock")
-        for _ in range(3):
-            pad.hold(BTN_SOUTH, PAIR)
-            watcher = Daemon(path)
-            try:
-                if any(p.get("player") == 1 for p in watcher.players):
-                    return
-            finally:
-                watcher.close()
-        pytest.fail(f"the pad took no seat over the game\n{self.stderr()}")
 
     def ended(self) -> bool:
         try:

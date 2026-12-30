@@ -133,14 +133,13 @@ $ nix run gotg#steam -- picker            # in Steam, as "Games On The Go"
 | Pad | Keyboard | Does |
 |---|---|---|
 | D-pad | arrows | move |
-| A | Enter / tap `Space` | game menu: Play, Install, mods, versions, saves, Steam |
+| A | Enter / `Space` | game menu: Play, Install, mods, versions, saves, Steam |
 | B | Esc / q | back / quit |
 | LB / RB | PgUp / PgDn | page |
 | X | `/` or `f` | search, on a keyboard drawn over the grid: D-pad walks the keys, A types one, X deletes, Y is a space; **Close** at the bottom right (or B) brings it down. A real keyboard types straight in; Esc puts the search back |
 | Y | — | next platform |
 | Start | Tab | menu: Platform, Region, Installed, Search, Clear all, View — and **Update GOTG** at the top when one is available |
 | Select | — | update, when the chip at the top right says one is available ([docs/variants.md](docs/variants.md)) |
-| hold any button | hold `Space` | take a free seat — the pad (or keyboard) icon above the grid fills in, then you are that player |
 | — | `i` | installed only |
 | — | `s` | storage |
 
@@ -164,8 +163,8 @@ Steam Controller
 
 Launches run through [danstick](https://github.com/dscrawford/danstick):
 pads republished via `/dev/uinput`, seated by a held button, bound before
-the emulator starts. **Every session starts with nobody seated.** Hold a
-button for a second and a half: the bar at the top fills in your colour, you
+the emulator starts. **Every game starts its own daemon, with nobody seated.** Hold a
+button over the game for a second and a half: the bar at the top fills in your colour, you
 are player one, the next hold is player two, and games are bound in that
 order. Over any game:
 
@@ -174,9 +173,8 @@ order. Over any game:
 | L + R + Select, held ½ s | that player's menu: the seats (rebind, reorder, unseat, port off/on), tiles to change bindings, try buttons, load a save, settings, and **Exit** (asks once, pushes saves) — [docs/overlay.md](docs/overlay.md) |
 | Select | a libultraship port's own menu (Paper Mario, Ocarina, Majora, Smash) |
 
-Only pads danstick has published move the picker; the keyboard takes a seat
-too (hold `Space`), and a controller that is also a keyboard is held quiet
-at the kernel. Tested against a real daemon and real devices:
+The picker needs no seat: any pad or keyboard drives it. Seating is tested
+against a real daemon and real devices:
 
 ```bash
 nix run github:dscrawford/GamesOnTheGo#test-controllers      # from a checkout (or GOTG_DEV_ROOT=<one>); /dev/uinput writable, no danstick daemon up
@@ -411,7 +409,6 @@ copy, so edits reach a dev shell and nothing else.
 | `GOTG_SAVES_KEEP` | local save history kept per game (default 3) |
 | `GOTG_CONFIG` | picker config directory (dev shell only) |
 | `GOTG_UI_FPS=1` / `GOTG_UI_TRACE=<file>` | the picker prints what a frame cost / logs every pad and press |
-| `GOTG_ANY_PAD=1` | the picker takes pads danstick has not seated |
 | `GOTG_CONFIG_DIR` / `GOTG_STATE_DIR` | `~/.config/gotg` / `~/.local/state/gotg` |
 | `GOTG_ADMIN_TOKEN`, `GOTG_INDEX_TOKEN` | admin and importer credentials |
 | `GOTG_ART_DIR`, `GOTG_UPSTREAM_RATE` | service: art cache, upstream requests/s |

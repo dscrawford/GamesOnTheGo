@@ -1,9 +1,8 @@
 """The picker's way into a game and back, as a process of its own (test_leaving.py).
 
-What app.py and __main__ do around a game, with the real pieces: the daemon
-started fresh and following this pid, the pad rule, the overlay's `seating`
-(Listening, as in test_controllers.py), and `launch.play_and_wait`. No grid,
-no window. One JSON line on stdout for each thing that happens.
+What app.py and __main__ do around a game, with the real pieces: every pad
+read as SDL gives it, no danstick, and `launch.play_and_wait`. No grid, no
+window. One JSON line on stdout for each thing that happens.
 
 usage: picker_stand_in.py GO STOP -- the game starts once GO exists; back in
 the picker, it watches the pads until STOP exists.
@@ -19,48 +18,25 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pygame  # noqa: E402
-from test_controllers import Listening  # noqa: E402
 
 from gotg_ui import pads  # noqa: E402
 from gotg_ui.catalog import Game  # noqa: E402
-from gotg_ui.danstick import Danstick, ensure_daemon  # noqa: E402
 from gotg_ui.launch import play_and_wait  # noqa: E402
-
-PATIENCE = 20.0
 
 
 def say(**fields) -> None:
     print(json.dumps(fields), flush=True)
 
 
-def socket_path() -> str:
-    return os.path.join(os.environ["XDG_RUNTIME_DIR"], "danstick", "danstick.sock")
-
-
 class Grid:
-    """The picker's controller half while it is up: danstick, seating, the pads."""
+    """The picker's controller half while it is up: the pads, and nothing else."""
 
     def __init__(self) -> None:
         pygame.init()
         pygame.display.set_mode((64, 64))
         self.sticks = pads.init()
-        self.danstick = Danstick(socket_path())
-        end = time.monotonic() + PATIENCE
-        while not self.danstick.connect() and time.monotonic() < end:
-            time.sleep(0.1)
-        self.listening = Listening()
-        self.said_players: list[int] | None = None
 
     def frame(self) -> None:
-        for event in self.danstick.poll():
-            self.listening.apply(event)
-        wanted = self.listening.wanted()
-        if wanted is not None:
-            self.danstick.send(wanted)
-        players = sorted(p.get("player") for p in self.danstick.players)
-        if players != self.said_players:
-            self.said_players = players
-            say(event="players", players=players, following=self.danstick.state.get("following"))
         for event in pygame.event.get():
             if event.type == pygame.JOYDEVICEADDED:
                 self.sticks.add(event.device_index)
@@ -78,17 +54,13 @@ class Grid:
             time.sleep(0.02)
 
     def close(self) -> None:
-        # What run() gives back before a game: the socket, the window, SDL.
-        self.danstick.close()
+        # What run() gives back before a game: the window and SDL.
         pygame.quit()
 
 
 def main() -> int:
     go, stop = sys.argv[1], sys.argv[2]
-    os.environ.setdefault("DANSTICK_NO_AUTOSETUP", "1")
-    os.environ.setdefault("DANSTICK_NO_AUTOATTACH", "1")
-    trouble = ensure_daemon(fresh=True, follow=os.getpid())
-    say(event="ready", pid=os.getpid(), trouble=trouble)
+    say(event="ready", pid=os.getpid())
     grid = Grid()
     grid.until(go)
     grid.close()

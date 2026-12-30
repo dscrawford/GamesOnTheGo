@@ -64,8 +64,6 @@ def test_a_play_adopting_the_plain_install_plays_the_mod_chosen(tmp_path):
         "PYTHONPATH": UI,
         "SDL_VIDEODRIVER": "dummy",
         "SDL_AUDIODRIVER": "dummy",
-        "GOTG_ANY_PAD": "1",
-        "DANSTICK_SKIP_DAEMON_CHECK": "1",
     }
     ran = subprocess.run(
         [sys.executable, os.path.join(HERE, "picker_keys.py"), str(catalog), json.dumps(KEYS)],

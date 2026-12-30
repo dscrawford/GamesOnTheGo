@@ -5,8 +5,8 @@ input nodes. Without that, user A's danstick seats user B's pad when B holds
 a button -- the e2e pad that landed in a real game, now between two people.
 
 Each session is the real launcher, `gotg-stream-session` (.#stream-session),
-with a stand-in picker that starts danstick exactly as app.py does
-(`ensure_daemon(fresh=True, follow=<its pid>)`). The fake pads stand for the
+with a stand-in for its game in the picker's place, starting danstick as a
+game does (`ensure-daemon --fresh --follow <its pid>`, danstick.sh). The fake pads stand for the
 pads a streaming backend makes per Moonlight client.
 """
 
@@ -27,6 +27,7 @@ from test_controllers import A_FRAME_MS, PAIR_HOLD, SLOTS, _drain, _percentile, 
 
 import gotg_ui
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 LAUNCHER = "gotg-stream-session"
 
 # Proposed on the Spike card; DANSTICK_ONLY_DEVICE cannot do it (a name
@@ -63,14 +64,14 @@ waits_on_isolation = pytest.mark.xfail(
     strict=True,
 )
 
-# The picker's half of a session, as far as controllers go: start the
-# session's daemon following this pid, then be the pid the session lives by.
+# A game's half of a session, as far as controllers go: start the session's
+# daemon following this pid, then be the pid the session lives by.
 STAND_IN = """\
 import os, signal, sys
-from gotg_ui.danstick import ensure_daemon
+from danstick_client import ensure_daemon
 why = ensure_daemon(fresh=True, follow=os.getpid())
 if why:
-    sys.exit(f"stand-in picker: {why}")
+    sys.exit(f"stand-in game: {why}")
 signal.pause()
 """
 
@@ -106,7 +107,7 @@ class Session:
                 "GOTG_PICKER": str(picker),
                 # Required by the launcher; nothing here draws.
                 "DISPLAY": ":e2e",
-                "PYTHONPATH": os.path.dirname(os.path.dirname(gotg_ui.__file__)),
+                "PYTHONPATH": os.pathsep.join([os.path.dirname(os.path.dirname(gotg_ui.__file__)), HERE]),
                 # As in the `daemon` fixture: every seat here is claimed by a hold.
                 "DANSTICK_NO_AUTOSETUP": "1",
                 "DANSTICK_NO_AUTOATTACH": "1",

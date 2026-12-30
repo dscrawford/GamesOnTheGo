@@ -74,11 +74,9 @@ timeouts:
   danstick_daemon: 10
   # How long a button is held to claim a seat. danstick's own default is a
   # quarter second, which is short enough that picking a controller up claims
-  # one; the daemon is started with this (DANSTICK_HOLD_SECONDS) and the
+  # one; danstick.sh starts the daemon with the same (DANSTICK_HOLD_SECONDS) and the
   # overlay's `seating` asks for it. 0.05 to 10 seconds -- danstick ignores
-  # anything else and keeps its default. The space bar's hold for a keyboard
-  # seat is the same length, so the two feel like one gesture.
+  # anything else and keeps its default.
   pair_hold: 1.5
-  keyboard_hold: 1.5
   service: 10
   ready: 3

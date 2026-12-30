@@ -1,6 +1,6 @@
 """Whether a pointer motion may move the selection, once a pad or key has.
 
-A Steam Controller is a mouse too (trackpads, gyro), and Steam holds those devices so hush.py cannot.
+A Steam Controller is a mouse too (trackpads, gyro).
 """
 
 from __future__ import annotations

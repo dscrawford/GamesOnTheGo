@@ -1,21 +1,14 @@
-"""The controller requirement, against a real daemon and real devices.
+"""The controller requirement over a game, against a real daemon and real devices.
 
-A controller danstick has published is the one thing that may drive this
-picker (the keyboard is one too, once danstick has seated it -- keys.py).
-Nothing else -- and a pad becomes one of danstick's by being picked up and
-held, from wherever the picker happens to be, never from a screen somebody
-had to find first.
-
-The picker has no controller screens any more. Keeping danstick listening for
-a hold is the overlay's (`gotg-killswitch`, src/seating.rs), which runs beside
-the picker and over every game; the picker only reads what danstick says and
-refuses every pad danstick has not published. So these tests run the picker's
-own modules -- `gotg_ui.danstick`, `gotg_ui.pads`, `gotg_ui.hush`,
-`gotg_ui.keys` -- beside a stand-in for the overlay's `seating` rule, against
-a danstick daemon of its own and controllers made out of /dev/uinput. Nothing
-is mocked, deliberately: every bug this suite was written after lived in the
-gap between what the code believed about SDL and what SDL does. A mock would
-have agreed with the code and shipped the bug.
+Every game starts its own danstick daemon, nobody seated, and a pad becomes a
+player by being picked up and held over the game. Keeping danstick listening
+for that hold is the overlay's (`gotg-killswitch`, src/seating.rs); these tests
+run a stand-in for its `seating` rule beside an SDL reader of danstick's
+clones, the way a game reads them, against a daemon of their own and
+controllers made out of /dev/uinput. The picker is plain SDL and reads every
+pad (`test_any_pad_drives_the_picker_with_no_danstick_at_all`). Nothing is
+mocked, deliberately: every bug this suite was written after lived in the gap
+between what the code believed about SDL and what SDL does.
 
 Run them on the cluster (`nix run .#controllers-cluster`), or with
 `nix run .#test-controllers`, which brings danstick and a pygame.
@@ -27,17 +20,16 @@ from __future__ import annotations
 import struct
 import time
 
-from fakepad import ABS_X, BTN_EAST, BTN_SELECT, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, FakePad, event_node, kernel_names
+from danstick_client import Danstick
+from fakepad import ABS_X, BTN_EAST, BTN_SELECT, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, FakePad, kernel_names
 
 from gotg_ui import config, pads
-from gotg_ui import keys as keys_rule
-from gotg_ui.danstick import Danstick
 
 # Long enough for a daemon scan (1s), a hold (0.25s) and a republish, with the
 # slack a loaded machine needs. Tests wait for a condition, not for this.
 PATIENCE = 12.0
 
-# How long a hold takes to claim a seat: the theme's length, which the picker
+# How long a hold takes to claim a seat: the theme's length, which the client
 # exports to the daemon as DANSTICK_HOLD_SECONDS and the overlay sends on every
 # `seating`. Read from the same place rather than written down here, because
 # it used to be a flat 0.7 s -- comfortably past danstick's own quarter second
@@ -56,10 +48,9 @@ SLOTS = 4
 class Listening:
     """The overlay's half of pairing, line for line with seating.rs.
 
-    The picker used to keep danstick's `seating` open (assign.Watch), and the
-    launch gate before a game; both are gone, and `gotg-killswitch` asks
-    instead. The overlay is a Rust program the test image does not carry, so
-    its rule is here: ask on each connection, and again only when a `state`
+    `gotg-killswitch` keeps danstick's `seating` open over every game. The
+    overlay is a Rust program the test image does not carry, so its rule is
+    here: ask on each connection, and again only when a `state`
     says danstick stopped listening while a seat is free and no session is
     open. Asking more often than that is not harmless -- a second `seating`
     with a different hold drops every hold in flight.
@@ -94,19 +85,14 @@ class Listening:
         return {"cmd": "seating", "open": True, "players": self.slots, "hold": self.hold}
 
 
-class Picker:
-    """The picker's controller half, one frame at a time, with the overlay beside it.
-
-    What the event loop does: read danstick, then read the pads -- plus what
-    the overlay does on the same socket, keep `seating` open. What is not here
-    is the grid, the art and the window -- none of which has an opinion about
-    who may press a button.
-    """
+class Room:
+    """A game's room, one frame at a time: the overlay keeping `seating` open,
+    and an SDL reader opening danstick's clones as they are published."""
 
     def __init__(self, socket_path, sdl):
         self.sdl = sdl
         self.danstick = Danstick(socket_path)
-        assert self.danstick.connect(), "the picker could not reach the test daemon"
+        assert self.danstick.connect(), "the room could not reach the test daemon"
         self.listening = Listening()
         self.sticks = pads.init()
         self.sent: list[dict] = []
@@ -191,192 +177,142 @@ class Picker:
 # --- the requirement --------------------------------------------------------
 
 
-def test_the_picker_opens_with_no_controllers(daemon, sdl):
+def test_a_game_opens_with_no_controllers(daemon, sdl):
     """Nothing is seated until somebody claims a seat, however much is plugged in."""
     with FakePad("E2E Xbox Pad"):
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
 
-        assert picker.players == [], "a pad was seated without anybody holding anything"
-        assert picker.danstick.status_word != "assigning", "a session opened with nobody asking"
-        assert not keys_rule.drives(picker.players, picker.danstick.connected), (
-            "the keyboard drives the picker with nobody seated"
-        )
-        picker.close()
+        assert room.players == [], "a pad was seated without anybody holding anything"
+        assert room.danstick.status_word != "assigning", "a session opened with nobody asking"
+        room.close()
 
 
-def test_a_pad_danstick_has_not_published_cannot_move_the_picker(daemon, sdl):
-    """The requirement, stated as its failure: an unclaimed pad moves nothing.
-
-    The pad is real, connected, and SDL is delivering its presses -- this is
-    not a test that nothing happened, it is a test that the picker refused
-    what did.
-    """
-    with FakePad("E2E Xbox Pad") as pad:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
-
-        saw_sdl_events = False
-        for _ in range(4):
-            pad.tap(BTN_SOUTH)
-            time.sleep(0.1)
-            for event in sdl.event.get():
-                if event.type in (sdl.CONTROLLERBUTTONDOWN, sdl.JOYBUTTONDOWN):
-                    saw_sdl_events = True
-                    assert pads.button(event) is None, (
-                        "an unpublished pad drove the picker -- this is the whole requirement"
-                    )
-        assert saw_sdl_events, "SDL never saw the pad at all, so nothing was proven"
-        picker.close()
-
-
-def test_holding_a_button_claims_player_one_from_wherever_the_picker_is(daemon, sdl):
+def test_holding_a_button_over_the_game_claims_player_one(daemon, sdl):
     """No screen to find, no session, no pairing detour: hold a button, be player one."""
     with FakePad("E2E Xbox Pad") as pad:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
         # Asked, with the theme's hold. Perhaps twice: the `state` answering
         # the client's own `status` can arrive after the first ask and still
         # say "not listening", which is the overlay's cue to ask again -- the
         # same hold, so no hold in flight is dropped.
         asked = {"cmd": "seating", "open": True, "players": SLOTS, "hold": PAIR_HOLD}
-        assert picker.sent and all(command == asked for command in picker.sent), (
-            f"danstick was not asked to listen for a {PAIR_HOLD}s hold: {picker.sent}"
+        assert room.sent and all(command == asked for command in room.sent), (
+            f"danstick was not asked to listen for a {PAIR_HOLD}s hold: {room.sent}"
         )
 
         # Patiently: while seating is open the daemon spends its loop
         # rescanning, and a hold can reach nobody. See
         # docs/requests/seating-costs-the-game-its-input.md.
-        assert picker.claim(pad, 1), "holding a button seated nobody"
+        assert room.claim(pad, 1), "holding a button seated nobody"
 
-        assert picker.progress_seen > 0, "nothing filled the ring while the button was held"
+        assert room.progress_seen > 0, "nothing filled the ring while the button was held"
         assert "danstick Player 1" in kernel_names(), "danstick seated a player but published no pad"
-        assert [p["player"] for p in picker.players] == [1], f"one hold, seats {picker.players}"
-        picker.close()
+        assert [p["player"] for p in room.players] == [1], f"one hold, seats {room.players}"
+        room.close()
 
 
-def test_and_that_controller_then_drives_the_picker(daemon, sdl):
-    """The other half: once danstick has published it, its presses are the picker's."""
+def test_and_that_controllers_clone_carries_its_presses(daemon, sdl):
+    """The other half: once danstick has published it, its presses reach the game."""
     with FakePad("E2E Xbox Pad") as pad:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
         pad.hold(BTN_SOUTH, PAIR)
-        assert picker.until(lambda p: p.seated(1)), "holding a button seated nobody"
-        picker.run(1.0)          # let SDL announce the clone; the loop opens it
+        assert room.until(lambda p: p.seated(1)), "holding a button seated nobody"
+        room.run(1.0)          # let SDL announce the clone; the loop opens it
 
-        picker.pressed.clear()
+        room.pressed.clear()
         pad.tap(BTN_SOUTH)
-        picker.run(0.6)
-        assert picker.pressed == ["a"], (
-            f"one press on a seated controller should be one A, got {picker.pressed}"
+        room.run(0.6)
+        assert room.pressed == ["a"], (
+            f"one press on a seated controller should be one A, got {room.pressed}"
         )
 
-        picker.pressed.clear()
+        room.pressed.clear()
         pad.tap(BTN_START)
-        picker.run(0.6)
-        assert picker.pressed == ["start"]
-        picker.close()
+        room.run(0.6)
+        assert room.pressed == ["start"]
+        room.close()
 
 
 def test_a_second_controller_becomes_player_two(daemon, sdl):
     """Which is the numbering the games are bound against: player N is the Nth to hold."""
     with FakePad("E2E Xbox Pad") as first, FakePad("E2E Other Pad", 0x2AAA, 0x5BBB, 1) as second:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
 
-        assert picker.claim(first, 1), "the first pad took no seat"
-        assert picker.claim(second, 2), "the second pad took no seat"
+        assert room.claim(first, 1), "the first pad took no seat"
+        assert room.claim(second, 2), "the second pad took no seat"
 
-        numbered = sorted(p["player"] for p in picker.players)
+        numbered = sorted(p["player"] for p in room.players)
         assert numbered == [1, 2]
-        nodes = {p["player"]: p.get("node") for p in picker.players}
+        nodes = {p["player"]: p.get("node") for p in room.players}
         assert nodes[1] != nodes[2], "two seats, one controller -- danstick seated the same pad twice"
         assert {"danstick Player 1", "danstick Player 2"} <= set(kernel_names())
-        picker.close()
+        room.close()
 
 
 def test_a_hold_under_seating_never_opens_a_session(daemon, sdl):
     """A session grabs every pad and takes the screen. That is the detour, and it is gone.
 
-    Nothing beside the picker asks for one -- the overlay sends `seating` and
+    Nothing over the game asks for one -- the overlay sends `seating` and
     nothing else -- and a hold under `seating` claims a seat without danstick
     opening one of its own (DANSTICK_NO_AUTOSETUP keeps it from walking an
     unmapped pad here; the overlay's `map` is a pad's, not a session).
     """
     with FakePad("E2E Xbox Pad") as pad:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
         pad.hold(BTN_SOUTH, PAIR)
-        picker.until(lambda p: p.seated(1))
-        picker.run(0.5)
+        room.until(lambda p: p.seated(1))
+        room.run(0.5)
 
-        assert picker.seated(1), "holding a button seated nobody"
-        assert all(command["cmd"] == "seating" for command in picker.sent), (
-            f"something other than seating was sent: {picker.sent}"
+        assert room.seated(1), "holding a button seated nobody"
+        assert all(command["cmd"] == "seating" for command in room.sent), (
+            f"something other than seating was sent: {room.sent}"
         )
         daemon.drain(0.5)
         assert "assigning" not in daemon.states, (
             "a session was opened -- the pairing screen is back"
         )
-        picker.close()
+        room.close()
 
 
-def test_with_no_danstick_at_all_a_pad_still_cannot_move_the_picker(sdl):
-    """The bug as it was seen: the picker opened, no daemon anywhere, and an
-    Xbox pad that danstick had never heard of moved the cursor.
-
-    No `daemon` fixture on purpose. Nothing is running, nothing is on the
-    socket, and the pad is refused anyway -- because the rule is about the
-    pad, not about danstick's state.
-    """
+def test_any_pad_drives_the_picker_with_no_danstick_at_all(sdl):
+    """The picker is plain SDL: no daemon anywhere, and a pad it has never seen moves it."""
     with FakePad("E2E Xbox Pad") as pad:
         sticks = pads.init()
-        # SDL announces the pad a moment after it exists, and the picker opens
-        # it on that announcement; a test that cleared the queue here threw
-        # the announcement away and then proved nothing.
+        # SDL announces the pad a moment after it exists, and the picker opens it on that announcement.
         end = time.monotonic() + 1.0
         while time.monotonic() < end:
             for event in sdl.event.get():
                 if event.type == sdl.JOYDEVICEADDED:
                     sticks.add(event.device_index)
             time.sleep(0.02)
-        saw = False
+        heard = []
         for _ in range(4):
             pad.tap(BTN_SOUTH)
             time.sleep(0.1)
             for event in sdl.event.get():
                 if event.type == sdl.JOYDEVICEADDED:
                     sticks.add(event.device_index)
-                elif event.type in (sdl.CONTROLLERBUTTONDOWN, sdl.JOYBUTTONDOWN):
-                    saw = True
-                    assert pads.button(event) is None, "a pad danstick never published drove the picker"
-                elif event.type == sdl.JOYHATMOTION:
-                    assert pads.direction(event) is None
-        assert saw, "SDL never delivered the press, so nothing was proven"
-
-
-def test_the_pad_rule_never_swallows_a_key(sdl):
-    """The keyboard has a rule of its own (keys.py: heard once danstick seats
-    it), and this one is not it.
-
-    The pad filter is only ever asked about pads: a key is not a pad event and
-    cannot be swallowed by it, whatever danstick is doing.
-    """
-    key = sdl.event.Event(sdl.KEYDOWN, {"key": sdl.K_a, "unicode": "a", "mod": 0})
-    assert pads.button(key) is None
-    assert pads.direction(key) is None
+                elif (name := pads.button(event)) is not None:
+                    heard.append(name)
+        assert heard and set(heard) == {pads.A}, f"four taps of A drove the picker as {heard}"
+        sticks.close_all()
 
 
 def _socket(daemon):
-    """Where this test's daemon listens, as the picker's client wants it."""
+    """Where this test's daemon listens, as the client wants it."""
     from pathlib import Path
 
     return Path(daemon.path)
 
 
 
-def test_a_controller_can_still_join_after_the_picker_has_left_for_a_game(daemon, sdl):
-    """Any time: the grid, a game, anything. The picker is gone and a hold still seats you.
+def test_a_controller_can_still_join_with_nobody_on_the_socket(daemon, sdl):
+    """Any time in a game: a hold seats you even with nothing on the socket.
 
     Over a game the overlay is on the socket, asking again whenever danstick
     stops listening; this is the floor under that. The client that asked
@@ -386,11 +322,11 @@ def test_a_controller_can_still_join_after_the_picker_has_left_for_a_game(daemon
     from conftest import Daemon
 
     with FakePad("E2E Xbox Pad") as first, FakePad("E2E Other Pad", 0x2AAA, 0x5BBB, 1) as second:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
         first.hold(BTN_SOUTH, PAIR)
-        assert picker.until(lambda p: p.seated(1))
-        picker.close()          # the picker's grid gives way to the game
+        assert room.until(lambda p: p.seated(1))
+        room.close()          # the overlay goes
         daemon.close()          # and nothing else is on the socket
         time.sleep(0.5)
 
@@ -413,40 +349,40 @@ def test_a_controller_switched_on_after_seating_opened_takes_a_seat(daemon, sdl)
     connects, and has to keep finding pads that did not exist then -- a pad
     switched on mid-level is the same case."""
     with FakePad("E2E Xbox Pad") as first:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
-        assert picker.claim(first, 1), "the first pad took no seat"
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
+        assert room.claim(first, 1), "the first pad took no seat"
 
         # Only now does the second controller exist.
         with FakePad("E2E Other Pad", 0x2AAA, 0x5BBB, 1) as second:
-            picker.run(1.5)                 # danstick's scan finds it
-            assert picker.claim(second, 2), "a controller switched on after seating opened took no seat"
-        picker.close()
+            room.run(1.5)                 # danstick's scan finds it
+            assert room.claim(second, 2), "a controller switched on after seating opened took no seat"
+        room.close()
 
 
 # --- every session starts unseated ------------------------------------------
 
 
-def test_a_new_session_opens_with_nobody_seated_whatever_danstick_remembers(daemon, sdl, monkeypatch):
-    """Open the picker: nobody is seated until somebody holds a button.
+def test_a_new_game_opens_with_nobody_seated_whatever_danstick_remembers(daemon, sdl, monkeypatch):
+    """Start a game: nobody is seated until somebody holds a button.
 
-    The daemon the fixture started remembers a seat. The picker's own
-    `ensure_daemon` -- fresh, following this pid -- replaces it with one that
-    does not, which is what danstick built for docs/requests/session-daemon.md.
+    The daemon the fixture started remembers a seat, as the last game's would.
+    The next game's `ensure-daemon --fresh --follow <its pid>` (danstick.sh)
+    replaces it with one that does not (docs/requests/session-daemon.md).
     """
     import os
     import signal
 
-    from gotg_ui.danstick import ensure_daemon
+    from danstick_client import ensure_daemon
 
     with FakePad("E2E Xbox Pad") as pad:
-        earlier = Picker(_socket(daemon), sdl)
+        earlier = Room(_socket(daemon), sdl)
         earlier.run(1.0)
         pad.hold(BTN_SOUTH, PAIR)
         assert earlier.until(lambda p: p.seated(1))
         earlier.close()
 
-        # The picker opening, exactly as app.py does it, against this daemon.
+        # The next game asking for its daemon, against this one.
         for key, value in daemon.env.items():
             monkeypatch.setenv(key, value)
         # Set rather than deleted, so monkeypatch has something to restore:
@@ -459,22 +395,22 @@ def test_a_new_session_opens_with_nobody_seated_whatever_danstick_remembers(daem
                 break
             time.sleep(0.25)
 
-        picker = Picker(_socket(daemon), sdl)
+        room = Room(_socket(daemon), sdl)
         try:
-            picker.run(1.5)
-            assert picker.players == [], (
-                f"the session opened with seats already taken: {picker.players}"
+            room.run(1.5)
+            assert room.players == [], (
+                f"the session opened with seats already taken: {room.players}"
             )
-            assert picker.danstick.state.get("following") == os.getpid(), (
-                "the daemon is not following the picker"
+            assert room.danstick.state.get("following") == os.getpid(), (
+                "the daemon is not following the game"
             )
             # And the seat is still there for the taking: the same pad, held
             # again, is player one again.
             pad.hold(BTN_SOUTH, PAIR)
-            assert picker.until(lambda p: p.seated(1)), "the fresh daemon seated nobody"
+            assert room.until(lambda p: p.seated(1)), "the fresh daemon seated nobody"
         finally:
-            fresh_pid = picker.danstick.state.get("pid")
-            picker.close()
+            fresh_pid = room.danstick.state.get("pid")
+            room.close()
             if isinstance(fresh_pid, int):
                 try:
                     os.kill(fresh_pid, signal.SIGTERM)
@@ -482,105 +418,30 @@ def test_a_new_session_opens_with_nobody_seated_whatever_danstick_remembers(daem
                     pass
 
 
-# --- a controller that is also a keyboard ------------------------------------
-
-
-def _reader(path: str):
-    """The compositor, as far as a grab is concerned: another fd on the node."""
-    import os
-
-    return os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-
-
-def _arrived(fd: int, seconds: float = 0.6) -> bool:
-    """Whether any event reaches this fd in this long."""
-    import os
-
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        try:
-            if os.read(fd, 4096):
-                return True
-        except BlockingIOError:
-            pass
-        time.sleep(0.02)
-    return False
-
-
-def test_a_controllers_keyboard_and_mouse_never_reach_the_compositor(sdl):
-    """The bug as it was seen the second time: the joystick rule held, and a
-    Steam Controller in lizard mode moved the cursor anyway -- as arrow keys.
-
-    Pygame under the dummy driver has no keyboard path, so this is proven
-    where it happens: a second reader on the node, standing in for the
-    compositor, receives nothing while the picker holds the grab, and
-    everything once it lets go. A real keyboard next to it is never held.
-    """
-    import os
-
-    from fakepad import KEY_RIGHT, event_node
-
-    from gotg_ui.hush import Hush
-
-    with (
-        FakePad("E2E Xbox Pad", phys="usb-e2e/input0") as pad,
-        FakePad("E2E Xbox Pad Keyboard", phys="usb-e2e/input0", keyboard=True) as lizard,
-        FakePad("E2E Real Keyboard", 0x1D6B, 0x0001, 1, phys="usb-desk/input0", keyboard=True) as real,
-    ):
-        del pad  # it is there to make the keyboard a controller's; nothing presses it
-        time.sleep(0.5)
-        lizard_node = event_node("E2E Xbox Pad Keyboard")
-        real_node = event_node("E2E Real Keyboard")
-        assert lizard_node and real_node, "the kernel never listed the keyboards"
-
-        compositor = _reader(lizard_node)
-        desk = _reader(real_node)
-        try:
-            hush = Hush()
-            held = hush.refresh()
-            assert os.path.basename(lizard_node) in held, f"the controller's keyboard was not held: {held}"
-            assert os.path.basename(real_node) not in held, "a real keyboard was grabbed"
-
-            lizard.tap(KEY_RIGHT)
-            assert not _arrived(compositor), "a key from the controller's keyboard reached the compositor"
-            real.tap(KEY_RIGHT)
-            assert _arrived(desk), "the real keyboard was silenced"
-
-            hush.release()
-            lizard.tap(KEY_RIGHT)
-            assert _arrived(compositor), "the grab outlived the picker"
-        finally:
-            os.close(compositor)
-            os.close(desk)
-
-
 # --- the keyboard as a player -------------------------------------------------
 
 
 def test_the_keyboard_takes_a_seat_when_asked(daemon, sdl):
-    """Space held on the grid ends in this command, and danstick answers with a
-    seat named Keyboard, icon keyboard, in the next free slot.
-
-    The hold itself is timed by the picker and tested in tests/ui; this is
-    the daemon's half. It was a strict xfail against
+    """danstick answers this command with a seat named Keyboard, icon keyboard,
+    in the next free slot. It was a strict xfail against
     docs/requests/keyboard-as-a-player.md until danstick answered it, which is
     how the marker came off: the suite failed for passing.
     """
     with FakePad("E2E Xbox Pad") as pad:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
         pad.hold(BTN_SOUTH, PAIR)
-        assert picker.until(lambda p: p.seated(1))
+        assert room.until(lambda p: p.seated(1))
 
-        picker.danstick.seat_keyboard()
-        seated = picker.until(
+        room.danstick.seat_keyboard()
+        seated = room.until(
             # "Keyboard and Mouse", icon keyboard-mouse since danstick afe321d;
             # `keyboard` is the flag that does not change with the name.
             lambda p: any(pl.get("player") == 2 and pl.get("keyboard") for pl in p.players),
             seconds=4.0,
         )
-        assert seated, f"danstick seated no keyboard: {picker.players}"
-        picker.close()
+        assert seated, f"danstick seated no keyboard: {room.players}"
+        room.close()
 
 
 # --- how fast a press reaches the game -----------------------------------------
@@ -657,10 +518,10 @@ def _seat_and_open_clone(daemon, sdl, pad: FakePad):
     """Seat the pad by a hold, then open the clone danstick published for it."""
     import os
 
-    picker = Picker(_socket(daemon), sdl)
-    picker.run(1.0)
+    room = Room(_socket(daemon), sdl)
+    room.run(1.0)
     pad.hold(BTN_SOUTH, PAIR)
-    assert picker.until(lambda p: p.seated(1)), "the pad took no seat"
+    assert room.until(lambda p: p.seated(1)), "the pad took no seat"
     node = None
     end = time.monotonic() + 8.0
     while time.monotonic() < end and node is None:
@@ -668,7 +529,7 @@ def _seat_and_open_clone(daemon, sdl, pad: FakePad):
         time.sleep(0.2)
     assert node, "danstick seated the pad but published no clone"
     time.sleep(0.5)
-    return picker, os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+    return room, os.open(node, os.O_RDONLY | os.O_NONBLOCK)
 
 
 def test_a_press_reaches_the_game_inside_a_frame(daemon, sdl):
@@ -682,10 +543,10 @@ def test_a_press_reaches_the_game_inside_a_frame(daemon, sdl):
     import os
 
     with FakePad("PERF Pad") as pad:
-        picker, fd = _seat_and_open_clone(daemon, sdl, pad)
+        room, fd = _seat_and_open_clone(daemon, sdl, pad)
         try:
             # Closed by hand; nothing in GOTG sends this.
-            picker.danstick.send({"cmd": "seating", "open": False})
+            room.danstick.send({"cmd": "seating", "open": False})
             time.sleep(1.0)
             latencies = _tap_latencies(pad, fd)
             assert len(latencies) > 60, f"only {len(latencies)} presses arrived at all"
@@ -697,7 +558,7 @@ def test_a_press_reaches_the_game_inside_a_frame(daemon, sdl):
             )
         finally:
             os.close(fd)
-            picker.close()
+            room.close()
 
 
 def test_the_stick_loses_nothing_on_the_way_through(daemon, sdl):
@@ -713,7 +574,7 @@ def test_the_stick_loses_nothing_on_the_way_through(daemon, sdl):
     import select
 
     with FakePad("PERF Pad") as pad:
-        picker, fd = _seat_and_open_clone(daemon, sdl, pad)
+        room, fd = _seat_and_open_clone(daemon, sdl, pad)
         try:
             time.sleep(1.0)
 
@@ -755,7 +616,7 @@ def test_the_stick_loses_nothing_on_the_way_through(daemon, sdl):
             )
         finally:
             os.close(fd)
-            picker.close()
+            room.close()
 
 
 def test_a_pad_can_join_mid_game_without_costing_the_game_its_input(daemon, sdl):
@@ -770,11 +631,11 @@ def test_a_pad_can_join_mid_game_without_costing_the_game_its_input(daemon, sdl)
     import os
 
     with FakePad("PERF Pad") as pad:
-        picker, fd = _seat_and_open_clone(daemon, sdl, pad)
+        room, fd = _seat_and_open_clone(daemon, sdl, pad)
         try:
             # Asked again, as the overlay asks after a claim: the same hold,
             # so it changes nothing but proves the point.
-            picker.danstick.send(Listening().wanted())
+            room.danstick.send(Listening().wanted())
             time.sleep(1.0)
             latencies = _tap_latencies(pad, fd)
             assert len(latencies) > 60, f"only {len(latencies)} presses arrived at all"
@@ -785,50 +646,7 @@ def test_a_pad_can_join_mid_game_without_costing_the_game_its_input(daemon, sdl)
             )
         finally:
             os.close(fd)
-            picker.close()
-
-
-# --- a controller's keyboard, and its joystick -------------------------------
-
-
-def test_a_controllers_keyboard_is_held_and_its_joystick_is_not():
-    """The leaking input, named, and the one node that must not be held.
-
-    A Steam Controller in lizard mode types Enter when A is pressed, and the
-    launch gate took Enter as "start now" -- so pairing one started the game
-    with nobody having held anything. The gate is gone; the picker still takes
-    keys, so the rule stands: a keyboard that shares a pad's phys is held, and
-    the pad's own joystick node is left for danstick to read.
-    """
-    from gotg_ui.hush import Hush, a_controllers, parse
-
-    # A pad and the keyboard that belongs to it, sharing a phys the way an
-    # Xbox pad's collections do on a USB port.
-    with FakePad("E2E Xbox Pad", phys="e2e-hush/input0"), FakePad(
-        "E2E Xbox Pad Keyboard", 0x045E, 0x028E, 2, phys="e2e-hush/input0", keyboard=True
-    ):
-        time.sleep(0.6)
-        with open("/proc/bus/input/devices") as devices:
-            text = devices.read()
-        wanted = [node.name for node in a_controllers(parse(text))]
-        assert any("E2E Xbox Pad Keyboard" in name for name in wanted), (
-            f"the rule did not see the pad's keyboard as one: {wanted}"
-        )
-
-        hush = Hush()
-        held = hush.refresh(text)
-        try:
-            node = event_node("E2E Xbox Pad Keyboard")
-            assert node, "the fake keyboard has no event node to hold"
-            assert node.rsplit("/", 1)[-1] in held, (
-                f"hush did not hold {node}; it could still type into the picker"
-            )
-            # And the pad itself is untouched: grabbing that would take the
-            # presses away from danstick, which is the thing reading them.
-            joystick = event_node("E2E Xbox Pad")
-            assert joystick and joystick.rsplit("/", 1)[-1] not in held
-        finally:
-            hush.release()
+            room.close()
 
 
 def test_a_seat_takes_the_hold_that_was_asked_for(daemon, sdl):
@@ -864,42 +682,6 @@ def test_a_seat_takes_the_hold_that_was_asked_for(daemon, sdl):
                 break
         assert claimed is not None, f"a hold of {PAIR_HOLD + 1.0}s took no seat"
         assert claimed.get("player") == 1
-
-
-def test_the_keyboard_drives_nothing_until_danstick_seats_it(daemon, sdl):
-    """The keyboard goes through danstick now, like everything else.
-
-    An unseated keyboard is any device in the room that types, and most
-    controllers are one: a Steam Controller in lizard mode typed Enter at the
-    launch door and started the game with nobody ready. So no key but the
-    space bar that asks for a seat is heard until danstick reports a keyboard
-    seat -- and a pad's seat, which is what somebody is most likely to have,
-    is not one. `keys.drives` against the real daemon's `state`, before and
-    after.
-    """
-    with FakePad("E2E Xbox Pad") as pad:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
-        pad.hold(BTN_SOUTH, PAIR)
-        assert picker.until(lambda p: p.seated(1)), "the pad took no seat"
-        picker.run(1.2)
-
-        assert not keys_rule.drives(picker.players, picker.danstick.connected), (
-            "a pad seat is not a keyboard seat"
-        )
-        assert keys_rule.seat_of(picker.players) is None
-
-        # danstick seats it, and the rule turns over.
-        picker.danstick.seat_keyboard()
-        assert picker.until(
-            lambda p: keys_rule.drives(p.players, p.danstick.connected), seconds=6.0
-        ), f"danstick seated no keyboard: {picker.players}"
-        assert keys_rule.seat_of(picker.players) == 2, f"the keyboard is not player two: {picker.players}"
-
-        # And a daemon that has gone takes the keyboard's seat with it: a
-        # picker that cannot hear danstick cannot know who is seated.
-        assert not keys_rule.drives(picker.players, connected=False)
-        picker.close()
 
 
 # --- two people pairing at once -----------------------------------------------
@@ -1032,25 +814,25 @@ def _write_thin_profile(daemon, name: str) -> None:
     )
 
 
-def test_a_three_control_walk_leaves_the_picker_and_the_chords_whole(daemon, sdl):
-    """UI controls can never be unbound: the walk is the game's, the picker and overlay are the pad's."""
+def test_a_three_control_walk_leaves_the_clone_and_the_chords_whole(daemon, sdl):
+    """UI controls can never be unbound: a walk is the game's; the bare clone and the overlay's chords are the pad's."""
     name = "E2E Thin Pad"
     _write_thin_profile(daemon, name)
     with FakePad(name) as pad:
-        picker = Picker(_socket(daemon), sdl)
-        picker.run(1.0)
-        assert picker.claim(pad, 1), "holding a button seated nobody"
-        picker.run(1.0)
+        room = Room(_socket(daemon), sdl)
+        room.run(1.0)
+        assert room.claim(pad, 1), "holding a button seated nobody"
+        room.run(1.0)
 
-        # The picker's own names (buttons.py); danstick's are only on the `native` watch below.
+        # buttons.py's names; danstick's are only on the `native` watch below.
         for code, wanted in [
             (BTN_SOUTH, pads.A), (BTN_EAST, pads.B), (BTN_TL, pads.LB),
             (BTN_TR, pads.RB), (BTN_SELECT, pads.BACK), (BTN_START, pads.START),
         ]:
-            picker.pressed.clear()
+            room.pressed.clear()
             pad.tap(code)
-            picker.run(0.6)
-            assert picker.pressed == [wanted], f"{code:#x} should be {wanted} in the picker, got {picker.pressed}"
+            room.run(0.6)
+            assert room.pressed == [wanted], f"{code:#x} should be {wanted} on the clone, got {room.pressed}"
 
         # The overlay's chords and menu read the pad's own controls through `native`.
         daemon.send({"cmd": "native"})
@@ -1066,7 +848,7 @@ def test_a_three_control_walk_leaves_the_picker_and_the_chords_whole(daemon, sdl
         assert {"leftshoulder", "rightshoulder", "back", "start"} <= heard, (
             f"L+R+Select and L+R+Start must reach the overlay whatever the walk; heard {sorted(heard)}"
         )
-        picker.close()
+        room.close()
 
 
 # --- a stream host's pads -----------------------------------------------------

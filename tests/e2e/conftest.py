@@ -264,9 +264,8 @@ def _reap(runtime_dir: str) -> list[int]:
 class Daemon:
     """The socket half, with the waiting a test needs on top.
 
-    Deliberately not gotg_ui.danstick.Danstick: that is one of the things under
-    test, and a test that drove it could not tell a broken client from a
-    broken daemon.
+    Deliberately not danstick_client.Danstick: a test that drove it could not
+    tell a broken client from a broken daemon.
     """
 
     def __init__(self, path: str):
@@ -356,8 +355,7 @@ def sdl():
 
     pygame.init()
     pygame.display.set_mode((64, 64))
-    pads._owners.names.clear()
-    pads._owners.guids.clear()
+    pads._names.clear()
     pads._mapped.clear()
     try:
         yield pygame

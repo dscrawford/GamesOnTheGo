@@ -94,10 +94,7 @@ envs
   # The picker. Takes the client rather than reimplementing it: what
   # makes a game run is already in src/client/lib and already tested,
   # and the copy nobody runs from a terminal is the one that rots.
-  gotg-ui = pkgs.callPackage ../src/ui {
-    inherit gotg gotg-killswitch;
-    inherit (danstickPkgs) danstick;
-  };
+  gotg-ui = pkgs.callPackage ../src/ui { inherit gotg; };
 
   # The picker as a streaming backend's app: docs/streaming-plan.md.
   stream-session = pkgs.callPackage ../src/stream { inherit gotg-ui; };

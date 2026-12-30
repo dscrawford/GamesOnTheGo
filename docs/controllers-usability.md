@@ -37,6 +37,14 @@ picks this up next:
    `MappingRun::worth_keeping`, `Mapping::add_beside`); a pad with no gamepad
    buttons of its own (an N64 adapter) is the one exception, and steers by its
    generic walk only once that walk binds A, B and four directions.
+7. **The picker is not danstick's; each game is.** (2026-12-30.) The picker
+   reads every pad SDL opens and the keyboard, and starts no daemon and no
+   overlay. Every game starts its own daemon, `--fresh --follow <its pid>`,
+   with nobody seated, and people join over it by a hold; the seats end with
+   the game. Why: controlling a menu does not need seats, and seats carried
+   from the picker into a game and back tied the picker to danstick's health
+   (a daemon down was a picker nothing could drive). One game at a time per
+   user is assumed (`alone.py`).
 
 ## Phases
 

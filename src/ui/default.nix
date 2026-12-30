@@ -11,8 +11,6 @@
   python3,
   mesa,
   gotg,
-  gotg-killswitch,
-  danstick,
   # Everything under config/: the controller descriptions, the theme, the icon
   # rules. From the repository root rather than src/ui, because what a pad
   # covers and what colour player two is are not the picker's private business
@@ -77,9 +75,6 @@ stdenvNoCC.mkDerivation {
       --set GOTG_UI_SELF "$out" \
       --prefix PATH : ${lib.makeBinPath [
         gotg
-        danstick
-        # The bar over the picker, as over a game: gotg_ui/beside.py.
-        gotg-killswitch
       ]}
 
     runHook postInstall

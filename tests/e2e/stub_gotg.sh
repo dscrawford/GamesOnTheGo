@@ -5,8 +5,7 @@
 #
 #   E2E_DIR           where the game says it started and a push says it finished
 #   E2E_PUSH_SECONDS  how long `saves push` takes
-#   E2E_ASK_DAEMON=1  ask danstick past the picker's latch, as a launch whose
-#                     identity differs does: the follow has to be the picker's
+
 set -euo pipefail
 
 lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../src/client/lib" && pwd)"
@@ -35,7 +34,6 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 
-[[ "${E2E_ASK_DAEMON:-}" != 1 ]] || unset DANSTICK_SKIP_DAEMON_CHECK
 danstick_ensure
 # The overlay pushes through the client it is given; this one.
 export GOTG_ROOT="$E2E_DIR/root"

@@ -1,18 +1,15 @@
-"""The picker started by Steam hears danstick's clones.
+"""The picker started by Steam keeps Steam's ignore list.
 
-On a Deck in Game Mode a Steam Controller paired -- danstick seated it and
-published its clone, the picker drew the seat -- and then nothing pressed moved
-anything. Steam hands everything it launches SDL_GAMECONTROLLER_IGNORE_DEVICES:
-on that Deck, 2026-09-24, some seven hundred vendor/product pairs, Valve's own
-and the Xbox 360 pad's among them. danstick's clones wear their source pad's ids
-(`mirror` identity), so the picker's SDL skipped the one device it was there to
-listen to. Read off the running picker's /proc/<pid>/environ; the pairs below
-are the part of that list these clones wear.
+Steam hands everything it launches SDL_GAMECONTROLLER_IGNORE_DEVICES naming
+the pads Steam Input mirrors as its virtual gamepad. The picker reads every
+pad SDL lists, so a pad on that list heard raw as well would step twice for
+one press. The games take the list back out (danstick_clear_steam_env), since
+danstick's clones wear the same ids; the picker no longer hears danstick and
+leaves it.
 
 Each case is a subprocess, because SDL reads the hint once, when its
 controller subsystem starts: the picker's own Python, pygame's SDL 2, with the
-environment Steam gives it. Without `import gotg_ui` first the clone is absent
--- the failure, reproduced -- and with it the clone is there.
+environment Steam gives it.
 """
 
 from __future__ import annotations
@@ -42,10 +39,8 @@ STEAM_IGNORES = ",".join(
     ]
 )
 
-# What danstick published on the Deck for the Steam Controller: its name, the
-# puck's ids, version 1 (/proc/bus/input/devices). And the commonest clone of
-# all, an Xbox 360 pad's.
-CLONES = {
+# A Steam Controller puck's ids, and the commonest pad of all, an Xbox 360 pad's.
+PADS = {
     "steam-controller": (0x28DE, 0x1304, 0x0001),
     "xbox-360": (0x045E, 0x028E, 0x0110),
 }
@@ -53,7 +48,7 @@ CLONES = {
 PROBE = """
 import sys, time
 if sys.argv[1] == "picker":
-    import gotg_ui  # noqa: F401 -- the import is the fix under test
+    import gotg_ui  # noqa: F401 -- what the picker's environment is, before SDL
 import pygame
 pygame.init()
 pygame.joystick.init()
@@ -83,8 +78,7 @@ def _sdl_sees(how: str, want: str) -> list[str]:
         "PYGAME_HIDE_SUPPORT_PROMPT": "1",
         "SDL_GAMECONTROLLER_IGNORE_DEVICES": STEAM_IGNORES,
         "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1",
-        # As the picker has always set it: HIDAPI off, so the evdev clone of a
-        # Valve pad is SDL's to list at all.
+        # As the picker sets it: HIDAPI off, so the evdev node of a Valve pad is SDL's to list at all.
         "SDL_JOYSTICK_HIDAPI": "0",
     }
     done = subprocess.run(
@@ -94,8 +88,8 @@ def _sdl_sees(how: str, want: str) -> list[str]:
     return done.stdout.split()
 
 
-@pytest.mark.parametrize("clone", sorted(CLONES))
-def test_the_picker_started_by_steam_sees_danstick_s_clone(clone):
+@pytest.mark.parametrize("kind", sorted(PADS))
+def test_the_picker_started_by_steam_does_not_hear_a_pad_steam_mirrors(kind):
     trouble = fakepad.available()
     if trouble:
         if os.environ.get("GOTG_E2E_REQUIRE") == "1":
@@ -103,14 +97,10 @@ def test_the_picker_started_by_steam_sees_danstick_s_clone(clone):
         pytest.skip(trouble)
     pytest.importorskip("pygame", reason="run this through `nix run .#test-controllers`")
 
-    vendor, product, version = CLONES[clone]
+    vendor, product, version = PADS[kind]
     want = _guid_part(vendor, product)
-    with FakePad("danstick Player 1", vendor=vendor, product=product, version=version):
-        bare = _sdl_sees("bare", want)
-        assert not any(want in guid for guid in bare), (
-            f"Steam's list did not hide the clone, so this does not reproduce the Deck: {bare}"
-        )
+    with FakePad("E2E Steam Mirrored Pad", vendor=vendor, product=product, version=version):
         picker = _sdl_sees("picker", want)
-        assert any(want in guid for guid in picker), (
-            f"the picker, started as Steam starts it, still cannot see danstick's clone: {picker}"
+        assert not any(want in guid for guid in picker), (
+            f"the picker, started as Steam starts it, hears a pad Steam Input already mirrors: {picker}"
         )

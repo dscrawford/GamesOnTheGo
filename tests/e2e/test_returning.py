@@ -20,7 +20,7 @@ import os
 import time
 
 from fakepad import BTN_SOUTH, FakePad, event_node
-from test_controllers import EV_KEY_T, EVENT, PATIENCE, Picker, _clone_node, _socket
+from test_controllers import EV_KEY_T, EVENT, PATIENCE, Room, _clone_node, _socket
 
 # The 8BitDo Pro 2 as a Bluetooth pad in D-input mode: 8BitDo's vendor id, the
 # product id its Bluetooth hidraw rules name (fabiscafe/game-devices-udev), and
@@ -99,13 +99,13 @@ class Clones:
         self.nodes.clear()
 
 
-def _seat_three(daemon, sdl, first: FakePad, second: FakePad, third: FakePad) -> Picker:
-    picker = Picker(_socket(daemon), sdl)
-    picker.run(1.0)
-    assert picker.claim(first, 1), "the first pad took no seat"
-    assert picker.claim(second, 2), "the second pad took no seat"
-    assert picker.claim(third, 3), "the third pad took no seat"
-    return picker
+def _seat_three(daemon, sdl, first: FakePad, second: FakePad, third: FakePad) -> Room:
+    room = Room(_socket(daemon), sdl)
+    room.run(1.0)
+    assert room.claim(first, 1), "the first pad took no seat"
+    assert room.claim(second, 2), "the second pad took no seat"
+    assert room.claim(third, 3), "the third pad took no seat"
+    return room
 
 
 def _each_drives_its_own(clones: Clones, pads: dict[int, FakePad], when: str) -> None:
@@ -117,9 +117,9 @@ def _each_drives_its_own(clones: Clones, pads: dict[int, FakePad], when: str) ->
         )
 
 
-def _returned(picker: Picker, name: str, node: str) -> bool:
+def _returned(room: Room, name: str, node: str) -> bool:
     """Whether danstick's roster has `name` seated as player 3 at its new node."""
-    for seat in picker.players:
+    for seat in room.players:
         if seat.get("player") == 3 and seat.get("name") == name:
             return str(seat.get("node", "")).endswith(os.path.basename(node))
     return False
@@ -133,7 +133,7 @@ def test_a_pad_that_drops_and_returns_drives_only_its_own_seat(daemon, sdl):
         FakePad("E2E Other Pad", 0x2AAA, 0x5BBB, 1) as second,
     ):
         third = FakePad("8BitDo Pro 2", **EIGHTBITDO)
-        picker = _seat_three(daemon, sdl, first, second, third)
+        room = _seat_three(daemon, sdl, first, second, third)
         clones = Clones([1, 2, 3])
         try:
             clones.open()
@@ -143,8 +143,8 @@ def test_a_pad_that_drops_and_returns_drives_only_its_own_seat(daemon, sdl):
             third.close()
             time.sleep(0.3)
             stranger = FakePad(**STRANGER)
-            picker.run(REBUILD)
-            assert picker.seated(3), "danstick dropped the seat of a pad that only went out of range"
+            room.run(REBUILD)
+            assert room.seated(3), "danstick dropped the seat of a pad that only went out of range"
             assert not clones.stale(), "the other players' clones were rebuilt under the game"
             _each_drives_its_own(clones, {1: first, 2: second}, "while the third pad is away")
             heard = clones.heard(stranger)
@@ -156,10 +156,10 @@ def test_a_pad_that_drops_and_returns_drives_only_its_own_seat(daemon, sdl):
             third = FakePad("8BitDo Pro 2", **EIGHTBITDO)
             node = event_node("8BitDo Pro 2")
             assert node, "the kernel never listed the returning pad"
-            assert picker.until(lambda p: _returned(p, "8BitDo Pro 2", node), seconds=PATIENCE), (
-                f"danstick never wired the returning pad ({node}) back to seat 3; roster {picker.players}"
+            assert room.until(lambda p: _returned(p, "8BitDo Pro 2", node), seconds=PATIENCE), (
+                f"danstick never wired the returning pad ({node}) back to seat 3; roster {room.players}"
             )
-            picker.run(1.0)
+            room.run(1.0)
             assert not clones.stale(), "the clones were rebuilt under the game when the pad came back"
             _each_drives_its_own(clones, {1: first, 2: second, 3: third}, "after the return")
             assert not clones.heard(stranger), "the stranger drives a seat"
@@ -167,20 +167,20 @@ def test_a_pad_that_drops_and_returns_drives_only_its_own_seat(daemon, sdl):
             clones.close()
             third.close()
             stranger.close()
-            picker.close()
+            room.close()
 
 
-def _recording(picker: Picker) -> list[dict]:
-    """Every event the picker reads from here on, kept."""
+def _recording(room: Room) -> list[dict]:
+    """Every event the room reads from here on, kept."""
     seen: list[dict] = []
-    poll = picker.danstick.poll
+    poll = room.danstick.poll
 
     def wrapped():
         for event in poll():
             seen.append(event)
             yield event
 
-    picker.danstick.poll = wrapped
+    room.danstick.poll = wrapped
     return seen
 
 
@@ -199,27 +199,27 @@ def test_a_pad_that_returns_to_a_seat_given_up_takes_it_by_a_hold(daemon, sdl):
         FakePad("E2E Other Pad", 0x2AAA, 0x5BBB, 1) as second,
     ):
         third = FakePad("8BitDo Pro 2", **EIGHTBITDO)
-        picker = _seat_three(daemon, sdl, first, second, third)
+        room = _seat_three(daemon, sdl, first, second, third)
         clones = Clones([1, 2, 3])
         stranger = None
         try:
             clones.open()
             _each_drives_its_own(clones, {1: first, 2: second, 3: third}, "before the drop")
 
-            seen = _recording(picker)
+            seen = _recording(room)
             third.close()
             time.sleep(0.3)
             stranger = FakePad(**STRANGER)
-            assert picker.until(lambda p: _gone(seen, 3), seconds=REBUILD), (
+            assert room.until(lambda p: _gone(seen, 3), seconds=REBUILD), (
                 "danstick never said the third pad was removed; the overlay would keep its seat"
             )
-            picker.danstick.send({"cmd": "unseat", "player": 3})
-            assert picker.until(lambda p: not p.seated(3), seconds=PATIENCE), "seat 3 was not given up"
+            room.danstick.send({"cmd": "unseat", "player": 3})
+            assert room.until(lambda p: not p.seated(3), seconds=PATIENCE), "seat 3 was not given up"
 
             third = FakePad("8BitDo Pro 2", **EIGHTBITDO)
-            picker.run(1.5)
-            assert picker.claim(third, 3), "the returning pad could not take seat 3 by a hold"
-            picker.run(1.0)
+            room.run(1.5)
+            assert room.claim(third, 3), "the returning pad could not take seat 3 by a hold"
+            room.run(1.0)
             clones.open()
             _each_drives_its_own(clones, {1: first, 2: second, 3: third}, "after the return")
         finally:
@@ -227,4 +227,4 @@ def test_a_pad_that_returns_to_a_seat_given_up_takes_it_by_a_hold(daemon, sdl):
             third.close()
             if stranger is not None:
                 stranger.close()
-            picker.close()
+            room.close()
