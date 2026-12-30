@@ -299,6 +299,7 @@ envs
     snowboardkidsrecomp
     waverace64recomp
     vodka
+    suspect
     wiimms-szs-tools
     pyisotools
     shipwright

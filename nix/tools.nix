@@ -197,6 +197,8 @@ in
     darner = pkgs.callPackage ../pkgs/darner { };
     # An alternative Xbox Series compatibility layer, forked from larp.
     vodka = pkgs.callPackage ../pkgs/vodka { };
+    # Suspect Classic, a larp-derived Xbox Series layer for NVIDIA cards.
+    suspect = pkgs.callPackage ../pkgs/suspect { };
     # nixpkgs pins GE-Proton11-7, and larp's own notes have a GE-Proton 11
     # before 11-16 crashing RADV once host ray tracing starts.
     proton-ge = pkgs.proton-ge-bin.overrideAttrs (
