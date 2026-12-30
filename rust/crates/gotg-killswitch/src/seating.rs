@@ -128,6 +128,7 @@ mod tests {
             status: status.into(),
             slots: 4,
             ports_off: vec![],
+            rumble_off: vec![],
         }
     }
 
@@ -183,6 +184,7 @@ mod tests {
             status: "idle".into(),
             slots: 2,
             ports_off: vec![],
+            rumble_off: vec![],
         });
         assert_eq!(asked(seating.wanted())["players"], 2);
     }

@@ -612,6 +612,9 @@ impl MenuDriver {
             Action::Port { player, open } => Some(Step::Send(
                 serde_json::json!({"cmd": "port", "player": player, "open": open}).to_string(),
             )),
+            Action::Rumble { player, on } => Some(Step::Send(
+                serde_json::json!({"cmd": "rumble", "player": player, "on": on}).to_string(),
+            )),
             Action::ListSaves => {
                 // One listing at a time: a second would truncate the file
                 // under the first.
@@ -750,6 +753,7 @@ mod tests {
             .map(|at| Row {
                 icon: Some(at as u8),
                 off: false,
+                rumble_off: false,
             })
             .collect()
     }
@@ -1192,6 +1196,7 @@ mod tests {
             vec![Row {
                 icon: Some(0),
                 off: false,
+                rumble_off: false,
             }]
         };
         let mut plain = MenuDriver::new(None);
@@ -1223,6 +1228,10 @@ mod tests {
                 open: false
             }),
             serde_json::json!({"cmd": "port", "player": 2, "open": false})
+        );
+        assert_eq!(
+            line(Action::Rumble { player: 3, on: false }),
+            serde_json::json!({"cmd": "rumble", "player": 3, "on": false})
         );
         assert!(driver.is_open());
     }

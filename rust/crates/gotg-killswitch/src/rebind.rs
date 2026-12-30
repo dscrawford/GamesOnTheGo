@@ -63,6 +63,7 @@ pub struct Rebind {
     /// Who is seated, as the last `state` said.
     seated: Vec<Seat>,
     ports_off: Vec<i32>,
+    rumble_off: Vec<i32>,
     /// One control rather than the walk: danstick counts its step as the
     /// control's place in the whole layout, and the bar shows 1 of 1.
     single: bool,
@@ -82,6 +83,7 @@ impl Default for Rebind {
             held: Held::default(),
             seated: Vec::new(),
             ports_off: Vec::new(),
+            rumble_off: Vec::new(),
             single: false,
             adding: false,
             offered: BTreeSet::new(),
@@ -163,11 +165,15 @@ impl Rebind {
     /// on: somebody else's wizard at the picker is not ours to draw.
     pub fn apply(&mut self, event: &Event, now: f64) {
         if let Event::State {
-            seated, ports_off, ..
+            seated,
+            ports_off,
+            rumble_off,
+            ..
         } = event
         {
             self.seated.clone_from(seated);
             self.ports_off.clone_from(ports_off);
+            self.rumble_off.clone_from(rumble_off);
         }
         let Some(ours) = self.player() else { return };
         // The pad being walked went away (switched off, out of range): its
@@ -287,6 +293,11 @@ impl Rebind {
     /// The seats whose game port is off, as the last `state` said.
     pub fn ports_off(&self) -> &[i32] {
         &self.ports_off
+    }
+
+    /// The seats whose rumble is off, as the last `state` said.
+    pub fn rumble_off(&self) -> &[i32] {
+        &self.rumble_off
     }
 
     /// What to draw now, or None when nothing is being rebound.
@@ -602,6 +613,7 @@ mod tests {
                 status: "idle".into(),
                 slots: 4,
                 ports_off: vec![],
+                rumble_off: vec![],
             },
             0.0,
         );
@@ -628,6 +640,7 @@ mod tests {
                 status: "idle".into(),
                 slots: 4,
                 ports_off: vec![],
+                rumble_off: vec![],
             },
             5.0,
         );
@@ -680,6 +693,7 @@ mod tests {
             status: "idle".into(),
             slots: 4,
             ports_off: vec![],
+            rumble_off: vec![],
         };
         let mut rebind = Rebind::default();
         rebind.start(2, "n64", "console:n64", 0.0);

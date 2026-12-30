@@ -27,6 +27,15 @@ let
     };
     # 3x is 720 lines, the nearest to the Deck panel's 800.
     machineCoreOptions.deck.swanstation_GPU_ResolutionScale = "3";
+    # DualShocks (261): the digital pad has no motors. ForceAnalog stays off,
+    # so digital-only games still see a digital pad.
+    library = "SwanStation";
+    remap = {
+      input_libretro_device_p1 = "261";
+      input_libretro_device_p2 = "261";
+      input_libretro_device_p3 = "261";
+      input_libretro_device_p4 = "261";
+    };
     aresSaves = {
       dir = "PlayStation";
       format = "card";

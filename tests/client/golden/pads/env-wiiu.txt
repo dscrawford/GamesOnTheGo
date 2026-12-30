@@ -11,7 +11,7 @@ danstick wrote the cemu bindings and motion for env-wiiu
 		<uuid>0_0300724daa2a0000bb5b000010000000</uuid>
 		<display_name>danstick Player 1</display_name>
 		<motion>false</motion>
-		<rumble>0</rumble>
+		<rumble>1</rumble>
 		<axis>
 			<deadzone>0.25</deadzone>
 			<range>1</range>
@@ -269,7 +269,7 @@ danstick wrote the cemu bindings and motion for env-wiiu
 		<uuid>0_0300724daa2a0000bb5b000010000000</uuid>
 		<display_name>danstick Player 1</display_name>
 		<motion>false</motion>
-		<rumble>0</rumble>
+		<rumble>1</rumble>
 		<axis>
 			<deadzone>0.25</deadzone>
 			<range>1</range>
@@ -400,7 +400,7 @@ danstick wrote the cemu bindings and motion for env-wiiu
 		<uuid>0_0300724daa2a0000bb5b000020000000</uuid>
 		<display_name>danstick Player 2</display_name>
 		<motion>false</motion>
-		<rumble>0</rumble>
+		<rumble>1</rumble>
 		<axis>
 			<deadzone>0.25</deadzone>
 			<range>1</range>
@@ -531,7 +531,7 @@ danstick wrote the cemu bindings and motion for env-wiiu
 		<uuid>0_0300724daa2a0000bb5b000030000000</uuid>
 		<display_name>danstick Player 3</display_name>
 		<motion>false</motion>
-		<rumble>0</rumble>
+		<rumble>1</rumble>
 		<axis>
 			<deadzone>0.25</deadzone>
 			<range>1</range>
@@ -662,7 +662,7 @@ danstick wrote the cemu bindings and motion for env-wiiu
 		<uuid>0_0300724daa2a0000bb5b000040000000</uuid>
 		<display_name>danstick Player 4</display_name>
 		<motion>false</motion>
-		<rumble>0</rumble>
+		<rumble>1</rumble>
 		<axis>
 			<deadzone>0.25</deadzone>
 			<range>1</range>

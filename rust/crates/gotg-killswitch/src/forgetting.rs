@@ -79,6 +79,7 @@ mod tests {
             status: "ready".into(),
             slots: 0,
             ports_off: Vec::new(),
+            rumble_off: Vec::new(),
         }
     }
 

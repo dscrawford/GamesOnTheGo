@@ -44,8 +44,8 @@ const _: () = assert!(SIZE <= 4096);
 /// themselves (the stats, each preset's size) the painter reads there.
 const STREAM_WORDS: usize = 2;
 
-/// Owner, rows, focus, carried, two fills, the icons, the off mask, the
-/// console, each seat's presses in two words and sticks in one, testing, the
+/// Owner, rows, focus, carried, two fills, the icons, the off mask (rumble's
+/// above it), the console, each seat's presses in two words and sticks in one, testing, the
 /// hover and the flags, and the saves list.
 const MENU_WORDS: usize = 11 + ROWS_MAX + 2 * ROWS_MAX + ROWS_MAX + SAVES_WORDS;
 
@@ -55,6 +55,11 @@ const SAVES_WORDS: usize = 3;
 
 /// Seats a menu frame lists.
 pub const ROWS_MAX: usize = crate::menu::SEATS_MAX;
+
+/// One bit per seat in the off word.
+const SEAT_BITS: u32 = (1 << ROWS_MAX) - 1;
+/// Rumble's mask rides in the off word's high half, where an older painter never looks.
+const RUMBLE_SHIFT: u32 = 16;
 
 /// A seat with nobody in it, where a drawing would be.
 pub const EMPTY_SEAT: u8 = u8::MAX;
@@ -76,6 +81,8 @@ pub struct MenuFrame {
     pub b_fill: f32,
     /// A bit per seat, seat 1 lowest: the game does not hear it.
     pub off: u32,
+    /// A bit per seat, seat 1 lowest: its pad never shakes.
+    pub rumble_off: u32,
     /// The game's controller, drawn for everybody to try their buttons on.
     pub console: u32,
     /// Per seat, the console's controls it has down, a bit each in order.
@@ -613,6 +620,7 @@ impl MenuFrame {
         a_fill: 0.0,
         b_fill: 0.0,
         off: 0,
+        rumble_off: 0,
         console: 0,
         pressed: [0; ROWS_MAX],
         sticks: [[0.0; 4]; ROWS_MAX],
@@ -660,7 +668,7 @@ impl MenuFrame {
         out.put_f32(self.a_fill);
         out.put_f32(self.b_fill);
         self.icons.iter().for_each(|&icon| out.put_u8(icon));
-        out.put_u32(self.off);
+        out.put_u32(self.off & SEAT_BITS | (self.rumble_off & SEAT_BITS) << RUMBLE_SHIFT);
         out.put_u32(self.console);
         self.pressed.iter().for_each(|&down| out.put_u64(down));
         self.sticks
@@ -673,7 +681,7 @@ impl MenuFrame {
     }
 
     fn get(from: &mut Reader) -> Self {
-        Self {
+        let mut menu = Self {
             owner: from.get_i32(),
             rows: from.get_u32().min(ROWS_MAX as u32),
             // A seat, the tester, saves, states, the sections, Back, or Exit.
@@ -683,6 +691,7 @@ impl MenuFrame {
             b_fill: from.get_f32_within(0.0, 1.0),
             icons: std::array::from_fn(|_| from.get_u8()),
             off: from.get_u32(),
+            rumble_off: 0,
             console: from.get_u32(),
             pressed: std::array::from_fn(|_| from.get_u64()),
             sticks: std::array::from_fn(|_| unpack_sticks(from.get_u32())),
@@ -696,7 +705,10 @@ impl MenuFrame {
             stream: StreamWords::default(),
             settings: SettingsWords::default(),
             configure: ConfigureWords::default(),
-        }
+        };
+        menu.rumble_off = menu.off >> RUMBLE_SHIFT & SEAT_BITS;
+        menu.off &= SEAT_BITS;
+        menu
     }
 }
 
@@ -922,7 +934,8 @@ mod tests {
             carried: -1,
             a_fill: 1.0,
             b_fill: 1.0,
-            off: u32::MAX,
+            off: SEAT_BITS,
+            rumble_off: SEAT_BITS,
             console: u32::MAX,
             pressed: [u64::MAX; ROWS_MAX],
             sticks: [[-1.0, 1.0, -1.0, 1.0]; ROWS_MAX],
@@ -1024,6 +1037,7 @@ mod tests {
             a_fill: 0.5,
             b_fill: 0.25,
             off: 0b10,
+            rumble_off: 0,
             console: 6,
             pressed: std::array::from_fn(|i| (1 << (33 + i)) | i as u64),
             sticks: std::array::from_fn(|i| [i as f32 / 8.0, -1.0, 0.5, 1.0]),
@@ -1095,6 +1109,17 @@ mod tests {
         assert_eq!(decoded.encode(), golden, "decoded and encoded again");
         assert_eq!(decoded.menu.map(|m| (m.owner, m.focus)), Some((2, 4)));
         assert_eq!(decoded.rebind.map(|r| r.pressed), Some(1 << 40 | 0b101));
+    }
+
+    #[test]
+    fn a_seats_rumble_rides_above_the_off_mask() {
+        let mut frame = golden_frame();
+        let menu = frame.menu.as_mut().expect("a menu");
+        menu.rumble_off = 0b101;
+        let decoded = Frame::decode(&frame.encode())
+            .and_then(|f| f.menu)
+            .expect("a menu");
+        assert_eq!((decoded.off, decoded.rumble_off), (0b10, 0b101));
     }
 
     #[test]
@@ -1189,6 +1214,7 @@ mod tests {
             a_fill: 0.5,
             b_fill: 0.0,
             off: 0b10,
+            rumble_off: 0,
             console: 3,
             pressed: [0b101, 1 << 40, 0, 0, 0, 0, 0, 0],
             sticks: [
@@ -1362,6 +1388,7 @@ mod tests {
             a_fill: 0.0,
             b_fill: 0.0,
             off: 0,
+            rumble_off: 0,
             console: 0,
             pressed: [0; ROWS_MAX],
             sticks: [[0.0; 4]; ROWS_MAX],
