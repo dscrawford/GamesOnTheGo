@@ -21,6 +21,10 @@
     LARP_LINUX_DLSS_DIR = "${gotgPkgs.larp}/share/larp/bin/dlss";
     # Pinned: run.sh otherwise takes whichever Proton Steam has installed.
     PROTONPATH = "${gotgPkgs.proton-ge.steamcompattool}";
+    # winepulse has no ISpatialAudioClient rendering: the title sets it up, nothing
+    # drains it, and GTA VI dies at +0x4dcbc9d. ALSA via PipeWire renders it.
+    WINE_AUDIO_DRIVER = "alsa";
+    WINEALSA_SPATIAL = "1";
   };
   # Wine's builtin d3dcompiler_47.dll cannot compile SM 5.1 shaders, so host
   # ray tracing fails. Download the native Microsoft DLL after the Proton

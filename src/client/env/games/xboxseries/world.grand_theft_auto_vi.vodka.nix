@@ -45,9 +45,6 @@ base
     LARP_COALESCE_LIST_BARRIERS = "0";
     LARP_TRANSITION_RUNS = "0";
     LARP_PROMOTE_BINDINGS = "0";
-    # winepulse has no spatial audio; ALSA via PipeWire + this avoids +0x4dcbc9d.
-    WINE_AUDIO_DRIVER = "alsa";
-    WINEALSA_SPATIAL = "1";
   };
   # The compiler belongs in the prefix vodka runs in, not larp's.
   preLaunch = builtins.replaceStrings [ "$LARP_HOME/pfx" ] [ "$WINEPREFIX" ] base.preLaunch;
