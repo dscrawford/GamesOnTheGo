@@ -1,0 +1,8 @@
+$ GET /auth/whoami   (signed-in session, user alice in GOTG_ADMIN_USERS)
+200 {"name": "alice-web-b63b8d", "user": "alice", "admin": true, "stream": false}
+
+$ GET /admin/info   (signed-in session, user alice in GOTG_ADMIN_USERS)
+200 {"public_url": "https://api.example"}
+
+$ GET /admin/tokens   (signed-in session, user alice in GOTG_ADMIN_USERS)
+200 {"tokens": [{"name": "alice-web-b63b8d", "user": "alice", "display": "gotg_\u20266wvg", "created_at": 1798661602, "expires_at": 1799266402, "revoked_a

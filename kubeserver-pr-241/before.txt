@@ -1,0 +1,8 @@
+$ GET /auth/whoami   (signed-in session, user alice in GOTG_ADMIN_USERS)
+200 {"name": "alice-web-b48f5f", "user": "alice", "admin": true, "stream": false}
+
+$ GET /admin/info   (signed-in session, user alice in GOTG_ADMIN_USERS)
+404 {"error": "administration is not on this listener: it is at http://100.70.210.123:30781/admin/"}
+
+$ GET /admin/tokens   (signed-in session, user alice in GOTG_ADMIN_USERS)
+404 {"error": "administration is not on this listener: it is at http://100.70.210.123:30781/admin/"}
