@@ -69,7 +69,7 @@ env_variant_exists() {
   local platform="$1" id="$2" variant="$3"
   [[ "$variant" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || return 1
   [[ -f "$GOTG_ENV_DIR/games/$platform/$id.$variant.nix" ]] ||
-    env_variant_names "$platform" "$id" | grep -qxF -- "$variant"
+    env_variant_names "$platform" "$id" | grep -xF -- "$variant" >/dev/null
 }
 
 # The variant a game plays when none is asked for: the user's star (stars.sh),
