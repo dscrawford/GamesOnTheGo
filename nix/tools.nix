@@ -193,6 +193,8 @@ in
     anchor-server = pkgs.callPackage ../pkgs/anchor-server { };
     # The Xbox Series compatibility layer's Linux release; see the package.
     larp = pkgs.callPackage ../pkgs/larp { };
+    # Another Xbox Series layer forked from larp: its release exe.
+    darner = pkgs.callPackage ../pkgs/darner { };
     # An alternative Xbox Series compatibility layer, forked from larp.
     vodka = pkgs.callPackage ../pkgs/vodka { };
     # nixpkgs pins GE-Proton11-7, and larp's own notes have a GE-Proton 11

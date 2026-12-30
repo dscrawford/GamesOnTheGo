@@ -306,6 +306,7 @@ envs
     anchor-server
     perfect_dark
     dolphin-gba-audio
+    darner
     ;
 
   # What `gotg qa` runs a game inside: headless compositor, recorders,
