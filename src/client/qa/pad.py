@@ -17,11 +17,10 @@ cycle after A, for a first prompt that A and START never answer. The
 point is not to play the game — it is to move pixels, so a recording that
 stays frozen through this window means the inputs never reached the game.
 
-With --chord-file, both shoulders and Start are held together for
---chord-seconds once that file appears: the kill switch's chord, for a run
-grading the overlay's exit ring. Held for less than the kill switch's hold,
-so the ring is drawn and nothing is stopped. Nothing else here holds two
-buttons at once, so the chord cannot happen by accident.
+With --chord-file, both shoulders and Select are held together for
+--chord-seconds once that file appears: the overlay's menu chord, for a run
+grading the menu coming down. Nothing else here holds two buttons at once,
+so the chord cannot happen by accident.
 """
 
 import argparse
@@ -80,7 +79,7 @@ def pause(ui, seconds):
         if chord and pathlib.Path(chord[0]).exists():
             held = chord[1]
             chord = None
-            buttons = (e.BTN_TL, e.BTN_TR, e.BTN_START)
+            buttons = (e.BTN_TL, e.BTN_TR, e.BTN_SELECT)
             for button in buttons:
                 ui.write(e.EV_KEY, button, 1)
             ui.syn()

@@ -1,18 +1,11 @@
 //! What one frame of the bar looks like -- no SDL, so a test can ask where
-//! the ring is and whether the bar is on screen at all.
+//! a thing is drawn and whether the bar is on screen at all.
 //!
-//! The bar comes down from the top edge for two reasons and shows one at a
-//! time:
-//!
-//!   - somebody is holding the exit chord: a red ring closes slowly across
-//!     the hold, an X firming up inside it, and the game stops when it
-//!     closes. This outranks everything; it is the one thing on screen that
-//!     is about to end the session.
-//!   - somebody is joining: the pad's own drawing -- the picker's -- revealed
-//!     clockwise in its seat's colour over a dim copy of itself, the way the
-//!     picker's strip draws a hold, so a hold looks like one thing wherever
-//!     it happens. A seat just taken is the whole drawing with a tick, for a
-//!     moment before the bar goes back up.
+//! The bar comes down from the top edge for a rebind, for the menu, for
+//! something it says on its own, and when somebody is joining: the pad's own
+//! drawing revealed clockwise in its seat's colour over a dim copy of itself,
+//! the way the picker's strip draws a hold. A seat just taken is the whole
+//! drawing with a tick, for a moment before the bar goes back up.
 //!
 //! Flat shapes are a mesh; a drawing is a [`Sprite`] the painter draws from
 //! a texture. What goes over a drawing (the tick) is a second mesh.
@@ -59,8 +52,6 @@ pub struct Scene<'a> {
     pub joined: &'a [i32],
     pub joined_icons: &'a [u8],
     pub joined_fresh: u32,
-    /// 0..1 through the exit hold; 0 when not held.
-    pub exit_progress: f64,
     /// The panel a rebind pulls down, in pixels: see [`panel_height`].
     pub panel_height: f32,
     /// A controller being rebound, if one is.
@@ -236,48 +227,12 @@ fn card(mesh: &mut Mesh, cx: f32, top: f32, w: f32, h: f32) {
 
 /// How wide the joining card is for `count` pads: the row, and a margin.
 pub fn joining_width(bar_height: f32, count: usize) -> f32 {
-    (bar_height * 1.15 * count as f32 + bar_height * 0.5).max(exit_width(bar_height))
+    (bar_height * 1.15 * count as f32 + bar_height * 0.5).max(least_width(bar_height))
 }
 
-/// How wide the exit card is: the ring and its margin.
-pub fn exit_width(bar_height: f32) -> f32 {
+/// The narrowest a card on the bar is, so a word or one pad has room around it.
+pub fn least_width(bar_height: f32) -> f32 {
     bar_height * 1.6
-}
-
-fn exit_ring(mesh: &mut Mesh, cx: f32, cy: f32, radius: f32, width: f32, progress: f64) {
-    let p = progress.min(1.0) as f32;
-    mesh.arc(cx, cy, radius, width, 0.0, 1.0, RED.with_alpha(0.25), FEATHER);
-    mesh.arc(cx, cy, radius, width, 0.0, p, RED, FEATHER);
-    // The X firms up as the ring closes, so the last second reads as "now"
-    // rather than as more of the same. Mixed towards the bar rather than
-    // made see-through: two translucent strokes double up where they cross,
-    // and the middle of the X was a brighter square than its arms.
-    let reach = radius * 0.42;
-    let firm = 0.35 + 0.6 * p;
-    let cross = Colour {
-        r: BAR.r + (RED.r - BAR.r) * firm,
-        g: BAR.g + (RED.g - BAR.g) * firm,
-        b: BAR.b + (RED.b - BAR.b) * firm,
-        a: 1.0,
-    };
-    mesh.line(
-        cx - reach,
-        cy - reach,
-        cx + reach,
-        cy + reach,
-        width * 0.9,
-        cross,
-        FEATHER,
-    );
-    mesh.line(
-        cx + reach,
-        cy - reach,
-        cx - reach,
-        cy + reach,
-        width * 0.9,
-        cross,
-        FEATHER,
-    );
 }
 
 /// The seat just taken's tick, on a disc of its colour at the drawing's
@@ -2098,15 +2053,14 @@ pub fn build(scene: &Scene, drawing: &mut Drawing) {
     if scene.position <= 0.0 {
         return;
     }
-    // A rebind is the whole panel coming down, unless the exit is being held:
-    // that is about to end the game, rebinding or not.
-    if let Some(rebind) = scene.rebind.filter(|_| scene.exit_progress <= 0.0) {
+    // A rebind is the whole panel coming down.
+    if let Some(rebind) = scene.rebind {
         let top = -scene.panel_height * (1.0 - scene.position as f32);
         build_rebind(scene, &rebind, top, drawing);
         return;
     }
     // The menu is the same panel, for the player who asked for it.
-    if let Some(menu) = scene.menu.filter(|_| scene.exit_progress <= 0.0) {
+    if let Some(menu) = scene.menu {
         let top = -scene.panel_height * (1.0 - scene.position as f32);
         build_menu(scene, &menu, top, drawing);
         return;
@@ -2115,42 +2069,26 @@ pub fn build(scene: &Scene, drawing: &mut Drawing) {
     let width = scene.width as f32;
     let top = -bar * (1.0 - scene.position as f32);
     let count = scene.joined.len() + scene.fractions.len();
-    if scene.saying == Saying::Saving && scene.exit_progress <= 0.0 {
+    if scene.saying == Saying::Saving {
         build_words(scene, top, SAVING, None, drawing);
         return;
     }
-    if scene.saying == Saying::Loading && scene.exit_progress <= 0.0 {
+    if scene.saying == Saying::Loading {
         build_words(scene, top, LOADING, None, drawing);
         return;
     }
-    if let Some((first, second)) = stream_words(scene.saying).filter(|_| scene.exit_progress <= 0.0) {
+    if let Some((first, second)) = stream_words(scene.saying) {
         build_words(scene, top, &first, Some(&second), drawing);
         return;
     }
-    if scene.nobody && count == 0 && scene.exit_progress <= 0.0 {
+    if scene.nobody && count == 0 {
         build_nobody(scene, top, drawing);
         return;
     }
     let mesh = &mut drawing.under;
-    let card_width = if scene.exit_progress > 0.0 {
-        exit_width(bar)
-    } else {
-        joining_width(bar, count)
-    };
-    card(mesh, width / 2.0, top, card_width.min(width), bar);
+    card(mesh, width / 2.0, top, joining_width(bar, count).min(width), bar);
 
     let cy = top + bar / 2.0;
-    if scene.exit_progress > 0.0 {
-        exit_ring(
-            mesh,
-            width / 2.0,
-            cy,
-            bar * 0.30,
-            bar * 0.085,
-            scene.exit_progress,
-        );
-        return;
-    }
     let icon_height = bar * 0.62;
     let x = |at| item_x(scene.width, bar, at, count);
     for (at, (&player, &icon)) in scene.joined.iter().zip(scene.joined_icons).enumerate() {
@@ -2204,12 +2142,11 @@ mod tests {
         mesh.vertices.iter().map(|v| v.y).fold(f32::INFINITY, f32::min)
     }
 
-    fn down(exit_progress: f64) -> Scene<'static> {
+    fn down() -> Scene<'static> {
         Scene {
             width: 1280,
             bar_height: bar_height(800),
             position: 1.0,
-            exit_progress,
             ..Scene::default()
         }
     }
@@ -2236,7 +2173,7 @@ mod tests {
                 sticks: [0.0; 4],
                 source: 0,
             }),
-            ..down(0.0)
+            ..down()
         }
     }
 
@@ -2319,27 +2256,6 @@ mod tests {
             );
             assert_eq!(drawing.sprites.len(), 1, "the drawing is still there");
         }
-    }
-
-    #[test]
-    fn the_exit_outranks_a_rebind() {
-        let (_, a) = n64();
-        let mut drawing = Drawing::default();
-        build(
-            &Scene {
-                exit_progress: 0.5,
-                ..rebinding(a as i32, 0)
-            },
-            &mut drawing,
-        );
-        assert!(
-            drawing.sprites.is_empty(),
-            "no controller while the game is being stopped"
-        );
-        assert!(
-            near(highest_y(&drawing.under), bar_height(800), 2.0),
-            "and only the bar"
-        );
     }
 
     #[test]
@@ -2496,7 +2412,7 @@ mod tests {
         };
         let nobody = Scene {
             nobody: true,
-            ..down(0.0)
+            ..down()
         };
         assert!(said(&nobody));
         let joining = Scene {
@@ -2506,10 +2422,9 @@ mod tests {
             ..nobody.clone()
         };
         assert!(!said(&joining), "a hold is the joining card instead");
-        assert!(!said(&Scene { ..down(0.5) }), "the exit outranks it");
         assert!(!said(&Scene {
             nobody: false,
-            ..down(0.0)
+            ..down()
         }));
     }
 
@@ -2538,7 +2453,7 @@ mod tests {
                 configure: Default::default(),
                 saves: crate::frame::Saves::default(),
             }),
-            ..down(0.0)
+            ..down()
         }
     }
 
@@ -3136,7 +3051,7 @@ mod tests {
             ),
             (Saying::StreamSlow(Preset::Balanced), "The stream is struggling"),
         ] {
-            let said = texts(&Scene { saying, ..down(0.0) });
+            let said = texts(&Scene { saying, ..down() });
             assert!(said.iter().any(|t| t == first), "{said:?}");
         }
     }
@@ -3241,7 +3156,7 @@ mod tests {
     fn the_bar_says_a_save_is_loading() {
         let scene = Scene {
             saying: Saying::Loading,
-            ..down(0.0)
+            ..down()
         };
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);
@@ -3476,7 +3391,7 @@ mod tests {
         build(
             &Scene {
                 saying: Saying::Saving,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3510,39 +3425,44 @@ mod tests {
         )
     }
 
+    fn one_joined() -> Scene<'static> {
+        Scene {
+            joined: &[1],
+            joined_icons: &[0],
+            ..down()
+        }
+    }
+
     #[test]
     fn the_card_is_centred_and_no_wider_than_it_has_to_be() {
         let mut drawing = Drawing::default();
-        build(&down(0.5), &mut drawing);
+        build(&one_joined(), &mut drawing);
         let (left, right) = span_x(&drawing.under);
         assert!(near((left + right) / 2.0, 640.0, 1.0), "centred: {left}..{right}");
         assert!(
             right - left < 400.0,
-            "an exit ring's card, not the screen: {}",
+            "one pad's card, not the screen: {}",
             right - left
         );
     }
 
     #[test]
-    fn the_exit_card_is_smallest_and_a_rebind_card_largest() {
+    fn a_joining_card_grows_with_its_pads_and_a_rebind_card_is_largest() {
         let width_of = |scene: &Scene| {
             let mut drawing = Drawing::default();
             build(scene, &mut drawing);
             let (left, right) = span_x(&drawing.under);
             right - left
         };
-        let exit = width_of(&down(0.5));
+        let one = width_of(&one_joined());
         let joining = width_of(&Scene {
             joined: &[1, 2, 3],
             joined_icons: &[0, 0, 0],
-            ..down(0.0)
+            ..down()
         });
         let (_, a) = n64();
         let rebind = width_of(&rebinding(a as i32, 0));
-        assert!(
-            exit < joining && joining < rebind,
-            "{exit} < {joining} < {rebind}"
-        );
+        assert!(one < joining && joining < rebind, "{one} < {joining} < {rebind}");
     }
 
     #[test]
@@ -3551,8 +3471,8 @@ mod tests {
         assert!(joining_width(bar, 4) > joining_width(bar, 1));
         assert_eq!(
             joining_width(bar, 0),
-            exit_width(bar),
-            "never smaller than the exit's"
+            least_width(bar),
+            "never smaller than the least"
         );
     }
 
@@ -3564,7 +3484,7 @@ mod tests {
                 position: 0.0,
                 joined: &[1],
                 joined_icons: &[0],
-                ..down(0.5)
+                ..down()
             },
             &mut drawing,
         );
@@ -3574,7 +3494,7 @@ mod tests {
     #[test]
     fn the_bar_comes_down_from_the_top_edge() {
         let mut drawing = Drawing::default();
-        build(&down(0.5), &mut drawing);
+        build(&one_joined(), &mut drawing);
         assert!(
             near(lowest_y(&drawing.under), 0.0, 0.01),
             "all the way down, it sits on the top edge"
@@ -3582,7 +3502,7 @@ mod tests {
         build(
             &Scene {
                 position: 0.5,
-                ..down(0.5)
+                ..one_joined()
             },
             &mut drawing,
         );
@@ -3593,39 +3513,13 @@ mod tests {
     }
 
     #[test]
-    fn the_exit_ring_outranks_joining() {
-        let mut drawing = Drawing::default();
-        let scene = Scene {
-            fractions: &[0.5],
-            players: &[2],
-            hold_icons: &[3],
-            ..down(0.5)
-        };
-        build(&scene, &mut drawing);
-        assert!(
-            drawing.sprites.is_empty(),
-            "no pad's drawing while the exit is held"
-        );
-        // Only the exit's card and ring: nothing reaches past it to where a
-        // joining pad would be drawn.
-        let reach = exit_width(bar_height(800)) / 2.0 + FEATHER + 0.5;
-        assert!(
-            drawing
-                .under
-                .vertices
-                .iter()
-                .all(|v| (v.x - 640.0).abs() <= reach)
-        );
-    }
-
-    #[test]
     fn a_hold_is_its_pad_s_drawing_revealed_in_its_seat_s_colour() {
         let mut drawing = Drawing::default();
         let scene = Scene {
             fractions: &[0.4],
             players: &[2],
             hold_icons: &[7],
-            ..down(0.0)
+            ..down()
         };
         build(&scene, &mut drawing);
         let [sprite] = drawing.sprites[..] else {
@@ -3653,7 +3547,7 @@ mod tests {
                 joined: &[1],
                 joined_icons: &[4],
                 joined_fresh: 1,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3675,7 +3569,7 @@ mod tests {
                 joined: &[1, 2, 3],
                 joined_icons: &[4, 4, 5],
                 joined_fresh: 0b100,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3691,7 +3585,7 @@ mod tests {
                 joined: &[1, 2, 3],
                 joined_icons: &[4, 4, 5],
                 joined_fresh: 0b111,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3750,7 +3644,7 @@ mod tests {
             hold_icons: &icons,
             joined: &joined,
             joined_icons: &joined_icons,
-            ..down(0.0)
+            ..down()
         };
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);

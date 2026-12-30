@@ -406,7 +406,6 @@ pub fn paint() -> i32 {
             joined: frame.joined(),
             joined_icons: frame.joined_icon(),
             joined_fresh: frame.joined_fresh(),
-            exit_progress: f64::from(frame.exit_progress),
         };
         scene::build(&scene, &mut drawing);
         overlay.draw(&drawing);
@@ -450,7 +449,7 @@ mod tests {
     use std::cell::Cell;
 
     fn frame(position: f64) -> Frame {
-        Frame::pack(position, 0.0, &[], &[])
+        Frame::pack(position, &[], &[])
     }
 
     /// A pipe with these bytes waiting and nothing more yet: it would block
@@ -637,10 +636,9 @@ mod tests {
             ..Hold::default()
         };
         let (old, new) = (
-            Frame::pack(0.2, 0.0, &[], &[]),
+            Frame::pack(0.2, &[], &[]),
             Frame::pack(
                 0.9,
-                0.0,
                 &[hold],
                 &[crate::pairing::Shown {
                     player: 1,

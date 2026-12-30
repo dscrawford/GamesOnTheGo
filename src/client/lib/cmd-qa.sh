@@ -413,8 +413,8 @@ usage: gotg qa <id> [variant] [--duration N] [--boot-wait N] [--bless] [--machin
                    SteamOS): its presses then also drive Steam's own UI
     --bless        store this run's reference frame as the golden image
     --overlay-at N N seconds in, a pad joins through a stand-in danstick and
-                   the virtual pad holds L+R+Start short of stopping the
-                   game; grade whether gotg-killswitch's bar was drawn over it
+                   the virtual pad holds L+R+Select; grade whether
+                   gotg-killswitch's menu was drawn over the game
     --settings     after the boot wait, walk every row of the game's settings
                    table this machine offers: each choice applied through
                    gotg-killswitch --apply, read back, and checked in a frame

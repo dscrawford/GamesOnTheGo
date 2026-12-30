@@ -5,7 +5,7 @@
 //! that must keep running while a game is hung -- it is what stops the game --
 //! and drawing means talking to a compositor: a round trip, a present that
 //! waits for the panel, a connect. Any of those can stall, and a stall in the
-//! same loop was a kill chord that did nothing. So the kill switch keeps the
+//! same loop was a chord that did nothing. So the kill switch keeps the
 //! chord, danstick's socket and every decision, and hands the painter only this.
 //! A painter that hangs misses frames; the kill switch does not notice.
 //!
@@ -718,8 +718,6 @@ impl MenuFrame {
 pub struct Frame {
     /// The bar: 0 out of sight, 1 all the way down.
     pub position: f32,
-    /// 0..1 through the exit hold.
-    pub exit_progress: f32,
     hold_fraction: [f32; HOLDS_MAX],
     hold_player: [i32; HOLDS_MAX],
     hold_icon: [u8; HOLDS_MAX],
@@ -741,10 +739,9 @@ pub struct Frame {
 impl Frame {
     /// Filled from what the kill switch knows, cut to what a frame holds.
     /// `joined` is the seat line, as `Pairing::line` gives it.
-    pub fn pack(position: f64, exit_progress: f64, holds: &[Hold], joined: &[Shown]) -> Self {
+    pub fn pack(position: f64, holds: &[Hold], joined: &[Shown]) -> Self {
         let mut frame = Self {
             position: position as f32,
-            exit_progress: exit_progress as f32,
             hold_count: holds.len().min(HOLDS_MAX),
             joined_count: joined.len().min(JOINED_MAX),
             ..Self::default()
@@ -809,7 +806,8 @@ impl Frame {
         let mut out = Writer::new();
         out.put_u32(MAGIC);
         out.put_f32(self.position);
-        out.put_f32(self.exit_progress);
+        // Where an exit hold was, kept so the layout reads as before.
+        out.put_f32(0.0);
         out.put_u32(self.hold_count as u32);
         out.put_u32(self.joined_count as u32);
         out.put_u32(u32::from(self.nobody));
@@ -850,7 +848,7 @@ impl Frame {
         let mut from = Reader::new(bytes);
         let magic = from.get_u32();
         let position = from.get_f32();
-        let exit_progress = from.get_f32();
+        from.get_f32();
         let (hold_count, joined_count) = (from.get_u32() as usize, from.get_u32() as usize);
         if magic != MAGIC || hold_count > HOLDS_MAX || joined_count > JOINED_MAX {
             return None;
@@ -881,7 +879,6 @@ impl Frame {
         from.finish();
         Some(Self {
             position,
-            exit_progress,
             hold_fraction,
             hold_player,
             hold_icon,
@@ -971,8 +968,8 @@ mod tests {
             sticks: [-1.0, 1.0, 0.0, -1.0],
             source: 0,
         };
-        let bare = Frame::pack(0.0, 0.0, &[], &[]);
-        let full = Frame::pack(1.0, 1.0, &holds, &joined);
+        let bare = Frame::pack(0.0, &[], &[]);
+        let full = Frame::pack(1.0, &holds, &joined);
         for frame in [
             bare,
             full,
@@ -1023,7 +1020,7 @@ mod tests {
                 sticks: [-1.0, 0.5, 0.0, 0.25],
                 source: 0,
             }),
-            ..Frame::pack(0.75, 0.5, &holds, &joined)
+            ..Frame::pack(0.75, &holds, &joined)
         }
         .with_menu(Some(MenuFrame {
             owner: 2,
@@ -1062,7 +1059,7 @@ mod tests {
     /// shared one cursor. The painter is a separate process and a frame from
     /// an older killswitch must still read: if this fails, the layout moved.
     const GOLDEN: [u32; SIZE / 4] = [
-        0x56534f47, 0x3f400000, 0x3f000000, 0x00000002, 0x00000003, 0x00000001, 0x00000006, 0x3e800000,
+        0x56534f47, 0x3f400000, 0x00000000, 0x00000002, 0x00000003, 0x00000001, 0x00000006, 0x3e800000,
         0x3f000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000002,
         0x00000003, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000005,
         0x00000009, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000001,
@@ -1156,7 +1153,6 @@ mod tests {
     fn a_frame_carries_what_the_bar_draws() {
         let frame = Frame::pack(
             0.75,
-            0.0,
             &[hold(0.25, 2, 5), hold(0.5, 3, 9)],
             &[shown(1, 4, false), shown(2, 6, true)],
         );
@@ -1189,13 +1185,13 @@ mod tests {
         };
         let frame = Frame {
             rebind: Some(rebinding),
-            ..Frame::pack(1.0, 0.0, &[], &[])
+            ..Frame::pack(1.0, &[], &[])
         };
         assert_eq!(
             Frame::decode(&frame.encode()).and_then(|f| f.rebind),
             Some(rebinding)
         );
-        let none = Frame::pack(1.0, 0.0, &[], &[]);
+        let none = Frame::pack(1.0, &[], &[]);
         assert_eq!(Frame::decode(&none.encode()).map(|f| f.rebind), Some(None));
         assert_eq!(Frame::decode(&none.encode()).map(|f| f.nobody), Some(false));
         let menu = MenuFrame {
@@ -1262,7 +1258,7 @@ mod tests {
 
     #[test]
     fn a_saves_list_crosses_the_pipe_in_each_of_its_states() {
-        let base = Frame::pack(1.0, 0.0, &[], &[]);
+        let base = Frame::pack(1.0, &[], &[]);
         for browse in [
             None,
             Some(Browse {
@@ -1313,7 +1309,7 @@ mod tests {
 
     #[test]
     fn the_states_bits_cross_the_pipe_in_every_combination() {
-        let base = Frame::pack(1.0, 0.0, &[], &[]);
+        let base = Frame::pack(1.0, &[], &[]);
         let listings = [
             None,
             Some(Listed::Loading),
@@ -1352,7 +1348,7 @@ mod tests {
 
     #[test]
     fn a_saves_list_past_its_end_or_in_no_state_is_drawn_safely() {
-        let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(menu_frame()));
+        let frame = Frame::pack(1.0, &[], &[]).with_menu(Some(menu_frame()));
         let mut bytes = frame.encode();
         // Before the saying word, the two back-button words, the stream's, the settings' and Configure's.
         let at = 4 * (SIZE / 4 - 3 - STREAM_WORDS - SETTINGS_WORDS - CONFIGURE_WORDS - SAVES_WORDS);
@@ -1400,7 +1396,7 @@ mod tests {
         frame.owner = 1;
         frame.hover = 64;
         frame.flags = u32::MAX;
-        let bytes = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(frame)).encode();
+        let bytes = Frame::pack(1.0, &[], &[]).with_menu(Some(frame)).encode();
         let menu = Frame::decode(&bytes).and_then(|f| f.menu).expect("a menu");
         assert_eq!((menu.hover, menu.flags), (-1, FLAGS_KNOWN));
     }
@@ -1416,7 +1412,7 @@ mod tests {
             open: Some((1, 7)),
             lines,
         };
-        let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+        let frame = Frame::pack(1.0, &[], &[]).with_menu(Some(MenuFrame {
             settings: words,
             ..menu_frame()
         }));
@@ -1424,7 +1420,7 @@ mod tests {
             .and_then(|f| f.menu)
             .map(|m| m.settings);
         assert_eq!(back, Some(words));
-        let beyond = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+        let beyond = Frame::pack(1.0, &[], &[]).with_menu(Some(MenuFrame {
             settings: SettingsWords {
                 open: Some((2, 0)),
                 ..words
@@ -1457,7 +1453,7 @@ mod tests {
             more: 1 << 7,
             inputs,
         };
-        let frame = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+        let frame = Frame::pack(1.0, &[], &[]).with_menu(Some(MenuFrame {
             configure: words,
             ..menu_frame()
         }));
@@ -1465,7 +1461,7 @@ mod tests {
             .and_then(|f| f.menu)
             .map(|m| m.configure);
         assert_eq!(back, Some(words));
-        let past = Frame::pack(1.0, 0.0, &[], &[]).with_menu(Some(MenuFrame {
+        let past = Frame::pack(1.0, &[], &[]).with_menu(Some(MenuFrame {
             configure: ConfigureWords {
                 selected: 40,
                 ..words
@@ -1487,10 +1483,10 @@ mod tests {
 
     #[test]
     fn a_frame_that_is_not_one_is_refused() {
-        let mut bytes = Frame::pack(1.0, 0.0, &[], &[]).encode();
+        let mut bytes = Frame::pack(1.0, &[], &[]).encode();
         bytes[0] ^= 0xff;
         assert_eq!(Frame::decode(&bytes), None, "the wrong magic");
-        let mut bytes = Frame::pack(1.0, 0.0, &[], &[]).encode();
+        let mut bytes = Frame::pack(1.0, &[], &[]).encode();
         bytes[12..16].copy_from_slice(&(HOLDS_MAX as u32 + 1).to_ne_bytes());
         assert_eq!(Frame::decode(&bytes), None, "a count past the arrays");
     }
@@ -1498,7 +1494,7 @@ mod tests {
     #[test]
     fn packing_more_than_fits_is_cut() {
         let holds = vec![hold(0.1, 1, 0); HOLDS_MAX + 3];
-        let frame = Frame::pack(1.0, 0.0, &holds, &[shown(1, 0, true); JOINED_MAX + 2]);
+        let frame = Frame::pack(1.0, &holds, &[shown(1, 0, true); JOINED_MAX + 2]);
         assert_eq!(
             (frame.hold_fraction().len(), frame.joined().len()),
             (HOLDS_MAX, JOINED_MAX)
@@ -1509,7 +1505,7 @@ mod tests {
     #[test]
     fn decode_accepts_exactly_the_maximum_counts() {
         let holds = vec![hold(0.5, 1, 2); HOLDS_MAX];
-        let frame = Frame::pack(1.0, 0.0, &holds, &[shown(1, 2, false); JOINED_MAX]);
+        let frame = Frame::pack(1.0, &holds, &[shown(1, 2, false); JOINED_MAX]);
         assert_eq!(
             Frame::decode(&frame.encode()),
             Some(frame),

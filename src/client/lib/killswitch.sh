@@ -1,27 +1,7 @@
 # shellcheck shell=bash
-# The controller's way out of a running game — the combination, and why a game
-# needs one, are in gotg-killswitch/main.c. This is the wiring: start the
+# The controller's way out of a running game -- the overlay's menu, and why a
+# game needs one, are in gotg-killswitch's main.rs. This is the wiring: start the
 # watcher before every launch, and never let its absence stop a game.
-
-# How long the combo is held before the game stops. Overridable for somebody
-# who wants it harder or easier to reach, not because anything here needs it.
-GOTG_KILLSWITCH_HOLD_MS="${GOTG_KILLSWITCH_HOLD_MS:-3000}"
-
-# Digits or the default, checked before the value is used for anything.
-#
-# Two reasons, and the second is the real one. A value the watcher cannot parse
-# is a watcher that exits immediately, which is a kill switch that quietly is
-# not there. And $(( )) evaluates array subscripts, which run command
-# substitution — so an environment variable reaching arithmetic unchecked is
-# not a tuning knob, it is a way to run commands.
-killswitch_hold_ms() {
-  local want="${GOTG_KILLSWITCH_HOLD_MS:-3000}"
-  if [[ ! "$want" =~ ^[0-9]{1,9}$ ]] || ((10#$want < 1)); then
-    warn "GOTG_KILLSWITCH_HOLD_MS is not a number of milliseconds; holding 3000"
-    want=3000
-  fi
-  printf '%s' "$want"
-}
 
 killswitch_bin() {
   if [[ -n "${GOTG_KILLSWITCH_BIN:-}" ]]; then
@@ -102,9 +82,8 @@ game_contain() {
 # is given is the pid the emulator will have — the same process, after exec,
 # which is also its process group's leader under both Steam and a terminal.
 killswitch_start() {
-  local pid="$1" platform="${2:-}" attr="${3:-}" bin hold
+  local pid="$1" platform="${2:-}" attr="${3:-}" bin
   [[ "${GOTG_KILLSWITCH:-1}" != "0" ]] || return 0
-  hold="$(killswitch_hold_ms)"
 
   bin="$(killswitch_bin)" || bin=""
   if [[ -z "$bin" || ! -x "$bin" ]]; then
@@ -154,7 +133,7 @@ killswitch_start() {
 
   # The menu's settings sections and where their choices are remembered, as
   # the launch found them (settings_overlay); none when it gave none.
-  GOTG_SETTINGS="${GOTG_SETTINGS:-}" GOTG_SETTINGS_SCOPE="${GOTG_SETTINGS_SCOPE:-}" GOTG_SETTINGS_CLIENT="${GOTG_ROOT:+$GOTG_ROOT/bin/gotg}" "$bin" --pid "$pid" --hold-ms "$hold" ${console[@]+"${console[@]}"} ${picture[@]+"${picture[@]}"} \
+  GOTG_SETTINGS="${GOTG_SETTINGS:-}" GOTG_SETTINGS_SCOPE="${GOTG_SETTINGS_SCOPE:-}" GOTG_SETTINGS_CLIENT="${GOTG_ROOT:+$GOTG_ROOT/bin/gotg}" "$bin" --pid "$pid" ${console[@]+"${console[@]}"} ${picture[@]+"${picture[@]}"} \
     ${saves[@]+"${saves[@]}"} ${states[@]+"${states[@]}"} ${leave[@]+"${leave[@]}"} &
-  log "${C_DIM}hold L + R and Select for half a second for the menu; L + R and Start for $((hold / 1000))s stops the game${C_RESET}"
+  log "${C_DIM}hold L + R and Select for half a second for the menu; its Exit stops the game${C_RESET}"
 }

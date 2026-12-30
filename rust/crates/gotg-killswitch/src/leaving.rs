@@ -25,12 +25,6 @@ impl Leave {
     }
 }
 
-/// What the exit chord means: back to the picker where one is waiting, and
-/// out where there is none (Steam, a terminal, the per-game stream).
-pub fn by_chord(picker_waiting: bool) -> Leave {
-    if picker_waiting { Leave::Back } else { Leave::Exit }
-}
-
 /// A `--leave` path worth writing to: absolute, one line.
 pub fn usable(path: &str) -> bool {
     path.starts_with('/') && !path.contains('\n') && path.len() <= 4096
@@ -58,12 +52,6 @@ pub fn say(path: &str, leave: Leave) -> io::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_chord_goes_back_only_where_a_picker_waits() {
-        assert_eq!(by_chord(true), Leave::Back);
-        assert_eq!(by_chord(false), Leave::Exit);
-    }
 
     #[test]
     fn the_words_are_the_pickers() {

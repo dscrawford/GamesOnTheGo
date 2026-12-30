@@ -267,7 +267,7 @@ stream_client_overlay_start() {
   # Its Exit TERMs this script, then kills it after the grace: long enough for
   # the quit, the host's end and the saves pull that follow, or they are cut.
   local grace=$((STREAM_QUIT_WAIT + $(stream_settle) + STREAM_PULL_WAIT))
-  local -a args=(--pid "$$" --hold-ms "$(killswitch_hold_ms)" --grace-ms "$((grace * 1000))"
+  local -a args=(--pid "$$" --grace-ms "$((grace * 1000))"
     --stream-seats "$STREAM_PAD_SEATS")
   console="$(killswitch_console "$attr" "${game%%/*}")"
   [[ ! "$console" =~ ^[A-Za-z0-9_-]+$ ]] || args+=(--platform "$console")
