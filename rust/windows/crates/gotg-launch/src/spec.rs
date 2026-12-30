@@ -10,6 +10,9 @@ use serde_json::Value;
 
 use crate::validate;
 
+/// The `windows` section this gotg.exe reads: 2 is the shared tool store.
+pub const WINDOWS_VERSION: u32 = 2;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Spec {
     pub version: u32,
@@ -20,6 +23,10 @@ pub struct Spec {
     pub attr: String,
     #[serde(default)]
     pub variant: String,
+    /// The library output, `platform.id[.variant]`: what the server files its
+    /// Windows build under and what `gotg play` names.
+    #[serde(default)]
+    pub output: String,
     pub game: Game,
     pub windows: Windows,
 }
@@ -43,13 +50,8 @@ pub struct Member {
     pub size_bytes: Option<u64>,
     #[serde(default)]
     pub sha256: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ConfigRoot {
-    State,
-    Emulator,
+    #[serde(default)]
+    pub mtime: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -74,23 +76,36 @@ pub struct Windows {
     pub name: String,
     #[serde(default)]
     pub title: Option<String>,
+    /// Rendered: `{emulator}/ares.exe`, `{tool:vodka}/vodka.exe`.
     pub exe: String,
+    /// What the game runs from, fetched once into the shared tool store.
+    #[serde(default)]
+    pub tools: Vec<crate::tools::Tool>,
+    /// The tool `{emulator}` names.
+    #[serde(default)]
+    pub emulator: String,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
     pub fullscreen_flag: Option<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    #[serde(default = "default_root")]
-    pub config_root: ConfigRoot,
+    /// A path under `{state}` and the file's text, seeded when absent.
     #[serde(default)]
     pub config_files: BTreeMap<String, String>,
     #[serde(default, deserialize_with = "actions")]
     pub actions: Vec<Action>,
     #[serde(default)]
     pub saves: Vec<String>,
+    /// What rides along with the saves (Linux's saveSettings).
+    #[serde(default)]
+    pub settings: Vec<String>,
     #[serde(default)]
     pub excludes: Vec<String>,
+    /// The environment whose save set this one plays (Linux's savesOf):
+    /// synced under that name, from that environment's `{state}`, `{saves}`.
+    #[serde(default)]
+    pub saves_of: Option<String>,
     #[serde(default)]
     pub states: Option<Value>,
     #[serde(default)]
@@ -136,10 +151,6 @@ pub struct FirstRun {
 pub struct Stamp {
     pub file: String,
     pub value: String,
-}
-
-fn default_root() -> ConfigRoot {
-    ConfigRoot::State
 }
 
 /// One every-launch edit (docs/windows.md, "Actions"). Paths may hold
@@ -254,13 +265,14 @@ impl Spec {
             return Err(format!("not a version 1 spec (version {})", self.version));
         }
         let w = &self.windows;
-        if w.version != 1 {
+        if w.version != WINDOWS_VERSION {
             return Err(format!(
-                "windows section version {} (this gotg.exe reads 1; the bundle needs a newer gotg.exe)",
+                "windows section version {} (this gotg.exe reads {WINDOWS_VERSION}; the game needs a newer gotg.exe)",
                 w.version
             ));
         }
         validate::attr(&self.attr)?;
+        validate::output(&self.output)?;
         validate::id(&self.game.id)?;
         validate::platform(&self.game.platform)?;
         if !self.variant.is_empty()
@@ -286,10 +298,30 @@ impl Spec {
         if w.name.contains('/') {
             return Err(format!("invalid environment name: {}", w.name));
         }
-        validate::relative("exe", &w.exe)?;
-        for (rel, src) in &w.config_files {
+        crate::tools::check(&w.tools)?;
+        let named = |n: &str| w.tools.iter().any(|t| t.name == n);
+        if !named(&w.emulator) {
+            return Err(format!("emulator names no tool of this spec: {:?}", w.emulator));
+        }
+        let rest = match w.exe.strip_prefix("{emulator}/") {
+            Some(r) => r,
+            None => w
+                .exe
+                .strip_prefix("{tool:")
+                .and_then(|r| r.split_once("}/"))
+                .filter(|(n, _)| named(n))
+                .map(|(_, r)| r)
+                .ok_or_else(|| format!("exe must be under {{emulator}} or a {{tool:...}}: {}", w.exe))?,
+        };
+        validate::relative("exe", rest)?;
+        for rel in w.config_files.keys() {
             validate::relative("config_files", rel)?;
-            validate::relative("config_files", src)?;
+        }
+        if let Some(of) = &w.saves_of {
+            validate::filename(of)?;
+            if of.contains('/') || !of.starts_with("env-") {
+                return Err(format!("invalid saves_of: {of}"));
+            }
         }
         for d in &w.saves_dirs {
             validate::relative("saves_dirs", d)?;
@@ -326,6 +358,11 @@ impl Spec {
         Ok(())
     }
 
+    /// The save set's name: savesOf's, else this environment's.
+    pub fn saves_env(&self) -> &str {
+        self.windows.saves_of.as_deref().unwrap_or(&self.windows.name)
+    }
+
     /// What the person sees: the facet's title, the catalog's, or the id.
     pub fn title(&self) -> &str {
         if !self.game.title.is_empty() {
@@ -357,13 +394,14 @@ pub(crate) mod tests {
                 "files": [{"name": "Donkey Kong 64 (USA).z64", "size_bytes": 3, "sha256": null}]
             },
             "windows": {
-                "version": 1, "name": "env-n64", "exe": "emulator/ares.exe",
+                "version": 2, "name": "env-n64", "exe": "{emulator}/ares.exe", "emulator": "ares",
+                "tools": [{"name": "ares", "version": "148", "kind": "zip", "sha256": "ab".repeat(32), "size": 3}],
                 "args": ["{fullscreen}", "--setting", "Paths/Saves={state}/saves/", "{target}"],
                 "fullscreen_flag": "--fullscreen",
-                "env": {}, "config_root": "state",
-                "config_files": {"config/Ares/settings.bml": "config/config/Ares/settings.bml"},
+                "env": {},
+                "config_files": {"Ares/settings.bml": "seed"},
                 "actions": [{"ini": {"file": "{state}/a.ini", "section": "Core", "key": "K", "value": "V"}}],
-                "saves": ["saves/**"], "excludes": [], "states": null,
+                "saves": ["saves/**"], "excludes": [], "states": null, "saves_of": null,
                 "saves_dirs": ["saves"], "keys": null, "firmware": null,
                 "native_port": false, "game_version_min": null, "game_version_max": null
             }
@@ -373,8 +411,8 @@ pub(crate) mod tests {
     #[test]
     fn parses_the_documented_shape() {
         let spec = Spec::parse(&sample().to_string()).expect("parse");
-        assert_eq!(spec.windows.exe, "emulator/ares.exe");
-        assert_eq!(spec.windows.config_root, ConfigRoot::State);
+        assert_eq!(spec.windows.exe, "{emulator}/ares.exe");
+        assert_eq!(spec.saves_env(), "env-n64");
         assert_eq!(spec.windows.actions.len(), 1);
         assert_eq!(spec.title(), "Donkey Kong 64");
         assert_eq!(spec.game.files[0].size_bytes, Some(3));
@@ -426,8 +464,12 @@ pub(crate) mod tests {
     #[test]
     fn hostile_paths_are_refused() {
         for (ptr, bad) in [
-            ("/windows/exe", json!("../evil.exe")),
+            ("/windows/exe", json!("{emulator}/../evil.exe")),
             ("/windows/exe", json!("C:/evil.exe")),
+            ("/windows/exe", json!("emulator/ares.exe")),
+            ("/windows/exe", json!("{tool:nope}/x.exe")),
+            ("/windows/emulator", json!("nope")),
+            ("/windows/saves_of", json!("../env-x")),
             ("/windows/saves_dirs", json!(["../x"])),
             ("/game/id", json!("../x")),
             ("/game/platform", json!("..")),
@@ -438,14 +480,14 @@ pub(crate) mod tests {
             assert!(Spec::parse(&v.to_string()).is_err(), "{ptr} accepted");
         }
         let mut v = sample();
-        v["windows"]["config_files"] = json!({"../x": "config/a"});
+        v["windows"]["config_files"] = json!({"../x": "text"});
         assert!(Spec::parse(&v.to_string()).is_err());
     }
 
     #[test]
     fn a_newer_windows_section_is_refused() {
         let mut v = sample();
-        v["windows"]["version"] = json!(2);
+        v["windows"]["version"] = json!(3);
         assert!(
             Spec::parse(&v.to_string())
                 .expect_err("should fail")
@@ -454,11 +496,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn config_root_emulator() {
+    fn a_tool_exe_and_saves_of() {
         let mut v = sample();
-        v["windows"]["config_root"] = json!("emulator");
+        v["windows"]["exe"] = json!("{tool:ares}/ares.exe");
+        v["windows"]["saves_of"] = json!("env-n64-other");
         let spec = Spec::parse(&v.to_string()).expect("parse");
-        assert_eq!(spec.windows.config_root, ConfigRoot::Emulator);
+        assert_eq!(spec.saves_env(), "env-n64-other");
     }
 
     #[test]

@@ -92,6 +92,9 @@ pub fn glob_matches(pattern: &str, text: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Manifest {
     pub saves: Vec<String>,
+    /// What rides with the saves (Linux's saveSettings): carried, but a set
+    /// with only these is not a save and is not pushed.
+    pub settings: Vec<String>,
     pub excludes: Vec<String>,
     pub states: Option<States>,
 }
@@ -118,6 +121,7 @@ impl Manifest {
         }
         Ok(Manifest {
             saves: strings("saves")?,
+            settings: strings("settings")?,
             excludes: strings("excludes")?,
             states: v.get("states").and_then(States::from_json),
         })

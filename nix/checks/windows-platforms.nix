@@ -66,8 +66,8 @@ let
         m = (facetOf (envOf p)).manifest or { };
       in
       lib.optional (
-        (facetOf (envOf p)).supported && m.exe != "emulator/${platforms.${p}}"
-      ) "${envOf p}: exe is ${m.exe}, expected emulator/${platforms.${p}}"
+        (facetOf (envOf p)).supported && m.exe != "{emulator}/${platforms.${p}}"
+      ) "${envOf p}: exe is ${m.exe}, expected {emulator}/${platforms.${p}}"
     ) (lib.attrNames platforms);
 
   # The exe, looked for in the package that ships as emulator/.
@@ -75,7 +75,7 @@ let
     name:
     let
       f = facetOf name;
-      inside = lib.removePrefix "emulator/" f.manifest.exe;
+      inside = lib.removePrefix "{emulator}/" f.manifest.exe;
     in
     lib.optionalString f.supported ''
       [ -f ${f.emulator}/${lib.escapeShellArg inside} ] || {

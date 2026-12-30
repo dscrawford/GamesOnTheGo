@@ -232,13 +232,20 @@ def test_a_build_in_a_drop_down_carries_its_group_and_what_it_is_within_it():
     assert (sm64["pc"]["name"], sm64["pc"]["label"]) == ("native", "native") and "group" not in sm64["pc"]
 
 
-def bundle(top="gotg-n64.usa.donkey_kong_64", names=("gotg.exe", "spec.json", "emulator/ares.exe")) -> bytes:
-    """A zip shaped as nix/windows/bundle.nix makes one."""
+def bundle(output="n64.usa.donkey_kong_64", body=b"launcher", windows=None) -> bytes:
+    """A game's exe as nix/windows/bundle.nix makes one: gotg.exe, then its spec (home.rs)."""
+    spec = json.dumps({"output": output, "windows": {"version": 2} if windows is None else windows}).encode()
+    return b"MZ" + body + spec + len(spec).to_bytes(8, "little") + b"GOTGSPEC"
+
+
+def tool(names=("ares.exe",)) -> tuple[str, bytes]:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
         for name in names:
-            z.writestr(f"{top}/{name}" if top else name, f"contents of {name}")
-    return buffer.getvalue()
+            # A fixed date: the bytes, and so the test ids xdist compares, stay put.
+            z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), f"contents of {name}")
+    body = buffer.getvalue()
+    return f"ares-v146-{hashlib.sha256(body).hexdigest()[:8]}", body
 
 
 def test_win_targets():
@@ -246,9 +253,52 @@ def test_win_targets():
     assert ports_target("n64.usa.donkey_kong_64/win/file") == ("file", "n64.usa.donkey_kong_64", "win")
     assert ports_target("n64.usa.donkey_kong_64/win/other") is None
     assert ports_target("n64.usa.donkey_kong_64/win/file/x") is None
+    assert ports_target("tools/ares-v146-0123abcd") == ("tool", "ares-v146-0123abcd")
+    assert ports_target("tools/ares-v146-0123abcd/file") == ("toolfile", "ares-v146-0123abcd")
+    assert ports_target("tools/ares-v146") is None
+    assert ports_target("tools/ares-v146-0123abcd/x") is None
 
 
-def test_a_windows_zip_sits_beside_the_run_and_is_its_own(service, ports):
+def test_a_tool_is_pushed_once_and_shared(service, ports):
+    name, body = tool()
+    assert send(f"{service}/ports/tools/{name}", method="HEAD")[0] == 404
+    status, _, raw = send(f"{service}/ports/tools/{name}", method="PUT", body=body)
+    assert status == 200 and json.loads(raw)["sha256"] == hashlib.sha256(body).hexdigest()
+    assert send(f"{service}/ports/tools/{name}", method="HEAD")[0] == 200
+    status, headers, got = send(f"{service}/ports/tools/{name}/file")
+    assert status == 200 and got == body and headers["ETag"] == f'"{hashlib.sha256(body).hexdigest()}"'
+    assert send(f"{service}/ports/tools/{name}/file", headers={"Range": "bytes=2-"})[2] == body[2:]
+    # The store is no game's: the listing has none of it.
+    assert json.loads(send(f"{service}/ports")[2])["ports"] == []
+    assert send(f"{service}/ports/tools/{name}/file", method="PUT", body=body)[0] == 405
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        (tool()[1] + b"x", b"not the tool"),
+        (b"MZ not a zip", b"not the tool"),
+    ],
+)
+def test_a_tool_whose_bytes_are_not_its_name_keeps_nothing(service, ports, body, why):
+    name = tool()[0]
+    status, _, raw = send(f"{service}/ports/tools/{name}", method="PUT", body=body)
+    assert status == 400 and why in raw, raw
+    assert ports.tool_meta("legacy", name) is None
+
+
+def test_a_tool_must_be_a_zip_inside_itself(service, ports):
+    for names, why in ((("../evil.dll",), b"outside"), (("C:/x",), b"outside")):
+        name, body = tool(names)
+        status, _, raw = send(f"{service}/ports/tools/{name}", method="PUT", body=body)
+        assert status == 400 and why in raw, raw
+    body = b"not a zip"
+    name = f"x-1-{hashlib.sha256(body).hexdigest()[:8]}"
+    status, _, raw = send(f"{service}/ports/tools/{name}", method="PUT", body=body)
+    assert status == 400 and b"does not start like one" in raw
+
+
+def test_a_windows_exe_sits_beside_the_run_and_is_its_own(service, ports):
     output = "n64.usa.donkey_kong_64"
     run = b"#!/bin/sh\necho portable\n"
     win = bundle()
@@ -261,26 +311,26 @@ def test_a_windows_zip_sits_beside_the_run_and_is_its_own(service, ports):
     directory = ports.root / "legacy" / output
     digest = meta["sha256"][:12]
     assert sorted(p.name for p in directory.iterdir()) == sorted(
-        ["current.json", f"build-{hashlib.sha256(run).hexdigest()[:12]}.run", "win.json", f"win-{digest}.zip"]
+        ["current.json", f"build-{hashlib.sha256(run).hexdigest()[:12]}.run", "win.json", f"win-{digest}.exe"]
     )
 
     status, headers, got = send(f"{service}/ports/{output}/win/file")
     assert status == 200 and got == win
-    assert f"gotg-{output}-win64.zip" in headers["Content-Disposition"]
+    assert f"gotg-{output}.exe" in headers["Content-Disposition"]
     assert headers["ETag"] == f'"{meta["sha256"]}"'
     assert send(f"{service}/ports/{output}/win/file", headers={"Range": "bytes=4-"})[2] == win[4:]
     assert send(f"{service}/ports/{output}/file")[2] == run
-    assert json.loads(send(f"{service}/ports/{output}/win")[2])["file"] == f"win-{digest}.zip"
+    assert json.loads(send(f"{service}/ports/{output}/win")[2])["file"] == f"win-{digest}.exe"
     assert json.loads(send(f"{service}/ports/{output}")[2])["kind"] == "run"
 
     listed = json.loads(send(f"{service}/ports")[2])["ports"]
     assert [(p["output"], p["kind"]) for p in listed] == [(output, "run"), (output, "win")]
 
-    # Newest only, per kind: a second zip replaces the first and leaves the .run.
-    second = bundle(names=("gotg.exe", "spec.json", "emulator/ares.exe", "config/x"))
+    # Newest only, per kind: a second exe replaces the first and leaves the .run.
+    second = bundle(body=b"newer launcher")
     assert send(f"{service}/ports/{output}/win", method="PUT", body=second)[0] == 200
-    zips = [p.name for p in directory.iterdir() if p.suffix == ".zip"]
-    assert zips == [f"win-{hashlib.sha256(second).hexdigest()[:12]}.zip"]
+    exes = [p.name for p in directory.iterdir() if p.suffix == ".exe"]
+    assert exes == [f"win-{hashlib.sha256(second).hexdigest()[:12]}.exe"]
 
     # Dropping one kind leaves the other.
     assert send(f"{service}/ports/{output}/win", method="DELETE")[0] == 200
@@ -289,18 +339,18 @@ def test_a_windows_zip_sits_beside_the_run_and_is_its_own(service, ports):
     assert send(f"{service}/ports/{output}/win", method="DELETE")[0] == 404
 
 
-def test_the_games_page_has_its_windows_zips_even_for_an_emulator_only_game(service):
+def test_the_games_page_has_its_windows_exes_even_for_an_emulator_only_game(service):
     assert send(f"{service}/ports/genesis/usa.sonic_the_hedgehog_3")[0] == 200
     empty = json.loads(send(f"{service}/ports/genesis/usa.sonic_the_hedgehog_3")[2])
     assert empty == {"version": 1, "available": [], "windows": [], "plain_runs": True, "default_variant": ""}
 
     sonic = "genesis.usa.sonic_the_hedgehog_3"
-    assert send(f"{service}/ports/{sonic}/win", method="PUT", body=bundle(f"gotg-{sonic}"))[0] == 200
+    assert send(f"{service}/ports/{sonic}/win", method="PUT", body=bundle(sonic))[0] == 200
     two = f"{sonic}.2p"
-    assert send(f"{service}/ports/{two}/win", method="PUT", body=bundle(f"gotg-{two}"))[0] == 200
+    assert send(f"{service}/ports/{two}/win", method="PUT", body=bundle(two))[0] == 200
     # Another game whose id starts the same is not this one's.
     other = "genesis.usa.sonic_the_hedgehog_3_and_knuckles"
-    assert send(f"{service}/ports/{other}/win", method="PUT", body=bundle(f"gotg-{other}"))[0] == 200
+    assert send(f"{service}/ports/{other}/win", method="PUT", body=bundle(other))[0] == 200
 
     windows = json.loads(send(f"{service}/ports/genesis/usa.sonic_the_hedgehog_3")[2])["windows"]
     assert [(w["output"], w["variant"]) for w in windows] == [(sonic, ""), (two, "2p")]
@@ -315,13 +365,12 @@ def test_the_games_page_has_its_windows_zips_even_for_an_emulator_only_game(serv
 @pytest.mark.parametrize(
     ("body", "why"),
     [
-        (b"#!/bin/sh\necho not a zip\n", b"does not start like one"),
-        (b"PK\x03\x04" + b"\0" * 64, b"unreadable"),
-        (bundle(names=("gotg.exe", "emulator/ares.exe")), b"no gotg-n64.usa.donkey_kong_64/spec.json"),
-        (bundle(names=("spec.json",)), b"no gotg-n64.usa.donkey_kong_64/gotg.exe"),
-        (bundle(top="gotg-n64.usa.banjo_kazooie"), b"outside gotg-n64.usa.donkey_kong_64/"),
-        (bundle(top="", names=("gotg.exe", "spec.json")), b"outside"),
-        (bundle(names=("gotg.exe", "spec.json", "../../evil.dll")), b"outside"),
+        (b"#!/bin/sh\necho not an exe\n", b"no game spec"),
+        (b"MZ" + b"\0" * 64, b"no game spec"),
+        (b"MZ" + (1 << 40).to_bytes(8, "little") + b"GOTGSPEC", b"out of range"),
+        (b"MZ{" + (1).to_bytes(8, "little") + b"GOTGSPEC", b"not JSON"),
+        (bundle("n64.usa.banjo_kazooie"), b"not n64.usa.donkey_kong_64"),
+        (bundle(windows={"version": 1}), b"no version 2"),
     ],
 )
 def test_a_windows_upload_that_is_not_a_bundle_keeps_nothing(service, ports, body, why):
@@ -331,8 +380,8 @@ def test_a_windows_upload_that_is_not_a_bundle_keeps_nothing(service, ports, bod
     assert list((ports.root / "legacy" / "n64.usa.donkey_kong_64").iterdir()) == []
 
 
-def test_a_windows_zip_has_its_own_cap(tmp_path):
-    store = PortsStore(root=tmp_path / "ports", max_bytes=1_000_000, max_win_bytes=100)
+def test_a_windows_exe_has_its_own_cap(tmp_path):
+    store = PortsStore(root=tmp_path / "ports", max_bytes=1_000_000, max_win_bytes=20)
     body = bundle()
     with pytest.raises(TooLarge, match="Windows"):
         store.put("legacy", "n64.usa.donkey_kong_64", io.BytesIO(body).read, len(body), kind="win")

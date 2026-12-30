@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 use crate::api::{self, Api};
+use crate::dump;
 use crate::paths::Dirs;
 use crate::render::under;
 use crate::spec::{Game, Member, Spec};
@@ -25,8 +26,11 @@ use crate::spec::{Game, Member, Spec};
 pub enum Layout {
     /// One member, placed as it is named: `<games>/<platform>/<name>`.
     File(String),
-    /// A tree fetched in place (a Wii U dump): `<games>/<platform>/<id>/`.
+    /// A tree fetched in place (a Wii U or Xbox Series dump): `<games>/<platform>/<id>/`.
     Tree,
+    /// A tree that travelled as rar volumes: checked against its .sfv,
+    /// unpacked once into `<games>/<platform>/<id>/`, and the volumes deleted.
+    Rars,
 }
 
 fn is_extra(m: &Member) -> bool {
@@ -45,7 +49,8 @@ pub fn layout(game: &Game) -> Result<Layout, String> {
             let m = base_member(game).ok_or_else(|| format!("{} lists no game file", game.id))?;
             Ok(Layout::File(m.name.clone()))
         }
-        "wiiu_decrypted" => Ok(Layout::Tree),
+        "wiiu_decrypted" | "xbox_series_dump" | "ps4_tree" => Ok(Layout::Tree),
+        "scene_archive" => Ok(Layout::Rars),
         other => Err(format!(
             "{} is a '{other}' source, which needs the Linux client's recipe to unpack; \
              it has no Windows install yet",
@@ -59,7 +64,7 @@ pub fn install_path(game: &Game, games: &Path) -> Result<PathBuf, String> {
     let dir = games.join(&game.platform);
     Ok(match layout(game)? {
         Layout::File(name) => under(&dir, &name),
-        Layout::Tree => dir.join(&game.id),
+        Layout::Tree | Layout::Rars => dir.join(&game.id),
     })
 }
 
@@ -190,24 +195,9 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The importer writes bare-hex digests; a mismatch deletes the file, which
-/// is exactly the reset the next attempt needs.
-fn verify(path: &Path, expected: Option<&str>) -> Result<(), String> {
-    let Some(expected) = expected else { return Ok(()) };
-    let actual = sha256_file(path)?;
-    if actual != expected {
-        let _ = fs::remove_file(path);
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        return Err(format!(
-            "checksum mismatch for {name} -- deleted the download.\n     expected {expected}\n     got      {actual}"
-        ));
-    }
-    Ok(())
-}
-
 /// One bar for the whole game, however many files: bytes already on disk
 /// count as done from the start, the rate counts only this run's.
-struct Meter {
+pub struct Meter {
     total: u64,
     done: u64,
     moved_before: u64,
@@ -240,7 +230,7 @@ pub fn human(n: u64) -> String {
 }
 
 impl Meter {
-    fn new(total: u64, title: &str) -> Meter {
+    pub fn new(total: u64, title: &str) -> Meter {
         let mode = if std::env::var("GOTG_PROGRESS_LINES").as_deref() == Ok("1") {
             MeterMode::Lines
         } else if std::io::stderr().is_terminal() {
@@ -297,7 +287,7 @@ impl Meter {
         self.moved_before += moved;
     }
 
-    fn end(&self) {
+    pub fn end(&self) {
         if self.mode == MeterMode::Terminal {
             eprint!("\r\x1b[K");
         }
@@ -312,13 +302,16 @@ enum Outcome {
     Restart(String),
 }
 
-/// One request for one member, resuming whatever is on disk.
+/// One request for one file, resuming whatever is on disk. `hasher` follows
+/// the bytes while the file is written from its first byte in this process;
+/// a resume leaves it None, and the file is hashed whole afterwards.
 fn fetch_once(
     agent: &ureq::Agent,
     token: &str,
     url: &str,
     out: &Path,
-    etag: Option<&str>,
+    validator: Option<&str>,
+    hasher: &mut Option<Sha256>,
     meter: &mut Meter,
 ) -> Outcome {
     let have = fs::metadata(out).map(|m| m.len()).unwrap_or(0);
@@ -330,9 +323,10 @@ fn fetch_once(
         .timeout_per_read(Some(Duration::from_secs(120)))
         .build();
     if have > 0 {
+        *hasher = None;
         req = req.header("Range", format!("bytes={have}-"));
-        if let Some(e) = etag {
-            req = req.header("If-Range", format!("\"{e}\""));
+        if let Some(v) = validator {
+            req = req.header("If-Range", format!("\"{v}\""));
         }
     }
     let resp = match req.call() {
@@ -354,9 +348,12 @@ fn fetch_once(
             }
             true
         }
-        200 => false,
-        // Past the end: what is here is the whole file or nothing; the
-        // checksum says which.
+        200 => {
+            *hasher = Some(Sha256::new());
+            false
+        }
+        // Past the end: what is here is the whole file or nothing; the size
+        // and the hash say which.
         416 => return Outcome::Done,
         401 => return Outcome::Retry("the service refused the token -- run: gotg login".into()),
         _ => return Outcome::Retry(format!("{url} answered HTTP {status}")),
@@ -380,7 +377,11 @@ fn fetch_once(
             Ok(0) => break,
             Ok(n) => {
                 if let Err(e) = file.write_all(&buf[..n]) {
+                    *hasher = None;
                     return Outcome::Retry(format!("{}: {e}", out.display()));
+                }
+                if let Some(h) = hasher.as_mut() {
+                    h.update(&buf[..n]);
                 }
                 size += n as u64;
                 moved += n as u64;
@@ -388,48 +389,280 @@ fn fetch_once(
             }
             Err(e) => {
                 let _ = file.flush();
+                *hasher = None;
                 meter.finished(0, moved);
                 return Outcome::Retry(e.to_string());
             }
         }
     }
     if let Err(e) = file.sync_all() {
+        *hasher = None;
         return Outcome::Retry(format!("{}: {e}", out.display()));
     }
     meter.finished(0, moved);
     Outcome::Done
 }
 
-/// Download the spec's game unless it is already here. Returns `{target}`.
-pub fn ensure(spec: &Spec, dirs: &Dirs, api: Option<&Api>) -> Result<PathBuf, String> {
-    let game = &spec.game;
-    let dest = install_path(game, &dirs.games)?;
-    let target = target_path(spec, &dirs.games)?;
-    if target.exists() {
-        return Ok(target);
+/// What one file must be once fetched.
+pub struct Want<'a> {
+    /// Under each host: `/games/<platform>/<id>/<name>` or `/ports/tools/<id>/file`.
+    pub path: String,
+    pub validator: Option<&'a str>,
+    pub size: Option<u64>,
+    pub sha256: Option<&'a str>,
+    pub label: &'a str,
+}
+
+/// Fetch `want` into `out`, resuming a partial, until it is its size and (when
+/// the catalog has one) its hash. Returns the file's sha256: followed while
+/// downloading, or read back whole after a resume.
+pub fn fetch_member(
+    agent: &ureq::Agent,
+    token: &str,
+    hosts: &[String],
+    out: &Path,
+    want: &Want,
+    meter: &mut Meter,
+) -> Result<String, String> {
+    if let Some(dir) = out.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
+    let mut host = api::pick_host(agent, token, hosts);
+    for attempt in 1..=3 {
+        let url = format!("{host}{}", want.path);
+        let mut hasher = None;
+        let mut outcome = fetch_once(agent, token, &url, out, want.validator, &mut hasher, meter);
+        // curl's own --retry 3 inside an attempt, for the transient kind.
+        for _ in 0..3 {
+            if !matches!(outcome, Outcome::Retry(_)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+            outcome = fetch_once(agent, token, &url, out, want.validator, &mut hasher, meter);
+        }
+        let problem = match outcome {
+            Outcome::Done => match check_fetched(out, want, hasher) {
+                Ok(sha) => return Ok(sha),
+                Err(e) => e,
+            },
+            Outcome::Restart(e) => {
+                let _ = fs::remove_file(out);
+                e
+            }
+            Outcome::Retry(e) => e,
+        };
+        meter.end();
+        crate::warn(&problem);
+        // The byte host can move between reads (a VPN-fronted host
+        // changes port on reconnect): asked again before the next try.
+        host = api::pick_host(agent, token, hosts);
+        if attempt < 3 {
+            crate::warn(&format!(
+                "download interrupted -- retrying (attempt {} of 3)",
+                attempt + 1
+            ));
+        }
+    }
+    Err(format!(
+        "download failed for {} (the partial is kept at {}; run again to resume)",
+        want.label,
+        out.display()
+    ))
+}
+
+/// The size first, which costs nothing; then the hash, which a resume had to
+/// read back. A wrong one deletes the file, the reset the next attempt needs;
+/// a short one is kept to resume.
+fn check_fetched(out: &Path, want: &Want, hasher: Option<Sha256>) -> Result<String, String> {
+    let name = out.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let got = fs::metadata(out).map(|m| m.len()).unwrap_or(0);
+    if let Some(size) = want.size
+        && got != size
+    {
+        if got > size {
+            let _ = fs::remove_file(out);
+            return Err(format!(
+                "{name} is {got} bytes, not the catalog's {size} -- deleted the download"
+            ));
+        }
+        return Err(format!("{name} stopped at {got} of {size} bytes"));
+    }
+    let sha = match hasher {
+        Some(h) => h.finalize().iter().map(|b| format!("{b:02x}")).collect(),
+        None => sha256_file(out)?,
+    };
+    if let Some(expected) = want.sha256
+        && sha != expected
+    {
+        let _ = fs::remove_file(out);
+        return Err(format!(
+            "checksum mismatch for {name} -- deleted the download.\n     expected {expected}\n     got      {sha}"
+        ));
+    }
+    Ok(sha)
+}
+
+/// A file the service itself serves (a tool), fetched with resume and checked
+/// against its hash and size.
+pub fn fetch_verified(
+    agent: &ureq::Agent,
+    token: &str,
+    url: &str,
+    out: &Path,
+    sha256: &str,
+    size: u64,
+    label: &str,
+) -> Result<(), String> {
+    let (host, path) = match url.find("/ports/") {
+        Some(i) => (url[..i].to_string(), url[i..].to_string()),
+        None => return Err(format!("not a service URL: {url}")),
+    };
+    let mut meter = Meter::new(size, label);
+    let want = Want {
+        path,
+        validator: Some(sha256),
+        size: Some(size),
+        sha256: Some(sha256),
+        label,
+    };
+    let r = fetch_member(agent, token, &[host], out, &want, &mut meter).map(|_| ());
+    meter.end();
+    r
+}
+
+/// How `ensure` treats the hash of what is already installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    /// Sizes only: what every launch does.
+    Sizes,
+    /// Every file read back against its hash (`gotg verify`).
+    Hashes,
+}
+
+/// What the record is checked against on disk: the installed file, or the
+/// directory its files are under (a tree, or a zip's unpacked members).
+fn record_root(spec: &Spec, dest: &Path) -> PathBuf {
+    match unpack_dir(spec, dest) {
+        Some((dir, _)) => dir,
+        None => dest.to_path_buf(),
+    }
+}
+
+/// Files whose bytes are not what the record (or the catalog) says, read back
+/// one by one; their names relative to the record's root.
+fn hash_mismatches(game: &Game, rec: &dump::Record, root: &Path) -> Result<Vec<String>, String> {
+    let mut bad = Vec::new();
+    for rel in rec.files.keys() {
+        let expected = game
+            .files
+            .iter()
+            .find(|m| &m.name == rel)
+            .and_then(|m| m.sha256.as_deref())
+            .or(rec.hashes.get(rel).map(String::as_str));
+        let Some(expected) = expected else { continue };
+        let p = if root.is_dir() {
+            under(root, rel)
+        } else {
+            root.to_path_buf()
+        };
+        crate::log(&format!("checking {rel}"));
+        if sha256_file(&p)? != expected {
+            bad.push(rel.clone());
+        }
+    }
+    Ok(bad)
+}
+
+/// The game installed, downloading only what is missing. Returns `{target}`.
+///
+/// The record beside the game (dump.rs) decides: the same catalog members
+/// with every file at its size is installed, with no network and no hash. A
+/// member the catalog changed, or a file gone or cut short, is fetched again
+/// and nothing else. A partial in the staging directory is resumed.
+pub fn ensure(spec: &Spec, dirs: &Dirs, api: Option<&Api>, check: Check) -> Result<PathBuf, String> {
+    let game = &spec.game;
+    let lay = layout(game)?;
+    let dest = install_path(game, &dirs.games)?;
+    let wanted_members = members(game);
+    let wanted = dump::wanted_keys(&wanted_members);
+    let root = record_root(spec, &dest);
+
+    let mut refetch: Option<Vec<String>> = None;
+    match dump::read(&dirs.games, game) {
+        Some(rec) => match dump::standing(&rec, &wanted, &root) {
+            dump::Standing::Installed if check == Check::Sizes => return target_path(spec, &dirs.games),
+            dump::Standing::Installed => {
+                let bad = hash_mismatches(game, &rec, &root)?;
+                if bad.is_empty() {
+                    crate::log("every file matches its hash");
+                    return target_path(spec, &dirs.games);
+                }
+                crate::warn(&format!(
+                    "{} file(s) do not match their hash: {}",
+                    bad.len(),
+                    bad.join(", ")
+                ));
+                for rel in &bad {
+                    let p = if root.is_dir() {
+                        under(&root, rel)
+                    } else {
+                        root.clone()
+                    };
+                    let _ = fs::remove_file(p);
+                }
+                refetch = Some(bad);
+            }
+            dump::Standing::Changed(names) => {
+                crate::log(&format!(
+                    "the catalog changed {} file(s) of {}; fetching those",
+                    names.len(),
+                    spec.title()
+                ));
+                refetch = Some(names);
+            }
+            dump::Standing::Damaged(names) => {
+                crate::warn(&format!(
+                    "{} file(s) of {} are missing or cut short; fetching those",
+                    names.len(),
+                    spec.title()
+                ));
+                refetch = Some(names);
+            }
+        },
+        // Installed before there were records: adopted if every file is there at its size.
+        None if adopt(spec, dirs, &lay, &dest, &wanted_members)? => return target_path(spec, &dirs.games),
+        None => {}
+    }
+    // Only a tree's members can come one at a time; a file is one member, and
+    // a rar set's volumes were deleted once it was unpacked.
+    let only: Option<Vec<String>> = match (&lay, refetch) {
+        (Layout::Tree, Some(names)) if dest.is_dir() => Some(names),
+        _ => None,
+    };
+
     let api = api.ok_or("not logged in -- run: gotg login")?;
     let _lock = crate::fsx::lock(
         &dirs.locks.join(format!("{}.lock", game.id)),
         Duration::from_secs(3600),
         &format!("downloading {}", game.id),
     )?;
-    if target.exists() {
-        return Ok(target);
-    }
-    let wanted = members(game);
-    if game.files.iter().any(is_extra) && matches!(layout(game)?, Layout::File(_)) {
+    let fetch: Vec<&Member> = wanted_members
+        .iter()
+        .copied()
+        .filter(|m| only.as_ref().is_none_or(|o| o.contains(&m.name)))
+        .collect();
+    if game.files.iter().any(is_extra) && matches!(lay, Layout::File(_)) {
         crate::warn(&format!(
             "{} has updates or DLC beside it; on Windows only the game itself is installed",
             spec.title()
         ));
     }
-    let total: u64 = wanted.iter().filter_map(|m| m.size_bytes).sum();
+    let total: u64 = fetch.iter().filter_map(|m| m.size_bytes).sum();
     crate::log(&format!(
         "fetching {} ({}, {} file(s))",
         spec.title(),
         human(total),
-        wanted.len()
+        fetch.len()
     ));
 
     let staged = dirs.partial.join(&game.id);
@@ -440,11 +673,9 @@ pub fn ensure(spec: &Spec, dirs: &Dirs, api: Option<&Api>) -> Result<PathBuf, St
         &api.url,
         std::env::var("GOTG_FILES_URL").ok().as_deref(),
     );
-    let mut host = api::pick_host(&agent, &api.token, &hosts);
-
     let mut meter = Meter::new(total, spec.title());
     // Bytes already staged by a run that stopped count from the start.
-    let ahead: Vec<u64> = wanted
+    let ahead: Vec<u64> = fetch
         .iter()
         .map(|m| {
             fs::metadata(under(&staged, &m.name))
@@ -453,103 +684,151 @@ pub fn ensure(spec: &Spec, dirs: &Dirs, api: Option<&Api>) -> Result<PathBuf, St
         })
         .collect();
     meter.done = ahead.iter().sum();
-    for (i, m) in wanted.iter().enumerate() {
+    let mut hashes = std::collections::BTreeMap::new();
+    for (i, m) in fetch.iter().enumerate() {
         meter.done -= ahead[i];
-        if wanted.len() > 1 {
-            meter.title = format!("{} -- file {} of {}", spec.title(), i + 1, wanted.len());
+        if fetch.len() > 1 {
+            meter.title = format!("{} -- file {} of {}", spec.title(), i + 1, fetch.len());
         }
-        let out = under(&staged, &m.name);
-        if let Some(dir) = out.parent() {
-            fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        let mut fetched = false;
-        for attempt in 1..=3 {
-            let url = format!(
-                "{host}/games/{}/{}/{}",
+        let validator = dump::key(m);
+        let want = Want {
+            path: format!(
+                "/games/{}/{}/{}",
                 game.platform,
                 api::uri_segment(&game.id),
                 api::uri_path(&m.name)
-            );
-            let mut outcome = fetch_once(&agent, &api.token, &url, &out, m.sha256.as_deref(), &mut meter);
-            // curl's own --retry 3 inside an attempt, for the transient kind.
-            for _ in 0..3 {
-                if !matches!(outcome, Outcome::Retry(_)) {
-                    break;
-                }
-                std::thread::sleep(Duration::from_secs(2));
-                outcome = fetch_once(&agent, &api.token, &url, &out, m.sha256.as_deref(), &mut meter);
-            }
-            match outcome {
-                Outcome::Done => match verify(&out, m.sha256.as_deref()) {
-                    Ok(()) => {
-                        fetched = true;
-                        break;
-                    }
-                    Err(e) => {
-                        meter.end();
-                        crate::warn(&e);
-                    }
-                },
-                Outcome::Restart(e) => {
-                    let _ = fs::remove_file(&out);
-                    meter.end();
-                    crate::warn(&e);
-                }
-                Outcome::Retry(e) => {
-                    meter.end();
-                    crate::warn(&e);
-                }
-            }
-            // The byte host can move between reads (a VPN-fronted host
-            // changes port on reconnect): asked again before the next try.
-            host = api::pick_host(&agent, &api.token, &hosts);
-            if attempt < 3 {
-                crate::warn(&format!(
-                    "download interrupted -- retrying (attempt {} of 3)",
-                    attempt + 1
-                ));
-            }
-        }
-        if !fetched {
-            meter.end();
-            return Err(format!(
-                "download failed for {} (partials kept at {}; run again to resume)",
-                game.id,
-                staged.display()
-            ));
-        }
+            ),
+            validator: (!validator.is_empty()).then_some(validator.as_str()),
+            size: m.size_bytes,
+            sha256: m.sha256.as_deref(),
+            label: &game.id,
+        };
+        let out = under(&staged, &m.name);
+        let sha = fetch_member(&agent, &api.token, &hosts, &out, &want, &mut meter)?;
+        hashes.insert(m.name.clone(), sha);
         let size = fs::metadata(&out).map(|x| x.len()).unwrap_or(0);
         meter.tick(size, 0, true);
         meter.finished(size, 0);
     }
     meter.end();
-    if wanted.iter().any(|m| m.sha256.is_some()) {
-        crate::log("checksum ok");
-    }
 
     let platform_dir = dirs.games.join(&game.platform);
     fs::create_dir_all(&platform_dir).map_err(|e| format!("{}: {e}", platform_dir.display()))?;
-    match layout(game)? {
+    let mut rec = dump::Record {
+        version: 1,
+        id: game.id.clone(),
+        platform: game.platform.clone(),
+        handler: game.handler.clone(),
+        keys: wanted.clone(),
+        files: Default::default(),
+        hashes: Default::default(),
+    };
+    match &lay {
         Layout::File(name) => {
-            let from = under(&staged, &name);
+            let from = under(&staged, name);
             if let Some((dir, glob)) = unpack_dir(spec, &dest) {
                 // A ROM a port reads bare, from the zip it is distributed in.
                 unzip_matching(&from, &dir, glob, 8 << 30)?;
+                rec.files = dump::list_tree(&dir)?;
             } else {
                 fs::rename(&from, &dest)
                     .map_err(|e| format!("{} -> {}: {e}", from.display(), dest.display()))?;
+                rec.files.insert(
+                    name.clone(),
+                    fs::metadata(&dest).map_err(|e| e.to_string())?.len(),
+                );
+                rec.hashes = hashes;
             }
             let _ = fs::remove_dir_all(&staged);
         }
         Layout::Tree => {
-            let _ = fs::remove_dir_all(&dest);
-            fs::rename(&staged, &dest)
-                .map_err(|e| format!("{} -> {}: {e}", staged.display(), dest.display()))?;
+            if let Some(prev) = dump::read(&dirs.games, game).filter(|_| only.is_some()) {
+                rec.hashes = prev.hashes;
+            }
+            if only.is_some() {
+                for m in &fetch {
+                    let (from, to) = (under(&staged, &m.name), under(&dest, &m.name));
+                    if let Some(p) = to.parent() {
+                        fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                    }
+                    fs::rename(&from, &to)
+                        .map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))?;
+                }
+                let _ = fs::remove_dir_all(&staged);
+            } else {
+                let _ = fs::remove_dir_all(&dest);
+                fs::rename(&staged, &dest)
+                    .map_err(|e| format!("{} -> {}: {e}", staged.display(), dest.display()))?;
+            }
+            rec.hashes.extend(hashes);
+            rec.files = wanted_members
+                .iter()
+                .map(|m| {
+                    let size = fs::metadata(under(&dest, &m.name))
+                        .map(|x| x.len())
+                        .unwrap_or(u64::MAX);
+                    (m.name.clone(), size)
+                })
+                .collect();
+        }
+        Layout::Rars => {
+            crate::rars::place(spec, dirs, &staged, &dest)?;
+            rec.files = dump::list_tree(&dest)?;
+            let _ = fs::remove_dir_all(&staged);
         }
     }
+    dump::write(&dirs.games, game, &rec)?;
     let target = target_path(spec, &dirs.games)?;
     crate::log(&format!("installed {}", target.display()));
     Ok(target)
+}
+
+/// A game an older gotg.exe placed, with no record: kept, and recorded, when
+/// every member is there at the catalog's size. Nothing is hashed.
+fn adopt(spec: &Spec, dirs: &Dirs, lay: &Layout, dest: &Path, wanted: &[&Member]) -> Result<bool, String> {
+    let game = &spec.game;
+    let root = record_root(spec, dest);
+    let files: std::collections::BTreeMap<String, u64> = match lay {
+        Layout::Tree => {
+            let mut files = std::collections::BTreeMap::new();
+            for m in wanted {
+                let got = fs::metadata(under(dest, &m.name)).map(|x| x.len());
+                match (got, m.size_bytes) {
+                    (Ok(n), Some(s)) if n == s => {}
+                    (Ok(_), None) => {}
+                    _ => return Ok(false),
+                }
+                files.insert(
+                    m.name.clone(),
+                    fs::metadata(under(dest, &m.name))
+                        .map_err(|e| e.to_string())?
+                        .len(),
+                );
+            }
+            files
+        }
+        Layout::File(name) if root == *dest => {
+            match (fs::metadata(dest), wanted.first().and_then(|m| m.size_bytes)) {
+                (Ok(md), Some(s)) if md.is_file() && md.len() == s => [(name.clone(), s)].into(),
+                _ => return Ok(false),
+            }
+        }
+        // An unpacked zip or an unrared tree: what is there is all there is to go on.
+        _ if root.is_dir() && crate::fsx::populated(&root) => dump::list_tree(&root)?,
+        _ => return Ok(false),
+    };
+    crate::log(&format!("keeping {} as it is installed", spec.title()));
+    let rec = dump::Record {
+        version: 1,
+        id: game.id.clone(),
+        platform: game.platform.clone(),
+        handler: game.handler.clone(),
+        keys: dump::wanted_keys(wanted),
+        files,
+        hashes: Default::default(),
+    };
+    dump::write(&dirs.games, game, &rec)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -582,7 +861,12 @@ mod tests {
             Path::new("/g").join("n64").join("usa.donkey_kong_64")
         );
         assert_eq!(members(&t).len(), 2);
-        let r = game("scene_archive", &["a.rar"]);
+        assert_eq!(layout(&game("scene_archive", &["a.rar"])), Ok(Layout::Rars));
+        assert_eq!(
+            layout(&game("xbox_series_dump", &["game/a.rpf"])),
+            Ok(Layout::Tree)
+        );
+        let r = game("single_archive", &["a.7z"]);
         assert!(layout(&r).expect_err("should fail").contains("recipe"));
     }
 

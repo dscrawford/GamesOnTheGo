@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# A real bundle under Wine (checks.windowsBundle): the fixture library's
-# gb.usa.tetris_2.ares zip, as `nix build <library>#gb.usa.tetris_2.ares.gotgWindows`
-# makes it, accepted by the server's port store, unzipped, signed in, its
-# game downloaded from the real service, its command line rendered, and its
-# ares.exe started under Xvfb on a generated Game Boy ROM, seen running it.it.
-#   $1 the zip   $2 gotg-proxy   $3 wine   $4 scratch directory
+# A real build under Wine (checks.windowsBundle): the fixture library's
+# gb.usa.tetris_2.ares, as `nix build <library>#gb.usa.tetris_2.ares.gotgWindows`
+# makes it (the game's exe and its tools), accepted by the server's port
+# store, run from a Downloads folder, signed in, ares fetched into the tool
+# store and the game downloaded from the real service, its command line
+# rendered, and its ares.exe started under Xvfb on a generated Game Boy ROM,
+# seen running it.
+#   $1 the build   $2 gotg-proxy   $3 wine   $4 scratch directory
 set -euo pipefail
-zip="$1" proxy="$2" wine="$3" work="$4"
-output=gb.usa.tetris_2.ares top=gotg-gb.usa.tetris_2.ares
+build="$1" proxy="$2" wine="$3" work="$4"
+output=gb.usa.tetris_2.ares
 
 export WINEPREFIX="$work/prefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
 mkdir -p "$WINEPREFIX"
@@ -36,18 +38,21 @@ for _ in $(seq 100); do
 done
 curl -fs -o /dev/null "$url/healthz" || fail "the service did not start"
 
-# The server's own check of a Windows upload (ports.check_bundle), as
-# `gotg port push --windows` sends it.
+# The server's own checks, as `gotg port push --windows` sends: the tools, then the exe.
 push() {
-  curl -sS -T "$1" -H "Authorization: Bearer test-token" -H "X-Gotg-Sha256: $(sha256sum "$1" | cut -d' ' -f1)" \
-    -H "X-Gotg-Device: check" -H "Content-Type: application/zip" -o "$work/push.json" -w '%{http_code}' \
-    "$url/ports/$2/win"
+  curl -sS -T "$1" -H "Authorization: Bearer test-token" -H "X-Gotg-Device: check" \
+    -o "$work/push.json" -w '%{http_code}' "$url/ports/$2"
 }
-code="$(push "$zip" "$output")"
-[[ "$code" == 200 ]] || fail "the service refused the bundle: HTTP $code $(cat "$work/push.json")"
-code="$(push "$zip" gb.usa.tetris_3)"
-[[ "$code" == 4* ]] || fail "a bundle under another output's name was taken: HTTP $code"
-echo "ok: the service took the $(($(stat -c %s "$zip") / 1048576)) MiB zip as $output's Windows build"
+for z in "$build"/tools/*.zip; do
+  code="$(push "$z" "tools/$(basename "$z" .zip)")"
+  [[ "$code" == 200 ]] || fail "the service refused the tool $z: HTTP $code $(cat "$work/push.json")"
+done
+exe="$build/gotg-$output.exe"
+code="$(push "$exe" "$output/win")"
+[[ "$code" == 200 ]] || fail "the service refused the exe: HTTP $code $(cat "$work/push.json")"
+code="$(push "$exe" gb.usa.tetris_3/win)"
+[[ "$code" == 4* ]] || fail "an exe under another output's name was taken: HTTP $code"
+echo "ok: the service took the $(($(stat -c %s "$exe") / 1048576)) MiB exe and $(find "$build/tools" -name '*.zip' | wc -l) tool(s)"
 
 # A Game Boy ROM: ROM only, 32 KiB, a valid header checksum, and a loop
 # that keeps the LCD on (the boot ROM's state) forever.
@@ -72,15 +77,33 @@ jq -n --arg n "$name" --arg p "$rom" --arg sha "$sha" \
   curl -fsS -X PUT -H "Authorization: Bearer index-token" --data-binary @- \
     "$url/catalog/gb/usa.tetris_2" >/dev/null
 
-# Unzipped as a person would; the catalog entry and server are this one's.
-unzip -q "$zip" -d "$work/unzipped"
-b="$work/unzipped/$top"
-[[ -f "$b/gotg.exe" && -f "$b/emulator/ares.exe" ]] || fail "the zip lacks gotg.exe or emulator/ares.exe"
-jq --arg url "$url" --arg sha "$sha" \
-  '.server = $url | .files_urls = [$url] | .game.files[0].sha256 = $sha | .game.files[0].size_bytes = 32768' \
-  "$b/spec.json" >"$work/spec.json"
-mv "$work/spec.json" "$b/spec.json"
-gotg() { "$wine" "$b/gotg.exe" "$@" 2>"$work/stderr"; }
+# Downloaded as a person would; the catalog entry and server are this one's,
+# so the spec after gotg.exe is rewritten and sealed again. Beside it: the
+# launcher alone, and the emulator's tool id.
+dl="$work/home/Downloads"
+mkdir -p "$dl"
+game="$dl/gotg-$output.exe"
+python3 - "$exe" "$game" "$url" "$sha" "$work" <<'PY'
+import json, sys
+src, out, url, sha, work = sys.argv[1:]
+data = open(src, "rb").read()
+assert data[-8:] == b"GOTGSPEC"
+n = int.from_bytes(data[-16:-8], "little")
+spec = json.loads(data[-16 - n:-16])
+spec["server"], spec["files_urls"] = url, [url]
+spec["game"]["files"][0].update(sha256=sha, size_bytes=32768)
+raw = json.dumps(spec).encode()
+open(out, "wb").write(data[:-16 - n] + raw + len(raw).to_bytes(8, "little") + b"GOTGSPEC")
+open(f"{work}/launcher.exe", "wb").write(data[:-16 - n])
+t = next(t for t in spec["windows"]["tools"] if t["name"] == spec["windows"]["emulator"])
+open(f"{work}/ares-tool", "w").write(f"{t['name']}-{t['version']}-{t['sha256'][:8]}")
+PY
+ares_tool="$(cat "$work/ares-tool")"
+# The build the server hands out is this one, or the first launch's update
+# check would put the original spec (another server) back.
+code="$(push "$game" "$output/win")"
+[[ "$code" == 200 ]] || fail "the service refused the resealed exe: HTTP $code $(cat "$work/push.json")"
+gotg() { "$wine" "$game" "$@" 2>"$work/stderr"; }
 
 GOTG_CONFIG_DIR="$(winpath "$work/appdata")" GOTG_LOCAL_DIR="$(winpath "$work/local")"
 export GOTG_CONFIG_DIR GOTG_LOCAL_DIR
@@ -91,13 +114,13 @@ target="$(winpath "$work/local/games/gb/$name")"
 out="$(gotg --dry-run | tr -d '\r')" || fail "dry run"
 echo "$out"
 grep -qxF "cwd: $state" <<<"$out" || fail "dry run: the cwd is not {state}"
-want="run: $(winpath "$b/emulator/ares.exe") --fullscreen --settings-file $state/settings.bml"
+want="run: $(winpath "$work/local/tools/$ares_tool/ares.exe") --fullscreen --settings-file $state/settings.bml"
 want+=" --setting Paths/Saves=$state/saves/ --setting Paths/Home=$state/Systems/ --no-file-prompt"
 want+=" --system \"Game Boy\" \"$target\""
 grep -qxF "$want" <<<"$out" || fail "dry run, wanted: $want"
-echo "ok: the bundle's command line"
+echo "ok: the build's command line"
 
-# The real thing, windowed on a virtual display: downloaded, then ares runs
+# The real thing, windowed on a virtual display: ares and the game fetched, then ares runs
 # the game until it is stopped, and gotg.exe outlives it. Xvfb gives Wine
 # no OpenGL, and ares stops at its video driver's error before loading a
 # game, so the test (only) adds GDI video and no audio after the bundle's args.
@@ -119,7 +142,10 @@ done
 sleep 10
 loaded || fail "ares.exe stopped early"
 cmp "$rom" "$work/local/games/gb/$name" || fail "the download differs"
-pkill -f 'ares.exe' || true
+[[ -f "$work/local/tools/$ares_tool/ares.exe" ]] || fail "ares was not fetched into the tool store"
+cmp "$work/launcher.exe" "$work/local/bin/gotg.exe" || fail "bin's gotg.exe is not the build's"
+# Not the game's exe, gotg-<output>.ares.exe, whose name ends the same.
+pkill -f '[\\/]ares[.]exe' || true
 wait "$launch" || true
 [[ -f "$work/local/env/env-gb-ares/settings.bml" ]] || fail "ares did not write {state}/settings.bml"
 tr -d '\r' <"$work/stderr" | grep -q "starting Tetris 2" || fail "gotg.exe never said it started the game"

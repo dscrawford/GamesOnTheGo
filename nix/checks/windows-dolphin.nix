@@ -41,7 +41,7 @@ let
         })
         (lib.nameValuePair "test-${n}-exe" {
           expr = (m n).exe;
-          expected = "emulator/Dolphin.exe";
+          expected = "{emulator}/Dolphin.exe";
         })
       ]) supported
       ++ map (n: {
@@ -57,7 +57,7 @@ in
 pkgs.runCommand "check-windows-dolphin" { } (
   if failures == [ ] then
     lib.concatMapStrings (n: ''
-      [ -f ${(w n).emulator}/${lib.removePrefix "emulator/" (m n).exe} ] || {
+      [ -f ${(w n).emulator}/${lib.removePrefix "{emulator}/" (m n).exe} ] || {
         echo "${n}: ${(m n).exe} is not in ${(w n).emulator}" >&2
         exit 1
       }

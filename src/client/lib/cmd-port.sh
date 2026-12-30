@@ -7,8 +7,9 @@
 #   gotg port pull <id> [variant] [-o file]   download one
 #   gotg port rm <id> [variant]     drop one from the server
 #
-# --windows on push, pull and rm means the output's Windows zip instead
-# (`.gotgWindows`, nix/windows/bundle.nix; docs/windows.md).
+# --windows on push, pull and rm means the output's Windows exe instead
+# (`.gotgWindows`, nix/windows/bundle.nix; docs/windows.md). Its tools (the
+# emulator and the like) are pushed beside it once each, shared by every game.
 #
 # The build is nix/portable.nix's; the server keeps the newest of each output
 # and kind, per account. The web app lists them on the game's page with a Download.
@@ -26,8 +27,9 @@ usage: gotg port <command>
   rm [--windows] <id> [variant]
                                drop one from the server
 
-  --windows                    the game's Windows zip instead: gotg.exe and the
-                               emulator's Windows build (./gotg-<output>-win64.zip)
+  --windows                    the game's Windows exe instead: gotg.exe with the
+                               game's spec (./gotg-<output>.exe); push also sends
+                               the tools it names that the server lacks
 EOF
 }
 
@@ -84,19 +86,58 @@ port_route() {
   printf '%s/ports/%s%s' "$(service_url)" "$output" "${windows:+/win}"
 }
 
+# PUT one file to a route; dies with the server's word on anything but 200.
+port_upload() {
+  local file="$1" route="$2" what="$3" type="$4" sha size out http
+  size="$(stat -L -c %s "$file")"
+  sha="$(sha256sum "$file" | cut -d' ' -f1)"
+  log "uploading $what ($((size / 1048576)) MiB)"
+  out="$(mktemp)"
+  # -T streams the file: --data-binary would read gigabytes into memory first.
+  http="$(service_curl -sS --max-time "${GOTG_PORT_UPLOAD_TIMEOUT:-7200}" -T "$file" \
+    -H "X-Gotg-Sha256: $sha" -H "X-Gotg-Device: $(device_name)" -H "Content-Type: $type" \
+    -o "$out" -w '%{http_code}' "$route")" || {
+    rm -f "$out"
+    die "could not reach the GOTG service at $(service_url)"
+  }
+  if [[ "$http" != 200 ]]; then
+    local detail
+    detail="$(jq -r '.error // "no detail"' "$out" 2>/dev/null || echo "no detail")"
+    rm -f "$out"
+    die "the GOTG service answered HTTP $http pushing $what: $detail"
+  fi
+  rm -f "$out"
+}
+
+# Each tools/<id>.zip of a Windows build the server does not have yet.
+port_push_tools() {
+  local dir="$1" zip id http
+  for zip in "$dir"/tools/*.zip; do
+    [[ -e "$zip" ]] || continue
+    id="$(basename "$zip" .zip)"
+    http="$(service_curl -sS --max-time 60 -I -o /dev/null -w '%{http_code}' \
+      "$(service_url)/ports/tools/$id")" || die "could not reach the GOTG service at $(service_url)"
+    case "$http" in
+      200) log "the server has the tool $id" ;;
+      404) port_upload "$zip" "$(service_url)/ports/tools/$id" "the tool $id" application/zip ;;
+      *) die "the GOTG service answered HTTP $http for the tool $id" ;;
+    esac
+  done
+}
+
 port_push() {
   local game="" variant="" windows=""
   port_args "gotg port push [--windows] <id> [variant]" "$@"
   port_need_service
-  local library output root file sha size http out attr what type
+  local library output root file attr what type
   library="$(gotg_library)"
   [[ -n "$library" ]] || die "no library to build from: set GOTG_LIBRARY, or \`library\` in $GOTG_CONFIG_FILE"
   output="$(port_output "$game" "$variant")"
   mkdir -p "$GOTG_STATE_DIR/ports"
   if [[ -n "$windows" ]]; then
-    attr="$output.gotgWindows" what="the Windows build of $output" type=application/zip
-    root="$GOTG_STATE_DIR/ports/$output-win64.zip"
-    log "building $output as a zip that plays on Windows (the first build of a game takes a while)"
+    attr="$output.gotgWindows" what="the Windows build of $output" type=application/vnd.microsoft.portable-executable
+    root="$GOTG_STATE_DIR/ports/$output-win"
+    log "building $output as one exe that plays on Windows (the first build of a game takes a while)"
   else
     attr="$output.gotgPortable" what="$output" type=application/octet-stream
     root="$GOTG_STATE_DIR/ports/$output"
@@ -104,31 +145,17 @@ port_push() {
   fi
   _nix_drawn build "$library#$attr" -o "$root" ||
     die "could not build $attr from $library"
-  file="$(readlink -f "$root")"
-  [[ -f "$file" ]] || die "the build of $what left no file at $root"
-  size="$(stat -c %s "$file")"
-  sha="$(sha256sum "$file" | cut -d' ' -f1)"
-  log "uploading $what ($((size / 1048576)) MiB)"
-  out="$(mktemp)"
-  # -T streams the file: --data-binary would read gigabytes into memory first.
-  http="$(service_curl -sS --max-time "${GOTG_PORT_UPLOAD_TIMEOUT:-7200}" -T "$file" \
-    -H "X-Gotg-Sha256: $sha" -H "X-Gotg-Device: $(device_name)" -H "Content-Type: $type" \
-    -o "$out" -w '%{http_code}' "$(port_route "$output" "$windows")")" || {
-    rm -f "$out"
-    die "could not reach the GOTG service at $(service_url)"
-  }
-  case "$http" in
-    200)
-      rm -f "$out"
-      log "$what is on the server: its page in the web app has the download"
-      ;;
-    *)
-      local detail
-      detail="$(jq -r '.error // "no detail"' "$out" 2>/dev/null || echo "no detail")"
-      rm -f "$out"
-      die "the GOTG service answered HTTP $http pushing $what: $detail"
-      ;;
-  esac
+  if [[ -n "$windows" ]]; then
+    file="$root/gotg-$output.exe"
+    [[ -f "$file" ]] || die "the build of $what left no gotg-$output.exe in $root"
+    # The tools first: a game's exe on the server is one a Windows machine can play.
+    port_push_tools "$root"
+  else
+    file="$(readlink -f "$root")"
+    [[ -f "$file" ]] || die "the build of $what left no file at $root"
+  fi
+  port_upload "$file" "$(port_route "$output" "$windows")" "$what" "$type"
+  log "$what is on the server: its page in the web app has the download"
 }
 
 port_list() {
@@ -173,7 +200,7 @@ port_pull() {
   output="$(port_output "$game" "$variant")"
   if [[ -n "$windows" ]]; then
     what="the Windows build of $output" flag="--windows "
-    [[ -n "$dest" ]] || dest="./gotg-$output-win64.zip"
+    [[ -n "$dest" ]] || dest="./gotg-$output.exe"
   else
     what="$output"
     [[ -n "$dest" ]] || dest="./gotg-$output.run"
@@ -185,7 +212,7 @@ port_pull() {
     200 | 206)
       mv "$dest.part" "$dest"
       if [[ -n "$windows" ]]; then
-        log "$dest: unzip it anywhere on Windows, run \`gotg.exe login\` once from a terminal, then gotg.exe"
+        log "$dest: run it anywhere on Windows; it signs in once and fetches the rest"
       else
         chmod +x "$dest"
         log "$dest: run it with \`$dest login\` once on a new machine, then \`$dest\`"

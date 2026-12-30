@@ -17,6 +17,12 @@ pub struct Dirs {
     pub saves: PathBuf,
     /// GOTG_ENV_STATE: `{state}` itself, whatever the environment.
     pub state_override: Option<PathBuf>,
+    /// The shared store: `tools\<name>-<version>-<hash>\` (tools.rs).
+    pub tools: PathBuf,
+    /// The one installed gotg.exe every game's exe hands over to.
+    pub bin: PathBuf,
+    /// Each installed game's spec, by output: what `play` and `gc` read.
+    pub specs: PathBuf,
 }
 
 impl Dirs {
@@ -61,6 +67,9 @@ impl Dirs {
             firmware: var("GOTG_FIRMWARE_DIR").unwrap_or_else(|| local.join("firmware")),
             saves: local.join("saves"),
             state_override: var("GOTG_ENV_STATE"),
+            tools: var("GOTG_TOOLS").unwrap_or_else(|| local.join("tools")),
+            bin: local.join("bin"),
+            specs: local.join("specs"),
         })
     }
 
@@ -119,7 +128,7 @@ mod tests {
         assert_eq!(d.games, PathBuf::from("/g"));
         assert_eq!(d.state("env-n64"), PathBuf::from("/s"));
         assert_eq!(
-            dirs(&[("HOME", "/h"), ("GOTG_LOCAL_DIR", "/l2")]).saves,
+            dirs(&[("HOME", "/h"), ("APPDATA", "/a"), ("GOTG_LOCAL_DIR", "/l2")]).saves,
             PathBuf::from("/l2").join("saves")
         );
     }

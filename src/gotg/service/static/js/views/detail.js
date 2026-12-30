@@ -317,7 +317,7 @@ function machineRow(row, game, variant, changed) {
 const mib = (n) => `${Math.max(1, Math.round(n / 1048576))} MiB`;
 const pushedBy = (build) => `${build.device || "unknown machine"} · ${new Date(build.written_at).toLocaleDateString()}`;
 
-/** A Download for Windows per zip a client has pushed (`gotg port push --windows`),
+/** A Download for Windows per game exe a client has pushed (`gotg port push --windows`),
  * and otherwise how to push one. */
 export function windowsSection(game, list) {
   if (!list.length) {
@@ -326,12 +326,12 @@ export function windowsSection(game, list) {
   }
   return [
     ...list.map((w) => h("p", { class: "windows-build", "data-output": w.output },
-      h("a", { class: "button primary", href: api.windowsUrl(w.output), download: `gotg-${w.output}-win64.zip` },
+      h("a", { class: "button primary", href: api.windowsUrl(w.output), download: `gotg-${w.output}.exe` },
         `⬇ Download for Windows${w.variant ? ` (${w.variant})` : ""} · ${mib(w.build.size)}`),
       " ", h("small", { class: "dim" }, pushedBy(w.build)))),
-    h("p", { class: "dim" }, "Unzip anywhere, run ", h("code", {}, "gotg.exe login"),
-      " once from a terminal, then double-click ", h("code", {}, "gotg.exe"),
-      ". The zip holds no game data: it downloads the game and keeps saves in sync."),
+    h("p", { class: "dim" }, "Run it from anywhere. It signs in once, downloads the game a single time, ",
+      "keeps saves in sync and updates itself; the next time, ", h("code", {}, "gotg.exe play"),
+      " starts it too."),
   ];
 }
 

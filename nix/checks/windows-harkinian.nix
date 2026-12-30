@@ -56,14 +56,14 @@ let
         lib.mapAttrsToList (n: e: [
           (test n "supported" (w n).supported true)
           (test n "manifest-is-json" (builtins.isString (builtins.toJSON (m n))) true)
-          (test n "exe" (m n).exe "emulator/${e.exe}")
+          (test n "exe" (m n).exe "{emulator}/${e.exe}")
           (test n "emulator" (w n).emulator.outPath e.port.outPath)
           (test n "same-version-as-linux" e.port.version e.linux)
           (test n "cwd" (m n).cwd "{state}/${e.data}")
           # Started in {state}/<data>, it writes where the Linux globs look.
           (test n "saves-under-data" (lib.all (lib.hasPrefix "${e.data}/") (m n).saves) true)
           (test n "seed-under-data" (lib.all (lib.hasPrefix "${e.data}/") (
-            lib.attrNames (m n).config_files
+            lib.attrNames (w n).files
           )) true)
           (test n "no-fullscreen-flag" (m n).fullscreen_flag null)
           (test n "first-run" ((m n).first_run != null) e.firstRun)

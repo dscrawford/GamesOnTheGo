@@ -146,13 +146,13 @@ def test_the_mock_has_a_game_of_many_files_for_the_detail_page():
     assert sum(f["size_bytes"] for f in big["files"]) == 209_000_000_000
 
 
-def test_detail_offers_the_windows_zip_or_how_to_push_one():
+def test_detail_offers_the_windows_exe_or_how_to_push_one():
     detail = (STATIC_DIR / "js" / "views" / "detail.js").read_text()
     api = (STATIC_DIR / "js" / "api.js").read_text()
     assert "windowsSection(game, said.windows || [])" in detail and "api.windowsUrl(w.output)" in detail
     assert "Download for Windows" in detail and "mib(w.build.size)" in detail and "pushedBy(w.build)" in detail
     assert "gotg port push --windows ${game.id}" in detail
-    assert "gotg.exe login" in detail
+    assert "download: `gotg-${w.output}.exe`" in detail and "win64.zip" not in detail
     assert "`${BASE}/ports/${encodeURIComponent(output)}/win/file`" in api
 
 
@@ -169,7 +169,7 @@ def test_the_mock_says_what_the_service_says_about_windows(tmp_path):
         cookie = {"Cookie": "gotg_session=admin"}
         mocked = json.loads(send(f"{base}/ports/n64/usa.game_00", token=None, headers=cookie)[2])
         assert mocked["windows"][0]["build"]["kind"] == "win"
-        assert send(f"{base}/ports/n64.usa.game_00/win/file", token=None, headers=cookie)[2].startswith(b"PK")
+        assert send(f"{base}/ports/n64.usa.game_00/win/file", token=None, headers=cookie)[2].startswith(b"MZ")
     finally:
         server.shutdown()
         server.server_close()
