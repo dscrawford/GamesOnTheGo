@@ -53,6 +53,7 @@ REL_X, REL_Y = 0x00, 0x01
 # What danstick and SDL both look for before calling something a joypad: buttons
 # in the gamepad range, and a pair of absolute axes.
 BUTTONS = (BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_SELECT, BTN_START)
+STICK = (-32768, 32767, 0, 0)
 
 
 def available() -> str:
@@ -75,12 +76,15 @@ class FakePad:
         version: int = 0x0110,
         phys: str = "",
         keyboard: bool = False,
+        buttons: tuple[int, ...] = (),
+        axes: dict[int, tuple[int, int, int, int]] | None = None,
     ):
         """A joypad, or with `keyboard` a keyboard-and-mouse that says it is
         one -- the shape a Steam Controller's lizard mode and a Bluetooth
         Xbox pad's extra collections take. `phys` is what ties the two
         together in /proc/bus/input/devices, as the radio address does for
-        the real thing."""
+        the real thing. `buttons` and `axes` (code -> min, max, fuzz, flat)
+        replace the plain pad's, to wear another pad's shape."""
         self.name = name
         self._fd: int = os.open(UINPUT, os.O_WRONLY | os.O_NONBLOCK)
         if keyboard:
@@ -93,15 +97,15 @@ class FakePad:
         else:
             for bit in (EV_KEY, EV_ABS):
                 fcntl.ioctl(self._fd, UI_SET_EVBIT, bit)
-            for button in BUTTONS:
+            for button in buttons or BUTTONS:
                 fcntl.ioctl(self._fd, UI_SET_KEYBIT, button)
-            for axis in (ABS_X, ABS_Y):
+            for axis, (low, high, fuzz, flat) in (axes or {ABS_X: STICK, ABS_Y: STICK}).items():
                 fcntl.ioctl(self._fd, UI_SET_ABSBIT, axis)
                 # struct uinput_abs_setup: __u16 code, then input_absinfo's six ints
                 fcntl.ioctl(
                     self._fd,
                     UI_ABS_SETUP,
-                    struct.pack("HHiiiiii", axis, 0, 0, -32768, 32767, 0, 0, 0),
+                    struct.pack("HHiiiiii", axis, 0, 0, low, high, fuzz, flat, 0),
                 )
         # struct uinput_setup: input_id (bus, vendor, product, version), name, ff
         fcntl.ioctl(
