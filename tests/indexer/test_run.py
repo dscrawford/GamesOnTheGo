@@ -167,6 +167,7 @@ class FakePublisher:
         self.touched = []
         self.published_this_run = set()
         self.unchanged = set()
+        self.rows = {}
         self.allow_unhashed = True
         self.api = self
 

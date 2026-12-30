@@ -383,6 +383,22 @@ def diff_catalog(manifest_entries: dict, api: CatalogAPI) -> list[str]:
     return problems
 
 
+def held_paths(rows: dict) -> frozenset[str]:
+    """Every path a stored entry names as the game itself: what the planner must not re-point."""
+    return frozenset(f["path"] for row in rows.values() for f in row.get("files", []) if not is_extra(f["name"]))
+
+
+def _same_bytes(local: Path, stored: dict | None) -> bool:
+    """Whether the stored entry already names these bytes, through the torrent the hardlink came from."""
+    for f in (stored or {}).get("files", []):
+        try:
+            if not is_extra(f["name"]) and Path(f["path"]).samefile(local):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def publish_games_root(publisher: Publisher, entries: dict, cfg) -> tuple[int, int]:
     """Publish rows for manifest entries whose bytes now live only in /Games.
 
@@ -415,7 +431,11 @@ def publish_games_root(publisher: Publisher, entries: dict, cfg) -> tuple[int, i
                     "sha256": sha,
                 }
             ] + _kept_extras(publisher.rows.get(key))
-            if _rows_match(publisher.rows.get(key), handler, title, files):
+            # A hardlink still published under its torrent's path is the same
+            # bytes: re-PUTting it under /Games is a 409 (414 of them, 2026-12-30).
+            if _rows_match(publisher.rows.get(key), handler, title, files) or _same_bytes(
+                local, publisher.rows.get(key)
+            ):
                 # The common case by a mile: most of the library is hardlinks
                 # nobody has touched since the day they were made.
                 publisher.unchanged.add(key)
