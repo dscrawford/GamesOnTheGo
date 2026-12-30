@@ -33,6 +33,16 @@ let
         source "${gen}" )
       python3 ${./wwhd-coop-session.py} "${state}/splitscreen/session.json" ${toString players}
 
+      # Only player one's copy plays music; every other volume, and a host's own choice, stays.
+      inis=()
+      for p in $(seq 1 ${toString players}); do inis+=("${state}/coop/p$p/user/settings.ini"); done
+      python3 ${./split-music.py} check wwhd "''${inis[@]}"
+      python3 ${./split-music.py} seed wwhd "''${inis[@]}"
+      ( set -euo pipefail
+        export state="${state}" GOTG_INPUT_SYS="$TMPDIR/no-sys"
+        source "${gen}" )
+      python3 ${./split-music.py} check-seeded wwhd "''${inis[@]}"
+
       # A copy with no clone of its own sees no pad, never somebody else's.
       sys="$TMPDIR/sys-${toString players}"
       mkdir -p "$sys/event7/device" "$sys/event9/device"

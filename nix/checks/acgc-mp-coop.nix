@@ -134,6 +134,16 @@ let
       [ ! -e "$hd" ] || { echo "${name}: the unpacked HD pack outlived its zip" >&2; exit 1; }
       # And back, for the next variant.
       gen "$TMPDIR/install"
+
+      # Guests' music stays 0 once they have chosen another; other volumes, and the host's, stay.
+      inis=()
+      for p in $(seq 1 ${n}); do inis+=("$(home "$p")/settings.ini"); done
+      python3 ${./split-music.py} seed acgc "''${inis[@]}"
+      gen "$TMPDIR/install"
+      python3 ${./split-music.py} check-seeded acgc "''${inis[@]}"
+      # The homes are every variant's: the next starts as this one did.
+      python3 ${./split-music.py} clear acgc "''${inis[@]}"
+      gen "$TMPDIR/install"
     '';
 in
 pkgs.runCommand "check-acgc-mp-coop"

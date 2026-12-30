@@ -132,11 +132,14 @@ in
             fi
             ${gotgJqEdit {
               file = "$gotg_cfg";
-              args = ''--arg name "P$gotg_n"'';
+              args = ''--arg name "P$gotg_n" --argjson n "$gotg_n"'';
+              # Only player one plays music: every copy playing its own tune at once clashed.
+              # Both BGM players; fanfares are a player's own item jingles and stay.
               filter = ''
                 .CVars.gRemote.Anchor = ((.CVars.gRemote.Anchor // {}) + {
                    Enabled: 1, Host: "127.0.0.1", Port: ${toString anchorPort},
                    RoomId: "gotg", TeamId: "default", Name: $name })
+                 | if $n > 1 then .CVars.gSettings.Volume += { MainMusic: 0, SubMusic: 0 } else . end
                  | .Window.Fullscreen.Enabled = false
                  | ${lib.concatStringsSep " | " (lusPads { })}'';
               indent = "  ";

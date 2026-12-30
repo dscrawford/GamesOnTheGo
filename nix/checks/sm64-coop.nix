@@ -50,6 +50,16 @@ let
           { echo "${name}: p$player has $lines gamepad_number lines, not 1" >&2; exit 1; }
       done
 
+      # Only player one's copy plays music; every other volume, and a host's own choice, stays.
+      cfgs=()
+      for player in $(seq 1 ${toString players}); do cfgs+=("$state/coop/p$player/sm64config.txt"); done
+      python3 ${./split-music.py} check sm64 "''${cfgs[@]}"
+      python3 ${./split-music.py} seed sm64 "''${cfgs[@]}"
+      ( set -euo pipefail
+        export state GOTG_USER_CONFIG="$TMPDIR/no-config"
+        source "$TMPDIR/gen-${toString players}.sh" )
+      python3 ${./split-music.py} check-seeded sm64 "''${cfgs[@]}"
+
       # Every copy is sandboxed to its own player's pad, or to none: a copy
       # that saw everyone's pads let one controller drive two players. With
       # danstick seating only player one, player one gets its clone and the

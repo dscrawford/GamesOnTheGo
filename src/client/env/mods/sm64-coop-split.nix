@@ -136,6 +136,11 @@ in
               # players watching.
               printf 'background_gamepad true\n'
             } >>"$gotg_config"
+            # Only player one plays music: every copy playing its own tune at once clashed.
+            if [ "$gotg_n" -gt 1 ]; then
+              ${pkgs.gnused}/bin/sed -i '/^music_volume /d' "$gotg_config"
+              printf 'music_volume 0\n' >>"$gotg_config"
+            fi
 
             # Who hosts goes *first*, and never last, because of how the port
             # is parsed upstream:
