@@ -129,6 +129,11 @@ EOF
 main() {
   local cmd="${1:-}"
   [[ $# -gt 0 ]] && shift || true
+  # Before storage_init: a fresh install asks this with nothing configured.
+  if [[ "$cmd" == --version || "$cmd" == -V ]]; then
+    printf 'gotg %s\n' "${GOTG_VERSION:-dev}"
+    return 0
+  fi
   # Before anything names a path: the games directory may be configured.
   storage_init
   # Before any nix: the library's catalog is fetched with the token.

@@ -39,6 +39,7 @@ takes as long as its slowest job plus `plan`.
 | controller e2e (cluster), for the paths `e2e-paths.sh` traces from tests/e2e | ✓ | ✓ | separate workflow, `e2e ok` |
 | bats stress, PRs that change a bats test: 4 copies beside 4 busy loops | the changed `@test`s, 20 rounds or 4 min | whole files, 20 rounds as 10 runners of 2 | fast: ~6 runner build + ≤ 4; full: ~40 |
 | inheritsPlatform (`ciTier = "full"`) | – | ✓ | 1.7 since #233 (35.6 before) |
+| install distros: the real installer on debian:stable, ubuntu:24.04, archlinux, fedora (systemd containers) and Fedora CoreOS (KVM, ostree + SELinux) | a PR that changes install.sh, uninstall.sh, templates/library or `.github/scripts/install-*` | ✓ | ~30–50 each, cold: the picker builds from source |
 | environments (per platform, ≤ 8 launchers a runner, 6 at a time) | – | ✓ | up to ~45 for an N64 port change, cold |
 | packages (cache): Attic push | – | master and development pushes | – |
 

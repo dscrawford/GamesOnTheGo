@@ -13,6 +13,28 @@ from __future__ import annotations
 # Until this server serves its own install.sh (#332, for a private repository).
 GITHUB_INSTALL_SH = "https://raw.githubusercontent.com/dscrawford/GamesOnTheGo/master/install.sh"
 
+# The one install line, wherever one is shown: this page, the admin's invite,
+# docs/install.md. Every system install.sh supports takes it as it is.
+INSTALL_LINE_JS = r"""
+  function installLine(installSh, claim, machine) {
+    let line = "curl --proto '=https' --tlsv1.2 -fsSL " + installSh + " | bash";
+    if (claim) line += " -s -- --claim " + claim;
+    if (claim && machine) line += " --machine " + machine;
+    return line;
+  }
+"""
+
+
+def install_line(install_sh: str = GITHUB_INSTALL_SH, claim: str = "", machine: str = "") -> str:
+    """INSTALL_LINE_JS, for the docs and the tests."""
+    line = f"curl --proto '=https' --tlsv1.2 -fsSL {install_sh} | bash"
+    if claim:
+        line += f" -s -- --claim {claim}"
+        if machine:
+            line += f" --machine {machine}"
+    return line
+
+
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -82,12 +104,12 @@ li { margin-bottom: 6px; }
 [hidden] { display: none !important; }
 """
 
-SCRIPT = (
-    r"""
+SCRIPT = r"""
 "use strict";
 (function () {
   const GITHUB_INSTALL_SH = "__GITHUB_INSTALL_SH__";
   let installSh = GITHUB_INSTALL_SH;
+__INSTALL_LINE_JS__
   const $ = (id) => document.getElementById(id);
   const code = location.hash.slice(1);
   let invite = null;
@@ -98,9 +120,7 @@ SCRIPT = (
 
   function command(machine) {
     const claim = new URL("claim/" + code, location.href).href;
-    let line = "curl --proto '=https' --tlsv1.2 -fsSL " + installSh + " | bash -s -- --claim " + claim;
-    if (!invite.name) line += " --machine " + machine;
-    return line;
+    return installLine(installSh, claim, invite.name ? "" : machine);
   }
 
   // %k is this file: spent once the claim is, so it removes itself after a good run.
@@ -188,8 +208,7 @@ SCRIPT = (
     load();
   });
 })();
-"""
-).replace("__GITHUB_INSTALL_SH__", GITHUB_INSTALL_SH)
+""".replace("__GITHUB_INSTALL_SH__", GITHUB_INSTALL_SH).replace("__INSTALL_LINE_JS__", INSTALL_LINE_JS)
 
 ROUTES: dict[str, tuple[bytes, str]] = {
     "install": (PAGE.encode(), "text/html; charset=utf-8"),

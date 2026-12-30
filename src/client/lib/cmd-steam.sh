@@ -817,6 +817,15 @@ steam_write_picker_launcher() {
 # not found` while setting up the log it would have written the reason to.
 # So: the timestamp comes from bash itself, and the log is best effort.
 # Nothing here may stand between Steam and the picker starting.
+
+# A Flatpak Steam's sandbox has no /nix: the picker is started on the host,
+# with the display it was given (the installer allows the hop).
+if [ -e /.flatpak-info ] && command -v flatpak-spawn >/dev/null 2>&1; then
+  exec flatpak-spawn --host --watch-bus \
+    --env=DISPLAY="${DISPLAY:-}" --env=WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+    --env=XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" --env=SteamAppId="${SteamAppId:-}" \
+    --env=SteamGameId="${SteamGameId:-}" "$0" "$@"
+fi
 gotg_logs="${XDG_STATE_HOME:-$HOME/.local/state}/gotg/logs"
 if mkdir -p "$gotg_logs" 2>/dev/null; then
   exec >>"$gotg_logs/gotg-ui.log" 2>&1
