@@ -19,5 +19,7 @@ pkgs.runCommand "check-shellcheck"
     shellcheck -s bash src/client/env/machine.sh
     # Every N64Recomp port runs behind it (emulators/recomp-port.nix).
     shellcheck -s bash src/client/env/emulators/recomp-quit.sh
+    # Super Mario Sunshine's controls (emulators/sms-controls.nix).
+    shellcheck -s bash src/client/env/emulators/sms-controls.sh
     touch $out
   ''

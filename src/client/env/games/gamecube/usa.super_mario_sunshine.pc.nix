@@ -12,6 +12,8 @@ let
   # Keyed by the builder, whose hash covers the source and the toolchain: a
   # nixpkgs bump under an old binary is a loader that no longer matches.
   key = builtins.baseNameOf builder;
+  controls = import ../../emulators/sms-controls.nix { inherit pkgs; };
+  prompts = import ../../emulators/sms-prompts.nix { inherit pkgs; };
   launcher = pkgs.writeShellApplication {
     name = "gotg-sms";
     text = ''
@@ -25,6 +27,8 @@ in
   nativePort = true;
   configurable = false;
   isolate = true;
+  # The overlay's reset puts the port's bindings back and reseeds the settings.
+  controlDefaults = true;
   # SDL2's controller database: a clone of an unknown pad maps to nothing.
   padIdentity = "xbox360";
   padEmulator = null;
@@ -33,11 +37,11 @@ in
 
   args = [ "{state}/assets/disc.iso" ];
   env = {
-    # Off where the port has a switch; it has no updater or telemetry.
+    # Online play off (it has no updater or telemetry). Local co-op, a second
+    # pad joining on Start, is SMS_COOP and stays on.
     SMS_MULTIPLAYER = "0";
     SMS_PRESENCE = "0";
     SMS_SETTINGS = "{state}/settings.txt";
-    SMS_BINDINGS = "{state}/bindings.txt";
     # Its shader cache, else ~/.cache: isolate moves only config and data.
     XDG_CACHE_HOME = "{state}/cache";
   };
@@ -85,9 +89,10 @@ in
 
     export GOTG_SMS_PORT="$port"
     export SMS_RADAR_DIR="$port/assets/maps"
-    [ -f "$state/settings.txt" ] || cp "$port/settings.txt" "$state/settings.txt"
-    [ -f "$state/bindings.txt" ] || cp "$port/bindings.txt" "$state/bindings.txt"
-    chmod u+w "$state/settings.txt" "$state/bindings.txt"
+    # What the controls ask for: SMS_BINDINGS is bindings.txt less its keys,
+    # unless the keyboard holds seat 1 (sms-controls.sh).
+    sms_env="$(${controls}/bin/gotg-sms-controls "$state" "$port" ${prompts})"
+    while IFS= read -r line; do export "''${line?}"; done <<<"$sms_env"
     if [ -n "''${gotg_fullscreen:-}" ]; then export SMS_FULLSCREEN=1; else export SMS_FULLSCREEN=0; fi
     cd "$state"
   '';

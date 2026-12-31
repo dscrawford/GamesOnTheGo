@@ -118,6 +118,7 @@ clientTests.shards
   colosseumPrelaunch = import ./colosseum-prelaunch.nix { inherit pkgs packages; };
   lmrecompPrelaunch = import ./lmrecomp-prelaunch.nix { inherit pkgs packages; };
   smsPrelaunch = import ./sms-prelaunch.nix { inherit pkgs; };
+  smsControls = import ./sms-controls.nix { inherit pkgs; };
   openracPrelaunch = import ./openrac-prelaunch.nix { inherit pkgs packages; };
   opengoalPrelaunch = import ./opengoal-prelaunch.nix { inherit pkgs packages; };
   tenkaichi3Prelaunch = import ./tenkaichi3-prelaunch.nix { inherit pkgs packages; };
