@@ -17,10 +17,13 @@ from __future__ import annotations
 
 import fcntl
 import os
+import select
 import struct
+import threading
 import time
 
 EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
+EV_FF, EV_UINPUT, FF_RUMBLE = 0x15, 0x0101, 0x50
 SYN_REPORT = 0
 
 # The face buttons, by the kernel's names. danstick counts anything at or above
@@ -46,6 +49,21 @@ UI_SET_KEYBIT = _iow(101, 4)
 UI_SET_RELBIT = _iow(102, 4)
 UI_SET_ABSBIT = _iow(103, 4)
 UI_SET_PHYS = _iow(108, 8)   # _IOW('U', 108, char*): sized as the pointer, which is the argument
+UI_SET_FFBIT = _iow(107, 4)
+# A rumbling pad's driver side: the kernel hands each upload and erase to whoever
+# made the device, and the caller waits until it is answered.
+UI_FF_UPLOAD, UI_FF_ERASE = 1, 2
+FF_UPLOAD = struct.Struct("Ii48s48s")   # struct uinput_ff_upload: request, retval, effect, old
+FF_ERASE = struct.Struct("IiI")         # struct uinput_ff_erase: request, retval, effect id
+UI_BEGIN_FF_UPLOAD = (3 << 30) | (FF_UPLOAD.size << 16) | (0x55 << 8) | 200
+UI_END_FF_UPLOAD = _iow(201, FF_UPLOAD.size)
+UI_BEGIN_FF_ERASE = (3 << 30) | (FF_ERASE.size << 16) | (0x55 << 8) | 202
+UI_END_FF_ERASE = _iow(203, FF_ERASE.size)
+# struct ff_effect: type, id, direction, trigger, replay, then the union, which
+# holds a pointer and so starts at 16; a rumble is its strong and weak magnitudes.
+FF_EFFECT = struct.Struct("HhHHHHH2xHH28x")
+EVIOCSFF = (1 << 30) | (FF_EFFECT.size << 16) | (0x45 << 8) | 0x80
+INPUT_EVENT = struct.Struct("llHHi")
 
 KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_SPACE = 28, 103, 108, 105, 106, 57
 REL_X, REL_Y = 0x00, 0x01
@@ -79,6 +97,8 @@ class FakePad:
         buttons: tuple[int, ...] = (),
         axes: dict[int, tuple[int, int, int, int]] | None = None,
         keys: tuple[int, ...] = (),
+        rumble: bool = False,
+        rumble_takes: float = 0.0,
     ):
         """A joypad, or with `keyboard` a keyboard-and-mouse that says it is
         one -- the shape a Steam Controller's lizard mode and a Bluetooth
@@ -86,9 +106,16 @@ class FakePad:
         together in /proc/bus/input/devices, as the radio address does for
         the real thing. `buttons` and `axes` (code -> min, max, fuzz, flat)
         replace the plain pad's, to wear another pad's shape; `keys` adds to
-        the keyboard's (a space bar, for one that asks for a seat)."""
+        the keyboard's (a space bar, for one that asks for a seat). `rumble`
+        gives it motors, with a driver that takes `rumble_takes` seconds over
+        each effect it is given; `rumbles` counts them."""
         self.name = name
-        self._fd: int = os.open(UINPUT, os.O_WRONLY | os.O_NONBLOCK)
+        self.rumbles = 0
+        self._driver: threading.Thread | None = None
+        self._fd: int = os.open(UINPUT, (os.O_RDWR if rumble else os.O_WRONLY) | os.O_NONBLOCK)
+        if rumble and not keyboard:
+            fcntl.ioctl(self._fd, UI_SET_EVBIT, EV_FF)
+            fcntl.ioctl(self._fd, UI_SET_FFBIT, FF_RUMBLE)
         if keyboard:
             for bit in (EV_KEY, 0x02):          # EV_REL
                 fcntl.ioctl(self._fd, UI_SET_EVBIT, bit)
@@ -113,14 +140,47 @@ class FakePad:
         fcntl.ioctl(
             self._fd,
             UI_DEV_SETUP,
-            struct.pack("HHHH80sI", 3, vendor, product, version, name.encode(), 0),
+            struct.pack("HHHH80sI", 3, vendor, product, version, name.encode(), 16 if rumble else 0),
         )
         if phys:
             fcntl.ioctl(self._fd, UI_SET_PHYS, phys.encode() + b"\0")
         fcntl.ioctl(self._fd, UI_DEV_CREATE)
+        if rumble:
+            self._driver = threading.Thread(target=self._drive, args=(rumble_takes,), daemon=True)
+            self._driver.start()
         # udev has to see it, danstick has to scan for it, and SDL has to be told
         # about it. A tenth of a second is not enough on a loaded machine.
         time.sleep(0.5)
+
+    def _drive(self, takes: float) -> None:
+        """Answer every effect upload and erase, as the pad's driver would."""
+        while (fd := self._fd) >= 0:
+            if not select.select([fd], [], [], 0.05)[0]:
+                continue
+            try:
+                data = os.read(fd, INPUT_EVENT.size * 64)
+            except OSError:
+                continue
+            for at in range(0, len(data) - INPUT_EVENT.size + 1, INPUT_EVENT.size):
+                _, _, kind, code, request = INPUT_EVENT.unpack_from(data, at)
+                if kind != EV_UINPUT:
+                    continue
+                begin, end, shape = (
+                    (UI_BEGIN_FF_UPLOAD, UI_END_FF_UPLOAD, FF_UPLOAD)
+                    if code == UI_FF_UPLOAD
+                    else (UI_BEGIN_FF_ERASE, UI_END_FF_ERASE, FF_ERASE)
+                )
+                answer = bytearray(shape.size)
+                struct.pack_into("I", answer, 0, request)
+                try:
+                    fcntl.ioctl(fd, begin, answer)
+                    if code == UI_FF_UPLOAD:
+                        time.sleep(takes)
+                        self.rumbles += 1
+                    struct.pack_into("i", answer, 4, 0)
+                    fcntl.ioctl(fd, end, answer)
+                except OSError:
+                    continue
 
     def _write(self, kind: int, code: int, value: int) -> None:
         os.write(self._fd, struct.pack("llHHi", 0, 0, kind, code, value))
@@ -149,17 +209,38 @@ class FakePad:
 
     def close(self) -> None:
         if self._fd >= 0:
+            fd, self._fd = self._fd, -1
+            if self._driver:
+                self._driver.join(1.0)
             try:
-                fcntl.ioctl(self._fd, UI_DEV_DESTROY)
+                fcntl.ioctl(fd, UI_DEV_DESTROY)
             finally:
-                os.close(self._fd)
-                self._fd = -1
+                os.close(fd)
 
     def __enter__(self) -> FakePad:
         return self
 
     def __exit__(self, *_exc) -> None:
         self.close()
+
+
+class Rumble:
+    """A game's rumble effect on a pad's node: made, played, and changed at will."""
+
+    def __init__(self, node: str):
+        self._fd = os.open(node, os.O_RDWR)
+        self._id = -1
+        self.level(1)
+        os.write(self._fd, INPUT_EVENT.pack(0, 0, EV_FF, self._id, 1))
+
+    def level(self, strong: int) -> None:
+        """Make the effect, or change the one made; waits on whoever drives the node."""
+        effect = bytearray(FF_EFFECT.pack(FF_RUMBLE, self._id, 0, 0, 0, 0, 0, strong, strong))
+        fcntl.ioctl(self._fd, EVIOCSFF, effect)
+        self._id = struct.unpack_from("h", effect, 2)[0]
+
+    def close(self) -> None:
+        os.close(self._fd)
 
 
 def event_node(name: str) -> str | None:
