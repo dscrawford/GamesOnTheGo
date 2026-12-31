@@ -19,7 +19,7 @@ import sys
 
 import pytest
 from fakepad import ABS_X, ABS_Y, BTN_EAST, BTN_NORTH, BTN_SOUTH, BTN_WEST, FakePad, event_node
-from test_controllers import PATIENCE, Picker, _socket
+from test_controllers import PATIENCE, Room, _socket
 
 ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y = 0x02, 0x03, 0x04, 0x05, 0x10, 0x11
 NAME = "Sunshine P1 (libvirtualhid) X-Box Series Controller"
@@ -155,12 +155,12 @@ def test_a_half_pulled_trigger_and_a_half_tilted_stick_reach_the_game_as_halves(
     if walked:
         _store_walk(daemon)
     with FakePad(NAME, vendor=0x045E, product=0x0B13, version=0x0001, buttons=SERIES_BUTTONS, axes=SERIES_AXES) as pad:
-        picker = Picker(_socket(daemon), sdl)
+        room = Room(_socket(daemon), sdl)
         game = None
         try:
-            picker.run(1.0)
-            assert picker.claim(pad, 1), "the pad took no seat"
-            picker.run(1.0)
+            room.run(1.0)
+            assert room.claim(pad, 1), "the pad took no seat"
+            room.run(1.0)
             clone = event_node("danstick Player 1")
             assert clone, "danstick seated the pad but published no clone"
             game = subprocess.Popen(
@@ -177,7 +177,7 @@ def test_a_half_pulled_trigger_and_a_half_tilted_stick_reach_the_game_as_halves(
             def hold(values: dict[int, int]) -> tuple[dict, dict]:
                 for code, value in values.items():
                     pad.axis(code, value)
-                picker.run(0.3)
+                room.run(0.3)
                 game.stdin.write("\n")
                 game.stdin.flush()
                 read = json.loads(game.stdout.readline())
@@ -201,4 +201,4 @@ def test_a_half_pulled_trigger_and_a_half_tilted_stick_reach_the_game_as_halves(
                     game.wait(timeout=PATIENCE)
                 except subprocess.TimeoutExpired:
                     game.kill()
-            picker.close()
+            room.close()
