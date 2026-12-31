@@ -72,10 +72,13 @@ class Counting(Picker):
         super().__init__(socket_path, sdl)
         self.moves: list[str] = []
         self.compositor: Compositor | None = None
+        self.keyboard_filling = False
 
     def frame(self) -> None:
         for event in self.danstick.poll():
             self.listening.apply(event)
+            if event.get("event") == "progress" and event.get("name") == "Keyboard and Mouse":
+                self.keyboard_filling = float(event.get("frac") or 0) > 0
         listen = self.listening.wanted()
         if listen is not None:
             self.danstick.send(listen)
@@ -113,6 +116,9 @@ def test_a_pads_own_keyboard_never_takes_the_keyboard_seat(daemon, sdl):
         picker.run(1.0)
         # Down before its pad exists: danstick reads it as a desk keyboard until then.
         lizard.down(HID_SPACE)
+        assert picker.until(lambda p: p.keyboard_filling, seconds=1.2), (
+            "danstick never read the keyboard before its pad came: the rest proves nothing"
+        )
         with HidPad(PAD_NAME, UNIQ, ADAPTER) as pad:
             picker.run(PAIR + 2.0)
             lizard.up()
