@@ -57,6 +57,8 @@ setup_env() {
 
   # Never the session's: sockets a test makes (danstick's, a stream's) stay its own.
   export XDG_RUNTIME_DIR="$TEST_TMP/xdg-runtime"
+  # Its sleep would hold bats' output open past every launch.
+  export GOTG_VIEW_CHECK=0
   mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$TEST_TMP/ready"
   # Unique across parallel tests and copies of the suite: name anything another
   # run can see (a session id in /proc, a lock) after it, never a constant like s1.

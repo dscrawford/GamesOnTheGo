@@ -27,7 +27,20 @@ from __future__ import annotations
 import struct
 import time
 
-from fakepad import ABS_X, BTN_EAST, BTN_SELECT, BTN_SOUTH, BTN_START, BTN_TL, BTN_TR, FakePad, event_node, kernel_names
+from fakepad import (
+    ABS_X,
+    ABS_Y,
+    BTN_EAST,
+    BTN_SELECT,
+    BTN_SOUTH,
+    BTN_START,
+    BTN_TL,
+    BTN_TR,
+    FakePad,
+    Rumble,
+    event_node,
+    kernel_names,
+)
 
 from gotg_ui import config, pads
 from gotg_ui import keys as keys_rule
@@ -700,14 +713,83 @@ def test_a_press_reaches_the_game_inside_a_frame(daemon, sdl):
             picker.close()
 
 
-def test_the_stick_loses_nothing_on_the_way_through(daemon, sdl):
-    """Every value the pad sends is a value the game sees, in order.
+def _flooded_press_floor(daemon, sdl, pad: FakePad, flood) -> None:
+    """A press's latency with seating closed while `flood(stop, node)` runs on a thread."""
+    import os
+    import threading
+
+    picker, fd = _seat_and_open_clone(daemon, sdl, pad)
+    stop = threading.Event()
+    flooding = threading.Thread(target=flood, args=(stop, _clone_node()), daemon=True)
+    try:
+        picker.danstick.send({"cmd": "seating", "open": False})
+        time.sleep(1.0)
+        flooding.start()
+        time.sleep(0.2)
+        latencies = _tap_latencies(pad, fd)
+        assert len(latencies) == 80, f"{80 - len(latencies)} of 80 presses never arrived"
+        p95 = _percentile(latencies, 0.95)
+        assert p95 < A_FRAME_MS, (
+            f"under the flood a press took {p95:.1f} ms to reach the game (p50 "
+            f"{_percentile(latencies, 0.5):.1f}, max {max(latencies):.1f}); a frame is 16.7 ms"
+        )
+    finally:
+        stop.set()
+        flooding.join(5.0)
+        os.close(fd)
+        picker.close()
+
+
+def test_a_press_reaches_the_game_inside_a_frame_under_a_rumble_flood(daemon, sdl):
+    """GTA VI's engine rumble: a new level every millisecond, on a pad whose
+    driver takes 8 ms over each. It made the controls "go super wonky"
+    (danstick#62, #64): every level was written on the thread that reads the pad.
+    """
+    with FakePad("PERF Pad", rumble=True, rumble_takes=0.008) as pad:
+        levels, began = 0, time.monotonic()
+
+        def flood(stop, node):
+            nonlocal levels, began
+            began = time.monotonic()
+            game = Rumble(node)
+            try:
+                while not stop.is_set():
+                    levels += 1
+                    game.level(1 + levels * 211 % 0xFFFF)
+                    time.sleep(0.001)
+            finally:
+                game.close()
+
+        _flooded_press_floor(daemon, sdl, pad, flood)
+        # The pad is written the newest level, at most every 20 ms, not every one.
+        cap = (time.monotonic() - began) / 0.020 + 3
+        assert levels > 200, f"the game only managed {levels} levels: its uploads waited"
+        assert 0 < pad.rumbles <= cap, f"{pad.rumbles} writes reached the pad for {levels} levels"
+
+
+def test_a_press_reaches_the_game_inside_a_frame_under_a_stick_flood(daemon, sdl):
+    """Both axes jittering at 1 kHz, as a worn or noisy stick does (danstick#64)."""
+    with FakePad("PERF Pad") as pad:
+
+        def flood(stop, _node):
+            step = 0
+            while not stop.is_set():
+                step += 1
+                pad.axis(ABS_X, (step * 7919) % 60000 - 30000)
+                pad.axis(ABS_Y, (step * 6151) % 60000 - 30000)
+                time.sleep(0.001)
+
+        _flooded_press_floor(daemon, sdl, pad, flood)
+
+
+def test_the_stick_arrives_in_order_and_ends_where_the_pad_does(daemon, sdl):
+    """Every value the game sees is one the pad sent, in order, ending at the last.
 
     A stick that arrives quantised is a stick that feels jagged, and a
-    decompiled port reads the axis straight. Seating is left open, as the
-    overlay leaves it for the length of a game: it used to be closed here,
-    because gotg-seat closed it, and so the stick was never measured the way
-    it is now played.
+    decompiled port reads the axis straight. Since danstick#64 a position is
+    latest-wins: the clone is updated at most every 10 ms, so a 200 Hz pad
+    arrives at half its rate with its values untouched. Seating is left open,
+    as the overlay leaves it for the length of a game.
     """
     import os
     import select
@@ -740,17 +822,15 @@ def test_the_stick_loses_nothing_on_the_way_through(daemon, sdl):
             seen += drain_all()
 
             assert seen, "the stick reached the game not at all"
-            # From the first position that arrives, every one after it must.
-            # The window before that is the clone still being published and
-            # this reader still being the only one watching it.
-            start = sent.index(seen[0])
-            expected = sent[start:]
-            assert seen == expected, (
-                f"the stick arrived changed: {len(expected)} sent from the first seen, "
-                f"{len(seen)} arrived, first difference at "
-                f"{next((i for i, (a, b) in enumerate(zip(seen, expected, strict=False)) if a != b), len(seen))}"
+            assert set(seen) <= set(sent), (
+                f"the stick arrived changed: {sorted(set(seen) - set(sent))[:5]} were never sent"
             )
-            assert len(seen) > len(sent) * 0.8, (
+            assert seen == sorted(seen), "the stick arrived out of order"
+            assert seen[-1] == sent[-1], f"the stick ended at {seen[-1]}, the pad at {sent[-1]}"
+            # 5 ms apart against a 10 ms cap: every other value, give or take a timer.
+            steps = [(b - a) // 61 for a, b in zip(seen, seen[1:], strict=False)]
+            assert max(steps) <= 4, f"the stick jumped {max(steps)} positions at once"
+            assert len(seen) > len(sent) * 0.4, (
                 f"only {len(seen)} of {len(sent)} stick positions arrived at all"
             )
         finally:
