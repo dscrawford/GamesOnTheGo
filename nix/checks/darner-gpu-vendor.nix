@@ -1,5 +1,5 @@
-# GTA VI on Darner by graphics card: DLSS, Reflex and Proton Experimental on
-# NVIDIA; FSR, no Reflex, GE and a limit from amdgpu's sysfs on AMD.
+# GTA VI on Darner by graphics card: DLSS and Reflex on NVIDIA; FSR, no
+# Reflex and a limit from amdgpu's sysfs on AMD; GE on both.
 { pkgs }:
 let
   game = import ../../src/client/env/games/xboxseries/world.grand_theft_auto_vi.darner.nix {
@@ -17,7 +17,7 @@ pkgs.runCommand "check-darner-gpu-vendor" { } ''
   export PROTONPATH=/nonexistent/ge
   unset DARNER_UPSCALER DARNER_REFLEX DARNER_CARD_BUDGET_MB GOTG_PROTON GOTG_GPU_VENDOR
 
-  # A Steam with Proton Experimental, so the pick shows.
+  # A Steam with Proton Experimental, which only GOTG_PROTON picks.
   export HOME=$TMPDIR/home
   exp="$HOME/.local/share/Steam/steamapps/common/Proton - Experimental"
   mkdir -p "$exp" && touch "$exp/proton"
@@ -49,7 +49,7 @@ pkgs.runCommand "check-darner-gpu-vendor" { } ''
 
   # The owner's: an RTX card beside a Ryzen's iGPU.
   machine nvidia; card 0 0x1002 512 100; card 1 0x10de
-  expect "dlss boost $exp 8192" "NVIDIA beside an AMD iGPU"
+  expect "dlss boost /nonexistent/ge 8192" "NVIDIA beside an AMD iGPU"
   grep -q "darner: graphics card nvidia" $TMPDIR/log || fail "log: $(cat $TMPDIR/log)"
 
   # The second player's: an RX 9070 XT (16 GiB), 2 GiB in use.
@@ -65,15 +65,15 @@ pkgs.runCommand "check-darner-gpu-vendor" { } ''
   # Intel alone: FSR and GE, and nvidia-smi is not believed.
   machine intel; card 0 0x8086
   expect "fsr unset /nonexistent/ge unset" "Intel"
-  # No card the kernel names: as before (DLSS, Reflex, Experimental, nvidia-smi).
+  # No card the kernel names: as NVIDIA (DLSS, Reflex, nvidia-smi).
   machine none
-  expect "dlss boost $exp 8192" "no DRM cards"
+  expect "dlss boost /nonexistent/ge 8192" "no DRM cards"
 
   # The player's own values win over every default.
   machine amd; card 0 0x1002 16304 2048
   got=$(DARNER_UPSCALER=dlss DARNER_REFLEX=on GOTG_PROTON=experimental DARNER_CARD_BUDGET_MB=4096 seen)
   [ "$got" = "dlss on $exp 4096" ] || fail "overrides on AMD: $got"
   got=$(GOTG_GPU_VENDOR=nvidia seen)
-  [ "$got" = "dlss boost $exp 8192" ] || fail "GOTG_GPU_VENDOR=nvidia on AMD: $got"
+  [ "$got" = "dlss boost /nonexistent/ge 8192" ] || fail "GOTG_GPU_VENDOR=nvidia on AMD: $got"
   touch $out
 ''
