@@ -278,3 +278,11 @@ def test_a_client_killed_for_taking_too_long_is_reaped(tmp_path, monkeypatch):
     wait_for(job.done)
     assert job._spawn(["refresh", "--strict"], 0.2, {}) is None
     assert job._child is not None and job._child.returncode is not None
+
+
+def test_a_check_leaves_restart_to_update_on_the_chip_rather_than_saying_up_to_date():
+    rep = report(picker="/nix/store/new-ui", picker_current=True)
+    assert refreshing.checked_words(0, rep, "/nix/store/old-ui") is None
+    assert refreshing.checked_words(0, rep, "/nix/store/new-ui") == refreshing.UP_TO_DATE
+    ok = refreshing.Landed(0, None)
+    assert refreshing.done_words(ok, (), rep, "/nix/store/old-ui") == refreshing.FAILED

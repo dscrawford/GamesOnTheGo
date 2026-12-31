@@ -18,6 +18,7 @@ command and the client's word can be tested.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -27,6 +28,10 @@ from .launch import LaunchError
 
 # The client's last line after `gotg update self`: where the new picker is.
 SAID_PICKER = "picker\t"
+# Set across the exec, so the new picker's first log line says it was one.
+RESTARTED_ENV = "GOTG_UI_RESTARTED"
+# A cold Deck takes seconds to start Python; a picker that hangs is no better than one that fails.
+PREFLIGHT_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -56,6 +61,29 @@ def usable(root: str) -> bool:
     -- the picker execs it -- but a line of build noise is not a root."""
     real = os.path.realpath(root)
     return real.startswith("/nix/store/") and os.access(os.path.join(real, "bin", "gotg-ui"), os.X_OK)
+
+
+def preflight(root: str, run=subprocess.run) -> str | None:
+    """Whether the new picker starts at all (`--list`: its wrapper, its Python, the
+    catalog), asked while this window is still open; None for yes, else why not."""
+    cmd = command(root, ["--list"])
+    try:
+        done = run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=PREFLIGHT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return f"{cmd[0]} --list did not finish in {PREFLIGHT_SECONDS:.0f}s"
+    except (OSError, ValueError) as error:
+        return f"could not run {cmd[0]}: {error}"
+    if done.returncode == 0:
+        return None
+    said = [line for line in (done.stderr or "").splitlines() if line.strip()]
+    return f"{cmd[0]} --list exited {done.returncode}" + (f": {said[-1].strip()}" if said else "")
 
 
 def exec_restart(restart: Restart, argv: list[str] | None = None) -> NoReturn:

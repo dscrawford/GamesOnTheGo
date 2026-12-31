@@ -16,7 +16,7 @@ from . import updates
 # holds its word for as long as it can plausibly run; the rest are results.
 DEFAULT_SECONDS = 6.0
 TOLD_SECONDS = 12.0
-SECONDS = {"updating": 3600.0, "up-to-date": 10.0, "updated-here": 10.0, "failed": 10.0}
+SECONDS = {"updating": 3600.0, "up-to-date": 10.0, "updated-here": 10.0, "failed": 10.0, "restart-failed": 12.0}
 
 
 @dataclass(frozen=True)

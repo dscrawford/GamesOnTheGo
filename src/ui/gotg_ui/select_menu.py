@@ -36,6 +36,8 @@ class Row:
 class SelectMenu:
     rows: tuple[Row, ...]
     selected: int = 0
+    # What the update row said, so a report landing while open cannot turn a check into a restart.
+    update: str = refreshing.CHECK
 
     @classmethod
     def open(cls, update: str, running: str | None = None) -> SelectMenu:
@@ -50,7 +52,7 @@ class SelectMenu:
             Row(SYNC_LABEL, SYNC_STEAM),
         )
         able = [i for i, row in enumerate(rows) if row.action is not None]
-        return cls(rows, able[0] if able else 0)
+        return cls(rows, able[0] if able else 0, update)
 
     def move(self, dy: int) -> SelectMenu:
         """One step up or down, over rows that cannot be pressed; stops at the ends."""

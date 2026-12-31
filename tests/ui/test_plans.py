@@ -131,9 +131,10 @@ def test_a_checkout_has_no_root_and_says_so():
     assert (p.action, p.chip, p.refresh) == (plans.NOOP, "updated-here", True)
 
 
-def test_a_root_that_is_not_a_picker_is_refused_with_the_failed_word():
+def test_a_root_that_is_not_a_picker_is_refused_saying_the_restart_failed_not_the_update():
     p = plans.plan_restart("/tmp/nonsense", "/nix/store/a", lambda r: False)
-    assert (p.action, p.chip, p.root) == (plans.REFUSE, "failed", "/tmp/nonsense")
+    assert (p.action, p.chip, p.root) == (plans.REFUSE, "restart-failed", "/tmp/nonsense")
+    assert updates.chip(None, None, p.chip) == updates.RESTART_FAILED
 
 
 def test_a_usable_new_root_is_gone_to_and_usability_is_not_asked_when_it_need_not_be():
@@ -144,6 +145,39 @@ def test_a_usable_new_root_is_gone_to_and_usability_is_not_asked_when_it_need_no
         raise AssertionError("asked")
 
     assert plans.plan_restart("/nix/store/a", "/nix/store/a", asked).action == plans.NOOP
+
+
+# `nix run gotg#ui` runs the library's own gotg-ui: its GOTG_UI_SELF is that store
+# path, which is the root only when both came from the same lock.
+NIX_RUN = "/nix/store/aaa-gotg-ui"
+ROOT = "/nix/store/bbb-gotg-ui"
+
+
+def test_a_nix_run_picker_from_the_roots_lock_has_nothing_to_restart_into():
+    after = report(available=False, behind=False, picker=ROOT)
+    assert updates.chip(after, ROOT) is None
+    p = plans.plan_restart(ROOT, ROOT, lambda r: True)
+    assert (p.action, p.chip) == (plans.NOOP, "up-to-date")
+
+
+def test_a_nix_run_picker_older_than_the_root_is_offered_a_restart_and_goes():
+    after = report(available=False, behind=False, picker=ROOT)
+    assert updates.chip(after, NIX_RUN) == updates.RESTART_TO_UPDATE
+    assert selfup(after, root=NIX_RUN) == plans.SelfUpdate(plans.RESTART, root=ROOT)
+    p = plans.plan_restart(ROOT, NIX_RUN, lambda r: r == ROOT)
+    assert (p.action, p.root, p.chip) == (plans.GO, ROOT, None)
+
+
+def test_a_nix_run_picker_whose_root_is_not_usable_stays_open_and_says_so():
+    p = plans.plan_restart(ROOT, NIX_RUN, lambda r: False)
+    assert (p.action, p.chip) == (plans.REFUSE, "restart-failed")
+
+
+def test_a_restart_that_would_not_start_tells_the_chip_and_the_log_why():
+    f = plans.plan_restart_failed(ROOT, "  /nix/store/bbb-gotg-ui/bin/gotg-ui --list exited 2:\n error: no catalog \n")
+    assert f.told == updates.RESTART_FAILED
+    assert f.log == f"gotg-ui: could not restart into {ROOT}: {ROOT}/bin/gotg-ui --list exited 2: error: no catalog"
+    assert plans.plan_restart_failed(ROOT, "").log.endswith(": no reason given")
 
 
 def done(

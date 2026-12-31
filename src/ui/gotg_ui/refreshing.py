@@ -86,24 +86,27 @@ def _gained(landed: Landed, new_titles: tuple[str, ...]) -> str | None:
     return None
 
 
-def done_words(landed: Landed, new_titles: tuple[str, ...], report: updates.Report | None) -> str | None:
+def done_words(
+    landed: Landed, new_titles: tuple[str, ...], report: updates.Report | None, running_root: str | None = None
+) -> str | None:
     """The last word, or None to let the report's "Update available" speak:
     an update waiting matters more than a catalog that only moved."""
     gained = _gained(landed, new_titles)
-    if landed.reached and not landed.failed and _offered(report):
+    if landed.reached and not landed.failed and _offered(report, running_root):
         return None
     return gained or NOTHING_NEW
 
 
-def checked_words(code: int | None, report: updates.Report | None) -> str | None:
-    """Check for updates' last word, or None to let "Update available" speak."""
+def checked_words(code: int | None, report: updates.Report | None, running_root: str | None = None) -> str | None:
+    """Check for updates' last word, or None to let the chip's offer speak."""
     if code != 0:
         return CHECK_FAILED
-    return None if _offered(report) else UP_TO_DATE
+    return None if _offered(report, running_root) else UP_TO_DATE
 
 
-def _offered(report: updates.Report | None) -> bool:
-    return report is not None and report.writable and report.available
+def _offered(report: updates.Report | None, running_root: str | None) -> bool:
+    # "Restart to update" too: a nix-run picker older than the root was told "GOTG is up to date".
+    return select_action(report, running_root) == UPDATE
 
 
 Runner = Callable[[list[str], float, dict[str, str]], int | None]
