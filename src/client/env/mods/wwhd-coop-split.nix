@@ -3,6 +3,7 @@
 { pkgs, lib }:
 let
   seat = import ./coop-seats.nix { inherit pkgs; };
+  controls = "${import ../emulators/wwhd-controls.nix { inherit pkgs; }}/bin/gotg-wwhd-controls";
   # A UDP port nobody is using; the game binds AF_INET on INADDR_ANY.
   freePort = pkgs.writers.writePython3Bin "gotg-wwhd-coop-port" { } ''
     import socket
@@ -39,7 +40,12 @@ in
       ];
 
       saves = [ "coop/**" ];
-      saveExcludes = [ "coop/*/user/states/**" ];
+      # Caches older launches kept under user/: fontconfig links in cache/, which a push refuses.
+      saveExcludes = [
+        "coop/*/user/states/**"
+        "coop/*/user/cache/**"
+        "coop/*/user/shader-prebuild/**"
+      ];
 
       preLaunch =
         # The base's extracts and compiles the game the copies share.
@@ -54,6 +60,9 @@ in
           for gotg_n in $(seq 1 ${toString players}); do
             gotg_dir="$gotg_coop/p$gotg_n"
             mkdir -p "$gotg_dir/save" "$gotg_dir/user"
+            # Background: of the copies' windows at most one has the focus, and the port reads
+            # no pad without it (window_focus.h); each copy sees only its own pad.
+            ${controls} "$gotg_dir/user/controls.json" --background
             gotg_seat="$(${seat} "$gotg_n")"
             if [ "$gotg_n" -eq 1 ]; then
               gotg_role="host:$gotg_port"
@@ -69,6 +78,7 @@ in
             gotg_instance="$(
               ${pkgs.jq}/bin/jq -nc --arg id "p$gotg_n" --arg exe ${lib.escapeShellArg "${base.emulator}/bin/${base.bin}"} \
                 --arg save "$gotg_dir/save" --arg user "$gotg_dir/user" \
+                --arg cache "$state/cache/p$gotg_n" \
                 --arg role "$gotg_role" --arg code "$gotg_code" --arg n "$gotg_n" \
                 --argjson seat "$gotg_seat" \
                 '{ id: $id,
@@ -76,7 +86,7 @@ in
                    env: { WWHD_COOP: $role, WWHD_COOP_CODE: $code, WWHD_COOP_NOTICE_OK: "1",
                           WWHD_COOP_NAME: ("P" + $n), WWHD_COOP_TUNIC: (($n | tonumber) - 1 | tostring),
                           WWHD_COOP_VOICE: "0", WWHD_COOP_STAY_TOGETHER: "0",
-                          XDG_CACHE_HOME: ($user + "/cache") },
+                          XDG_CACHE_HOME: $cache, GOTG_WWHD_LIVE: ($cache + "/shader-live") },
                    gamescope: true,
                    devices: $seat.devices, isolate_input: $seat.isolate }'
             )"

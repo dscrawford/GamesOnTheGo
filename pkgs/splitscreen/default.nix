@@ -37,13 +37,13 @@ let
 in
 stdenv.mkDerivation {
   pname = "splitscreen";
-  version = "0-unstable-2026-12-25";
+  version = "0-unstable-2026-12-31";
 
   src = fetchFromGitHub {
     owner = "dscrawford";
     repo = "SplitScreenWrapper";
-    rev = "bcfe548176a2f5f424caf6123f81606dfbcd3ab2";
-    hash = "sha256-GUuLlemO2uNNTcEWqJcR3B6S1Hn/TzsdafyDAIVwRIU=";
+    rev = "05375f4b4aa4f6d5860c58acf670d446abae0fad";
+    hash = "sha256-7VPvNGuKHGBY5IbKv6qsbCoXmrlIJG2wl8svKlQIc9Y=";
   };
 
   nativeBuildInputs = [ makeWrapper ];

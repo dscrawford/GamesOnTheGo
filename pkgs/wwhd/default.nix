@@ -13,6 +13,7 @@
 }:
 let
   release = callPackage ./build.nix { inherit sdl3; };
+  shaderTemplate = callPackage ./shader-template.nix { };
   interpreter = "$(cat ${stdenv.cc}/nix-support/dynamic-linker)";
 
   # The pinned zig, whose links get Nix's interpreter before setup runs them.
@@ -41,7 +42,8 @@ runCommand release.name
     nativeBuildInputs = [ patchelf ];
     inherit (release) version meta;
     passthru = release.passthru // {
-      inherit zig;
+      inherit zig shaderTemplate;
+      inherit (release) src;
     };
   }
   ''
@@ -54,6 +56,9 @@ runCommand release.name
       chmod u+w $out/share/wwhd/$f
       patchelf --set-interpreter "${interpreter}" $out/share/wwhd/$f
     done
+    # Where setup's shader step looks; without it every shader compiles during play.
+    mkdir -p $out/share/wwhd/tools/shadercache
+    cp ${shaderTemplate} $out/share/wwhd/tools/shadercache/template.bin
     # Loadable (its usage exits 2): setup runs it before it reads anything.
     rc=0; $out/share/wwhd/tools/bin/wwhd-extract --help >/dev/null || rc=$?; [ "$rc" != 127 ]
   ''
