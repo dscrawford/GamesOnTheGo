@@ -157,7 +157,10 @@ class CatalogRoutes:
         """`GET /catalog/<platform>/<id>`: one game, as the list shows it."""
         for game in catalog_query.annotate(self.catalog.view()["games"], native_ids(self.games_dir)):
             if game["platform"] == platform and game["id"] == game_id:
-                self._json(200, catalog_query.summarize(game))
+                row = catalog_query.summarize(game)
+                # Where its bytes are today: a download script asks this, the byte host's port moves.
+                hosts = advertised_hosts(self.config.files_preferred_url, self._files_url())
+                self._json(200, {**row, "files_urls": hosts} if hosts else row)
                 return
         self._problem(404, f"no entry {platform}/{game_id}")
 

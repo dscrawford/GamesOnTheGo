@@ -41,6 +41,7 @@ clientTests.shards
   n64PortPads = import ./n64-port-pads.nix { inherit pkgs; };
   dkrrControls = import ./dkr-r-controls.nix { inherit pkgs; };
   cemuKeys = import ./cemu-keys.nix { inherit pkgs; };
+  darnerPcControls = import ./darner-pc-controls.nix { inherit pkgs; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
@@ -118,6 +119,7 @@ clientTests.shards
   colosseumPrelaunch = import ./colosseum-prelaunch.nix { inherit pkgs packages; };
   lmrecompPrelaunch = import ./lmrecomp-prelaunch.nix { inherit pkgs packages; };
   smsPrelaunch = import ./sms-prelaunch.nix { inherit pkgs; };
+  smsControls = import ./sms-controls.nix { inherit pkgs; };
   openracPrelaunch = import ./openrac-prelaunch.nix { inherit pkgs packages; };
   opengoalPrelaunch = import ./opengoal-prelaunch.nix { inherit pkgs packages; };
   tenkaichi3Prelaunch = import ./tenkaichi3-prelaunch.nix { inherit pkgs packages; };

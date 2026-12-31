@@ -11,11 +11,15 @@ let
     path: type: type == "regular" && pkgs.lib.hasSuffix ".nix" path && dirOf path == toString envRoot
   ) envRoot;
 in
-# node runs the browser player's stick.js (test_play).
+# node runs the browser player's stick.js (test_play); curl, shellcheck and pwsh
+# run the download scripts the service writes (test_download_script).
 pkgs.runCommand "check-python-tests" {
   nativeBuildInputs = [
     venv
     pkgs.nodejs
+    pkgs.curl
+    pkgs.shellcheck
+    pkgs.powershell
   ];
 } ''
   mkdir repo && cd repo

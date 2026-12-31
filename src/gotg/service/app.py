@@ -58,7 +58,7 @@ from ..machines import MachineStore
 from ..played import PlayedStore
 from ..ports import PortsStore
 from ..saves import SavesStore
-from ..tokens import TOKEN_RE, TokenStore
+from ..tokens import TOKEN_RE, TokenStore, valid_scope
 from . import admin_page, install_page, web_install
 from .artcache import ArtCache
 from .config import TIMEOUT, USER_AGENT, Config
@@ -198,6 +198,23 @@ def admin_token_reaches(prefix: str, command: str, listener: str) -> bool:
     return prefix == "logs" and command in ("GET", "DELETE") and listener != "public"
 
 
+def scope_reaches(scope: str, prefix: str, rest: str, command: str) -> bool:
+    """Whether a download token for `scope` (`<platform>/<id>`) may make this request: reads of
+    that game's files and catalog row, and whoami (how a byte host learns the scope), nothing else."""
+    if command not in ("GET", "HEAD"):
+        return False
+    path = rest.partition("?")[0]
+    if prefix == "auth":
+        return path == "whoami"
+    segments = [urllib.parse.unquote(s) for s in path.split("/") if s]
+    wanted = scope.split("/")
+    if prefix == "games":
+        return segments[:2] == wanted
+    if prefix == "catalog":
+        return segments == wanted
+    return False
+
+
 def body_cap(prefix: str, command: str, store: SavesStore | None, logs: LogsStore | None = None) -> int:
     """The largest request body a route may send.
 
@@ -271,6 +288,8 @@ class Handler(
     clock = staticmethod(time.time)
     monotonic = staticmethod(time.monotonic)
     revision: str = "unknown"
+    # The game a download token is for, set by _principal; None for any other principal.
+    scope: str | None = None
 
     server_version = USER_AGENT
     # A stalled stream must not hold a slot forever: without this the socket
@@ -453,6 +472,7 @@ class Handler(
         """
         # compare_digest rather than ==: a plain comparison returns early on the
         # first wrong byte, which leaks the secret a character at a time.
+        self.scope = None
         bearer = self._bearer()
         if not bearer:
             return self._cookie_principal()
@@ -467,8 +487,9 @@ class Handler(
         if self.config.stream_token and hmac.compare_digest(bearer, self.config.stream_token.encode()):
             return "stream"
         if self.token_store is not None:
-            name = self.token_store.verify(bearer.decode("latin-1"))
-            if name:
+            found = self.token_store.verify_scoped(bearer.decode("latin-1"))
+            if found:
+                name, self.scope = found
                 return name
         # Only a plausibly-real personal token earns the network hop: during
         # an api-pod outage the failure path is uncached, and a 3s stall per
@@ -480,11 +501,16 @@ class Handler(
     def _cookie_principal(self) -> str | None:
         """The session cookie as a principal: a personal token and nothing else,
         so a cookie can never be one of the shared secrets."""
+        self.scope = None
         value = self._cookie(self.config.cookie_name)
         if not TOKEN_RE.match(value):
             return None
         if self.token_store is not None:
-            return self.token_store.verify(value)
+            found = self.token_store.verify_scoped(value)
+            if not found:
+                return None
+            name, self.scope = found
+            return name
         if self.config.auth_url:
             return self._introspect(value.encode())
         return None
@@ -499,19 +525,24 @@ class Handler(
         now = self.monotonic()
         with self.auth_cache_lock:
             hit = self.auth_cache.get(key)
-            if hit is not None and hit[1] > now:
+            if hit is not None and hit[2] > now:
+                self.scope = hit[1]
                 return hit[0]
 
         request = urllib.request.Request(f"{self.config.auth_url}/auth/whoami")
         request.add_header("Authorization", f"Bearer {bearer.decode('latin-1')}")
         try:
             with urllib.request.urlopen(request, timeout=AUTH_TIMEOUT) as response:
-                name = json.loads(response.read()).get("name")
+                reply = json.loads(response.read())
+            name, scope = reply.get("name"), reply.get("scope")
         except urllib.error.HTTPError as error:
             error.close()
-            name = None
-        except (urllib.error.URLError, OSError, ValueError):
+            name, scope = None, None
+        except (urllib.error.URLError, OSError, ValueError, AttributeError):
             return None
+        # A peer that names a scope this side cannot read is refused, never widened.
+        if scope is not None and not (isinstance(scope, str) and valid_scope(scope)):
+            name = None
 
         ttl = self.auth_cache_ttl if name else self.auth_neg_ttl
         with self.auth_cache_lock:
@@ -519,7 +550,8 @@ class Handler(
             # growth under the ingress rate limit.
             if len(self.auth_cache) > 1024:
                 self.auth_cache.clear()
-            self.auth_cache[key] = (name, self.monotonic() + ttl)
+            self.auth_cache[key] = (name, scope, self.monotonic() + ttl)
+        self.scope = scope if name else None
         return name
 
     def _is_index(self) -> bool:
@@ -680,6 +712,11 @@ class Handler(
         # outside them it is indistinguishable from a wrong token, so it cannot
         # be used to read saves -- and nobody else reaches /admin (the 403 lives there).
         if principal == "admin" and not admin_token_reaches(prefix, self.command, self.listener):
+            self._problem(401, "a bearer token is required", close=True)
+            return
+
+        # A download token reads one game, and is a wrong token anywhere else.
+        if self.scope is not None and not scope_reaches(self.scope, prefix, rest, self.command):
             self._problem(401, "a bearer token is required", close=True)
             return
 

@@ -105,6 +105,8 @@ stream_bridge_write_unit() {
 Description=GOTG browser bridge: the gate the service relays browsers to
 BindsTo=gotg-stream-backend.service
 After=gotg-stream-backend.service
+After=graphical-session.target
+PartOf=graphical-session.target
 
 [Service]
 Environment=GOTG_CONFIG_DIR=$GOTG_CONFIG_DIR
