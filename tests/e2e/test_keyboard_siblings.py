@@ -1,5 +1,9 @@
 """A seated controller's own keyboard is never the keyboard seat, and one press is one move.
 
+Seating is the game's danstick's, so the seat tests run over a `Room`. The
+picker has no danstick: one press is one move there because `hush.py` holds
+the pad's keyboard.
+
 2026-12-30, after an update: player 1 a Steam Controller Puck, player 2
 "Keyboard and Mouse", seated in one join, and the picker moved twice per
 d-pad press. The Puck's lizard keyboard had been read for a held space bar
@@ -19,12 +23,11 @@ import time
 import pytest
 from conftest import _cannot
 from fakehid import HAT_CENTRE, HAT_RIGHT, HID_ENTER, HID_RIGHT, HID_SPACE, HidKeyboard, HidPad, available
-from fakepad import KEY_ENTER, KEY_RIGHT, KEY_SPACE, FakePad, event_node
-from test_controllers import PAIR, Picker, _socket
+from fakepad import KEY_RIGHT, KEY_SPACE, FakePad, event_node
+from test_controllers import PAIR, Room, _socket
 
-from gotg_ui import keys as keys_rule
 from gotg_ui import pads
-from gotg_ui.intents import keyboard_heard
+from gotg_ui.hush import Hush
 
 UNIQ = "e2:e5:1b:00:00:01"
 # Over Bluetooth every device's phys is the adapter's: it ties nothing together.
@@ -64,14 +67,23 @@ class Compositor:
         os.close(self.fd)
 
 
-class Counting(Picker):
-    """The picker's loop, counting what would move the selection: pad steps,
-    and keys the compositor delivers that the keyboard rule lets through."""
+def _keyboard_seated(players: list[dict]) -> bool:
+    return any(p.get("keyboard") is True for p in players)
+
+
+def _keyboards(players: list[dict]) -> list[str]:
+    """The `eventN` nodes danstick says took the keyboard's seat."""
+    for player in players:
+        if player.get("keyboard") is True:
+            return [os.path.basename(str(n)) for n in player.get("keyboards") or [] if n]
+    return []
+
+
+class Seating(Room):
+    """A game's room that also notices the keyboard seat starting to fill."""
 
     def __init__(self, socket_path, sdl):
         super().__init__(socket_path, sdl)
-        self.moves: list[str] = []
-        self.compositor: Compositor | None = None
         self.keyboard_filling = False
 
     def frame(self) -> None:
@@ -85,20 +97,8 @@ class Counting(Picker):
         for event in self.sdl.event.get():
             if event.type == self.sdl.JOYDEVICEADDED:
                 self.sticks.add(event.device_index)
-                continue
-            if event.type == self.sdl.JOYDEVICEREMOVED:
+            elif event.type == self.sdl.JOYDEVICEREMOVED:
                 self.sticks.remove(event.instance_id)
-                continue
-            step = pads.direction(event)
-            if step and step != (0, 0):
-                self.moves.append(f"pad {step}")
-        if self.compositor is not None:
-            arrows = {KEY_RIGHT: self.sdl.K_RIGHT, KEY_ENTER: self.sdl.K_RETURN, KEY_SPACE: self.sdl.K_SPACE}
-            for code in self.compositor.pressed():
-                key = arrows.get(code)
-                heard = keys_rule.heard(self.players, self.danstick.connected)
-                if key == self.sdl.K_RIGHT and keyboard_heard(key, heard):
-                    self.moves.append("key right")
 
     def seat_pad(self, pad: HidPad) -> bool:
         for _ in range(3):
@@ -112,70 +112,82 @@ class Counting(Picker):
 
 def test_a_pads_own_keyboard_never_takes_the_keyboard_seat(daemon, sdl):
     with HidKeyboard(KEYBOARD_NAME, UNIQ, ADAPTER) as lizard:
-        picker = Counting(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Seating(_socket(daemon), sdl)
+        room.run(1.0)
         # Down before its pad exists: danstick reads it as a desk keyboard until then.
         lizard.down(HID_SPACE)
-        assert picker.until(lambda p: p.keyboard_filling, seconds=1.2), (
+        assert room.until(lambda p: p.keyboard_filling, seconds=1.2), (
             "danstick never read the keyboard before its pad came: the rest proves nothing"
         )
         with HidPad(PAD_NAME, UNIQ, ADAPTER) as pad:
-            picker.run(PAIR + 2.0)
+            room.run(PAIR + 2.0)
             lizard.up()
-            assert not keys_rule.seated(picker.players), (
-                f"a space bar on the pad's own keyboard took the keyboard seat: {picker.players}"
+            assert not _keyboard_seated(room.players), (
+                f"a space bar on the pad's own keyboard took the keyboard seat: {room.players}"
             )
 
-            assert picker.seat_pad(pad), "the pad took no seat"
+            assert room.seat_pad(pad), "the pad took no seat"
             for usage in (HID_SPACE, HID_ENTER):
                 lizard.down(usage)
-                picker.run(PAIR + 1.0)
+                room.run(PAIR + 1.0)
                 lizard.up()
-                picker.run(0.3)
-                assert not keys_rule.seated(picker.players), (
-                    f"the seated pad's keyboard ({usage:#x}) took the keyboard seat: {picker.players}"
+                room.run(0.3)
+                assert not _keyboard_seated(room.players), (
+                    f"the seated pad's keyboard ({usage:#x}) took the keyboard seat: {room.players}"
                 )
-        picker.close()
+        room.close()
 
 
-def test_one_dpad_press_moves_the_picker_once(daemon, sdl):
+def test_one_dpad_press_moves_the_picker_once(sdl):
+    """No daemon: the picker reads the pad through SDL and holds the pad's keyboard."""
     with HidKeyboard(KEYBOARD_NAME, UNIQ, ADAPTER) as lizard, HidPad(PAD_NAME, UNIQ, ADAPTER) as pad:
-        picker = Counting(_socket(daemon), sdl)
-        picker.run(1.0)
-        assert picker.seat_pad(pad), "the pad took no seat"
-        # A keyboard seat, so a stray arrow would be heard: the case that moved twice.
-        picker.danstick.seat_keyboard()
-        assert picker.until(lambda p: keys_rule.seated(p.players), seconds=6.0), picker.players
-        picker.run(1.0)
+        sticks = pads.init()
+        hush = Hush()
+        hush.refresh()
+        moves: list[str] = []
 
+        def frames(seconds: float) -> None:
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                for event in sdl.event.get():
+                    if event.type == sdl.JOYDEVICEADDED:
+                        sticks.add(event.device_index)
+                        hush.refresh()
+                    elif (step := pads.direction(event)) and step != (0, 0):
+                        moves.append(f"pad {step}")
+                time.sleep(0.02)
+
+        frames(1.0)
         node = event_node(KEYBOARD_NAME)
         assert node, "the pad's keyboard has no event node"
-        picker.compositor = Compositor(node)
+        assert os.path.basename(node) in hush.held, f"the pad's keyboard is not held: {sorted(hush.held)}"
+        compositor = Compositor(node)
         try:
-            picker.moves.clear()
             # Lizard mode: one d-pad press is the pad's hat and the keyboard's arrow at once.
             pad.point(HAT_RIGHT)
             lizard.down(HID_RIGHT)
             time.sleep(0.05)
             pad.point(HAT_CENTRE)
             lizard.up()
-            picker.run(1.0)
-            assert picker.moves == ["pad (1, 0)"], f"one press moved the picker {picker.moves}"
+            frames(1.0)
+            moves += [f"key {code}" for code in compositor.pressed() if code == KEY_RIGHT]
+            assert moves == ["pad (1, 0)"], f"one press moved the picker {moves}"
         finally:
-            picker.compositor.close()
-        picker.close()
+            compositor.close()
+            hush.release()
+            sticks.close_all()
 
 
 def test_the_keyboard_seat_names_the_keyboard_that_took_it(daemon, sdl):
     with FakePad("E2E Desk Keyboard", 0x1D6B, 0x0104, 1, phys="usb-desk/input0", keyboard=True,
                  keys=(KEY_SPACE,)) as desk:
-        picker = Counting(_socket(daemon), sdl)
-        picker.run(1.0)
+        room = Seating(_socket(daemon), sdl)
+        room.run(1.0)
         node = event_node("E2E Desk Keyboard")
         assert node, "the desk keyboard has no event node"
         desk.down(KEY_SPACE)
-        seated = picker.until(lambda p: keys_rule.seated(p.players), seconds=PAIR + 4.0)
+        seated = room.until(lambda p: _keyboard_seated(p.players), seconds=PAIR + 4.0)
         desk.up(KEY_SPACE)
-        assert seated, f"a held space bar seated no keyboard: {picker.players}"
-        assert keys_rule.keyboards(picker.players) == [os.path.basename(node)], picker.players
-        picker.close()
+        assert seated, f"a held space bar seated no keyboard: {room.players}"
+        assert _keyboards(room.players) == [os.path.basename(node)], room.players
+        room.close()

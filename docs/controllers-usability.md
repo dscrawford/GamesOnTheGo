@@ -44,7 +44,8 @@ picks this up next:
    the game. Why: controlling a menu does not need seats, and seats carried
    from the picker into a game and back tied the picker to danstick's health
    (a daemon down was a picker nothing could drive). One game at a time per
-   user is assumed (`alone.py`).
+   user is assumed (`alone.py`). It still holds a controller's own keyboard
+   and mouse (`hush.py`), so a lizard-mode pad does not move it twice.
 
 ## Phases
 
@@ -106,8 +107,7 @@ over whatever is on screen. It keeps danstick's `seating` open (so a pad joins
 by being held, mid-level included), draws the join, walks a pad danstick has no
 buttons for, rebinds one pad from its menu (L+R+Select held) with the console's controller drawn
 and each press lit, and says "No controllers connected" over a game nobody has
-joined. What stayed in the picker is the rule, not a screen: only a pad danstick
-published moves the cursor, the keyboard only once seated, and a controller's
-keyboard nodes are held while the picker runs. Some of the notes above describe
+joined. What stayed in the picker is one rule, not a screen: a controller's
+keyboard nodes are held while the picker runs (decision 7). Some of the notes above describe
 the picker's strip and the gate; they are kept as the record of why the rules
 are shaped the way they are.

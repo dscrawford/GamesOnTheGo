@@ -220,7 +220,7 @@ rust/crates          gotg-pads (what SDL sees) and gotg-killswitch (the menu cho
                      the overlay: joining, pairing, rebinding; pure models +
                      overlay/painter)                                  (cargo)
 src/ui/gotg_ui       the picker: app.py loop; models in menu/filters/browser/nav;
-                     pads.py reads every pad SDL opens
+                     pads.py reads every pad SDL opens, hush.py holds controller keyboards
 src/ui/assets        controller and pad SVGs, embedded by gotg-killswitch
 config/              controllers/*.yaml, theme, icon rules -- meant to be edited by people
 nix/checks           every CI gate, one file each; nix/checks/default.nix lists them
@@ -236,8 +236,9 @@ client; the picker has none.
 ## The controller requirement
 
 **The picker is plain SDL; danstick is each game's.** Every pad SDL opens,
-the keyboard and the mouse drive the picker, and it starts no daemon, opens no
-socket and holds no device (decision 7 in `docs/controllers-usability.md`).
+the keyboard and the mouse drive the picker, and it starts no daemon and opens no
+socket (decision 7 in `docs/controllers-usability.md`). The one device it holds
+is a controller's own keyboard or mouse (`hush.py`, below).
 `SDL_JOYSTICK_HIDAPI=0` and Steam's ignore lists stay, so a Deck's or Steam
 Controller's hidraw is left for the game's danstick and a pad Steam Input
 mirrors is not heard twice. A controller is published by being held over the
@@ -365,14 +366,16 @@ profile and the picker (then driven by danstick) went dead but for the stick
   Steam Controller Puck is four keyboards and four mice in hardware until
   something sends lizard-off over hidraw; a Bluetooth Xbox pad has
   `Keyboard`/`Mouse`/`Consumer Control` nodes on the same `Uniq` as its
-  joystick. The picker hears them as keys, which is how a Puck with no Steam
-  running drives it; over a game danstick holds a seated pad's siblings. Over Bluetooth every device's `Phys` is the
-  *adapter's* address (the phone's media keys share it with the pad), so
-  siblings are matched by `Uniq`, never by `Phys`.
-  The keyboard seat names the node(s) whose space bar took it (danstick's
-  `keyboards`); one taken only by a seated pad's own nodes drives nothing
-  (`keys.heard`, `hush.pads_own`). A Puck join once seated its lizard
-  keyboard as player 2 and every press moved the picker twice (danstick#60).
+  joystick. The picker holds them with `EVIOCGRAB` for its lifetime
+  (`hush.Hush()`), since SDL delivers a key, not the device it came from, and
+  a pad that is also a keyboard would move it twice per press. So a Puck with
+  no Steam running does not drive the picker: its pad is hidraw, which SDL
+  leaves to danstick. Over a game danstick holds a seated pad's siblings.
+  Over Bluetooth every device's `Phys` is the *adapter's* address (the
+  phone's media keys share it with the pad), so siblings are matched by
+  `Uniq`, never by `Phys`. danstick's keyboard seat names the node(s) whose
+  space bar took it (`keyboards`) and never goes to a seated pad's own nodes:
+  a Puck join once seated its lizard keyboard as player 2 (danstick#60).
 - The picker spawns the client and waits (`launch.play_and_wait`), so a game
   can come back to it. The client leads a process group of its own so the
   overlay's group kill never reaches the picker. The overlay's Back/Exit/chord says which way out in `GOTG_LEAVE`.
