@@ -183,9 +183,25 @@ def plan_restart(root: str, mine: str | None, usable: Callable[[str], bool]) -> 
     current and the chip says which for a while."""
     if mine is None or os.path.normpath(root) == os.path.normpath(mine):
         return Restarting(NOOP, root, "up-to-date" if mine is not None else "updated-here", refresh=True)
+    # The update itself worked; only the restart did not.
     if not usable(root):
-        return Restarting(REFUSE, root, "failed")
+        return Restarting(REFUSE, root, "restart-failed")
     return Restarting(GO, root)
+
+
+@dataclass(frozen=True)
+class RestartFailed:
+    """A restart that could not happen: the picker stays open saying so, and the log says why."""
+
+    told: str
+    log: str
+
+
+def plan_restart_failed(root: str, why: str) -> RestartFailed:
+    """The new picker at `root` would not start (`why`, its last word). From dmenu
+    there is no stderr, so the window staying open with a chip is the only sign."""
+    why = " ".join(why.split()) or "no reason given"
+    return RestartFailed(updates.RESTART_FAILED, f"gotg-ui: could not restart into {root}: {why}")
 
 
 @dataclass(frozen=True)

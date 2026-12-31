@@ -175,6 +175,13 @@ def session(size: tuple[int, int], *, fullscreen: bool = False) -> Display:
     return _session
 
 
+def close() -> None:
+    """Close the window for good, as before an exec; the next session() opens a new one."""
+    global _session
+    pygame.quit()
+    _session = None
+
+
 def _no(way: str, why: str) -> None:
     trace.say(f"no-{way}", why=why)
     print(f"gotg-ui: no {way}: {why}", file=sys.stderr)
