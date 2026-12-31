@@ -14,6 +14,8 @@ from ..contract import ENTRY_ID_RE
 from . import classify as cl
 from . import plan as pl
 from . import ps4
+from .ids import distinct_ids
+from .releases import holding
 from .rules import Rules
 from .scan import SINGLE_ARCHIVE_EXTS, Source, scan
 
@@ -51,6 +53,7 @@ def plan_source(
     rules: Rules,
     *,
     source: Source | None = None,
+    held: frozenset[str] = frozenset(),
 ) -> list[pl.Op]:
     """Plan every operation for one completed torrent payload.
 
@@ -62,7 +65,11 @@ def plan_source(
     """
     source = source if source is not None else scan(Path(path))
     verdict = cl.classify(source, rules)
-    ops = _plan_classified(source, verdict, games_root, rules)
+    # `held`: every path a catalog entry names. A set's members are its children.
+    prefix = f"{source.path}/"
+    inside = frozenset(h[len(prefix) :] for h in held if h.startswith(prefix) and "/" not in h[len(prefix) :])
+    with holding(inside):
+        ops = distinct_ids(_plan_classified(source, verdict, games_root, rules), held)
     # An archive set is a set here and a single archive per game on the wire.
     handler = cl.HANDLER_SINGLE_ARCHIVE if verdict.handler == cl.HANDLER_ARCHIVE_SET else verdict.handler
     for op in ops:

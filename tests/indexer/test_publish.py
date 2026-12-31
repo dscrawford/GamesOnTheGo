@@ -7,9 +7,13 @@ ever stops an import.
 """
 
 import hashlib
+import io
 import json
 import os
+import socket
+import ssl
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -261,7 +265,7 @@ def test_sweep_reports_the_vanished(stub, caplog):
 
 def test_an_unreachable_api_is_a_publish_error():
     with pytest.raises(PublishError, match="unreachable"):
-        Publisher(CatalogAPI("http://127.0.0.1:1", "t"))
+        Publisher(CatalogAPI("http://127.0.0.1:1", "t", delays=()))
 
 
 def test_diff_catalog_maps_links_by_bytes_and_derived_by_presence(stub):
@@ -875,3 +879,171 @@ def test_a_release_carries_its_group_and_a_regrouped_entry_is_written_again(stub
     handler.games = [{"platform": "n64", "id": "usa.zelda", **{k: v for k, v in payload.items() if k != "group"}}]
     Publisher(CatalogAPI(base, "t")).publish(result)
     assert len(handler.puts) == 2
+
+
+# --- retries ---------------------------------------------------------------------
+
+
+def dns_miss():
+    return urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "Name or service not known"))
+
+
+def http_error(code, body=b"{}"):
+    return urllib.error.HTTPError("http://catalog", code, "nope", {}, io.BytesIO(body))
+
+
+class FakeResponse:
+    def __init__(self, status, body):
+        self.status = status
+        self.body = json.dumps(body).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self.body
+
+
+class FakeTransport:
+    """An opener answering from a script: per (method, path), what each call meets in turn."""
+
+    def __init__(self, script=None, games=()):
+        self.script = {key: list(outcomes) for key, outcomes in (script or {}).items()}
+        self.games = list(games)
+        self.calls = []
+
+    def open(self, request, timeout):
+        key = (request.get_method(), request.selector)
+        self.calls.append(key)
+        outcomes = self.script.get(key)
+        outcome = outcomes.pop(0) if outcomes else None
+        if isinstance(outcome, Exception):
+            raise outcome
+        if key[0] == "GET":
+            return FakeResponse(200, {"version": 2, "games": self.games})
+        return FakeResponse(200, json.loads(request.data or b"{}"))
+
+
+def api_over(transport, sleeps):
+    return CatalogAPI("http://catalog", "t", opener=transport, sleep=sleeps.append)
+
+
+ZELDA_PUT = ("PUT", "/catalog/n64/usa.zelda")
+
+
+def test_a_publish_that_misses_dns_twice_retries_and_lands(tmp_path):
+    transport = FakeTransport({ZELDA_PUT: [dns_miss(), dns_miss()]})
+    sleeps = []
+    publisher = Publisher(api_over(transport, sleeps))
+
+    publisher.publish(link_result(tmp_path))
+
+    assert transport.calls.count(ZELDA_PUT) == 3
+    assert sleeps == [1, 2]
+    assert ("n64", "usa.zelda") in publisher.published_this_run
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionResetError(104, "Connection reset by peer"),
+        urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+        TimeoutError("timed out"),
+        http_error(502),
+        http_error(503),
+        http_error(504),
+    ],
+    ids=["reset", "refused", "timeout", "502", "503", "504"],
+)
+def test_transient_failures_are_retried(tmp_path, error):
+    transport = FakeTransport({ZELDA_PUT: [error]})
+    sleeps = []
+    Publisher(api_over(transport, sleeps)).publish(link_result(tmp_path))
+    assert transport.calls.count(ZELDA_PUT) == 2
+    assert sleeps == [1]
+
+
+@pytest.mark.parametrize(
+    ("error", "raised", "match"),
+    [
+        (http_error(400, b'{"error": "bad handler"}'), PublishError, r"HTTP 400\): bad handler"),
+        (http_error(403), PublishError, "HTTP 403"),
+        (http_error(404), PublishError, "HTTP 404"),
+        (http_error(409, b'{"error": "entry exists"}'), Collision, "already points at different bytes"),
+        (urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed")), PublishError, "unreachable"),
+        (urllib.error.URLError("unknown url type: htp"), PublishError, "unreachable"),
+    ],
+    ids=["400", "403", "404", "409", "bad-cert", "bad-url"],
+)
+def test_permanent_failures_are_not_retried(tmp_path, error, raised, match):
+    transport = FakeTransport({ZELDA_PUT: [error]})
+    sleeps = []
+    with pytest.raises(raised, match=match):
+        Publisher(api_over(transport, sleeps)).publish(link_result(tmp_path))
+    assert transport.calls.count(ZELDA_PUT) == 1
+    assert sleeps == []
+
+
+def test_retries_are_bounded_and_the_last_error_is_raised(tmp_path):
+    transport = FakeTransport({ZELDA_PUT: [dns_miss()] * 10})
+    sleeps = []
+    with pytest.raises(PublishError, match=r"unreachable after 4 attempts: .*Name or service not known"):
+        Publisher(api_over(transport, sleeps)).publish(link_result(tmp_path))
+    assert transport.calls.count(ZELDA_PUT) == 4
+    assert sleeps == [1, 2, 4]
+
+
+def test_a_gateway_error_that_persists_reports_its_status(tmp_path):
+    transport = FakeTransport({ZELDA_PUT: [http_error(503)] * 4})
+    sleeps = []
+    with pytest.raises(PublishError, match=r"HTTP 503"):
+        Publisher(api_over(transport, sleeps)).publish(link_result(tmp_path))
+    assert sleeps == [1, 2, 4]
+
+
+def test_a_sweep_is_never_sent_twice():
+    # A sweep that timed out may already have run on the server.
+    transport = FakeTransport({("POST", "/catalog/sweep"): [TimeoutError("timed out")]})
+    sleeps = []
+    with pytest.raises(PublishError, match="unreachable"):
+        Publisher(api_over(transport, sleeps)).sweep("2026-12-30T23:04:39Z")
+    assert transport.calls.count(("POST", "/catalog/sweep")) == 1
+    assert sleeps == []
+
+
+def test_an_entry_that_fails_after_retries_is_counted_and_named(tmp_path, caplog):
+    from gotg.indexer.config import load as load_config
+    from gotg.indexer.rules import defaults
+    from gotg.indexer.run import run_paths
+
+    cfg = load_config(
+        {
+            "GAMES_ROOT": str(tmp_path / "Games"),
+            "SOURCE_ROOT": str(tmp_path / "Torrents"),
+            "STATE_DIR": str(tmp_path / "state"),
+        }
+    )
+    roms = cfg.source_root / "Nintendo - Nintendo 64 (BigEndian)"
+    roms.mkdir(parents=True)
+    cfg.games_root.mkdir()
+    for name in ["Body Harvest (USA).zip", "Bakugan Battle Brawlers (Europe).zip"]:
+        (roms / name).write_bytes(b"rom")
+    transport = FakeTransport(
+        {
+            ("PUT", "/catalog/n64/usa.body_harvest"): [dns_miss()],
+            ("PUT", "/catalog/n64/eur.bakugan_battle_brawlers"): [dns_miss()] * 4,
+        }
+    )
+    sleeps = []
+
+    with caplog.at_level("ERROR", logger="gotg-importer"):
+        stats = run_paths([roms], cfg, defaults(), dry_run=False, publisher=Publisher(api_over(transport, sleeps)))
+
+    assert stats.publish_errors == 1
+    assert "unpublished=1" in stats.summary()
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert errors[0].startswith("publish eur.bakugan_battle_brawlers: the catalog API is unreachable after 4 attempts")

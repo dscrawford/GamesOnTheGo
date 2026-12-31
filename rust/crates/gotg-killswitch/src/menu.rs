@@ -229,6 +229,9 @@ pub struct Menu {
     /// The owner is trying their buttons: none of them drive the menu.
     testing: bool,
     back_since: Option<f64>,
+    /// The painter has a surface up. Unseen, B alone is heard: a blind press
+    /// once bound d-pad right to a trigger.
+    seen: bool,
     /// Down when the menu opened, and not yet let go.
     ignored: BTreeSet<String>,
     last: BTreeSet<String>,
@@ -347,6 +350,7 @@ impl Menu {
             stop: Stop::Line,
             testing: false,
             back_since: None,
+            seen: true,
             ignored: down.clone(),
             last: down.clone(),
             a_since: None,
@@ -374,6 +378,12 @@ impl Menu {
             controls: 0,
             per_game: false,
         }
+    }
+
+    /// Whether the painter has the menu on screen. Unseen, only B (held, it
+    /// closes) is heard, and what is held then must be let go once seen.
+    pub fn seen(&mut self, seen: bool) {
+        self.seen = seen;
     }
 
     /// The seat (0-based) the guest pad is drawn in, if it has one.
@@ -648,6 +658,9 @@ impl Menu {
         }
         // The chord's own buttons count once they have been let go.
         self.ignored.retain(|control| down.contains(control));
+        if !self.seen {
+            self.ignored.extend(down.iter().filter(|c| *c != "b").cloned());
+        }
         if self.testing {
             self.test(down, now);
             return None;
@@ -1949,6 +1962,93 @@ mod tests {
         menu = menu.with_targets(face());
         tap(&mut menu, "dpdown", 0.1);
         menu
+    }
+
+    // --- unseen: the painter has no surface -----------------------------------------
+
+    const EVERY: [&str; 12] = [
+        "a",
+        "x",
+        "y",
+        "start",
+        "back",
+        "dpup",
+        "dpdown",
+        "dpleft",
+        "dpright",
+        "leftshoulder",
+        "rightshoulder",
+        "lefttrigger",
+    ];
+
+    /// Everything a person pressing blind might do, from `from`: each control
+    /// tapped, held a second, and A held with each direction.
+    fn mash(menu: &mut Menu, from: f64) -> Vec<Action> {
+        let mut out = Vec::new();
+        let mut t = from;
+        for name in EVERY {
+            out.extend(menu.tick(&held(&[name]), t));
+            out.extend(menu.tick(&held(&[]), t + 0.02));
+            out.extend(hold(menu, &[name], t + 0.05, t + 1.05));
+            out.extend(menu.tick(&held(&[]), t + 1.1));
+            for way in ["dpleft", "dpright", "dpup", "dpdown"] {
+                out.extend(hold(menu, &["a", way], t + 1.15, t + 1.8));
+                out.extend(menu.tick(&held(&[]), t + 1.85));
+            }
+            t += 2.0;
+        }
+        out
+    }
+
+    #[test]
+    fn an_unseen_menu_refuses_every_binding_verb() {
+        let on_line = || {
+            let mut menu = Menu::open(1, room(3, 4), &held(&[])).with_configure(21, true);
+            menu.tick(&held(&[]), 0.0);
+            menu
+        };
+        let on_a_button = || {
+            let mut menu = on_tester(1);
+            tap(&mut menu, "dpright", 0.2);
+            menu
+        };
+        for (name, mut menu) in [
+            ("the line", on_line()),
+            ("the whole controller", on_tester(1)),
+            ("one button", on_a_button()),
+            ("configure", configuring(1, 2)),
+        ] {
+            menu.seen(false);
+            assert_eq!(
+                mash(&mut menu, 1.0),
+                [],
+                "{name}: no walk, add, reset, move or unseat"
+            );
+            menu.seen(true);
+            assert!(
+                !mash(&mut menu, 100.0).is_empty(),
+                "{name}: the same presses do something once it is seen"
+            );
+        }
+    }
+
+    #[test]
+    fn b_held_still_closes_an_unseen_menu() {
+        let mut menu = on_tester(1);
+        menu.seen(false);
+        assert_eq!(hold(&mut menu, &["b"], 0.2, 1.0), [Action::Close]);
+    }
+
+    #[test]
+    fn a_button_held_while_unseen_waits_to_be_let_go_once_seen() {
+        let mut menu = on_tester(2);
+        menu.seen(false);
+        assert_eq!(menu.tick(&held(&["a"]), 0.2), None);
+        menu.seen(true);
+        assert_eq!(menu.tick(&held(&["a"]), 0.3), None);
+        assert_eq!(menu.tick(&held(&[]), 0.4), None, "its release is not a tap");
+        assert_eq!(menu.tick(&held(&["a"]), 0.5), None);
+        assert_eq!(menu.tick(&held(&[]), 0.6), Some(Action::Rebind(2)));
     }
 
     #[test]

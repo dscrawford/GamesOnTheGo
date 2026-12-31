@@ -54,6 +54,7 @@ clientTests.shards
   library = import ./library.nix { inherit pkgs flake; };
   hmModule = import ./hm-module.nix { inherit pkgs flake; };
   fullscreen = import ./fullscreen.nix { inherit pkgs; };
+  overlay-software = import ./overlay-software.nix { inherit pkgs packages; };
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
@@ -94,6 +95,7 @@ clientTests.shards
   sm64Coop = import ./sm64-coop.nix { inherit pkgs; };
   wwhdCoop = import ./wwhd-coop.nix { inherit pkgs; };
   acgcMpCoop = import ./acgc-mp-coop.nix { inherit pkgs; };
+  ootCoop = import ./oot-coop.nix { inherit pkgs; };
   prelaunchProbe = import ./prelaunch-probe.nix { inherit pkgs; };
   safehousePrelaunch = import ./safehouse-prelaunch.nix { inherit pkgs; };
   rampagerePrelaunch = import ./rampagere-prelaunch.nix { inherit pkgs packages; };
@@ -141,4 +143,12 @@ clientTests.shards
   settings-melonds = import ./settings-melonds.nix { inherit pkgs packages; };
   settings-ryujinx = import ./settings-ryujinx.nix { inherit pkgs packages; };
   settings-stream = import ./settings-stream.nix { inherit pkgs packages; };
+  rustSaves = import ./rust-saves.nix { inherit pkgs packages; };
+  windowsFacet = import ./windows-facet.nix { inherit pkgs; };
+  windowsPlatforms = import ./windows-platforms.nix { inherit pkgs packages; };
+  windowsDolphin = import ./windows-dolphin.nix { inherit pkgs packages; };
+  windowsVodka = import ./windows-vodka.nix { inherit pkgs packages; };
+  windowsHarkinian = import ./windows-harkinian.nix { inherit pkgs packages; };
+  windowsLauncher = import ./windows-launcher.nix { inherit pkgs packages; };
+  windowsBundle = import ./windows-bundle.nix { inherit pkgs packages flake; };
 }

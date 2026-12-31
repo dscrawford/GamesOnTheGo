@@ -11,7 +11,7 @@ use crate::say;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use crate::frame::{self, Frame};
@@ -47,12 +47,34 @@ fn nonblocking(fd: &impl AsRawFd) {
     }
 }
 
+/// What the painter writes on its stdout once its surface is up, so the
+/// watcher knows a bar is being seen and not merely asked for.
+pub const UP: &[u8] = b"up\n";
+
+/// Whether anything the watcher sends is on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// Nothing asked for yet, or a painter still opening its window.
+    Starting,
+    /// The painter said its surface is up.
+    Up,
+    /// The last painter went without ever drawing (no GL and no software, a
+    /// compositor that refused it) or died: nobody can see the bar.
+    Lost,
+}
+
 /// The kill switch's handle on its painter.
 #[derive(Debug, Default)]
 pub struct Painter {
     child: Option<Child>,
     /// The write end of its pipe; None when told to go, or when there is none.
     pipe: Option<ChildStdin>,
+    /// Its stdout, where it says `UP`; None once it has closed.
+    report: Option<ChildStdout>,
+    heard: Vec<u8>,
+    up: bool,
+    /// The last painter went before it was told to, or never started.
+    lost: bool,
     /// After a failed start, not before this.
     retry_at: f64,
     /// Told to go: killed if still here at this time.
@@ -73,9 +95,23 @@ impl Painter {
         self.pipe.is_some()
     }
 
+    /// Whether what is sent is being seen.
+    pub fn surface(&self) -> Surface {
+        if self.up && self.pipe.is_some() {
+            Surface::Up
+        } else if self.lost {
+            Surface::Lost
+        } else {
+            Surface::Starting
+        }
+    }
+
     /// Gone without being asked: wait before trying again, longer each time.
     fn lost(&mut self, now: f64) {
         self.pipe = None;
+        self.report = None;
+        self.up = false;
+        self.lost = true;
         if self.child.is_some() {
             self.reap_by = Some(now);
         }
@@ -87,7 +123,9 @@ impl Painter {
     /// Start one if there is none and one is due: this binary, again.
     pub fn ensure(&mut self, now: f64) {
         let mut command = self.command();
-        self.ensure_with(now, move || command.stdin(Stdio::piped()).spawn());
+        self.ensure_with(now, move || {
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
+        });
     }
 
     fn command(&self) -> Command {
@@ -115,6 +153,12 @@ impl Painter {
                 if let Some(pipe) = &self.pipe {
                     nonblocking(pipe);
                 }
+                self.report = child.stdout.take();
+                if let Some(report) = &self.report {
+                    nonblocking(report);
+                }
+                self.heard.clear();
+                self.up = false;
                 self.child = Some(child);
                 self.last_sent = None;
             }
@@ -141,6 +185,8 @@ impl Painter {
     /// Tell it to go -- close its pipe -- without waiting. `tick` reaps it.
     pub fn release(&mut self, now: f64) {
         self.pipe = None;
+        self.report = None;
+        self.up = false;
         if self.child.is_some() && self.reap_by.is_none() {
             self.reap_by = Some(now + GRACE_SECONDS);
         }
@@ -150,6 +196,7 @@ impl Painter {
 
     /// Reap a painter that was told to go, killing it past its time. Cheap.
     pub fn tick(&mut self, now: f64) {
+        self.hear(now);
         if self.pipe.is_some() {
             return;
         }
@@ -171,6 +218,39 @@ impl Painter {
             let _ = child.wait();
             self.child = None;
             self.reap_by = None;
+        }
+    }
+
+    /// What the painter has said: its surface up, or its stdout closed, which
+    /// is it gone before a send would notice.
+    fn hear(&mut self, now: f64) {
+        let Some(report) = &mut self.report else { return };
+        let mut chunk = [0u8; 64];
+        loop {
+            match report.read(&mut chunk) {
+                Ok(0) => {
+                    self.report = None;
+                    if self.pipe.is_some() {
+                        if !self.up {
+                            say!(
+                                "the painter went without drawing: the menu takes no binding until one does"
+                            );
+                        }
+                        self.lost(now);
+                    }
+                    return;
+                }
+                Ok(got) => {
+                    self.heard.extend_from_slice(&chunk[..got]);
+                    if self.heard.windows(UP.len()).any(|w| w == UP) {
+                        self.up = true;
+                        self.lost = false;
+                        self.heard.clear();
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
         }
     }
 
@@ -240,6 +320,8 @@ pub fn paint() -> i32 {
         overlay.renderer_name(),
         overlay.where_shown()
     );
+    let mut report = std::io::stdout();
+    let _ = report.write_all(UP).and_then(|()| report.flush());
 
     let mut drawing = Drawing::default();
     let mut pending = Vec::with_capacity(frame::SIZE * 8);
@@ -328,6 +410,10 @@ pub fn paint() -> i32 {
         };
         scene::build(&scene, &mut drawing);
         overlay.draw(&drawing);
+        if overlay.closed() {
+            say!("no overlay ({}): the compositor closed it", overlay.kind());
+            return 1;
+        }
         // Where presenting does not wait for the panel, a frame's worth, so a
         // flood of frames cannot turn into a spin.
         if !overlay.vsync() {
@@ -446,11 +532,7 @@ mod tests {
     fn an_unchanged_frame_is_sent_once_and_a_change_goes_through() {
         let mut p = Painter::default();
         p.ensure_with(0.0, cat);
-        let mut out = p
-            .child
-            .as_mut()
-            .and_then(|child| child.stdout.take())
-            .expect("cat's stdout");
+        let mut out = p.report.take().expect("cat's stdout");
         p.send(&frame(0.5), 0.0);
         p.send(&frame(0.5), 0.1);
         p.send(&frame(0.6), 0.2);
@@ -587,6 +669,74 @@ mod tests {
         let (mut pending, mut latest) = (Vec::new(), None);
         assert!(newest(waiting(&bytes), &mut pending, &mut latest));
         assert_eq!(latest, None);
+    }
+
+    fn painter(script: &str) -> impl FnOnce() -> std::io::Result<Child> + '_ {
+        move || {
+            Command::new("sh")
+                .args(["-c", script])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+        }
+    }
+
+    /// Ticks until the surface is `want`, or two seconds have gone.
+    fn until(p: &mut Painter, want: Surface) -> Surface {
+        for _ in 0..200 {
+            p.tick(1.0);
+            if p.surface() == want {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        p.surface()
+    }
+
+    #[test]
+    fn a_painter_is_seen_once_it_says_its_surface_is_up() {
+        let mut p = Painter::default();
+        assert_eq!(p.surface(), Surface::Starting);
+        p.ensure_with(0.0, painter("sleep 0.1; printf 'up\\n'; cat >/dev/null"));
+        assert_eq!(p.surface(), Surface::Starting, "running is not drawing");
+        assert_eq!(until(&mut p, Surface::Up), Surface::Up);
+        p.release(1.0);
+        assert_eq!(p.surface(), Surface::Starting, "told to go is not lost");
+        p.close();
+    }
+
+    #[test]
+    fn a_painter_that_could_not_draw_is_lost_and_tried_again_later() {
+        let mut p = Painter::default();
+        p.ensure_with(0.0, painter("echo 'no overlay (layer-shell): no GL' >&2; exit 1"));
+        assert_eq!(
+            until(&mut p, Surface::Lost),
+            Surface::Lost,
+            "its stdout closing says so"
+        );
+        assert!(!p.open());
+        let tried = Cell::new(false);
+        p.ensure_with(1.0, || {
+            tried.set(true);
+            cat()
+        });
+        assert!(!tried.get(), "not again inside the back-off");
+        p.ensure_with(p.retry_at, painter("printf 'up\\n'; cat >/dev/null"));
+        assert_eq!(p.surface(), Surface::Lost, "lost until the next one draws");
+        assert_eq!(until(&mut p, Surface::Up), Surface::Up);
+        p.close();
+    }
+
+    #[test]
+    fn a_painter_that_dies_after_drawing_is_lost() {
+        let mut p = Painter::default();
+        p.ensure_with(0.0, painter("printf 'up\\n'; read -r _"));
+        assert_eq!(until(&mut p, Surface::Up), Surface::Up);
+        if let Some(pipe) = &mut p.pipe {
+            let _ = pipe.write_all(b"\n");
+        }
+        assert_eq!(until(&mut p, Surface::Lost), Surface::Lost);
+        assert!(p.child.is_none(), "and it is reaped");
     }
 
     #[test]

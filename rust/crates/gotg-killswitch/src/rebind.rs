@@ -153,6 +153,22 @@ impl Rebind {
         }
     }
 
+    /// Nothing can draw the walk: danstick's `cancel` (keeps nothing), so the
+    /// pad it grabbed goes back to the game. None when no walk is on.
+    pub fn abandon(&mut self, now: f64) -> Option<String> {
+        let view = match &self.phase {
+            Phase::Asked { player, .. } => View {
+                player: *player,
+                adding: self.adding,
+                ..View::default()
+            },
+            Phase::Walking(view) => view.clone(),
+            Phase::Idle | Phase::Ended { .. } => return None,
+        };
+        self.end(view, false, now);
+        Some(json!({"cmd": "cancel"}).to_string())
+    }
+
     fn player(&self) -> Option<i32> {
         match &self.phase {
             Phase::Idle => None,
@@ -369,6 +385,32 @@ mod tests {
             Some(2),
             "the bar comes down at once"
         );
+    }
+
+    #[test]
+    fn a_walk_nobody_can_see_is_cancelled_and_keeps_nothing() {
+        let mut rebind = Rebind::default();
+        assert_eq!(rebind.abandon(0.0), None, "no walk, nothing to cancel");
+        rebind.start(1, "xboxseries", "console:xboxseries", 0.0);
+        rebind.apply(&step(1, "dpright", 3, 21), 0.2);
+        let line = rebind.abandon(0.3).expect("a cancel");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&line).expect("json"),
+            json!({"cmd": "cancel"})
+        );
+        assert_eq!(rebind.view(0.3).and_then(|v| v.stored), Some(false));
+        assert_eq!(rebind.abandon(0.4), None, "said once");
+        rebind.apply(&done(1, false), 0.5);
+        assert_eq!(rebind.view(LINGER_SECONDS + 0.4), None, "and over");
+        assert!(rebind.start(1, "xboxseries", "console:xboxseries", 2.0).is_some());
+    }
+
+    #[test]
+    fn a_bind_asked_for_but_not_yet_begun_is_cancelled_too() {
+        let mut rebind = Rebind::default();
+        rebind.bind(1, "dpright", "xboxseries", "console:xboxseries", false, 0.0);
+        assert!(rebind.abandon(0.1).is_some());
+        assert_eq!(rebind.view(0.1).and_then(|v| v.stored), Some(false));
     }
 
     #[test]

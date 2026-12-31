@@ -29,10 +29,12 @@
  *
  *  Ports (portable builds a client pushed with `gotg port push`, per user):
  *  GET /ports/<platform>/<id> -> {version:1, available:[{output, variant, description,
- *    build: {output, sha256, size, device, written_at}|null}], plain_runs, default_variant}; 503 without a store.
+ *    build: {output, sha256, size, device, written_at}|null}], plain_runs, default_variant,
+ *    windows:[{output, variant, build: {kind:"win", ...}}]}; 503 without a store.
  *    plain_runs false: the plain game does not run (it needs a mod); default_variant "" when none is declared.
- *    With no ports store: the same list, every build null, and store: false.
+ *    With no ports store: the same list, every build null, windows [], and store: false.
  *  GET /ports/<output>/file -> the build's bytes (a download; the session cookie is the credential).
+ *  GET /ports/<output>/win/file -> the output's Windows exe (`gotg port push --windows`).
  *
  *  Stream hosts (docs/streaming-plan.md, wire format v1; the registry owns it):
  *  GET /stream/hosts -> {version:1, heartbeat, hosts:[{name, backend, address, port, gpu,
@@ -256,13 +258,15 @@ export async function savePut(attr, bundle, { parent = "", device = "web", force
   }
 }
 
-/** What the flake can build for a game, with plain_runs and default_variant; null when the service keeps none. */
+/** What the flake can build for a game, with plain_runs and default_variant, and the game's
+ * pushed Windows builds (windows); null when the service keeps none. */
 export const gameBuilds = (platform, id) =>
   call(`/ports/${encodeURIComponent(platform)}/${encodeURIComponent(id)}`).catch((e) => {
     if (e.status === 404 || e.status === 503) return null;
     throw e;
   });
 export const portUrl = (output) => `${BASE}/ports/${encodeURIComponent(output)}/file`;
+export const windowsUrl = (output) => `${BASE}/ports/${encodeURIComponent(output)}/win/file`;
 
 /** The stream hosts this user may point Moonlight at; null when the service keeps none, false when the user may not stream. */
 export const streamHosts = () =>

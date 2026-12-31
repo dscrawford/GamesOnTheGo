@@ -1,7 +1,8 @@
 """Select on the grid: a drop-down of what to do with the library as a whole.
 
-Update is what Select did on its own before (refreshing.select_action); Sync
-Steam makes Steam's non-Steam games match what is installed (`gotg steam sync`).
+Update GOTG (or Check for updates, when none is waiting) and Refresh catalog
+are separate rows (refreshing.py); Sync Steam makes Steam's non-Steam games
+match what is installed (`gotg steam sync`).
 """
 
 from __future__ import annotations
@@ -11,20 +12,23 @@ from dataclasses import dataclass, replace
 from . import refreshing
 
 UPDATE = "update"
+REFRESH_CATALOG = "refresh-catalog"
 SYNC_STEAM = "sync-steam"
 
 UPDATE_LABELS = {
     refreshing.UPDATE: "Update GOTG",
-    refreshing.REFRESH: "Check for updates",
-    refreshing.NOTHING: "Checking for updates…",
+    refreshing.CHECK: "Check for updates",
 }
+CHECKING_LABEL = "Checking for updates…"
+REFRESH_LABEL = "Refresh catalog"
+REFRESHING_LABEL = "Refreshing catalog…"
 SYNC_LABEL = "Sync Steam with installed games"
 
 
 @dataclass(frozen=True)
 class Row:
     label: str
-    # None for a row shown but not pressable: the work it names is running.
+    # None for a row shown but not pressable: it or the other job is running.
     action: str | None
 
 
@@ -34,10 +38,15 @@ class SelectMenu:
     selected: int = 0
 
     @classmethod
-    def open(cls, update: str) -> SelectMenu:
-        """`update` is refreshing.select_action's answer for this press."""
+    def open(cls, update: str, running: str | None = None) -> SelectMenu:
+        """`update` is refreshing.select_action's answer for this press;
+        `running` the kind of the Refresh in flight, if any."""
+        busy = running is not None
+        update_label = CHECKING_LABEL if running == refreshing.CHECK else UPDATE_LABELS[update]
+        refresh_label = REFRESHING_LABEL if running == refreshing.CATALOG else REFRESH_LABEL
         rows = (
-            Row(UPDATE_LABELS[update], None if update == refreshing.NOTHING else UPDATE),
+            Row(update_label, None if busy else UPDATE),
+            Row(refresh_label, None if busy else REFRESH_CATALOG),
             Row(SYNC_LABEL, SYNC_STEAM),
         )
         able = [i for i, row in enumerate(rows) if row.action is not None]

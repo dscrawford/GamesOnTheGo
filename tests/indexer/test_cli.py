@@ -100,6 +100,7 @@ def _publish_env(monkeypatch, tmp_path):
     monkeypatch.setenv("STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("GOTG_API_URL", "http://127.0.0.1:1")  # nothing listens here
     monkeypatch.setenv("GOTG_INDEX_TOKEN", "t")
+    monkeypatch.setattr("gotg.indexer.publish.RETRY_DELAYS", ())
     return src
 
 

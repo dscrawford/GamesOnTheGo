@@ -23,6 +23,7 @@ from . import publish as pub
 from . import scan as sc
 from .config import Config
 from .execute import CLIENT_ACTIONS, STATUS_ERROR, STATUS_MANUAL, Result, cleanup_staging, execute
+from .ids import merge_sources
 from .planner import mod_platforms, plan_mods, plan_source
 from .rules import Rules
 
@@ -241,6 +242,7 @@ def _plan_all(
     cfg: Config,
     rules: Rules,
     sources: dict[Path, sc.Source] | None = None,
+    held: frozenset[str] = frozenset(),
 ) -> list[tuple[Path, list[pl.Op]]]:
     """Every source planned, updates and DLC sorted after the games they attach to.
 
@@ -250,7 +252,8 @@ def _plan_all(
     land after every base through the same sort.
     """
     sources = sources or {}
-    planned = [(path, plan_source(path, cfg.games_root, rules, source=sources.get(path))) for path in paths]
+    planned = [(path, plan_source(path, cfg.games_root, rules, source=sources.get(path), held=held)) for path in paths]
+    planned = merge_sources(planned, held)
     mods = plan_mods(cfg.games_root, mod_platforms(cfg.games_root))
     if mods:
         planned.append((Path(cfg.games_root), mods))
@@ -273,7 +276,8 @@ def run_paths(
     --bootstrap does not.
     """
     stats = RunStats()
-    planned = _plan_all(paths, cfg, rules, sources)
+    held = pub.held_paths(publisher.rows) if publisher else frozenset()
+    planned = _plan_all(paths, cfg, rules, sources, held)
     if dry_run:
         ops = [op for _, source_ops in planned for op in source_ops]
         print_plan(ops)

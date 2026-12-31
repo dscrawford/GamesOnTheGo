@@ -11,6 +11,9 @@ run, so one person's upload is never another person's download.
 
     <root>/daniel/n64.usa.donkey_kong_64/current.json
     <root>/daniel/n64.usa.donkey_kong_64/build-3f9a1c2b4d5e.run
+    <root>/daniel/n64.usa.donkey_kong_64/win.json             the Windows exe (.gotgWindows)
+    <root>/daniel/n64.usa.donkey_kong_64/win-8b04e1d2c3a9.exe
+    <root>/daniel/.tools/ares-v146-1a2b3c4d.zip                a tool, shared by games
 
 What a game *can* be built as is the flake's, not the store's: `available()`
 reads the environment files (src/client/env/games) the way lib/catalog.nix
@@ -26,6 +29,7 @@ import os
 import re
 import tempfile
 import threading
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,9 +45,16 @@ BUILD_RE = re.compile(r"^build-[0-9a-f]{12}\.run$")
 NATIVE_FILE = re.compile(r"^\s*nativePort\s*=\s*true\b|\bhelpers\.(?:harkinianPort|recompPort)\b", re.M)
 SPLIT_RE = re.compile(r"^(?:(?P<of>[a-z0-9][a-z0-9_-]*)-)?(?P<screens>[2-9])p$")
 FPS_RE = re.compile(r"^(?P<fps>[0-9]+)fps$")
+WIN_RE = re.compile(r"^win-[0-9a-f]{12}\.exe$")
+# A tool in gotg.exe's shared store: <name>-<version>-<sha256[:8]> (tools.rs ids).
+TOOL_RE = re.compile(r"^[a-z0-9][a-z0-9_.+-]{0,63}-[a-z0-9][a-z0-9_.+-]{0,63}-[0-9a-f]{8}$")
+# What gotg.exe reads after itself: the spec, its length, this (home.rs).
+TRAILER_MAGIC = b"GOTGSPEC"
 
 # A port with its own GL for a machine without one runs to a couple of gigabytes.
 DEFAULT_MAX_BYTES = 8 * 1024**3
+# A Windows build is gotg.exe and a spec; a tool is an emulator's zip (Dolphin ~100+ MB).
+DEFAULT_MAX_WIN_BYTES = 1024**3
 CHUNK = 1 << 20
 
 
@@ -53,6 +64,77 @@ class TooLarge(Exception):
 
 class Incomplete(Exception):
     """The body ended before its Content-Length, or did not hash to what was claimed."""
+
+
+class NotABundle(ValueError):
+    """A Windows upload that is not a game's exe as nix/windows/bundle.nix makes one, or a tool zip."""
+
+
+@dataclass(frozen=True)
+class Kind:
+    """One kind of build an output can have: its pointer, and the files it names."""
+
+    name: str
+    pointer: str
+    file_re: re.Pattern
+    prefix: str
+    suffix: str
+
+
+KINDS = {
+    "run": Kind("run", "current.json", BUILD_RE, "build-", ".run"),
+    "win": Kind("win", "win.json", WIN_RE, "win-", ".exe"),
+}
+
+
+def _kind(kind: str) -> Kind:
+    try:
+        return KINDS[kind]
+    except KeyError:
+        raise ValueError(f"not a kind of build: {kind!r}") from None
+
+
+def check_game_exe(path: Path, output: str) -> None:
+    """Refuse anything but gotg.exe carrying a spec for `output` (home.rs's trailer).
+
+    Not checked for MZ: the launcher's own tests push a native build."""
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        f.seek(max(0, size - 16))
+        tail = f.read(16)
+        if len(tail) != 16 or tail[8:] != TRAILER_MAGIC:
+            raise NotABundle("the exe carries no game spec")
+        length = int.from_bytes(tail[:8], "little")
+        if not 0 < length <= min(size - 16, 16 << 20):
+            raise NotABundle("the exe's spec length is out of range")
+        f.seek(size - 16 - length)
+        raw = f.read(length)
+    try:
+        spec = json.loads(raw)
+    except ValueError as error:
+        raise NotABundle(f"the exe's spec is not JSON: {error}") from error
+    if not isinstance(spec, dict) or spec.get("output") != output:
+        raise NotABundle(
+            f"the exe's spec is for {spec.get('output') if isinstance(spec, dict) else '?'!r}, not {output}"
+        )
+    if not isinstance(spec.get("windows"), dict) or spec["windows"].get("version") != 2:
+        raise NotABundle("the exe's spec has no version 2 windows section")
+
+
+def check_tool_zip(path: Path) -> None:
+    """A tool is a zip whose names stay inside it (it is unpacked into the store)."""
+    with path.open("rb") as f:
+        if f.read(4) != b"PK\x03\x04":
+            raise NotABundle("a tool is a zip, and this does not start like one")
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = [info.filename for info in z.infolist()]
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError) as error:
+        raise NotABundle(f"the zip's directory is unreadable: {error}") from error
+    for name in names:
+        parts = name.split("/")
+        if "\\" in name or ":" in name or ".." in parts or name.startswith("/"):
+            raise NotABundle(f"the zip holds {name!r}, outside itself")
 
 
 def output_name(platform: str, game_id: str, variant: str = "") -> str:
@@ -225,6 +307,7 @@ class PortsStore:
     root: Path
     max_bytes: int = DEFAULT_MAX_BYTES
     games_dir: Path | None = None
+    max_win_bytes: int = DEFAULT_MAX_WIN_BYTES
     # Held only to swap a pointer: an upload streams to its own temporary file
     # first, so a slow one never blocks another.
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -236,20 +319,22 @@ class PortsStore:
             raise ValueError(f"not a library output: {output}")
         return self.root / user / output
 
-    def meta(self, user: str, output: str) -> dict | None:
+    def meta(self, user: str, output: str, kind: str = "run") -> dict | None:
+        k = _kind(kind)
         try:
-            loaded = json.loads((self._dir(user, output) / "current.json").read_text())
+            loaded = json.loads((self._dir(user, output) / k.pointer).read_text())
         except FileNotFoundError:
             return None
         except (OSError, ValueError) as error:
             raise OSError(f"unreadable pointer for {output}: {error}") from error
         # Data on disk becomes a path only through the same shape a write gives it.
-        if not (isinstance(loaded.get("file"), str) and BUILD_RE.match(loaded["file"])):
+        if not (isinstance(loaded.get("file"), str) and k.file_re.match(loaded["file"])):
             raise OSError(f"the pointer for {output} names a file it should not: {loaded.get('file')!r}")
-        return loaded
+        # A pointer written before there was a second kind is a .run's.
+        return {**loaded, "kind": k.name}
 
-    def build_path(self, user: str, output: str) -> tuple[Path, dict] | None:
-        meta = self.meta(user, output)
+    def build_path(self, user: str, output: str, kind: str = "run") -> tuple[Path, dict] | None:
+        meta = self.meta(user, output, kind)
         if meta is None:
             return None
         path = self._dir(user, output) / meta["file"]
@@ -264,9 +349,10 @@ class PortsStore:
         out = []
         for path in sorted(user_dir.iterdir()):
             if path.is_dir() and OUTPUT_RE.match(path.name):
-                meta = self.meta(user, path.name)
-                if meta is not None:
-                    out.append(meta)
+                for kind in KINDS:
+                    meta = self.meta(user, path.name, kind)
+                    if meta is not None:
+                        out.append(meta)
         return out
 
     def for_game(self, user: str, platform: str, game_id: str) -> list[dict]:
@@ -281,6 +367,29 @@ class PortsStore:
         plain, default = plain_runs_and_default(self.games_dir, platform, game_id)
         return {"plain_runs": plain, "default_variant": default}
 
+    def windows_for_game(self, user: str, platform: str, game_id: str) -> list[dict]:
+        """The game's pushed Windows zips, its default output first.
+
+        Read from the store rather than from `available`: most games are only
+        their emulator, and that plain output is the one with a zip."""
+        if not (USER_RE.match(user) and PLATFORM_RE.match(platform) and ENTRY_ID_RE.match(game_id)):
+            return []
+        base = output_name(platform, game_id)
+        user_dir = self.root / user
+        if not user_dir.is_dir():
+            return []
+        out = []
+        for path in sorted(user_dir.iterdir(), key=lambda p: (p.name != base, p.name)):
+            variant = path.name[len(base) + 1 :] if path.name.startswith(base + ".") else ""
+            if path.name != base and not VARIANT_RE.match(variant):
+                continue
+            if not (path.is_dir() and OUTPUT_RE.match(path.name)):
+                continue
+            meta = self.meta(user, path.name, "win")
+            if meta is not None:
+                out.append({"output": path.name, "variant": variant, "build": meta})
+        return out
+
     def put(
         self,
         user: str,
@@ -290,14 +399,17 @@ class PortsStore:
         *,
         device: str = "",
         sha256: str = "",
+        kind: str = "run",
     ) -> dict:
         """Stream `length` bytes from `read` into the store and make them the build.
 
         The file is whole and hashed on disk before the pointer names it; a
-        body cut short, or one that does not hash to the `sha256` the client
-        claimed, leaves nothing behind."""
-        if length > self.max_bytes:
-            raise TooLarge(f"a build is at most {self.max_bytes} bytes")
+        body cut short, one that does not hash to the `sha256` the client
+        claimed, or a "win" that is not a bundle, leaves nothing behind."""
+        k = _kind(kind)
+        cap = self.max_win_bytes if k.name == "win" else self.max_bytes
+        if length > cap:
+            raise TooLarge(f"a {'Windows ' if k.name == 'win' else ''}build is at most {cap} bytes")
         if sha256 and not SHA256_RE.match(sha256):
             raise ValueError("X-Gotg-Sha256 is not a sha256")
         directory = self._dir(user, output)
@@ -320,10 +432,13 @@ class PortsStore:
             hexdigest = digest.hexdigest()
             if sha256 and sha256 != hexdigest:
                 raise Incomplete(f"the body hashes to {hexdigest}, not the {sha256} it was sent as")
+            if k.name == "win":
+                check_game_exe(tmp, output)
             os.chmod(tmp, 0o644)
-            name = f"build-{hexdigest[:12]}.run"
+            name = f"{k.prefix}{hexdigest[:12]}{k.suffix}"
             meta = {
                 "version": 1,
+                "kind": k.name,
                 "output": output,
                 "file": name,
                 "sha256": hexdigest,
@@ -333,24 +448,90 @@ class PortsStore:
             }
             with self._lock:
                 tmp.replace(directory / name)
-                pointer = directory / "current.json"
+                pointer = directory / k.pointer
                 part = pointer.with_suffix(".json.part")
                 part.write_text(json.dumps(meta))
                 part.replace(pointer)
                 for old in directory.iterdir():
-                    if BUILD_RE.match(old.name) and old.name != name:
+                    if k.file_re.match(old.name) and old.name != name:
                         old.unlink(missing_ok=True)
             return meta
         finally:
             tmp.unlink(missing_ok=True)
 
-    def delete(self, user: str, output: str) -> bool:
+    def _tools(self, user: str) -> Path:
+        if not USER_RE.match(user):
+            raise ValueError(f"invalid user name: {user}")
+        return self.root / user / ".tools"
+
+    def tool_meta(self, user: str, tool: str) -> dict | None:
+        if not TOOL_RE.match(tool):
+            raise ValueError(f"not a tool: {tool}")
+        try:
+            return json.loads((self._tools(user) / f"{tool}.json").read_text())
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as error:
+            raise OSError(f"unreadable record for {tool}: {error}") from error
+
+    def tool_path(self, user: str, tool: str) -> tuple[Path, dict] | None:
+        meta = self.tool_meta(user, tool)
+        path = self._tools(user) / f"{tool}.zip"
+        return (path, meta) if meta is not None and path.is_file() else None
+
+    def put_tool(self, user: str, tool: str, read: Callable[[int], bytes], length: int, *, device: str = "") -> dict:
+        """One tool, once: its id ends in its sha256's first 8, so the same id is the same bytes."""
+        if not TOOL_RE.match(tool):
+            raise ValueError(f"not a tool: {tool}")
+        if length > self.max_win_bytes:
+            raise TooLarge(f"a tool is at most {self.max_win_bytes} bytes")
+        directory = self._tools(user)
+        directory.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256()
+        fd, tmp_name = tempfile.mkstemp(dir=directory, prefix=".upload-", suffix=".part")
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as sink:
+                remaining = length
+                while remaining:
+                    chunk = read(min(CHUNK, remaining))
+                    if not chunk:
+                        raise Incomplete(f"the body ended {remaining} bytes short")
+                    digest.update(chunk)
+                    sink.write(chunk)
+                    remaining -= len(chunk)
+                sink.flush()
+                os.fsync(sink.fileno())
+            hexdigest = digest.hexdigest()
+            if not tool.endswith("-" + hexdigest[:8]):
+                raise Incomplete(f"the body hashes to {hexdigest}, which is not the tool {tool}")
+            check_tool_zip(tmp)
+            os.chmod(tmp, 0o644)
+            meta = {
+                "version": 1,
+                "tool": tool,
+                "sha256": hexdigest,
+                "size": length,
+                "device": device,
+                "written_at": utc_now(),
+            }
+            with self._lock:
+                tmp.replace(directory / f"{tool}.zip")
+                part = directory / f".{tool}.json.part"
+                part.write_text(json.dumps(meta))
+                part.replace(directory / f"{tool}.json")
+            return meta
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def delete(self, user: str, output: str, kind: str = "run") -> bool:
+        k = _kind(kind)
         directory = self._dir(user, output)
         with self._lock:
-            if self.meta(user, output) is None:
+            if self.meta(user, output, kind) is None:
                 return False
-            (directory / "current.json").unlink()
+            (directory / k.pointer).unlink()
             for old in directory.iterdir():
-                if BUILD_RE.match(old.name):
+                if k.file_re.match(old.name):
                     old.unlink(missing_ok=True)
             return True
