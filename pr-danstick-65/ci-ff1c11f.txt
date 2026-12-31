@@ -10,3 +10,4 @@ STORM combined player 1 n=400 p50=0.036 p95=0.152 p99=0.228 max=1.868 ms lost=0
 STORM combined player 2 n=400 p50=0.035 p95=0.165 p99=0.241 max=1.879 ms lost=0
 STORM combined player 3 n=400 p50=0.045 p95=0.172 p99=0.251 max=1.892 ms lost=0
 STORM combined player 4 n=400 p50=0.053 p95=0.183 p99=0.273 max=1.904 ms lost=0
+GYRO FLOOD 2000 samples at 1 kHz | 668 sent (cap 668) | 1332 summed | pad turned [39.982, -19.991, 9.996] deg, client [39.982, -19.991, 9.996]
