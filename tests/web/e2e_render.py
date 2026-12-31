@@ -123,6 +123,14 @@ with sync_playwright() as p:
         page.locator("#download").click()
     assert zipped.value.url == f"{base}/games/xboxseries/world.grand_theft_auto_vi"
     assert zipped.value.suggested_filename == "world.grand_theft_auto_vi.zip"
+    # And a script that fetches it file by file, resuming: one per shell, made on click.
+    expect(page.locator("#download-script button")).to_have_text(["Linux / macOS / Deck", "Windows"])
+    with page.expect_download() as script:
+        page.locator("#download-script button[data-shell=sh]").click()
+    assert script.value.suggested_filename == "gotg-download-world.grand_theft_auto_vi.sh"
+    assert open(script.value.path()).read() == "# xboxseries/world.grand_theft_auto_vi (sh)\n"
+    expect(page.locator("#download-script code")).to_have_text("sh gotg-download-world.grand_theft_auto_vi.sh")
+    page.locator("#download-script").screenshot(path=out / "2b-download-script.png")
     page.screenshot(path=out / "2a-many-files.png")
     # Its plain build does not run: it starts on its declared default, and desk, with only the plain build, installs it.
     expect(page.locator("#mod option")).to_have_text(["darner", "larp", "vodka"])
@@ -137,6 +145,7 @@ with sync_playwright() as p:
     expect(page.locator(".detail img")).to_be_visible()
     # One file downloads as itself.
     expect(page.locator("#download")).to_have_text("⬇ Download (8.0 MiB)")
+    expect(page.locator("#download-script")).to_have_count(0)  # one small file: the link resumes on its own
     # The flake's builds of it: a Download for the pushed one, the push command for the other.
     expect(page.locator("tr.port")).to_have_count(2)
     expect(page.locator("tr[data-output='n64.usa.game_00'] a.button")).to_have_attribute(

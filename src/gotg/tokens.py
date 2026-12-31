@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ._db import connect
+from .contract import ENTRY_ID_RE, PLATFORM_RE
 
 TOKEN_PREFIX = "gotg_"
 INVITE_PREFIX = "gotgi_"
@@ -177,6 +178,7 @@ class TokenStore:
             self._write.executescript(_SCHEMA)
         self._migrate()
         self._migrate_users()
+        self._migrate_scope()
 
     def _migrate(self) -> None:
         # v1 declared tokens.name UNIQUE, which forced rotation to DELETE the
@@ -228,6 +230,13 @@ class TokenStore:
                         f"UPDATE {table} SET user = ? WHERE id = ?",  # noqa: S608
                         (default_user(row["name"]), row["id"]),
                     )
+
+    def _migrate_scope(self) -> None:
+        # NULL is a whole personal token; a scope is `<platform>/<id>`, one game's files.
+        with self._write_lock, self._write:
+            cols = {r["name"] for r in self._write.execute("PRAGMA table_info(tokens)")}
+            if "scope" not in cols:
+                self._write.execute("ALTER TABLE tokens ADD COLUMN scope TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         return connect(self.db)
@@ -335,25 +344,29 @@ class TokenStore:
             )
         return name, token
 
-    def issue(self, name: str, user: str, ttl: float | None = None) -> str:
+    def issue(self, name: str, user: str, ttl: float | None = None, scope: str | None = None) -> str:
         """A token minted straight to a signed-in person, with no invite.
 
         Unlike a claim it never retires the name's live token: browser and device
         sessions get a name each, so a second login is not a logout elsewhere.
+        A `scope` (`<platform>/<id>`) makes it a download token for that game alone.
         """
+        if scope is not None and not valid_scope(scope):
+            raise ValueError(f"not a game scope: {scope!r}")
         if not NAME_RE.match(name) or name in RESERVED_NAMES:
             raise ValueError(f"not a usable token name: {name!r}")
         if not NAME_RE.match(user) or user in RESERVED_NAMES:
             raise ValueError(f"not a usable user name: {user!r}")
         with self._write_lock, self._write:
-            return self._insert(name, user, ttl)
+            return self._insert(name, user, ttl, scope)
 
-    def _insert(self, name: str, user: str, ttl: float | None) -> str:
+    def _insert(self, name: str, user: str, ttl: float | None, scope: str | None = None) -> str:
         now = int(self._clock())
         token, display = mint_token(self._urlsafe)
         self._write.execute(
-            "INSERT INTO tokens (name, user, token_hash, display, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (name, user, _hash(token), display, now, None if ttl is None else int(now + ttl)),
+            "INSERT INTO tokens (name, user, token_hash, display, created_at, expires_at, scope)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (name, user, _hash(token), display, now, None if ttl is None else int(now + ttl), scope),
         )
         return token
 
@@ -389,10 +402,15 @@ class TokenStore:
         return [r["name"] for r in rows if is_stream_session(r["name"])]
 
     def verify(self, token: str) -> str | None:
+        found = self.verify_scoped(token)
+        return found[0] if found else None
+
+    def verify_scoped(self, token: str) -> tuple[str, str | None] | None:
+        """`(name, scope)` for a live token; scope is None for a whole personal token."""
         now = self._clock()
         with self._read() as conn:
             row = conn.execute(
-                "SELECT name, expires_at, revoked_at, last_used_at FROM tokens WHERE token_hash = ?",
+                "SELECT name, scope, expires_at, revoked_at, last_used_at FROM tokens WHERE token_hash = ?",
                 (_hash(token),),
             ).fetchone()
         if row is None or row["revoked_at"] is not None:
@@ -402,7 +420,7 @@ class TokenStore:
         last = row["last_used_at"]
         if last is None or now - last >= LAST_USED_INTERVAL:
             self._touch_last_used(row["name"], now)
-        return row["name"]
+        return row["name"], row["scope"]
 
     def _touch_last_used(self, name: str, now: float) -> None:
         # The throttle predicate rides the UPDATE: concurrent verifies at a
@@ -526,9 +544,15 @@ class TokenStore:
     def tokens(self) -> list[dict]:
         with self._read() as conn:
             rows = conn.execute(
-                "SELECT name, user, display, created_at, expires_at, revoked_at, last_used_at FROM tokens ORDER BY name"
+                "SELECT name, user, display, created_at, expires_at, revoked_at, last_used_at, scope"
+                " FROM tokens ORDER BY name"
             ).fetchall()
         return [dict(r) for r in rows]
+
+
+def valid_scope(scope: str) -> bool:
+    platform, sep, game_id = scope.partition("/")
+    return bool(sep and PLATFORM_RE.match(platform) and ENTRY_ID_RE.match(game_id))
 
 
 def _check_grant(user: str, grant: str) -> None:

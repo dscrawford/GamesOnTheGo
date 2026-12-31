@@ -203,7 +203,7 @@ def test_download_follows_the_mods_choice(page, base):
     download, note = page.locator("#download"), page.locator("#download-note")
     # vodka, the default, has no Windows runtime: the game alone, and the button says so.
     playwright.expect(page.locator("#mod")).to_have_value("vodka")
-    playwright.expect(download).to_contain_text("⬇ Download (194.6 GiB, 130 files as .zip)")
+    playwright.expect(download).to_contain_text("⬇ Download (194.6 GiB, 130 files as .zip, no resume)")
     playwright.expect(note).to_have_text("vodka adds nothing on Windows: this is the game alone")
 
     page.select_option("#mod", "darner")
@@ -215,7 +215,7 @@ def test_download_follows_the_mods_choice(page, base):
     assert zipped.value.suggested_filename == "world.grand_theft_auto_vi.darner.zip"
 
     page.select_option("#mod", "larp")
-    playwright.expect(download).to_contain_text("⬇ Download (194.6 GiB, 130 files as .zip)")
+    playwright.expect(download).to_contain_text("⬇ Download (194.6 GiB, 130 files as .zip, no resume)")
     with page.expect_download() as zipped:
         download.click()
     assert zipped.value.url == f"{base}/games/{MOD_ONLY}"
@@ -256,3 +256,30 @@ def test_every_file_is_a_link_and_darner_adds_its_runtime_files(page, base):
     page.select_option("#mod", "larp")
     playwright.expect(extra).to_have_count(0)
     playwright.expect(files).to_have_count(130)
+
+
+def test_with_darner_picked_the_download_script_carries_its_runtime(page, base):
+    page.goto(f"{base}/ui/#/game/{MOD_ONLY}")
+    row = page.locator("#download-script")
+    playwright.expect(page.locator("#mod")).to_have_value("vodka")
+    playwright.expect(row.locator("span")).to_have_text("⬇ Download with a script: ")
+    with page.expect_download() as plain:
+        row.locator("button[data-shell=sh]").click()
+    assert plain.value.suggested_filename == "gotg-download-world.grand_theft_auto_vi.sh"
+
+    page.select_option("#mod", "darner")
+    playwright.expect(row.locator("span")).to_have_text("⬇ Download with a script (+ Darner for Windows): ")
+    playwright.expect(row.locator(".script-hint")).to_contain_text("with Start Darner.cmd and darner.exe for Darner")
+    with page.expect_download() as modded:
+        row.locator("button[data-shell=ps1]").click()
+    assert modded.value.suggested_filename == "gotg-download-world.grand_theft_auto_vi.darner.ps1"
+    assert open(modded.value.path()).read() == "# xboxseries/world.grand_theft_auto_vi.darner (ps1)\n"
+    playwright.expect(row.locator("code")).to_have_text(
+        "powershell -ExecutionPolicy Bypass -File gotg-download-world.grand_theft_auto_vi.darner.ps1"
+    )
+
+    # larp brings nothing to Windows: the script is the game alone again.
+    page.select_option("#mod", "larp")
+    with page.expect_download() as plain:
+        row.locator("button[data-shell=sh]").click()
+    assert plain.value.suggested_filename == "gotg-download-world.grand_theft_auto_vi.sh"

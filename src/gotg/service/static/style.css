@@ -156,3 +156,7 @@ header nav { overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
 #install-linux .copy button { align-self:flex-start; }
 #install-linux .command { resize:none; word-break:break-all; flex:1; min-width:0; font:13px/1.4 ui-monospace, monospace; background:var(--bg); color:var(--fg);
   border:1px solid var(--tile); border-radius:6px; padding:.5rem .6rem; }
+.menu > .script-row:hover { background:none; color:var(--dim); }
+.menu > .script-row > button.script { display:inline-block; width:auto; margin:.3rem .4rem 0 0; background:var(--selected); color:var(--fg); border:0; border-radius:6px; padding:.3rem .8rem; font-size:.95rem; font-weight:600; cursor:pointer; }
+.menu > .script-row > button.script:hover:not(:disabled), .menu > .script-row > button.script:focus { outline:2px solid var(--accent, var(--fg)); }
+.script-row .script-hint { margin:.35rem 0 0; font-size:.9rem; font-weight:400; }

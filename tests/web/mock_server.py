@@ -363,6 +363,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(
                 200, {"user": who, "code": code, "expires_in": 86400, "install_url": f"http://mock/install#{code}"}
             )
+        if path == "/auth/download" and self.command == "POST":
+            asked = json.loads(body)
+            variant = f".{asked['variant']}" if asked.get("variant") else ""
+            name = f"gotg-download-{asked['id']}{variant}.{asked['shell']}"
+            script = f"# {asked['platform']}/{asked['id']}{variant} ({asked['shell']})\n".encode()
+            return self._send(
+                200, script, "text/plain", extra={"Content-Disposition": f'attachment; filename="{name}"'}
+            )
         if path == "/auth/whoami":
             return self._json(200, {"name": who, "user": who, "admin": admin, "stream": who not in UNGRANTED})
         if path == "/saves":

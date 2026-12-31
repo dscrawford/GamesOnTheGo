@@ -140,6 +140,26 @@ async function call(path, opts) {
 }
 
 export const me = () => call("/auth/whoami");
+/** A script that downloads one game file by file, resuming, with a week's token for that game alone: a Blob.
+ * Plain fetch, not raw(): the session cookie mints it, and a pasted bearer would be refused. */
+export async function downloadScript(platform, id, shell, variant = "") {
+  if (offline) throw offlineError();
+  const res = await fetch(`${BASE}/auth/download`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(variant ? { platform, id, shell, variant } : { platform, id, shell }),
+  });
+  if (res.status === 401) throw Object.assign(new ApiError(401, "not signed in"), { login: true });
+  if (!res.ok) {
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* not json */ }
+    throw new ApiError(res.status, (data && data.error) || text || res.statusText, data);
+  }
+  return res.blob();
+}
+
 /** A single-use install link for one of the signed-in person's devices: {user, code, install_url, expires_in}. */
 export const installLink = () => call("/auth/install", { method: "POST", body: "" });
 
