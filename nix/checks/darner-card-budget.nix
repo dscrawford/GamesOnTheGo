@@ -13,6 +13,7 @@ pkgs.runCommand "check-darner-card-budget" { } ''
   set -u
   export PATH=${pkgs.coreutils}/bin
   export DARNER_DATA_DIR=$TMPDIR/darner/data saves_state=$TMPDIR/saves
+  export PROTONPATH=/nonexistent/proton HOME=$TMPDIR/home GOTG_DRM_DIR=$TMPDIR/no-drm
   fail() { echo "FAIL: $*" >&2; exit 1; }
   # A stand-in nvidia-smi answering with $FREE (one line per card), and
   # recording that it was asked.
