@@ -65,6 +65,28 @@ base
     # every window and drops the pad for them. Set either to opt back in.
     export DARNER_PC_CONTROLS="''${DARNER_PC_CONTROLS:-darner}"
     export DARNER_MNK="''${DARNER_MNK:-0}"
+    # Darner's Auto limit is the card's whole room over 8 GB: filled, the queue
+    # stalled (2026-12-31). Its largest menu value 1 GB under the free memory.
+    _card_budget() {
+      local smi free mb
+      # Steam's runtime may leave NixOS' system path off PATH.
+      smi=''${GOTG_NVIDIA_SMI:-$(command -v nvidia-smi || echo /run/current-system/sw/bin/nvidia-smi)}
+      free=$("$smi" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | sort -n | tail -n 1) || return 0
+      case "$free" in "" | *[!0-9]*) return 0 ;; esac
+      for mb in 22528 20480 18432 16384 14336 12288 11264 10240 9216 8192 7168 6144 5120 4096; do
+        if [ "$free" -ge $((mb + 1024)) ]; then
+          echo "$mb"
+          return 0
+        fi
+      done
+    }
+    export DARNER_CARD_BUDGET_MB="''${DARNER_CARD_BUDGET_MB:-$(_card_budget)}"
+    # Nothing fits (no NVIDIA card, or one too small): Darner's own Auto.
+    if [ -n "$DARNER_CARD_BUDGET_MB" ]; then
+      printf 'darner: video memory limit %s MB (DARNER_CARD_BUDGET_MB)\n' "$DARNER_CARD_BUDGET_MB" >&2
+    else
+      unset DARNER_CARD_BUDGET_MB
+    fi
     _title="$DARNER_DATA_DIR/7952987A"
     mkdir -p "$_title"
     for _d in saves storage; do
