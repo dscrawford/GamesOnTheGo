@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import struct
 import subprocess
 import sys
@@ -91,21 +92,46 @@ class UhidPad:
             self._fd,
             struct.pack(
                 "<I128s64s64sHHIIII4096s",
-                UHID_CREATE2, name.encode(), b"", b"", len(GAMEPAD), 3, 0x1234, 0x5678, 1, 0, GAMEPAD,
+                UHID_CREATE2,
+                name.encode(),
+                b"",
+                b"",
+                len(GAMEPAD),
+                3,
+                0x1234,
+                0x5678,
+                1,
+                0,
+                GAMEPAD,
             ),
         )
-        self.node = ""
+        self._made = False
+        entry = ""
         end = time.monotonic() + 5
-        while not self.node and time.monotonic() < end:
-            for entry in sorted(os.listdir("/sys/class/hidraw")):
-                with open(f"/sys/class/hidraw/{entry}/device/uevent") as uevent:
+        while not entry and time.monotonic() < end:
+            for candidate in sorted(os.listdir("/sys/class/hidraw")):
+                with open(f"/sys/class/hidraw/{candidate}/device/uevent") as uevent:
                     if f"HID_NAME={name}" in uevent.read():
-                        self.node = f"/dev/{entry}"
+                        entry = candidate
             time.sleep(0.1)
-        assert self.node, f"uhid made no hidraw for {name}"
+        if not entry:
+            pytest.fail(f"uhid made no hidraw for {name}")
+        self.node = f"/dev/{entry}"
+        # A pod's /dev is a copy taken at its start, not the host's devtmpfs: a
+        # node made since never appears there, so make it as udev would.
+        end = time.monotonic() + 2
+        while not os.path.exists(self.node) and time.monotonic() < end:
+            time.sleep(0.1)
+        if not os.path.exists(self.node):
+            with open(f"/sys/class/hidraw/{entry}/dev") as dev:
+                major, minor = (int(n) for n in dev.read().split(":"))
+            os.mknod(self.node, 0o600 | stat.S_IFCHR, os.makedev(major, minor))
+            self._made = True
 
     def close(self) -> None:
         os.close(self._fd)
+        if self._made:
+            os.unlink(self.node)
 
 
 def _uhid() -> bool:
@@ -175,7 +201,10 @@ def test_a_game_opens_the_clones_and_not_steam_s_pad_or_a_hidraw(fixed, sdl):
         assert hid.node in {h["node"] for h in seen["hidraw"]}, "the uhid pad's hidraw was not there to cover"
 
 
-@pytest.mark.xfail(strict=True, reason="danstick#57: a hidraw made after exec is the host's own node")
+# raises: only a leak is the known failure; anything else, an absent node included, fails outright.
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="danstick#57: a hidraw made after exec is the host's own node"
+)
 def test_a_hidraw_made_after_the_game_started_is_covered_too(fixed, sdl):
     if not _uhid():
         pytest.skip("no /dev/uhid here")
@@ -198,7 +227,10 @@ def test_a_hidraw_made_after_the_game_started_is_covered_too(fixed, sdl):
         finally:
             picker.close()
     seen = json.loads(out.strip().splitlines()[-1])
-    assert not [h for h in seen["hidraw"] if h["opens"] and h["node"] == hid.node], seen
+    late = [h for h in seen["hidraw"] if h["node"] == hid.node]
+    if not late:
+        pytest.fail(f"the late hidraw was not in the game's /dev to test: {seen}")
+    assert not late[0]["opens"], seen
 
 
 def test_sdl_under_steam_s_hint_lists_no_steam_pad_once_gotg_has_had_its_say(fixed, sdl):
