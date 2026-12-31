@@ -47,7 +47,7 @@ UI_SET_RELBIT = _iow(102, 4)
 UI_SET_ABSBIT = _iow(103, 4)
 UI_SET_PHYS = _iow(108, 8)   # _IOW('U', 108, char*): sized as the pointer, which is the argument
 
-KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT = 28, 103, 108, 105, 106
+KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_SPACE = 28, 103, 108, 105, 106, 57
 REL_X, REL_Y = 0x00, 0x01
 
 # What danstick and SDL both look for before calling something a joypad: buttons
@@ -78,19 +78,21 @@ class FakePad:
         keyboard: bool = False,
         buttons: tuple[int, ...] = (),
         axes: dict[int, tuple[int, int, int, int]] | None = None,
+        keys: tuple[int, ...] = (),
     ):
         """A joypad, or with `keyboard` a keyboard-and-mouse that says it is
         one -- the shape a Steam Controller's lizard mode and a Bluetooth
         Xbox pad's extra collections take. `phys` is what ties the two
         together in /proc/bus/input/devices, as the radio address does for
         the real thing. `buttons` and `axes` (code -> min, max, fuzz, flat)
-        replace the plain pad's, to wear another pad's shape."""
+        replace the plain pad's, to wear another pad's shape; `keys` adds to
+        the keyboard's (a space bar, for one that asks for a seat)."""
         self.name = name
         self._fd: int = os.open(UINPUT, os.O_WRONLY | os.O_NONBLOCK)
         if keyboard:
             for bit in (EV_KEY, 0x02):          # EV_REL
                 fcntl.ioctl(self._fd, UI_SET_EVBIT, bit)
-            for key in (KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, 0x110):  # + BTN_LEFT
+            for key in (KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, 0x110, *keys):  # + BTN_LEFT
                 fcntl.ioctl(self._fd, UI_SET_KEYBIT, key)
             for axis in (REL_X, REL_Y):
                 fcntl.ioctl(self._fd, UI_SET_RELBIT, axis)

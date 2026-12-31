@@ -80,7 +80,7 @@ def stay(title: str, path: str | None, child: subprocess.Popen, going: Callable[
                 # A press in the game must never reach this window.
                 if not listens:
                     continue
-                kind = _kind(pygame, event, keys.drives(seats.players, seats.connected), intents, pads)
+                kind = _kind(pygame, event, keys.heard(seats.players, seats.connected), intents, pads)
                 if kind is not None:
                     before = state.phase(now)
                     state = state.press(kind, now)

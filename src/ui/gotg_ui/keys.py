@@ -25,9 +25,10 @@ danstick cannot run at all. Nothing sets it.
 from __future__ import annotations
 
 import os
+from collections.abc import Collection
 from dataclasses import dataclass
 
-from . import config
+from . import config, hush
 
 # danstick's own word for the seat it hands the keyboard. The name is what a
 # `claim` carries; `keyboard: true` is what a `state` carries, and both are
@@ -68,16 +69,37 @@ def seat_of(players: list | None) -> int | None:
     return None
 
 
-def drives(players: list | None, connected: bool = True) -> bool:
+def keyboards(players: list | None) -> list[str]:
+    """The `eventN` nodes danstick says took the keyboard's seat; empty when it was asked for."""
+    for player in players or []:
+        if isinstance(player, dict) and player.get("keyboard") is True:
+            return [os.path.basename(str(n)) for n in player.get("keyboards") or [] if n]
+    return []
+
+
+def drives(players: list | None, connected: bool = True, pads_own: Collection[str] = ()) -> bool:
     """Whether a key press may move this screen.
 
     Not "is danstick here": a daemon that is missing or down is exactly what an
     unassigned controller typing into the picker looks like from in here, and
     the pad rule learned that the hard way. The one way out is by hand.
+
+    `pads_own` is the nodes that belong to a seated pad (`hush.pads_own`): a
+    keyboard seat taken by nothing else is that pad typing, not a keyboard.
     """
     if os.environ.get("GOTG_ANY_PAD") == "1":
         return True
-    return bool(connected) and seated(players)
+    if not (connected and seated(players)):
+        return False
+    took = keyboards(players)
+    return not took or not all(node in pads_own for node in took)
+
+
+def heard(players: list | None, connected: bool = True) -> bool:
+    """`drives`, against the devices on this machine now."""
+    if not keyboards(players):
+        return drives(players, connected)
+    return drives(players, connected, hush.pads_own(players))
 
 
 # How long the space bar is held to take a seat with the keyboard. The same

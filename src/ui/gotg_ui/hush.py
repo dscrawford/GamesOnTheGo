@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from . import trace
 
 DEVICES = "/proc/bus/input/devices"
+SYS = "/sys"
 
 # Valve. A Steam Controller's lizard keyboard and mouse carry its vendor id
 # and no joystick sibling at all -- the pad itself is hidraw-only -- so they
@@ -137,6 +138,75 @@ def a_controllers(nodes: list[Node]) -> list[Node]:
         if node.vendor == VALVE or by_uniq or by_port:
             out.append(node)
     return out
+
+
+def _usb_device(syspath: str) -> str | None:
+    """The USB device a sysfs node hangs off, if any."""
+    here = os.path.realpath(syspath)
+    while here not in ("", "/"):
+        if os.path.isfile(os.path.join(here, "idVendor")) and os.path.isfile(os.path.join(here, "busnum")):
+            return here
+        here = os.path.dirname(here)
+    return None
+
+
+def _hidraw_ids(name: str, sys_root: str) -> tuple[int, str]:
+    """A hidraw node's vendor and HID uniq, from its uevent."""
+    vendor, uniq = 0, ""
+    try:
+        with open(os.path.join(sys_root, "class/hidraw", name, "device/uevent")) as uevent:
+            for line in uevent:
+                key, _, value = line.strip().partition("=")
+                if key == "HID_ID" and value.count(":") == 2:
+                    vendor = int(value.split(":")[1], 16)
+                elif key == "HID_UNIQ":
+                    uniq = value
+    except (OSError, ValueError):
+        pass
+    return vendor, uniq
+
+
+def pads_own(players: list | None, text: str | None = None, sys_root: str = SYS) -> set[str]:
+    """The keyboard and mouse `eventN` nodes that belong to a seated pad.
+
+    The same ties danstick holds a seated pad's siblings by: one Uniq, both
+    Valve's, or (for a hidraw pad) one USB device. Never Phys.
+    """
+    if text is None:
+        try:
+            with open(DEVICES) as devices:
+                text = devices.read()
+        except OSError:
+            return set()
+    nodes = parse(text)
+    by_event = {node.event: node for node in nodes if node.event}
+    ties: list[tuple[str, int, str | None]] = []
+    for player in players or []:
+        if not isinstance(player, dict) or player.get("keyboard") is True:
+            continue
+        seat = os.path.basename(str(player.get("node") or ""))
+        if seat.startswith("hidraw"):
+            vendor, uniq = _hidraw_ids(seat, sys_root)
+            ties.append((uniq, vendor, _usb_device(os.path.join(sys_root, "class/hidraw", seat, "device"))))
+        elif seat in by_event:
+            ties.append((by_event[seat].uniq, by_event[seat].vendor, None))
+    if not ties:
+        return set()
+    owned = set()
+    for node in nodes:
+        if node.event is None or node.is_joystick or not node.is_keyboard_or_mouse:
+            continue
+        usb = None
+        for uniq, vendor, pad_usb in ties:
+            if (uniq and node.uniq == uniq) or (vendor == VALVE and node.vendor == VALVE):
+                owned.add(node.event)
+                break
+            if pad_usb is not None:
+                usb = usb or _usb_device(os.path.join(sys_root, "class/input", node.event, "device"))
+                if usb == pad_usb:
+                    owned.add(node.event)
+                    break
+    return owned
 
 
 @dataclass
