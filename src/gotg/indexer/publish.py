@@ -337,6 +337,8 @@ class Publisher:
 
         key = (op.platform, op.entry_id)
         stored = self.rows.get(key)
+        if op.action != pl.ACTION_ATTACH:
+            files = _stored_paths(files, stored)
         if op.action == pl.ACTION_ATTACH:
             if stored is None:
                 raise PublishError(f"{op.entry_id}: no base game in the catalog to attach this {op.role} to")
@@ -430,6 +432,27 @@ def diff_catalog(manifest_entries: dict, api: CatalogAPI) -> list[str]:
     return problems
 
 
+def _stored_paths(files: list[dict], stored: dict | None) -> list[dict]:
+    """Members named by the stored path when it is the same file, so a hardlink is not re-pointed.
+
+    The games-root pass names a hardlink by its /Games path; the torrent pass by the
+    torrent's. The catalog refuses the second as different bytes (2026-12-30).
+    """
+    kept = [Path(f["path"]) for f in (stored or {}).get("files", []) if not is_extra(f["name"])]
+    out = []
+    for f in files:
+        same = next((p for p in kept if _samefile(p, Path(f["path"]))), None)
+        out.append({**f, "path": str(same)} if same is not None else f)
+    return out
+
+
+def _samefile(a: Path, b: Path) -> bool:
+    try:
+        return a.samefile(b)
+    except OSError:
+        return False
+
+
 def held_paths(rows: dict) -> frozenset[str]:
     """Every path a stored entry names as the game itself: what the planner must not re-point."""
     return frozenset(f["path"] for row in rows.values() for f in row.get("files", []) if not is_extra(f["name"]))
@@ -437,13 +460,7 @@ def held_paths(rows: dict) -> frozenset[str]:
 
 def _same_bytes(local: Path, stored: dict | None) -> bool:
     """Whether the stored entry already names these bytes, through the torrent the hardlink came from."""
-    for f in (stored or {}).get("files", []):
-        try:
-            if not is_extra(f["name"]) and Path(f["path"]).samefile(local):
-                return True
-        except OSError:
-            continue
-    return False
+    return any(not is_extra(f["name"]) and _samefile(Path(f["path"]), local) for f in (stored or {}).get("files", []))
 
 
 def publish_games_root(publisher: Publisher, entries: dict, cfg) -> tuple[int, int]:

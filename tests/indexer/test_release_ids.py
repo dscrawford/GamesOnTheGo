@@ -260,3 +260,48 @@ def test_a_hardlink_published_under_its_torrent_path_is_not_republished(tmp_path
     )
     assert publish_games_root(Pub, {entry.path: entry}, cfg) == (0, 0)
     assert ("gba", "eur.golden_sun_la_edad_perdida") in Pub.unchanged
+
+
+def test_a_torrent_pass_onto_a_games_root_row_keeps_the_stored_path(tmp_path):
+    from gotg.indexer.execute import STATUS_NOOP, Result
+    from gotg.indexer.publish import Publisher
+
+    name = "Bakugan - Battle Brawlers (Europe) (En,Fr,De,Es,It,Nl,Sv) (B6RP).zip"
+    torrent = tmp_path / "Torrents" / "Nintendo - Nintendo DS (Decrypted)" / name
+    torrent.parent.mkdir(parents=True)
+    torrent.write_bytes(b"nds")
+    link = tmp_path / "Games" / "nds" / "eur.bakugan_battle_brawlers.zip"
+    link.parent.mkdir(parents=True)
+    os.link(torrent, link)
+    # What the games-root pass stored when the torrent pass's publish hit a DNS blip.
+    stored = {
+        "platform": "nds",
+        "id": "eur.bakugan_battle_brawlers",
+        "handler": "single_file",
+        "title": "Bakugan - Battle Brawlers",
+        "files": [{"name": link.name, "path": str(link), "size_bytes": 3, "mtime": 0, "sha256": "a" * 64}],
+    }
+
+    class API:
+        puts = []
+
+        def full_view(self):
+            return {"games": [stored]}
+
+        def put(self, platform, game_id, payload):
+            self.puts.append(payload)
+
+    api = API()
+    op = Op(
+        ACTION_HARDLINK,
+        "nds",
+        str(torrent),
+        str(link),
+        "eur.bakugan_battle_brawlers",
+        title="Bakugan",
+        handler="no_intro_set",
+    )
+    Publisher(api, allow_unhashed=True).publish(Result(op, STATUS_NOOP), checksum=False)
+
+    assert [f["path"] for f in api.puts[0]["files"]] == [str(link)]
+    assert api.puts[0]["handler"] == "no_intro_set"
