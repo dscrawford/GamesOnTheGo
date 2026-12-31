@@ -10,6 +10,7 @@
 let
   port = gotgPkgs.wwhd;
   release = "${port}/share/wwhd";
+  controls = "${import ../../emulators/wwhd-controls.nix { inherit pkgs; }}/bin/gotg-wwhd-controls";
   flavour = if decomp then "decomp" else "recomp";
   # Keyed by the runtime the game links against; not under gotg/ports, whose
   # sm64coopdx sweep removes every other tree.
@@ -17,7 +18,10 @@ let
   # Runs what setup installed, with the saves and settings this launch names.
   launcher = pkgs.writeShellApplication {
     name = "gotg-wwhd";
-    runtimeInputs = [ pkgs.jq ];
+    runtimeInputs = [
+      pkgs.jq
+      pkgs.coreutils
+    ];
     text = ''
       data=${tree}
       exe="$(jq -r .exe "$data/install.json")"
@@ -25,6 +29,21 @@ let
       # install.json keeps paths relative to the tree.
       case "$exe" in /*) ;; *) exe="$data/$exe" ;; esac
       case "$game" in /*) ;; *) game="$data/$game" ;; esac
+      # Setup prepares shaders in the tree's user dir, the game looks in its --user-dir.
+      # GOTG_WWHD_LIVE: a split copy's own live caches, started from the tree's.
+      prep="$data/user/shader-prebuild"
+      gen="$(jq -r 'select(.status == "ready") | .generation // empty' "$prep/active.json" 2>/dev/null || true)"
+      if [ -n "$gen" ] && [ -f "$prep/$gen/headstart.bin" ]; then
+        export WWHD_HEADSTART="''${WWHD_HEADSTART:-$prep/$gen/headstart.bin}"
+      fi
+      live="''${GOTG_WWHD_LIVE:-$prep/live}"
+      if [ ! -e "$live" ] && [ -d "$prep/live" ]; then
+        mkdir -p "$(dirname "$live")"
+        cp -r --reflink=auto "$prep/live" "$live.gotg" && mv "$live.gotg" "$live"
+      fi
+      export WWHD_SHADER_CACHE="''${WWHD_SHADER_CACHE:-$live/shaders.bin}"
+      export WWHD_VK_SHADER_CACHE="''${WWHD_VK_SHADER_CACHE:-$live/vulkan-shaders}"
+      export WWHD_VK_PIPELINE_CACHE_DIR="''${WWHD_VK_PIPELINE_CACHE_DIR:-$live}"
       export LD_LIBRARY_PATH="${port.runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
       cd "$data"
       exec "$exe" --game "$game" "$@"
@@ -37,6 +56,8 @@ in
   nativePort = true;
   configurable = false;
   isolate = true;
+  # wwhd-controls.sh seeds its Settings shortcut off GOTG's chord.
+  controlDefaults = true;
   # SDL's controller database: a mirrored clone of an unknown pad maps to nothing.
   padIdentity = "xbox360";
   padEmulator = null;
@@ -100,6 +121,7 @@ in
         ! -name "${builtins.baseNameOf port}-*" -exec chmod -R u+w {} + -exec rm -rf {} + 2>/dev/null || true
     fi
     exec 8>&-
+    ${controls} "$state/user/controls.json"
   '';
 
   # The Quest Logs and the port's settings; the tree is rebuilt from the disc.
@@ -107,5 +129,9 @@ in
     "save/**"
     "user/**"
   ];
-  saveExcludes = [ "user/states/**" ];
+  # The shader caches older launches kept here: big, and rebuilt from the disc.
+  saveExcludes = [
+    "user/states/**"
+    "user/shader-prebuild/**"
+  ];
 }

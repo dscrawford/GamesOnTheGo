@@ -42,6 +42,9 @@ clientTests.shards
   dkrrControls = import ./dkr-r-controls.nix { inherit pkgs; };
   cemuKeys = import ./cemu-keys.nix { inherit pkgs; };
   darnerPcControls = import ./darner-pc-controls.nix { inherit pkgs; };
+  darnerCardBudget = import ./darner-card-budget.nix { inherit pkgs; };
+  xboxseriesProton = import ./xboxseries-proton.nix { inherit pkgs; };
+  darnerGpuVendor = import ./darner-gpu-vendor.nix { inherit pkgs; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
@@ -104,6 +107,8 @@ clientTests.shards
   mkddNxPrelaunch = import ./mkdd-nx-prelaunch.nix { inherit pkgs packages; };
   bluewakePrelaunch = import ./bluewake-prelaunch.nix { inherit pkgs packages; };
   wwhdPrelaunch = import ./wwhd-prelaunch.nix { inherit pkgs; };
+  wwhdControls = import ./wwhd-controls.nix { inherit pkgs; };
+  wwhdShaders = import ./wwhd-shaders.nix { inherit pkgs; };
   icoPcPrelaunch = import ./ico-pc-prelaunch.nix { inherit pkgs packages; };
   burnout3Prelaunch = import ./burnout3-prelaunch.nix { inherit pkgs packages; };
   tekkentagPrelaunch = import ./tekkentag-prelaunch.nix { inherit pkgs packages; };
