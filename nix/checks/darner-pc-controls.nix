@@ -11,6 +11,7 @@ in
 pkgs.runCommand "check-darner-pc-controls" { } ''
   set -u
   export DARNER_DATA_DIR=$TMPDIR/darner/data saves_state=$TMPDIR/saves
+  export PROTONPATH=/nonexistent/proton HOME=$TMPDIR/home GOTG_DRM_DIR=$TMPDIR/no-drm
   fail() { echo "FAIL: $*" >&2; exit 1; }
   # What the game would be started with: the preLaunch's exports, read back.
   seen() {

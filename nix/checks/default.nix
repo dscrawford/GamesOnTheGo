@@ -43,6 +43,8 @@ clientTests.shards
   cemuKeys = import ./cemu-keys.nix { inherit pkgs; };
   darnerPcControls = import ./darner-pc-controls.nix { inherit pkgs; };
   darnerCardBudget = import ./darner-card-budget.nix { inherit pkgs; };
+  xboxseriesProton = import ./xboxseries-proton.nix { inherit pkgs; };
+  darnerGpuVendor = import ./darner-gpu-vendor.nix { inherit pkgs; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };

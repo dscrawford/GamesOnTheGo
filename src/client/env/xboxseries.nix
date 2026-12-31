@@ -20,6 +20,7 @@
     # The DLSS the release ships; run.sh looks only under LARP_HOME otherwise.
     LARP_LINUX_DLSS_DIR = "${gotgPkgs.larp}/share/larp/bin/dlss";
     # Pinned: run.sh otherwise takes whichever Proton Steam has installed.
+    # GOTG_PROTON picks another at launch (proton.sh).
     PROTONPATH = "${gotgPkgs.proton-ge.steamcompattool}";
     # winepulse has no ISpatialAudioClient rendering: the title sets it up, nothing
     # drains it, and GTA VI dies at +0x4dcbc9d. ALSA via PipeWire renders it.
@@ -31,6 +32,8 @@
   # prefix is created; on a fresh prefix umu-run creates it first, otherwise
   # the DLL is placed into the existing system32.
   preLaunch = ''
+    ${builtins.readFile ./proton.sh}
+    gotg_proton_pick ge
     _pfx="$LARP_HOME/pfx"
     if [ ! -f "$_pfx/pfx/system.reg" ]; then
       printf 'Initializing Proton prefix...\n'

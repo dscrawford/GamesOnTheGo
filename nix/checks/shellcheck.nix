@@ -17,6 +17,8 @@ pkgs.runCommand "check-shellcheck"
     shellcheck -s bash src/client/play-anywhere.sh
     # Embedded into every environment's launcher by env/lib.nix.
     shellcheck -s bash src/client/env/machine.sh
+    shellcheck -s bash src/client/env/proton.sh
+    shellcheck -s bash src/client/env/gpu.sh
     # Every N64Recomp port runs behind it (emulators/recomp-port.nix).
     shellcheck -s bash src/client/env/emulators/recomp-quit.sh
     # Super Mario Sunshine's controls (emulators/sms-controls.nix).
