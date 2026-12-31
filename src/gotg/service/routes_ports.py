@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 
+from .. import runtimes
 from ..ports import OUTPUT_RE, TOOL_RE, Incomplete, TooLarge, available, plain_runs_and_default
 from .routes_saves import clean_device
 
@@ -93,6 +94,7 @@ class PortsRoutes:
                         "version": 1,
                         "available": self.ports.for_game(user, target[1], target[2]),
                         "windows": self.ports.windows_for_game(user, target[1], target[2]),
+                        "runtimes": self._runtimes_of(target[1], target[2]),
                         **self.ports.builds_of(target[1], target[2]),
                     },
                 )
@@ -144,12 +146,18 @@ class PortsRoutes:
                 "version": 1,
                 "available": listed,
                 "windows": [],
+                "runtimes": self._runtimes_of(platform, game_id),
                 "plain_runs": plain,
                 "default_variant": default,
                 "store": False,
             },
         )
         return True
+
+    def _runtimes_of(self, platform: str, game_id: str) -> dict:
+        """Each variant's Windows runtime that a game's zip can carry, by variant."""
+        variants = [e["variant"] for e in available(self.games_dir, platform, game_id)]
+        return runtimes.of_game(self.runtimes_dir, platform, game_id, variants)
 
     def _ports_put(self, user: str, output: str, build: str) -> None:
         try:
