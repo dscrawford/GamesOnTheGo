@@ -58,3 +58,21 @@ def test_off_means_off(tmp_path, monkeypatch):
     trace.progress_gap(_reading(0.3), now=10.0)
     trace.progress_gap(_reading(0.4), now=11.0)
     assert trace._heard == {}
+
+
+def test_no_call_names_a_field_kind():
+    # `kind` is say()'s own first argument: Check for updates crashed the picker
+    # with "say() got multiple values for argument 'kind'", tracing on or off.
+    import ast
+    from pathlib import Path
+
+    package = Path(trace.__file__).parent
+    clashes = [
+        f"{source.name}:{node.lineno}"
+        for source in sorted(package.glob("*.py"))
+        for node in ast.walk(ast.parse(source.read_text()))
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "attr", getattr(node.func, "id", None)) == "say"
+        and any(keyword.arg == "kind" for keyword in node.keywords)
+    ]
+    assert clashes == []

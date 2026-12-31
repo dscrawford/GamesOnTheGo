@@ -522,7 +522,7 @@ def run(
             return
         check = update_check
         refresh = refreshing.Refresh(reload_with, wait=check.wait if check is not None else None)
-        trace.say("refresh", kind=refresh.kind)
+        trace.say("refresh", job=refresh.kind)
         chip = chip.tell(words, time.monotonic(), refreshing.WORKING_SECONDS)
 
     def run_update(said: str) -> None:
