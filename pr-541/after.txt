@@ -1,0 +1,11 @@
+63:  preLaunch = ''
+64-    # Controllers only: TrueKeys reads the X server's raw keys and mouse from
+65-    # every window and drops the pad for them. Set either to opt back in.
+66-    export DARNER_PC_CONTROLS="''${DARNER_PC_CONTROLS:-darner}"
+67-    export DARNER_MNK="''${DARNER_MNK:-0}"
+68-    _title="$DARNER_DATA_DIR/7952987A"
+69-    mkdir -p "$_title"
+
+$ nix build .#checks.x86_64-linux.darnerPcControls --rebuild
+checking outputs of '/nix/store/c5ry8d0mljshimr0rrfwkix34i025sn2-check-darner-pc-controls.drv'...
+exit 0
