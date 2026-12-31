@@ -25,6 +25,7 @@ PLAY_SHELL = (
     "play/patch.js",
     "play/offline.js",
     "play/update.js",
+    "play/keys.js",
     "play/app.css",
 )
 

@@ -332,7 +332,17 @@
     // On-screen buttons: EmulatorJS turns them on only from a phone-looking user
     // agent (iPads say Mac) or a tap on its Start button, which EJS_startOnLoaded
     // skips. Any touch screen gets them; the player's menu still turns them off.
-    if (window.matchMedia("(pointer: coarse)").matches) window.EJS_defaultOptions["virtual-gamepad"] = "enabled";
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    if (touch) window.EJS_defaultOptions["virtual-gamepad"] = "enabled";
+    // The keyboard (static/play/keys.js); a key somebody set in the player's menu still wins.
+    const keys = window.GotgKeys;
+    const controls = keys && keys.defaults(plan.system);
+    if (controls) {
+      window.EJS_defaultControls = controls;
+      try { keys.adopt(window.localStorage, window.EJS_gameName, plan.system); } catch (e) { console.warn("keys not adopted", e); }
+      // Touch screens play on the on-screen buttons, so no list of keys there.
+      if (!touch) keys.render($("keys"), plan.system);
+    }
     // Before the loader, so EmulatorJS's pad loop only ever sees the wrapped getGamepads.
     if (plan.stick_dpad && window.GotgStick) window.GotgStick.install(navigator);
     window.EJS_ready = () => {
@@ -633,6 +643,11 @@
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register(at("/sw.js"), { updateViaCache: "none" }).catch(() => {});
   }
+  // Opening or closing the list must not leave the keys typing into it.
+  $("keys").addEventListener("toggle", () => {
+    const emu = window.EJS_emulator;
+    if (emu && emu.elements && emu.elements.parent) emu.elements.parent.focus();
+  });
   followPads();
   followMenuSwipes();
   run();

@@ -37,6 +37,64 @@ Every other platform shows the launcher instead (see "Not in the browser" below)
 `nix run gotg#<platform>.<id>`. `GET /play/plan/<platform>/<id>` (authenticated)
 returns that decision as JSON.
 
+## Keyboard
+
+Player 1's keys come from `src/gotg/service/play_keys.json`. The page hands them to
+EmulatorJS as `EJS_defaultControls` and lists them under the game in a **Keys**
+panel (`static/play/keys.js`), so the list and the bindings can't drift apart.
+Touch screens get the on-screen buttons and no list. Gamepads keep EmulatorJS's
+own mapping.
+
+The scheme is the same everywhere: whatever moves you is on **WASD**, and the face
+buttons sit on **IJKL** where they are on the pad (K bottom, L right, J left,
+I top). Shoulders are **Q/E**, triggers **1/3** (L3/R3 **2/4**), **Enter** is
+Start and **Backspace** is Select. Quick save and load are **F2/F4**. Each system
+adds what it needs:
+
+| System | Extras |
+|---|---|
+| NES | Q swaps the FDS disk |
+| Genesis | A B C on J K L, X Y Z on U I O (the pad's two rows) |
+| N64 | the stick on WASD, Z on Space, C-buttons on the arrows, D-pad on T F G H |
+| PSX | Cross K, Circle L, Square J, Triangle I; left stick on the arrows, right on T F G H |
+| NDS | microphone M; click or drag on the lower screen for touch |
+
+Why this layout, from the defaults of other emulators:
+
+| Emulator | D-pad / stick | Face buttons | Shoulders | Start / Select |
+|---|---|---|---|---|
+| [EmulatorJS 4.2.3](https://github.com/EmulatorJS/EmulatorJS/blob/v4.2.3/data/src/emulator.js#L3081-L3195) (the old default) | arrows; stick T F G H | A=Z B=X X=A Y=S | Q/E, L2 **Tab**, R2 R | Enter / V |
+| [RetroArch](https://github.com/libretro/RetroArch/blob/8aed20a5cf462c6193b1286834089163bb03c395/config.def.keybinds.h#L1062-L1117) | arrows; sticks unbound | A=X B=Z X=S Y=A | Q/W, L2/R2 unbound | Enter / RShift |
+| [mGBA](https://github.com/mgba-emu/mgba/blob/1bc75c169125bd3114a5487fd93e4fd871282c2b/src/platform/qt/InputController.cpp#L64-L73) | arrows | A=X B=Z | A/S | Enter / Backspace |
+| [Snes9x](https://github.com/snes9xgit/snes9x/blob/e466fef5b122825090097eb78370638d554fd492/win32/wsnes9x.cpp#L171-L180) | arrows | A=V B=C X=D Y=X | A/S | Space / Enter |
+| [DeSmuME](https://github.com/TASEmulators/desmume/blob/b549f71b83287f265b6d74b9e77ef5d98a617190/desmume/src/frontend/posix/gtk/main.cpp#L383-L399) | arrows | A=X B=Z X=S Y=A | Q/W | Enter / RShift |
+| [melonDS](https://github.com/melonDS-emu/melonDS/blob/068ef39083b4983819ee4ee25c748ff4be59f049/src/frontend/qt_sdl/Config.cpp#L51) | unbound (you map it) | | | |
+| [Mupen64Plus](https://github.com/mupen64plus/mupen64plus-input-sdl/blob/744d5c02840dbcaad2e8ebbd762409328fc536cd/data/InputAutoCfg.ini#L3-L23) | stick arrows, D-pad WASD | A=LShift B=LCtrl, C on IJKL | L=X R=C, Z=Z | Enter / – |
+| [DuckStation](https://github.com/stenzek/duckstation/blob/7bb58f6f2d8611c245cbf02a1313f16e12c9903b/src/util/input_manager.cpp#L3220-L3243) | D-pad arrows, left stick WASD, right T F G H | △ I ○ L ✕ K □ J | Q/E, L2/R2 1/3, L3/R3 2/4 | Enter / Backspace |
+| [PCSX2](https://github.com/PCSX2/pcsx2/blob/25320bdb151ce1a83c12b81bb7f0d2006b9cbf98/pcsx2/Input/InputManager.cpp#L1788-L1811) | same as DuckStation | same | same | same |
+
+- The older emulators (RetroArch and the ones built like it) put the d-pad under the
+  right hand and the buttons under the left. That's a mirror image of a pad. The newer
+  ones (DuckStation, PCSX2) do what a pad and PC games do: move with the left hand on
+  WASD, press with the right. Retro games need no mouse, so the right hand is free
+  for the face buttons. GOTG follows DuckStation/PCSX2.
+- EmulatorJS's own default had A and B the wrong way round (A on Z, left of B on X),
+  Select on V and L2 on Tab, which moves focus out of the game.
+- No default uses Tab, Escape (it leaves fullscreen and closes the Load State
+  dialog), F1/F3/F5/F6/F7/F11/F12, Ctrl, Alt, the Windows keys or Shift (pressed
+  five times, Windows asks about Sticky Keys). `tests/service/test_play_keys.py`
+  enforces this, along with no key used twice and every control the core reads
+  being bound.
+
+Your own keys win. EmulatorJS saves the whole control table per game in
+`localStorage` (`ejs-1-<system>-<game>-settings`). When a game starts, it uses that
+table instead of the defaults, and the menu's Reset goes back to these defaults.
+EmulatorJS saves that table on any settings change, even a volume change, so
+games played before this change still have EmulatorJS's old keys saved. A table
+whose every key is still the old default is moved to the new keys, with its
+gamepad bindings kept. A table with any key you changed, or one you cleared, is
+left alone.
+
 ## Variants
 
 The game page's **Mods:** row lists the flake's variants of a game

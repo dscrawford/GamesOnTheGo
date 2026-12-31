@@ -1,0 +1,55 @@
+{
+  "_comment": "The browser player's keyboard (player 1), per EmulatorJS system. One scheme: the d-pad (or whatever moves you) on WASD, the face buttons as a diamond on IJKL (K bottom, L right, J left, I top), shoulders Q/E, triggers 1/3, Enter/Backspace for Start/Select. Ids are EmulatorJS 4.2.3's control numbers (RetroPad order). Read by static/play/keys.js for EJS_defaultControls and the Keys panel, and by tests/service/test_play_keys.py. docs/browser-play.md has the sources.",
+  "keys": {
+    "0": "k", "1": "j", "8": "l", "9": "i",
+    "2": "backspace", "3": "enter",
+    "4": "w", "5": "s", "6": "a", "7": "d",
+    "10": "q", "11": "e", "12": "1", "13": "3", "14": "2", "15": "4",
+    "19": "up arrow", "18": "down arrow", "17": "left arrow", "16": "right arrow",
+    "23": "t", "22": "g", "21": "f", "20": "h",
+    "24": "f2", "25": "f4"
+  },
+  "hotkeys": [["Quick save", 24], ["Quick load", 25]],
+  "systems": {
+    "nes": {
+      "controls": [["D-pad", [4, 6, 5, 7]], ["B", 0], ["A", 8], ["Select", 2], ["Start", 3], ["Swap disk (FDS)", 10]]
+    },
+    "gb": {
+      "controls": [["D-pad", [4, 6, 5, 7]], ["B", 0], ["A", 8], ["Select", 2], ["Start", 3]]
+    },
+    "gba": {
+      "controls": [["D-pad", [4, 6, 5, 7]], ["B", 0], ["A", 8], ["L", 10], ["R", 11], ["Select", 2], ["Start", 3]]
+    },
+    "snes": {
+      "controls": [["D-pad", [4, 6, 5, 7]], ["B", 0], ["A", 8], ["Y", 1], ["X", 9], ["L", 10], ["R", 11],
+                   ["Select", 2], ["Start", 3]]
+    },
+    "nds": {
+      "controls": [["D-pad", [4, 6, 5, 7]], ["B", 0], ["A", 8], ["Y", 1], ["X", 9], ["L", 10], ["R", 11],
+                   ["Select", 2], ["Start", 3], ["Microphone", 14]],
+      "keys": {"14": "m"},
+      "note": "Touch screen: click or drag on the lower screen."
+    },
+    "segaMD": {
+      "controls": [["D-pad", [4, 6, 5, 7]], ["A", 1], ["B", 0], ["C", 8], ["X", 10], ["Y", 9], ["Z", 11],
+                   ["Mode", 2], ["Start", 3]],
+      "keys": {"10": "u", "11": "o"}
+    },
+    "n64": {
+      "controls": [["Stick", [19, 17, 18, 16]], ["A", 0], ["B", 1], ["Z", 12], ["L", 10], ["R", 11],
+                   ["C-buttons", [23, 21, 22, 20]], ["D-pad", [4, 6, 5, 7]], ["Start", 3]],
+      "keys": {
+        "19": "w", "17": "a", "18": "s", "16": "d",
+        "23": "up arrow", "21": "left arrow", "22": "down arrow", "20": "right arrow",
+        "4": "t", "6": "f", "5": "g", "7": "h",
+        "12": "space"
+      }
+    },
+    "psx": {
+      "controls": [["D-pad", [4, 6, 5, 7]], ["Cross", 0], ["Circle", 8], ["Square", 1], ["Triangle", 9],
+                   ["L1", 10], ["R1", 11], ["L2", 12], ["R2", 13], ["L3", 14], ["R3", 15],
+                   ["Select", 2], ["Start", 3], ["Left stick", [19, 17, 18, 16]], ["Right stick", [23, 21, 22, 20]]],
+      "note": "The sticks move only in games that use the analog controller."
+    }
+  }
+}
