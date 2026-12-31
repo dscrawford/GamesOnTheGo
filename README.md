@@ -171,8 +171,7 @@ order. Over any game:
 
 | Chord | Does |
 |---|---|
-| L + R + Select, held ½ s | that player's menu: the seats, the game's controller lit by every press, rebind, reorder, unseat, port off/on, a save to load, **Exit** (pushes saves) — [docs/overlay.md](docs/overlay.md) |
-| L + R + Start, held 3 s | stop the game |
+| L + R + Select, held ½ s | that player's menu: the seats (rebind, reorder, unseat, port off/on), tiles to change bindings, try buttons, load a save, settings, and **Exit** (asks once, pushes saves) — [docs/overlay.md](docs/overlay.md) |
 | Select | a libultraship port's own menu (Paper Mario, Ocarina, Majora, Smash) |
 
 Only pads danstick has published move the picker; the keyboard takes a seat
@@ -406,8 +405,7 @@ copy, so edits reach a dev shell and nothing else.
 |---|---|
 | `GOTG_LIBRARY` | the library to build from (else `library` in config, else the one an app was run from) |
 | `GOTG_SERVER` | the server for `install.sh` and `#play` (default `https://gotg.dcraw.net`) |
-| `GOTG_KILLSWITCH=0` / `GOTG_KILLSWITCH_OVERLAY=0` | disable the stop combo / its overlay |
-| `GOTG_KILLSWITCH_HOLD_MS` | stop-combo hold time (default 3000) |
+| `GOTG_KILLSWITCH=0` / `GOTG_KILLSWITCH_OVERLAY=0` | disable the overlay / its drawing (and so its menu) |
 | `GOTG_MACHINE` / `GOTG_EXTERNAL_DISPLAY` | `deck`, and `1` with a television on: the Deck profile, guessed from DMI and DRM |
 | `GOTG_FULLSCREEN` | `1`/`0`; by default a launch is full screen unless started from a terminal |
 | `GOTG_SAVES_KEEP` | local save history kept per game (default 3) |

@@ -1,12 +1,13 @@
-//! gotg-killswitch — hold both shoulders and Start, and the game stops.
+//! gotg-killswitch — the overlay beside every game, and its way out.
 //!
 //! Emulated games have no Quit menu that a controller can reach. A Switch
 //! title wants the Home button, an N64 ROM wants Alt-F4 on a keyboard that is
 //! not in the room, and a game that has hung wants neither — so the way out
 //! of a session on the couch was "get up and find a keyboard". This is the
-//! way out: one chord, the same on every pad, that no game uses for anything.
+//! way out: one chord, the same on every pad, that no game uses for anything,
+//! brings the menu down, and its Exit stops the game.
 //!
-//!   both shoulders (or both triggers) + Start, held for three seconds
+//!   both shoulders (or both triggers) + Select, held for half a second
 //!
 //! It watches rather than intercepts. SDL reads controllers through evdev,
 //! and several processes can read one device at once, so this sees the pad
@@ -14,8 +15,8 @@
 //! with every emulator rather than with the ones we could patch. It asks SDL
 //! because the emulators ask SDL: "the left shoulder" is a per-model fact.
 //!
-//! It also draws the bar over the game (see `painter`), for the exit hold and
-//! for a pad holding to join danstick.
+//! It also draws the bar over the game (see `painter`), for the menu and for
+//! a pad holding to join danstick.
 
 use std::ffi::CStr;
 use std::sync::Arc;
@@ -54,27 +55,23 @@ use gotg_killswitch::views;
 use gotg_killswitch::{icons, paddles};
 use sdl3_sys::everything::*;
 
-const DEFAULT_HOLD_MS: u64 = 3000;
 /// How long the game gets to put itself away — write its save, flush its
 /// config — before it is killed outright. A hung emulator is the reason
 /// somebody reached for this, so the wait is bounded.
 const DEFAULT_GRACE_MS: u64 = 5000;
-/// Ten times a second. The hold is three seconds, so this is finer than the
-/// feature can notice — and on a handheld the cost of this loop is not the
-/// work but the wakeup, every one of which keeps a core out of deeper idle.
+/// Ten times a second, finer than a half-second hold can notice -- and on a
+/// handheld the cost of this loop is not the work but the wakeup, every one
+/// of which keeps a core out of deeper idle.
 const DEFAULT_POLL_MS: u64 = 100;
 /// The longest a quiet loop waits between looks at the pads.
 const POLL_MS_MAX: u64 = 1000;
-/// How long the finished ring stays up before the game goes, so the last
-/// thing seen is the switch firing rather than the picture vanishing.
-const LINGER_MS: u64 = 400;
 /// Quick enough not to be in the way, slow enough to read as arriving.
 const SLIDE_SECONDS: f64 = 0.22;
 /// How often a frame is worked out while something on the bar moves. The
 /// painter draws only what is new, so a bar standing still costs nothing.
 const FRAME_MS: u64 = 16;
 /// Past halfway is "pulled". A trigger's rest is not always a clean zero, and
-/// nobody holds a trigger at 40% for three seconds by accident.
+/// nobody holds a trigger at 40% with the other and Select by accident.
 const TRIGGER_ON: i16 = 16384;
 /// Closing the menu, the bar goes up over this long.
 const MENU_CLOSE_SECONDS: f64 = 1.0;
@@ -94,31 +91,25 @@ extern "C" fn on_exit_signal(_: libc::c_int) {
 }
 
 const USAGE: &str =
-    "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--attr KEY] [--hold-ms N] [--grace-ms N] [--poll-ms N]
+    "usage: gotg-killswitch --pid <pid> [--platform P] [--game KEY] [--attr KEY] [--grace-ms N] [--poll-ms N]
                        [--quiet] [--no-overlay] [--overlay-only] [--relay] [--stream-seats N]
                        [--saves ENV --client PATH] [--states SPEC] [--leave FILE]
        gotg-killswitch --output    the size the overlay takes under gamescope, and why
        gotg-killswitch --apply <settings.json> <id>=<value>...
                                    carry settings out as the menu does, and read them back
 
-Watches every controller SDL can see. When both shoulders (or both
-triggers) and Start are held together for the hold time, the process
-is asked to stop, and killed if it will not. Exits on its own when
-that process is gone.
-
-Both shoulders and Select, held half a second, bring the menu down for that
-controller's player: the seated controllers (A rebinds one, A held
-moves it to another seat), the game's controller for everybody to try
-their buttons on (A starts the owner's own test, Select held half a
-second ends it), for a game of its own saves played from `gotg play`
-(GOTG_SESSION_DIR) a save to load (A lists them, A on one asks, A held
-half a second loads it: the game starts again on it, everybody still
-seated), and Exit (A held half a second) -- which stops the game
-and, with --saves and --client, runs `CLIENT saves push ENV` on the way
-out. B held half a second closes it. SIGUSR1 is that Exit, from outside.
+Watches every controller SDL can see, and exits on its own when the
+process is gone. Both shoulders (or both triggers) and Select, held half a
+second, bring the menu down for that controller's player: the seated
+controllers (A rebinds one, L and R move it a seat), and tiles to change
+the bindings, try the buttons, load a save for a game of its own saves
+played from `gotg play` (GOTG_SESSION_DIR), and Exit (A, then A again) --
+which asks the process to stop, kills it if it will not, and with --saves
+and --client runs `CLIENT saves push ENV` on the way out. B closes it.
+SIGUSR1 is that Exit, from outside.
 
 --leave FILE is a picker waiting on the game: the menu offers Back to GOTG
-above Exit, the stop chord means Back, and the way out taken (`back` or
+beside Exit, and the way out taken (`back` or
 `exit`) is written to FILE, held locked until the saves are pushed.
 
 While Steam's overlay or menu is up (under gamescope; GOTG_OVERLAY_STEAM_FILE=PATH
@@ -127,14 +118,14 @@ held back from the game (danstick's `hold`) and none of the above answers --
 not while the game starts or a save is loaded (no game window gives Steam
 the input), and for no more than GOTG_STEAM_HOLD_SECONDS (60) at a time.
 
-A bar comes down over the game while the hold runs, and while a
+A bar comes down over the game for the menu, and while a
 controller is holding a button to join danstick -- unless --no-overlay
 says otherwise.
 
 --overlay-only is the bar and nothing else, for beside something that
-is not a game (the picker): no chord stops it and none rebinds.
+is not a game (the picker): no menu and no rebind.
 
---relay is a stream host's: no picture, no chord, no walk. The client
+--relay is a stream host's: no picture, no menu, no walk. The client
 sends pads already seated and mapped; they are seated as they appear, and
 SIGUSR1 is still Exit.
 
@@ -145,7 +136,6 @@ turn 360 with one per seat while it runs, and go back when it ends.
 #[derive(Debug)]
 struct Options {
     pid: i32,
-    hold_ms: u64,
     grace_ms: u64,
     poll_ms: u64,
     quiet: bool,
@@ -179,9 +169,8 @@ struct Options {
     attr: String,
 }
 
-/// Digits only. A leading minus is refused rather than wrapped: "--hold-ms
-/// -1" parsed as 584 million years would be a kill switch reported as armed
-/// that can never fire.
+/// Digits only. A leading minus is refused rather than wrapped: "--grace-ms
+/// -1" parsed as 584 million years would be a game never killed.
 fn number(text: Option<&String>) -> Option<u64> {
     let text = text?;
     if !text.starts_with(|c: char| c.is_ascii_digit()) {
@@ -193,7 +182,6 @@ fn number(text: Option<&String>) -> Option<u64> {
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut options = Options {
         pid: 0,
-        hold_ms: DEFAULT_HOLD_MS,
         grace_ms: DEFAULT_GRACE_MS,
         poll_ms: DEFAULT_POLL_MS,
         quiet: false,
@@ -310,7 +298,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 continue;
             }
             "--pid" => &mut target,
-            "--hold-ms" => &mut options.hold_ms,
             "--grace-ms" => &mut options.grace_ms,
             "--poll-ms" => &mut options.poll_ms,
             _ => return Err(format!("bad argument: {arg}")),
@@ -390,7 +377,7 @@ impl Game {
     /// forked out of the tree, where the pid leads one. A launch that put
     /// itself in a game scope is stopped by the scope (contain.rs).
     fn stop(&self, grace_ms: u64, poll_ms: u64) {
-        say!("kill switch held; stopping {}", self.pid);
+        say!("stopping {}", self.pid);
         if !self.same() {
             return;
         }
@@ -421,19 +408,17 @@ impl Game {
 struct Watched {
     id: SDL_JoystickID,
     pad: *mut SDL_Gamepad,
-    /// The exit's hold and the menu's, timed on this pad.
+    /// The menu chord's hold, timed on this pad.
     holds: Holds,
     /// The seat this pad is danstick's clone for; None for a raw pad.
     player: Option<i32>,
-    /// SDL's name for it, for the log.
-    name: String,
 }
 
 #[derive(Default)]
 struct Pads(Vec<Watched>);
 
 impl Pads {
-    fn open(&mut self, id: SDL_JoystickID, hold_ms: u64, quiet: bool) {
+    fn open(&mut self, id: SDL_JoystickID, quiet: bool) {
         if self.0.iter().any(|watched| watched.id == id) {
             return;
         }
@@ -462,9 +447,8 @@ impl Pads {
         self.0.push(Watched {
             id,
             pad,
-            holds: Holds::new(hold_ms),
+            holds: Holds::default(),
             player: clones::player_of_guid(&guid.data),
-            name,
         });
     }
 
@@ -798,9 +782,8 @@ fn run(options: &Options) -> i32 {
         );
     } else if !options.quiet {
         say!(
-            "watching {}; both shoulders and Start, held {}ms",
-            game.pid,
-            options.hold_ms
+            "watching {}; both shoulders and Select bring the menu down",
+            game.pid
         );
     }
     let mut pads = Pads::default();
@@ -810,7 +793,7 @@ fn run(options: &Options) -> i32 {
         let ids = SDL_GetGamepads(&mut count);
         if !ids.is_null() {
             for i in 0..usize::try_from(count).unwrap_or(0) {
-                pads.open(*ids.add(i), options.hold_ms, options.quiet);
+                pads.open(*ids.add(i), options.quiet);
             }
             SDL_free(ids.cast());
         }
@@ -959,7 +942,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             while SDL_PollEvent(&mut event) {
                 let kind = SDL_EventType(event.r#type);
                 if kind == SDL_EVENT_GAMEPAD_ADDED {
-                    pads.open(event.gdevice.which, options.hold_ms, options.quiet);
+                    pads.open(event.gdevice.which, options.quiet);
                 } else if kind == SDL_EVENT_GAMEPAD_REMOVED {
                     pads.close(event.gdevice.which);
                 }
@@ -1024,7 +1007,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                             listeners.rebind.seated().len()
                         );
                     }
-                    forget_holds(&mut native_holds, pads, options.hold_ms, now);
+                    forget_holds(&mut native_holds, pads);
                     if let Some(Step::Close { owner }) = menu.dismiss(&options.client, &options.saves, clock)
                     {
                         close_menu(owner, &mut link, &listeners.focused, &mut bar, clock);
@@ -1032,7 +1015,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 }
                 Say::Release | Say::Capped(_) => {
                     steam_up = false;
-                    forget_holds(&mut native_holds, pads, options.hold_ms, now);
+                    forget_holds(&mut native_holds, pads);
                     listeners.hold.want(false);
                     if let Say::Capped(held) = word {
                         say!("steam overlay still up after {held:.0}s ({reading}); letting the pads through");
@@ -1089,9 +1072,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
                 options.quiet,
             );
         }
-        // Steam's menus take the presses during a hold, but the kill switch must still work.
+        // Steam's menus take the presses while it is up.
         let mut round = if steam_up {
-            Round::exit_only()
+            Round::muted()
         } else {
             Round::default()
         };
@@ -1108,10 +1091,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             if listeners.native.active() && watched.player.is_some() {
                 continue;
             }
-            let sample = watched.holds.sample(input, now);
-            announce(&sample, options, &watched.name, input);
+            let fired = watched.holds.sample(input, now);
             let (pad, player, id) = (watched.pad, watched.player, watched.id);
-            round.add(sample, || {
+            round.add(fired, || {
                 asked_on = Some(id);
                 // SAFETY: every watched pad is open.
                 (player, unsafe { read_held(pad) }.controls)
@@ -1122,13 +1104,10 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             native_holds.retain_seated(&seated);
             for player in seated {
                 let input = listeners.native.input(player);
-                let sample = native_holds.of(player, options.hold_ms).sample(input, now);
-                announce(&sample, options, &format!("player {player}"), input);
-                round.add(sample, || (Some(player), listeners.native.held(player)));
+                let fired = native_holds.of(player).sample(input, now);
+                round.add(fired, || (Some(player), listeners.native.held(player)));
             }
         }
-        let fire = round.fire();
-        let exit_progress = round.exit_progress();
         if let Some((who, down)) = round.take_asked()
             && options.draw
             && !menu.is_open()
@@ -1393,8 +1372,7 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         let joining = listeners.pairing.showing(clock);
         bar.want(
             options.draw
-                && (exit_progress > 0.0
-                    || joining
+                && (joining
                     || listeners.pairing.nobody(clock)
                     || rebinding.is_some()
                     || menu.wants_bar(clock)),
@@ -1411,12 +1389,8 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
             let joined = listeners.pairing.line(clock);
             // A rebind panel shows what is pressed, so it is redrawn at the
             // frame rate for as long as it is down.
-            moving = bar.moving(clock)
-                || !holds.is_empty()
-                || exit_progress > 0.0
-                || rebinding.is_some()
-                || menu.is_open();
-            let frame = Frame::pack(bar.position(clock), exit_progress, &holds, &joined)
+            moving = bar.moving(clock) || !holds.is_empty() || rebinding.is_some() || menu.is_open();
+            let frame = Frame::pack(bar.position(clock), &holds, &joined)
                 .with_nobody(listeners.pairing.nobody(clock))
                 .with_menu(menu.view(clock).map(|view| {
                     // Everybody can try their buttons on the game's controller,
@@ -1472,17 +1446,6 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
         }
         painter.tick(clock);
 
-        if fire {
-            // Let the closed ring be seen: a picture that vanished with the
-            // game would leave nothing to have understood.
-            if showing {
-                std::thread::sleep(Duration::from_millis(LINGER_MS));
-            }
-            _said = say_leaving(options, leaving::by_chord(!options.leave.is_empty()));
-            game.stop(options.grace_ms, options.poll_ms);
-            push_saves(options, &mut painter, &bar);
-            break;
-        }
         if menu.exiting() || EXIT.load(Ordering::Relaxed) {
             // The menu's Back or Exit: the game asked to go (its own saves
             // written in the grace it gets), then this machine's saves sent
@@ -1571,37 +1534,6 @@ impl SentSeats {
     }
 }
 
-/// One line when an exit hold starts, so the log of a session that ended
-/// this way says why.
-fn announce(sample: &gotg_killswitch::chords::Sample, options: &Options, pad: &str, input: Input) {
-    if options.quiet {
-        return;
-    }
-    if sample.started {
-        say!("kill switch held; {}ms to go ({pad})", options.hold_ms);
-    }
-    if let Some(held) = sample.let_go {
-        say!("kill switch let go after {held}ms ({pad}; {})", chord_left(input));
-    }
-}
-
-/// What broke an exit hold: the chord's buttons no longer down, or Select pressed with them.
-fn chord_left(input: Input) -> String {
-    let mut gone: Vec<&str> = [
-        (input.left, "left shoulder"),
-        (input.right, "right shoulder"),
-        (input.start, "Start"),
-    ]
-    .into_iter()
-    .filter(|(down, _)| !down)
-    .map(|(_, name)| name)
-    .collect();
-    if input.back {
-        gone.push("Select down");
-    }
-    format!("up: {}", gone.join(", "))
-}
-
 /// The menu is closed: let go of its owner's pad and bring the bar up.
 fn close_menu(owner: i32, link: &mut Link, focused: &Focused, bar: &mut Bar, clock: f64) {
     send_focus(link, focused, owner, false);
@@ -1610,21 +1542,10 @@ fn close_menu(owner: i32, link: &mut Link, focused: &Focused, bar: &mut Bar, clo
 
 /// A chord half held when Steam's overlay came up or went must not fire
 /// off the time it was held before: every hold starts over.
-fn forget_holds(native_holds: &mut NativeHolds, pads: &mut Pads, hold_ms: u64, now: u64) {
-    for (player, holds) in native_holds.iter() {
-        if let Some(held) = holds.exit_held_ms(now) {
-            say!("kill switch hold dropped after {held}ms (player {player}): Steam's overlay moved");
-        }
-    }
+fn forget_holds(native_holds: &mut NativeHolds, pads: &mut Pads) {
     *native_holds = NativeHolds::default();
     for watched in &mut pads.0 {
-        if let Some(held) = watched.holds.exit_held_ms(now) {
-            say!(
-                "kill switch hold dropped after {held}ms ({}): Steam's overlay moved",
-                watched.name
-            );
-        }
-        watched.holds = Holds::new(hold_ms);
+        watched.holds = Holds::default();
     }
 }
 
@@ -1814,7 +1735,7 @@ fn push_saves(options: &Options, painter: &mut Painter, bar: &Bar) {
     loop {
         let clock = seconds_now();
         if options.draw {
-            let frame = Frame::pack(bar.position(clock), 0.0, &[], &[]).with_saying(Saying::Saving);
+            let frame = Frame::pack(bar.position(clock), &[], &[]).with_saying(Saying::Saving);
             painter.ensure(clock);
             painter.send(&frame, clock);
             painter.tick(clock);

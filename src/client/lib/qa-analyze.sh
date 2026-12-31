@@ -124,15 +124,15 @@ qa_phash() {
   awk '{print $1}' <<<"$out"
 }
 
-# What the overlay's exit card changes in a frame, read where gotg-killswitch
-# draws it (scene.rs: the bar is 8.5% of the screen's height, at least 48 px;
-# while the chord is held it is one card at the top centre, `exit_width` = 1.6
-# bars wide, with a red ring in it): for the card's rectangle and the same
-# rectangle beside it on either side, the share of red pixels and the mean
-# green -- the channel the ring has none of, so the card's dimming is read
-# without the ring brightening it.
+# What the overlay's menu changes in a frame, read where gotg-killswitch
+# draws it (scene.rs: the bar is 8.5% of the screen's height, at least 48 px,
+# and the menu is a panel 55% of the height at the top centre, wider than the
+# drawing of a controller): the mean green -- the panel is dark, and green is
+# the channel no tile's red Exit lights -- in each third of a region four bars
+# wide from the first bar down inside the panel, and in a strip at either edge
+# of the screen beside it, past the widest the panel is drawn.
 qa_overlay_signature() {
-  local frame="$1" size w h bar card_w card_h x
+  local frame="$1" size w h bar
   size="$(magick identify -format '%w %h' "$frame" 2>/dev/null)" || {
     printf '{"read": false}\n'
     return 0
@@ -140,20 +140,15 @@ qa_overlay_signature() {
   read -r w h <<<"$size"
   bar=$(((h * 85 + 500) / 1000))
   ((bar >= 48)) || bar=48
-  # The card's straight part: its rounded lower corners are the game's.
-  card_w=$((bar * 16 / 10 - 4)) card_h=$((bar * 3 / 4))
-  x=$((w / 2 - card_w / 2))
-  local name at red green out='{"read": true}'
-  for name in card left right; do
+  local name x width green out='{"read": true}'
+  for name in panel0 panel1 panel2 left right; do
     case "$name" in
-      card) at=$x ;;
-      left) at=$((x - card_w * 3 / 2)) ;;
-      right) at=$((x + card_w * 3 / 2)) ;;
+      panel?) width=$((bar * 4 / 3)) x=$((w / 2 - bar * 2 + width * ${name#panel})) ;;
+      left) width=$((bar / 2)) x=8 ;;
+      right) width=$((bar / 2)) x=$((w - 8 - bar / 2)) ;;
     esac
-    red="$(qa_region_mean "$frame" "${card_w}x${card_h}+${at}+0" '(r>0.55)*(g<0.35)*(b<0.35)')"
-    green="$(qa_region_mean "$frame" "${card_w}x${card_h}+${at}+0" 'g')"
-    out="$(jq -c --arg n "$name" --argjson red "${red:-0}" --argjson green "${green:-0}" \
-      '. + {($n): {red: $red, green: $green}}' <<<"$out")"
+    green="$(qa_region_mean "$frame" "${width}x$((bar * 2))+${x}+${bar}" 'g')"
+    out="$(jq -c --arg n "$name" --argjson green "${green:-0}" '. + {($n): {green: $green}}' <<<"$out")"
   done
   printf '%s\n' "$out"
 }
@@ -164,32 +159,24 @@ qa_region_mean() {
   magick "$1" -crop "$2" +repage -fx "$3" -format '%[fx:mean]' info: 2>/dev/null
 }
 
-# Two signatures, before the chord and while it is held, to a verdict. The
-# card in a real capture is translucent -- the game shows through, so nothing
+# Two signatures, before the chord and with the menu down, to a verdict. The
+# panel in a real capture is translucent -- the game shows through, so nothing
 # about it is dark in absolute terms -- and the game moves between the two
-# frames. So what is graded is change, against the change beside it:
-#
-#   ring    red gained in the card's rectangle, at least GOTG_QA_RING_MIN
-#           more than in either neighbour (a game turning red does it
-#           everywhere)
-#   dimmed  the card's green fell by at least GOTG_QA_DIM_MIN more than its
-#           neighbours' did on average (the scene brightening or darkening as
-#           a whole cancels out)
-#
-# A game already red where the card goes cannot gain red there, and fails.
+# frames. So what is graded is change: every third of the panel's green fell
+# by at least GOTG_QA_DIM_MIN more than the strips beside it did on average.
+# A scene darkening as a whole cancels out; one brightening, or a moving game
+# darkening part of the panel, does not pass for the menu.
 qa_overlay_judge() {
-  jq -n --argjson before "$1" --argjson after "$2" \
-    --argjson ring_min "${GOTG_QA_RING_MIN:-0.02}" --argjson dim_min "${GOTG_QA_DIM_MIN:-0.02}" '
-    def gained($k): ($after[$k].red // 0) - ($before[$k].red // 0);
+  jq -n --argjson before "$1" --argjson after "$2" --argjson dim_min "${GOTG_QA_DIM_MIN:-0.02}" '
     def fell($k): ($before[$k].green // 0) - ($after[$k].green // 0);
-    ((gained("card") - ([gained("left"), gained("right")] | max)) * 1000 | round / 1000) as $ring |
-    ((fell("card") - ((fell("left") + fell("right")) / 2)) * 1000 | round / 1000) as $dim |
-    {pass: (($before.read // false) and ($after.read // false) and $ring >= $ring_min and $dim >= $dim_min),
-     ring: $ring, dimmed: $dim, before: $before, after: $after}'
+    ([(fell("left") + fell("right")) / 2, 0] | max) as $scene |
+    (([fell("panel0"), fell("panel1"), fell("panel2")] | min) - $scene | . * 1000 | round / 1000) as $dim |
+    {pass: (($before.read // false) and ($after.read // false) and $dim >= $dim_min),
+     dimmed: $dim, before: $before, after: $after}'
 }
 
 # The overlay axis of a run that asked for it (`gotg qa --overlay-at N`): the
-# exit ring is on screen from about N+3 to N+6 (qa/session.sh has the
+# menu is on screen from about N+3.5 to N+6 (qa/session.sh has the
 # timeline), counted from a session start a moment after the recording's --
 # so two frames from inside that window are tried, against one from before
 # anybody joined.
@@ -319,7 +306,7 @@ qa_verdict() {
     overlay="$(qa_overlay_verdict "$rundir")"
 
   # A run with no virtual pad pressed nothing, so a still screen says nothing
-  # about the controls, and the overlay's exit chord was never held.
+  # about the controls, and the overlay's menu chord was never held.
   pad="$(jq -r 'if .pad == false then "none" else "uinput" end' "$rundir/run.json" 2>/dev/null || echo uinput)"
   [[ "$pad" != none ]] || overlay='{"pass": null, "why": "no virtual pad: run gotg qa on a desktop"}'
 

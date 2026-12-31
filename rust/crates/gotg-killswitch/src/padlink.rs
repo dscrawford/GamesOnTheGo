@@ -1,7 +1,7 @@
 //! The overlay's connection to danstick: one more client on its socket.
 //!
 //! Never blocks. A game runs with or without danstick, and an overlay waiting on
-//! a socket is an exit chord that stops working, so the socket is read only
+//! a socket is a menu chord that stops working, so the socket is read only
 //! when it has something and connected only when it is due -- every couple of
 //! seconds while it is not there, which picks up a daemon that starts (or
 //! restarts) mid-game.
@@ -41,7 +41,7 @@ pub struct Link {
     next_try: f64,
     /// Each pad's drawing by its node, looked up once: danstick reads out a
     /// hold every ~58 ms, and the look-up reads sysfs in the loop that
-    /// watches the exit chord. Forgotten on close, since a node's number is
+    /// watches the menu chord. Forgotten on close, since a node's number is
     /// another device's once it has gone.
     icons: HashMap<String, u8>,
     resolve: fn(&str, &str) -> u8,
@@ -555,7 +555,7 @@ mod tests {
     fn a_pad_s_drawing_is_looked_up_once_while_it_holds() {
         // danstick sends a reading every ~58 ms; the device behind a node does
         // not change between them, and the look-up reads sysfs in the loop
-        // that watches the exit chord.
+        // that watches the menu chord.
         let mut link = Link {
             resolve: counted,
             ..Link::new(Some("/nonexistent"))

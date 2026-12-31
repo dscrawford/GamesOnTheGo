@@ -421,7 +421,7 @@ deck_here() {
     >"$XDG_RUNTIME_DIR/danstick/env.sh"
   SDL_GAMECONTROLLER_IGNORE_DEVICES=0x045e/0x028e,0x28de/0x1205 gotg stream play desk "$GAME"
   [ "$status" -eq 0 ]
-  grep -q "^overlay --pid [0-9]* --hold-ms 3000 --grace-ms [0-9]* --stream-seats 4 --platform n64" "$EVENTS"
+  grep -q "^overlay --pid [0-9]* --grace-ms [0-9]* --stream-seats 4 --platform n64" "$EVENTS"
   grep -qx 'moonlight hides nothing' "$EVENTS"
   # Steam's list names the clones' ids too; Moonlight is not handed it.
   grep -qx 'moonlight sees only 0x045e/0x028e; steam ignores unset' "$EVENTS"

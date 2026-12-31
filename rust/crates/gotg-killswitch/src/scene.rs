@@ -1,18 +1,11 @@
 //! What one frame of the bar looks like -- no SDL, so a test can ask where
-//! the ring is and whether the bar is on screen at all.
+//! a thing is drawn and whether the bar is on screen at all.
 //!
-//! The bar comes down from the top edge for two reasons and shows one at a
-//! time:
-//!
-//!   - somebody is holding the exit chord: a red ring closes slowly across
-//!     the hold, an X firming up inside it, and the game stops when it
-//!     closes. This outranks everything; it is the one thing on screen that
-//!     is about to end the session.
-//!   - somebody is joining: the pad's own drawing -- the picker's -- revealed
-//!     clockwise in its seat's colour over a dim copy of itself, the way the
-//!     picker's strip draws a hold, so a hold looks like one thing wherever
-//!     it happens. A seat just taken is the whole drawing with a tick, for a
-//!     moment before the bar goes back up.
+//! The bar comes down from the top edge for a rebind, for the menu, for
+//! something it says on its own, and when somebody is joining: the pad's own
+//! drawing revealed clockwise in its seat's colour over a dim copy of itself,
+//! the way the picker's strip draws a hold. A seat just taken is the whole
+//! drawing with a tick, for a moment before the bar goes back up.
 //!
 //! Flat shapes are a mesh; a drawing is a [`Sprite`] the painter draws from
 //! a texture. What goes over a drawing (the tick) is a second mesh.
@@ -21,7 +14,7 @@ use crate::consoles::CONSOLES;
 use crate::frame::{EMPTY_SEAT, MenuFrame, Rebinding, Saying};
 use crate::leaders;
 use crate::loading::SaveLine;
-use crate::menu::{Browse, Listed};
+use crate::menu::{Browse, COLUMNS, Listed, Tile};
 use crate::shapes::{Colour, Mesh};
 use crate::states::StateLine;
 use crate::stream::{self, Live, Stats};
@@ -59,8 +52,6 @@ pub struct Scene<'a> {
     pub joined: &'a [i32],
     pub joined_icons: &'a [u8],
     pub joined_fresh: u32,
-    /// 0..1 through the exit hold; 0 when not held.
-    pub exit_progress: f64,
     /// The panel a rebind pulls down, in pixels: see [`panel_height`].
     pub panel_height: f32,
     /// A controller being rebound, if one is.
@@ -236,48 +227,12 @@ fn card(mesh: &mut Mesh, cx: f32, top: f32, w: f32, h: f32) {
 
 /// How wide the joining card is for `count` pads: the row, and a margin.
 pub fn joining_width(bar_height: f32, count: usize) -> f32 {
-    (bar_height * 1.15 * count as f32 + bar_height * 0.5).max(exit_width(bar_height))
+    (bar_height * 1.15 * count as f32 + bar_height * 0.5).max(least_width(bar_height))
 }
 
-/// How wide the exit card is: the ring and its margin.
-pub fn exit_width(bar_height: f32) -> f32 {
+/// The narrowest a card on the bar is, so a word or one pad has room around it.
+pub fn least_width(bar_height: f32) -> f32 {
     bar_height * 1.6
-}
-
-fn exit_ring(mesh: &mut Mesh, cx: f32, cy: f32, radius: f32, width: f32, progress: f64) {
-    let p = progress.min(1.0) as f32;
-    mesh.arc(cx, cy, radius, width, 0.0, 1.0, RED.with_alpha(0.25), FEATHER);
-    mesh.arc(cx, cy, radius, width, 0.0, p, RED, FEATHER);
-    // The X firms up as the ring closes, so the last second reads as "now"
-    // rather than as more of the same. Mixed towards the bar rather than
-    // made see-through: two translucent strokes double up where they cross,
-    // and the middle of the X was a brighter square than its arms.
-    let reach = radius * 0.42;
-    let firm = 0.35 + 0.6 * p;
-    let cross = Colour {
-        r: BAR.r + (RED.r - BAR.r) * firm,
-        g: BAR.g + (RED.g - BAR.g) * firm,
-        b: BAR.b + (RED.b - BAR.b) * firm,
-        a: 1.0,
-    };
-    mesh.line(
-        cx - reach,
-        cy - reach,
-        cx + reach,
-        cy + reach,
-        width * 0.9,
-        cross,
-        FEATHER,
-    );
-    mesh.line(
-        cx + reach,
-        cy - reach,
-        cx - reach,
-        cy + reach,
-        width * 0.9,
-        cross,
-        FEATHER,
-    );
 }
 
 /// The seat just taken's tick, on a disc of its colour at the drawing's
@@ -788,53 +743,64 @@ fn build_words(scene: &Scene, top: f32, first: &str, second: Option<&str>, drawi
 }
 
 /// What the menu's footer says, by where the cursor is.
-pub const MENU_KEYS: &str = "A  rebind      hold A  move      X  remove      Y  game on/off      Select  rumble on/off      Start  configure      hold B  close";
+pub const MENU_KEYS: &str = "A  rebind      L / R  move      X  remove      Y  game on/off      Select  rumble on/off      Start  configure      B  close";
 /// Under a seat whose rumble is off.
 pub const RUMBLE_OFF: &str = "no rumble";
 /// A menu opened on a pad that holds no seat, on the free seat it is drawn in.
-pub const GUEST_KEYS: &str = "A  take this seat      hold B  close";
+pub const GUEST_KEYS: &str = "A  take this seat      B  close";
+/// On a tile of the grid.
+pub const TILE_KEYS: &str = "A  open      B  close";
 /// On the game's controller: the whole drawing hovered, or one control.
-pub const WHOLE_KEYS: &str = "A  rebind all      hold A  try your buttons";
+pub const WHOLE_KEYS: &str = "A  rebind all";
 pub const CONTROL_KEYS: &str = "A  rebind      Y  add an input";
 pub const RESET_ALL_KEY: &str = "      X  reset all";
 pub const RESET_KEY: &str = "      X  reset";
-pub const CLOSE_KEY: &str = "      hold B  close";
+pub const TESTER_BACK_KEY: &str = "      B  back";
 pub const NEWER_DANSTICK: &str = "Reset needs a newer danstick";
-pub const ASK_DEFAULTS: &str = "Reset the game's own controls to default?      hold A  yes      B  no";
-pub const TESTING_KEYS: &str = "hold Select  stop trying";
-pub const EXIT_KEYS: &str = "hold A  exit      hold B  close";
-pub const BACK_KEYS: &str = "hold A  back to GOTG      hold B  close";
+pub const ASK_DEFAULTS: &str = "Reset the game's own controls to default?      A  yes      B  no";
+pub const TESTING_KEYS: &str = "hold any button  stop trying";
+/// Back or Exit, asked: A again does it.
+pub const CONFIRM_KEYS: &str = "A  yes      anything else  no";
 /// What the Stream section says besides its rows (`stream::rows`).
 pub const STREAM_SECTION: &str = "Stream";
 pub const STREAM_RECONNECTING: &str = "Reconnecting…";
 pub const STREAM_APPLY: &str = "A reconnects: a few seconds of black, and the game keeps running.";
 
-pub const SECTION_ROW_KEYS: &str = "A  open      hold B  close";
 pub const SETTINGS_KEYS: &str =
     "up / down  choose      left / right  change      A  apply      X  default      B  back";
 /// A section the painter's table does not name.
 pub const SECTION_UNNAMED: &str = "Settings";
 pub const STATE_WORDS: [&str; 4] = ["now", "set", "applying…", "failed"];
 
-/// The way back to a picker waiting on the game, and the way out of it all.
+/// The tiles, and what the box under them says of the one under the cursor.
+pub const BINDINGS_TILE: &str = "Change bindings";
+pub const BINDINGS_HINT: &str = "Rebind every button, or pick one on the controller below";
+pub const TRY_TILE: &str = "Try buttons";
+pub const TRY_HINT: &str = "Press anything to see it on the controller; hold any button to stop";
+pub const SECTION_HINT: &str = "Change the game's {} settings";
 pub const BACK_ROW: &str = "Back to GOTG";
+pub const BACK_HINT: &str = "Stop the game, keep your saves, and go back to GOTG";
 pub const EXIT_GAME: &str = "Exit game";
+pub const EXIT_GAME_HINT: &str = "Stop the game and keep your saves";
 pub const EXIT_GOTG: &str = "Exit GOTG";
-pub const SAVES_ROW_KEYS: &str = "A  see your saves      hold B  close";
+pub const EXIT_GOTG_HINT: &str = "Stop the game, keep your saves, and leave GOTG";
+/// Back or Exit after its first A.
+pub const CONFIRM_HINT: &str = "{}? Press A again to be sure";
 pub const BROWSE_KEYS: &str = "up / down  choose      A  load this one      B  back";
-pub const LOAD_KEYS: &str = "hold A  load      B  back";
-pub const STATES_ROW_KEYS: &str = "A  see the slots      hold B  close";
-pub const SLOTS_KEYS: &str = "up / down  choose      hold A  save here      hold Y  load      B  back";
+pub const LOAD_KEYS: &str = "A  load      B  back";
+pub const SLOTS_KEYS: &str = "up / down  choose      A  save here      Y  load      B  back";
 
-/// The save-states row, and what its list says.
+/// The save-states tile, and what its list says.
 pub const STATES_ROW: &str = "Save states";
+pub const STATES_HINT: &str = "Save into one of the emulator's slots, or load one";
 pub const SLOTS_LOADING: &str = "Looking at the slots…";
 pub const SLOTS_FAILED: &str = "The slots could not be listed.";
 pub const SLOTS_EMPTY: &str = "This emulator has no save states.";
 pub const SLOT_EMPTY: &str = "empty";
 
-/// The saves row, and what its list says when it has no saves to show.
+/// The saves tile, and what its list says when it has no saves to show.
 pub const LOAD_ROW: &str = "Load a save";
+pub const SAVES_HINT: &str = "Go back to an earlier save: one is kept each time the game is closed";
 pub const LIST_LOADING: &str = "Looking for your saves…";
 pub const LIST_FAILED: &str = "The saves could not be listed.";
 pub const LIST_EMPTY: &str = "No saves yet: one is kept each time the game is closed.";
@@ -845,25 +811,44 @@ const SAVES_VISIBLE: usize = 5;
 
 /// Where the menu's parts sit, as fractions of the panel.
 const LINE_AT: f32 = 0.08;
-const TESTER_TOP: f32 = 0.15;
-const TESTER_BOTTOM: f32 = 0.82;
-const EXIT_AT: f32 = 0.86;
-/// Each row between the tester and Exit takes this much of the tester's room.
-const ROW_TAKES: f32 = 0.08;
-const ROW_BELOW: f32 = 0.05;
-const ROW_APART: f32 = 0.07;
+const GRID_TOP: f32 = 0.15;
+const TILE_H: f32 = 0.075;
+const TILE_GAP: f32 = 0.012;
+/// The hint's box, under the grid, and the room left before the controller.
+const HINT_H: f32 = 0.05;
+const HINT_BELOW: f32 = 0.02;
+const TESTER_BELOW: f32 = 0.03;
+const TESTER_BOTTOM: f32 = 0.88;
 const KEYS_AT: f32 = 0.94;
 
-fn rows_layout(rows: usize) -> ((f32, f32), impl Fn(usize) -> f32) {
-    let bottom = TESTER_BOTTOM - ROW_TAKES * rows as f32;
-    ((TESTER_TOP, bottom), move |at| {
-        bottom + ROW_BELOW + ROW_APART * at as f32
-    })
+/// Where the grid of `count` tiles ends, as a fraction of the panel.
+fn grid_bottom(count: usize) -> f32 {
+    let rows = count.div_ceil(COLUMNS).max(1) as f32;
+    GRID_TOP + rows * TILE_H + (rows - 1.0) * TILE_GAP
+}
+
+/// A tile's name, and what the box under the grid says of it.
+fn tile_words(tile: Tile, sections: &[(String, Vec<usize>)], back: bool) -> (String, String) {
+    let (name, hint) = match tile {
+        Tile::Bindings => (BINDINGS_TILE, BINDINGS_HINT.to_owned()),
+        Tile::Try => (TRY_TILE, TRY_HINT.to_owned()),
+        Tile::Saves => (LOAD_ROW, SAVES_HINT.to_owned()),
+        Tile::States => (STATES_ROW, STATES_HINT.to_owned()),
+        Tile::Section(n) => {
+            let name = sections.get(n).map_or(SECTION_UNNAMED, |(name, _)| name.as_str());
+            return (name.to_owned(), SECTION_HINT.replace("{}", &name.to_lowercase()));
+        }
+        Tile::Back => (BACK_ROW, BACK_HINT.to_owned()),
+        Tile::Exit if back => (EXIT_GOTG, EXIT_GOTG_HINT.to_owned()),
+        Tile::Exit => (EXIT_GAME, EXIT_GAME_HINT.to_owned()),
+    };
+    (name.to_owned(), hint)
 }
 
 /// The menu: the controllers in a line along the top -- where one stands is
-/// its player number, and its colour says the same -- the game's controller
-/// under them for everybody to try their buttons on, and Exit under that.
+/// its player number, and its colour says the same -- the tiles under them
+/// with a box saying what the chosen one does, and the game's controller at
+/// the bottom for everybody to try their buttons on.
 fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) {
     let panel = scene.panel_height;
     let width = scene.width as f32;
@@ -871,22 +856,16 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
     let seats = (menu.rows as usize).min(menu.icons.len());
     let keys_size = panel * 0.034;
     let tester_row = seats;
-    let saves_row = menu.saves.row.then_some(seats + 1);
-    let states_row = menu
-        .saves
-        .states_row
-        .then_some(seats + 1 + usize::from(menu.saves.row));
     let back = menu.flags & crate::frame::FLAG_BACK != 0;
+    let guest = menu.flags & crate::frame::FLAG_GUEST != 0;
+    let confirming = menu.flags & crate::frame::FLAG_CONFIRM != 0;
     let sections = settings_sections(scene, &menu.settings);
-    let first_section = seats + 1 + usize::from(menu.saves.row) + usize::from(menu.saves.states_row);
-    let section_at = |focus: usize| focus.checked_sub(first_section).filter(|n| *n < sections.len());
-    let back_row = back.then_some(first_section + sections.len());
-    let extra_rows =
-        usize::from(menu.saves.row) + usize::from(menu.saves.states_row) + sections.len() + usize::from(back);
-    let exit_row = seats + 1 + extra_rows;
+    let tiles = crate::menu::tiles(guest, menu.saves.row, menu.saves.states_row, sections.len(), back);
+    let on_tile = (menu.focus as usize)
+        .checked_sub(seats + 1)
+        .and_then(|at| tiles.get(at).map(|&tile| (at, tile)));
     let browse = menu.saves.browse;
     let settings_open = menu.settings.open;
-    // A section's panel stands where the tester was.
     let any_panel = settings_open.is_some() || menu.configure.open;
     let on_tester = menu.focus as usize == tester_row && !menu.testing && browse.is_none() && !any_panel;
     let hovered = usize::try_from(menu.hover)
@@ -897,8 +876,7 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
                 .get(menu.console as usize)
                 .and_then(|c| c.controls.get(at))
         });
-    let configuring = menu.configure.open;
-    let keys = if configuring {
+    let keys = if menu.configure.open {
         configure_keys(&menu.configure)
     } else if menu.testing {
         TESTING_KEYS.to_owned()
@@ -915,23 +893,17 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         .to_owned()
     } else if on_tester {
         tester_keys(hovered.map(|c| c.label), menu.flags)
-    } else if Some(menu.focus as usize) == saves_row {
-        SAVES_ROW_KEYS.to_owned()
-    } else if Some(menu.focus as usize) == states_row {
-        STATES_ROW_KEYS.to_owned()
-    } else if section_at(menu.focus as usize).is_some() {
-        SECTION_ROW_KEYS.to_owned()
-    } else if Some(menu.focus as usize) == back_row {
-        BACK_KEYS.to_owned()
-    } else if menu.focus as usize == exit_row {
-        EXIT_KEYS.to_owned()
+    } else if confirming {
+        CONFIRM_KEYS.to_owned()
+    } else if on_tile.is_some() {
+        TILE_KEYS.to_owned()
     } else if crate::frame::guest_seat(menu.flags) == Some(menu.focus as usize) {
         GUEST_KEYS.to_owned()
     } else {
         MENU_KEYS.to_owned()
     };
-    let keys = keys.as_str();
-    let (band, row_at) = rows_layout(extra_rows);
+    let grid_end = grid_bottom(tiles.len());
+    let band = (grid_end + HINT_BELOW + HINT_H + TESTER_BELOW, TESTER_BOTTOM);
     let label_size = panel * 0.04;
     let marker = label_size * 1.3;
     let layout = labelled_layout(
@@ -941,149 +913,109 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         marker * 2.4,
     );
     let slot = panel * 0.11;
+    // Wide enough for the longest name beside its icon.
+    let name_size = panel * TILE_H * 0.42;
+    let longest = tiles
+        .iter()
+        .map(|&tile| text::width(&tile_words(tile, &sections, back).0, name_size))
+        .fold(0.0, f32::max);
+    let tile_w = (panel * 0.36).max(longest + panel * TILE_H * 1.6);
+    let grid_w = tile_w * COLUMNS as f32 + panel * TILE_GAP * (COLUMNS - 1) as f32;
     let card_w = layout
         .card_width
         .max(slot * seats as f32 + slot)
-        .max(text::width(MENU_KEYS, keys_size) + keys_size * 5.0)
+        .max(grid_w + panel * 0.08)
+        .max(text::width(MENU_KEYS, keys_size) + keys_size * 3.0)
         .min(width * 0.96);
     // Configure widens the menu: the drawing and the list side by side.
     let card_w = if menu.configure.open { width * 0.92 } else { card_w };
     card(&mut drawing.under, cx, top, card_w, panel);
     let dim = Colour::rgb(theme::TEXT_DIM, 1.0);
     build_line(menu, (cx, top + panel * LINE_AT), slot, drawing);
+    // An open list or section stands where the tiles and the controller were.
+    let area = (top + panel * GRID_TOP, top + panel * TESTER_BOTTOM);
     if menu.configure.open {
-        build_configure(
-            scene,
-            menu,
-            (top + panel * band.0, top + panel * band.1),
-            (cx, card_w),
-            drawing,
-        );
+        build_configure(scene, menu, area, (cx, card_w), drawing);
     } else if let Some((section, at)) = settings_open {
-        let area = (top + panel * band.0, top + panel * band.1);
         let open = sections.get(section as usize);
         build_settings_panel(scene, menu, open, at as usize, area, (cx, card_w), drawing);
     } else if let Some(browse) = browse.filter(|b| !b.confirming) {
-        // The list stands where the tester was, over the same band. Not under
-        // the prompt: words are drawn over every card, so they would show
-        // through it.
-        let area = (top + panel * band.0, top + panel * band.1);
+        // Not under the prompt: words are drawn over every card, so they
+        // would show through it.
         if browse.states {
             build_states_list(scene, menu, &browse, area, (cx, card_w), drawing);
         } else {
             build_saves_list(scene, menu, &browse, area, (cx, card_w), drawing);
         }
-    } else if menu.focus as usize == tester_row || menu.testing {
-        // The test is the owner's while it runs: lit in their colour.
-        let lit = if menu.testing {
-            player_colour(menu.owner).with_alpha(0.14)
-        } else {
-            dim.with_alpha(0.1)
+    } else if browse.is_none() {
+        let grid = Grid {
+            left: cx - grid_w / 2.0,
+            top: top + panel * GRID_TOP,
+            tile: (tile_w, panel * TILE_H),
+            gap: panel * TILE_GAP,
         };
-        let (w, h) = (layout.card_width.min(card_w) - label_size, layout.height * 1.4);
-        let (x, y) = (cx - w / 2.0, layout.cy - h / 2.0);
-        drawing.under.rect(x, y, w, h, lit);
-        // The whole drawing hovered: outlined in the owner's colour, with the
-        // try-hold filling at its corner.
-        if on_tester && menu.hover < 0 {
-            let ink = player_colour(menu.owner);
-            let edge = 2.0;
-            for (x1, y1, x2, y2) in [
-                (x, y, x + w, y),
-                (x + w, y, x + w, y + h),
-                (x + w, y + h, x, y + h),
-                (x, y + h, x, y),
-            ] {
-                drawing
-                    .lines
-                    .line(x1, y1, x2, y2, edge, ink.with_alpha(0.9), FEATHER);
-            }
-            if menu.a_fill > 0.0 {
-                fill_ring(
-                    &mut drawing.over,
-                    x + w - label_size,
-                    y + label_size,
-                    label_size * 0.4,
-                    menu.a_fill,
-                    ink,
-                );
-            }
-        }
-    }
-    if browse.is_none()
-        && !any_panel
-        && let Some(console) = CONSOLES.get(menu.console as usize)
-    {
-        build_tester(menu, console, &layout, marker, on_tester, drawing);
-    }
-    let mut rows: Vec<(Option<usize>, &str)> = vec![(saves_row, LOAD_ROW), (states_row, STATES_ROW)];
-    rows.extend(
-        sections
-            .iter()
-            .enumerate()
-            .map(|(n, (name, _))| (Some(first_section + n), name.as_str())),
-    );
-    rows.push((back_row, BACK_ROW));
-    for (at, (row, label)) in rows.into_iter().filter(|(row, _)| row.is_some()).enumerate() {
-        let size = panel * 0.04;
-        let y = top + panel * row_at(at);
-        let on = Some(menu.focus as usize) == row && !menu.testing && browse.is_none() && !any_panel;
-        if on {
-            let (w, h) = (text::width(label, size) + size * 4.0, size * 1.8);
-            drawing
-                .under
-                .rect(cx - w / 2.0, y - h / 2.0, w, h, dim.with_alpha(0.18));
-        }
-        drawing.labels.push(Label {
-            text: label.to_owned(),
-            x: cx,
-            y,
-            size,
-            colour: if on { Colour::rgb(theme::TEXT, 1.0) } else { dim },
-            align: Align::Centre,
+        // The cursor is in the grid unless it is on the seats or below.
+        let lit = on_tile.filter(|_| !menu.testing).map(|(at, _)| at);
+        build_tiles(menu, &tiles, &sections, back, &grid, lit, drawing);
+        // The box says what the tile under the cursor does -- or, while the
+        // cursor is below, what the tile it came down from does.
+        let about = on_tile.map(|(_, tile)| tile).or_else(|| {
+            (on_tester || menu.testing)
+                .then(|| {
+                    tiles
+                        .iter()
+                        .copied()
+                        .find(|&t| t == if menu.testing { Tile::Try } else { Tile::Bindings })
+                })
+                .flatten()
         });
-        // Back is held as Exit is, so it fills the same way.
-        if on && row == back_row && menu.a_fill > 0.0 {
-            let x = cx + text::width(label, size) / 2.0 + size * 0.8;
-            fill_ring(
-                &mut drawing.over,
-                x,
-                y,
-                size * 0.35,
-                menu.a_fill,
-                Colour::rgb(theme::TEXT, 1.0),
-            );
+        if let Some(tile) = about {
+            let (name, hint) = tile_words(tile, &sections, back);
+            let asking = confirming && matches!(tile, Tile::Back | Tile::Exit);
+            let hint = if asking {
+                CONFIRM_HINT.replace("{}", &name)
+            } else {
+                hint
+            };
+            let (y, h) = (top + panel * (grid_end + HINT_BELOW), panel * HINT_H);
+            drawing.under.rect(grid.left, y, grid_w, h, dim.with_alpha(0.08));
+            drawing.labels.push(Label {
+                text: hint,
+                x: cx,
+                y: y + h / 2.0,
+                size: panel * 0.032,
+                colour: if asking {
+                    RED
+                } else {
+                    Colour::rgb(theme::TEXT, 0.9)
+                },
+                align: Align::Centre,
+            });
+        }
+        // The test is the owner's while it runs: lit in their colour.
+        if on_tester || menu.testing {
+            let lit = if menu.testing {
+                player_colour(menu.owner).with_alpha(0.14)
+            } else {
+                dim.with_alpha(0.1)
+            };
+            let (w, h) = (layout.card_width.min(card_w) - label_size, layout.height * 1.4);
+            let (x, y) = (cx - w / 2.0, layout.cy - h / 2.0);
+            drawing.under.rect(x, y, w, h, lit);
+            if on_tester && menu.hover < 0 {
+                outline(drawing, (x, y, w, h), player_colour(menu.owner));
+            }
+        }
+        if let Some(console) = CONSOLES.get(menu.console as usize) {
+            build_tester(menu, console, &layout, marker, on_tester, drawing);
         }
     }
-    let exit_label = if back { EXIT_GOTG } else { EXIT_GAME };
-    let on_exit = menu.focus as usize == exit_row && !menu.testing && browse.is_none() && !any_panel;
-    let exit_size = panel * 0.045;
-    let exit_y = top + panel * EXIT_AT;
-    let exit_w = text::width(exit_label, exit_size);
-    if on_exit {
-        let (w, h) = (exit_w + exit_size * 4.0, exit_size * 1.8);
-        drawing
-            .under
-            .rect(cx - w / 2.0, exit_y - h / 2.0, w, h, RED.with_alpha(0.22));
-    }
-    drawing.labels.push(Label {
-        text: exit_label.to_owned(),
-        x: cx,
-        y: exit_y,
-        size: exit_size,
-        colour: if on_exit { RED } else { dim },
-        align: Align::Centre,
-    });
     if let Some(browse) = browse.filter(|b| b.confirming) {
         build_prompt(scene, menu, &browse, top, drawing);
     }
-    if on_exit && menu.a_fill > 0.0 {
-        let x = cx + exit_w / 2.0 + exit_size * 0.8;
-        fill_ring(&mut drawing.over, x, exit_y, exit_size * 0.35, menu.a_fill, RED);
-    }
     let keys_y = top + panel * KEYS_AT;
     drawing.labels.push(Label {
-        text: keys.to_owned(),
+        text: keys.clone(),
         x: cx,
         y: keys_y,
         size: keys_size,
@@ -1091,8 +1023,187 @@ fn build_menu(scene: &Scene, menu: &MenuFrame, top: f32, drawing: &mut Drawing) 
         align: Align::Centre,
     });
     if menu.b_fill > 0.0 {
-        let x = cx + text::width(keys, keys_size) / 2.0 + keys_size * 1.2;
+        let x = cx + text::width(&keys, keys_size) / 2.0 + keys_size * 1.2;
         fill_ring(&mut drawing.over, x, keys_y, keys_size * 0.55, menu.b_fill, dim);
+    }
+}
+
+/// The grid's place on the card: its left edge, its top, a tile's size, and the gap between.
+struct Grid {
+    left: f32,
+    top: f32,
+    tile: (f32, f32),
+    gap: f32,
+}
+
+/// A rectangle's edge, two pixels wide.
+fn outline(drawing: &mut Drawing, (x, y, w, h): (f32, f32, f32, f32), ink: Colour) {
+    for (x1, y1, x2, y2) in [
+        (x, y, x + w, y),
+        (x + w, y, x + w, y + h),
+        (x + w, y + h, x, y + h),
+        (x, y + h, x, y),
+    ] {
+        drawing
+            .lines
+            .line(x1, y1, x2, y2, 2.0, ink.with_alpha(0.9), FEATHER);
+    }
+}
+
+/// The tiles, [`COLUMNS`] to a row: each an icon and its name, the one under
+/// the cursor outlined in the owner's colour, Exit in red.
+fn build_tiles(
+    menu: &MenuFrame,
+    tiles: &[Tile],
+    sections: &[(String, Vec<usize>)],
+    back: bool,
+    grid: &Grid,
+    lit: Option<usize>,
+    drawing: &mut Drawing,
+) {
+    let (w, h) = grid.tile;
+    let owner_icon = usize::try_from(menu.owner - 1)
+        .ok()
+        .and_then(|at| menu.icons.get(at))
+        .copied()
+        .filter(|&icon| icon != EMPTY_SEAT);
+    for (at, &tile) in tiles.iter().enumerate() {
+        let x = grid.left + (at % COLUMNS) as f32 * (w + grid.gap);
+        let y = grid.top + (at / COLUMNS) as f32 * (h + grid.gap);
+        let on = lit == Some(at);
+        let exit = tile == Tile::Exit;
+        let fill = match (exit, on) {
+            (true, true) => RED.with_alpha(0.3),
+            (true, false) => RED.with_alpha(0.12),
+            (false, true) => Colour::rgb(theme::TEXT, 0.16),
+            (false, false) => Colour::rgb(theme::TEXT, 0.07),
+        };
+        drawing.under.rect(x, y, w, h, fill);
+        if on {
+            outline(
+                drawing,
+                (x, y, w, h),
+                if exit { RED } else { player_colour(menu.owner) },
+            );
+        }
+        let ink = match (exit, on) {
+            (true, _) => RED,
+            (false, true) => Colour::rgb(theme::TEXT, 1.0),
+            (false, false) => Colour::rgb(theme::TEXT, 0.75),
+        };
+        let (name, _) = tile_words(tile, sections, back);
+        let icon_x = x + h * 0.6;
+        let icon = h * 0.5;
+        tile_icon(
+            drawing,
+            tile,
+            &name,
+            (icon_x, y + h / 2.0),
+            icon,
+            ink,
+            owner_icon,
+            menu.owner,
+        );
+        drawing.labels.push(Label {
+            text: name,
+            x: x + h * 1.15,
+            y: y + h / 2.0,
+            size: h * 0.42,
+            colour: ink,
+            align: Align::Left,
+        });
+    }
+}
+
+/// A tile's icon, `size` across, centred on `at`: the owner's own controller
+/// for the two about their buttons, and line drawings for the rest.
+#[allow(clippy::too_many_arguments)]
+fn tile_icon(
+    drawing: &mut Drawing,
+    tile: Tile,
+    name: &str,
+    (cx, cy): (f32, f32),
+    size: f32,
+    ink: Colour,
+    owner_icon: Option<u8>,
+    owner: i32,
+) {
+    let r = size / 2.0;
+    let stroke = (size * 0.09).max(1.5);
+    let mesh = &mut drawing.over;
+    let line = |mesh: &mut Mesh, x1: f32, y1: f32, x2: f32, y2: f32| {
+        mesh.line(
+            cx + x1 * r,
+            cy + y1 * r,
+            cx + x2 * r,
+            cy + y2 * r,
+            stroke,
+            ink,
+            FEATHER,
+        );
+    };
+    match tile {
+        Tile::Bindings | Tile::Try => {
+            let colour = if tile == Tile::Try {
+                player_colour(owner)
+            } else {
+                ink
+            };
+            match owner_icon {
+                Some(icon) => drawing
+                    .sprites
+                    .push(controller_sprite(icon, cx, cy, size * 0.9, colour)),
+                None => mesh.arc(cx, cy, r * 0.8, stroke, 0.0, 1.0, colour, FEATHER),
+            }
+            if tile == Tile::Bindings {
+                // A pencil across the pad's corner.
+                line(&mut drawing.over, 0.3, 0.9, 1.0, 0.2);
+            }
+        }
+        Tile::Exit => {
+            // A power symbol: a ring open at the top, and a stroke into it.
+            mesh.arc(cx, cy + r * 0.1, r * 0.75, stroke, 0.1, 0.8, ink, FEATHER);
+            line(mesh, 0.0, -0.9, 0.0, -0.1);
+        }
+        Tile::Back => {
+            // A house.
+            line(mesh, -0.9, -0.05, 0.0, -0.85);
+            line(mesh, 0.0, -0.85, 0.9, -0.05);
+            line(mesh, -0.65, -0.25, -0.65, 0.8);
+            line(mesh, 0.65, -0.25, 0.65, 0.8);
+            line(mesh, -0.65, 0.8, 0.65, 0.8);
+        }
+        Tile::Saves => {
+            // An arrow down into a tray.
+            line(mesh, 0.0, -0.9, 0.0, 0.3);
+            line(mesh, -0.4, -0.1, 0.0, 0.3);
+            line(mesh, 0.4, -0.1, 0.0, 0.3);
+            line(mesh, -0.85, 0.35, -0.85, 0.8);
+            line(mesh, -0.85, 0.8, 0.85, 0.8);
+            line(mesh, 0.85, 0.8, 0.85, 0.35);
+        }
+        Tile::States => {
+            // A clock face: a slot is a moment.
+            mesh.arc(cx, cy, r * 0.8, stroke, 0.0, 1.0, ink, FEATHER);
+            line(mesh, 0.0, 0.0, 0.0, -0.5);
+            line(mesh, 0.0, 0.0, 0.35, 0.2);
+        }
+        Tile::Section(_) if name.eq_ignore_ascii_case("video") => {
+            // A screen on a stand.
+            line(mesh, -0.9, -0.7, 0.9, -0.7);
+            line(mesh, 0.9, -0.7, 0.9, 0.4);
+            line(mesh, 0.9, 0.4, -0.9, 0.4);
+            line(mesh, -0.9, 0.4, -0.9, -0.7);
+            line(mesh, 0.0, 0.4, 0.0, 0.8);
+            line(mesh, -0.4, 0.8, 0.4, 0.8);
+        }
+        Tile::Section(_) => {
+            // Sliders.
+            for (y, knob) in [(-0.55, -0.3), (0.0, 0.4), (0.55, -0.1)] {
+                line(mesh, -0.85, y, 0.85, y);
+                mesh.disc(cx + knob * r, cy + y * r, stroke * 1.4, ink, FEATHER);
+            }
+        }
     }
 }
 
@@ -1667,21 +1778,10 @@ fn build_states_list(
                 align: Align::Left,
             });
         }
-        if lit && menu.a_fill > 0.0 {
-            fill_ring(
-                &mut drawing.over,
-                rows.left + rows.row_w - rows.big,
-                y + rows.row_h * 0.5,
-                rows.big * 0.4,
-                menu.a_fill,
-                tint,
-            );
-        }
     }
 }
 
-/// Before a save is loaded, what loading it means: a card over the list,
-/// and the ring of the hold that does it.
+/// Before a save is loaded, what loading it means: a card over the list.
 fn build_prompt(scene: &Scene, menu: &MenuFrame, browse: &Browse, top: f32, drawing: &mut Drawing) {
     let Some(line) = scene.saves.get(browse.selected) else {
         return;
@@ -1713,33 +1813,11 @@ fn build_prompt(scene: &Scene, menu: &MenuFrame, browse: &Browse, top: f32, draw
         colour: Colour::rgb(theme::TEXT_DIM, 1.0),
         align: Align::Centre,
     });
-    let ink = player_colour(menu.owner);
-    let (x, ring_y, radius) = (
-        cx + text::width(&question, big) / 2.0 + big,
-        y + h * 0.32,
-        big * 0.35,
-    );
-    drawing.over.arc(
-        x,
-        ring_y,
-        radius,
-        radius * 0.3,
-        0.0,
-        1.0,
-        ink.with_alpha(0.25),
-        FEATHER,
-    );
-    if menu.a_fill > 0.0 {
-        drawing
-            .over
-            .arc(x, ring_y, radius, radius * 0.3, 0.0, menu.a_fill, ink, FEATHER);
-    }
 }
 
 /// The seats, small, in a line centred on `at`: where one stands is its
-/// player number. The one under the cursor is lit, one being carried is
-/// lifted and lit in its seat's colour, a gap before a later controller is
-/// a faint ring, and a seat the game does not hear is dimmed.
+/// player number. The one under the cursor is lit, a gap before a later
+/// controller is a faint ring, and a seat the game does not hear is dimmed.
 fn build_line(menu: &MenuFrame, at: (f32, f32), slot: f32, drawing: &mut Drawing) {
     let seats = (menu.rows as usize).min(menu.icons.len());
     let dim = Colour::rgb(theme::TEXT_DIM, 1.0);
@@ -1748,14 +1826,9 @@ fn build_line(menu: &MenuFrame, at: (f32, f32), slot: f32, drawing: &mut Drawing
         let seat = seat_at as i32 + 1;
         let x = first + (seat_at as f32 + 0.5) * slot;
         let focused = menu.focus as usize == seat_at && !menu.testing;
-        let carried = menu.carried == seat;
-        let y = at.1 - if carried { slot * 0.08 } else { 0.0 };
-        if focused || carried {
-            let lit = if carried {
-                player_colour(seat).with_alpha(0.35)
-            } else {
-                dim.with_alpha(0.18)
-            };
+        let y = at.1;
+        if focused {
+            let lit = dim.with_alpha(0.18);
             let side = slot * 0.9;
             drawing
                 .under
@@ -1816,23 +1889,6 @@ fn build_line(menu: &MenuFrame, at: (f32, f32), slot: f32, drawing: &mut Drawing
                 align: Align::Left,
             });
         }
-        if focused && menu.a_fill > 0.0 {
-            let (rx, ry, radius) = (x + slot * 0.33, y - slot * 0.33, slot * 0.07);
-            let ink = player_colour(seat);
-            drawing.over.arc(
-                rx,
-                ry,
-                radius,
-                radius * 0.3,
-                0.0,
-                1.0,
-                ink.with_alpha(0.25),
-                FEATHER,
-            );
-            drawing
-                .over
-                .arc(rx, ry, radius, radius * 0.3, 0.0, menu.a_fill, ink, FEATHER);
-        }
     }
 }
 
@@ -1843,7 +1899,7 @@ fn build_line(menu: &MenuFrame, at: (f32, f32), slot: f32, drawing: &mut Drawing
 /// it off-centre, where they have it; nobody's, and a dim dot marks the
 /// middle. A group bound as a stick that is buttons in the hand (an N64's C
 /// buttons) is named and marked as buttons.
-/// The footer on the game's controller: what A, A held, Y and X do for what
+/// The footer on the game's controller: what A, Y, X and B do for what
 /// is hovered -- X unless danstick has refused a reset.
 fn tester_keys(hovered: Option<&str>, flags: u32) -> String {
     if flags & crate::frame::FLAG_ASK_DEFAULTS != 0 {
@@ -1864,7 +1920,7 @@ fn tester_keys(hovered: Option<&str>, flags: u32) -> String {
             RESET_KEY
         });
     }
-    keys.push_str(CLOSE_KEY);
+    keys.push_str(TESTER_BACK_KEY);
     keys
 }
 
@@ -1997,15 +2053,14 @@ pub fn build(scene: &Scene, drawing: &mut Drawing) {
     if scene.position <= 0.0 {
         return;
     }
-    // A rebind is the whole panel coming down, unless the exit is being held:
-    // that is about to end the game, rebinding or not.
-    if let Some(rebind) = scene.rebind.filter(|_| scene.exit_progress <= 0.0) {
+    // A rebind is the whole panel coming down.
+    if let Some(rebind) = scene.rebind {
         let top = -scene.panel_height * (1.0 - scene.position as f32);
         build_rebind(scene, &rebind, top, drawing);
         return;
     }
     // The menu is the same panel, for the player who asked for it.
-    if let Some(menu) = scene.menu.filter(|_| scene.exit_progress <= 0.0) {
+    if let Some(menu) = scene.menu {
         let top = -scene.panel_height * (1.0 - scene.position as f32);
         build_menu(scene, &menu, top, drawing);
         return;
@@ -2014,42 +2069,26 @@ pub fn build(scene: &Scene, drawing: &mut Drawing) {
     let width = scene.width as f32;
     let top = -bar * (1.0 - scene.position as f32);
     let count = scene.joined.len() + scene.fractions.len();
-    if scene.saying == Saying::Saving && scene.exit_progress <= 0.0 {
+    if scene.saying == Saying::Saving {
         build_words(scene, top, SAVING, None, drawing);
         return;
     }
-    if scene.saying == Saying::Loading && scene.exit_progress <= 0.0 {
+    if scene.saying == Saying::Loading {
         build_words(scene, top, LOADING, None, drawing);
         return;
     }
-    if let Some((first, second)) = stream_words(scene.saying).filter(|_| scene.exit_progress <= 0.0) {
+    if let Some((first, second)) = stream_words(scene.saying) {
         build_words(scene, top, &first, Some(&second), drawing);
         return;
     }
-    if scene.nobody && count == 0 && scene.exit_progress <= 0.0 {
+    if scene.nobody && count == 0 {
         build_nobody(scene, top, drawing);
         return;
     }
     let mesh = &mut drawing.under;
-    let card_width = if scene.exit_progress > 0.0 {
-        exit_width(bar)
-    } else {
-        joining_width(bar, count)
-    };
-    card(mesh, width / 2.0, top, card_width.min(width), bar);
+    card(mesh, width / 2.0, top, joining_width(bar, count).min(width), bar);
 
     let cy = top + bar / 2.0;
-    if scene.exit_progress > 0.0 {
-        exit_ring(
-            mesh,
-            width / 2.0,
-            cy,
-            bar * 0.30,
-            bar * 0.085,
-            scene.exit_progress,
-        );
-        return;
-    }
     let icon_height = bar * 0.62;
     let x = |at| item_x(scene.width, bar, at, count);
     for (at, (&player, &icon)) in scene.joined.iter().zip(scene.joined_icons).enumerate() {
@@ -2103,12 +2142,11 @@ mod tests {
         mesh.vertices.iter().map(|v| v.y).fold(f32::INFINITY, f32::min)
     }
 
-    fn down(exit_progress: f64) -> Scene<'static> {
+    fn down() -> Scene<'static> {
         Scene {
             width: 1280,
             bar_height: bar_height(800),
             position: 1.0,
-            exit_progress,
             ..Scene::default()
         }
     }
@@ -2135,7 +2173,7 @@ mod tests {
                 sticks: [0.0; 4],
                 source: 0,
             }),
-            ..down(0.0)
+            ..down()
         }
     }
 
@@ -2218,27 +2256,6 @@ mod tests {
             );
             assert_eq!(drawing.sprites.len(), 1, "the drawing is still there");
         }
-    }
-
-    #[test]
-    fn the_exit_outranks_a_rebind() {
-        let (_, a) = n64();
-        let mut drawing = Drawing::default();
-        build(
-            &Scene {
-                exit_progress: 0.5,
-                ..rebinding(a as i32, 0)
-            },
-            &mut drawing,
-        );
-        assert!(
-            drawing.sprites.is_empty(),
-            "no controller while the game is being stopped"
-        );
-        assert!(
-            near(highest_y(&drawing.under), bar_height(800), 2.0),
-            "and only the bar"
-        );
     }
 
     #[test]
@@ -2395,7 +2412,7 @@ mod tests {
         };
         let nobody = Scene {
             nobody: true,
-            ..down(0.0)
+            ..down()
         };
         assert!(said(&nobody));
         let joining = Scene {
@@ -2405,14 +2422,13 @@ mod tests {
             ..nobody.clone()
         };
         assert!(!said(&joining), "a hold is the joining card instead");
-        assert!(!said(&Scene { ..down(0.5) }), "the exit outranks it");
         assert!(!said(&Scene {
             nobody: false,
-            ..down(0.0)
+            ..down()
         }));
     }
 
-    fn menu(focus: u32, a_fill: f32) -> Scene<'static> {
+    fn menu(focus: u32) -> Scene<'static> {
         Scene {
             panel_height: panel_height(800),
             menu: Some(MenuFrame {
@@ -2422,8 +2438,6 @@ mod tests {
                     2, EMPTY_SEAT, 5, EMPTY_SEAT, EMPTY_SEAT, EMPTY_SEAT, EMPTY_SEAT, EMPTY_SEAT,
                 ],
                 focus,
-                carried: 0,
-                a_fill,
                 b_fill: 0.0,
                 off: 0b100,
                 rumble_off: 0b1,
@@ -2439,12 +2453,12 @@ mod tests {
                 configure: Default::default(),
                 saves: crate::frame::Saves::default(),
             }),
-            ..down(0.0)
+            ..down()
         }
     }
 
     fn hovering(hover: i32, flags: u32) -> Scene<'static> {
-        let mut scene = menu(3, 0.0);
+        let mut scene = menu(3);
         if let Some(frame) = scene.menu.as_mut() {
             frame.hover = hover;
             frame.flags = flags;
@@ -2453,12 +2467,12 @@ mod tests {
     }
 
     #[test]
-    fn the_whole_controller_hovered_is_outlined_and_says_rebind_all_try_and_reset() {
+    fn the_whole_controller_hovered_is_outlined_and_says_rebind_all_reset_and_back() {
         let said = texts(&hovering(-1, crate::frame::FLAG_RESET));
         let keys = said.last().expect("a footer");
         assert!(keys.starts_with(WHOLE_KEYS), "{keys}");
         assert!(
-            keys.contains("X  reset all") && keys.ends_with(CLOSE_KEY),
+            keys.contains("X  reset all") && keys.ends_with(TESTER_BACK_KEY),
             "{keys}"
         );
         let mut drawing = Drawing::default();
@@ -2493,7 +2507,7 @@ mod tests {
         assert_eq!(
             keys.text,
             format!(
-                "A  rebind {}      Y  add an input{CLOSE_KEY}",
+                "A  rebind {}      Y  add an input{TESTER_BACK_KEY}",
                 console.controls[a].label
             )
         );
@@ -2625,9 +2639,9 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_is_a_line_of_controllers_in_player_order_and_exit() {
+    fn the_menu_is_a_line_of_controllers_in_player_order_and_tiles() {
         let mut drawing = Drawing::default();
-        build(&menu(0, 0.0), &mut drawing);
+        build(&menu(0), &mut drawing);
         let texts: Vec<&str> = drawing.labels.iter().map(|l| l.text.as_str()).collect();
         for want in ["game off", RUMBLE_OFF, "Exit game", MENU_KEYS] {
             assert!(texts.contains(&want), "{want} missing from {texts:?}");
@@ -2640,7 +2654,12 @@ mod tests {
             !texts.iter().any(|t| t.starts_with("Player")),
             "no \"Player N\" to read"
         );
-        let pads: Vec<&Sprite> = drawing.sprites.iter().filter(|s| !s.picture).collect();
+        let line_y = drawing.sprites.iter().find(|s| !s.picture).expect("the line").cy;
+        let pads: Vec<&Sprite> = drawing
+            .sprites
+            .iter()
+            .filter(|s| !s.picture && (s.cy - line_y).abs() < 1.0)
+            .collect();
         assert_eq!(pads.len(), 2, "two seated pads, two drawings");
         assert!(
             drawing.sprites.iter().any(|s| s.picture),
@@ -2681,7 +2700,7 @@ mod tests {
     }
 
     fn with_saves(focus: u32, browse: Option<Browse>, lines: &[SaveLine]) -> Scene<'_> {
-        let mut scene = menu(focus, 0.0);
+        let mut scene = menu(focus);
         scene.saves = lines;
         if let Some(frame) = scene.menu.as_mut() {
             frame.saves = crate::frame::Saves {
@@ -2709,7 +2728,7 @@ mod tests {
     }
 
     fn with_states(focus: u32, browse: Option<Browse>, lines: &[StateLine]) -> Scene<'_> {
-        let mut scene = menu(focus, 0.0);
+        let mut scene = menu(focus);
         scene.states = lines;
         if let Some(frame) = scene.menu.as_mut() {
             frame.saves = crate::frame::Saves {
@@ -2733,13 +2752,19 @@ mod tests {
     }
 
     #[test]
-    fn an_emulator_with_save_states_has_a_row_after_the_saves_and_before_exit() {
-        let said = texts(&with_states(5, None, &[]));
+    fn an_emulator_with_save_states_has_a_tile_after_the_saves() {
+        // Three seats and the tester: Bindings 4, Try 5, saves 6, states 7, Exit 8.
+        let said = texts(&with_states(7, None, &[]));
         assert!(said.iter().any(|t| t == STATES_ROW), "{said:?}");
         assert!(said.iter().any(|t| t == LOAD_ROW));
-        assert!(said.iter().any(|t| t == STATES_ROW_KEYS), "{said:?}");
-        assert!(texts(&with_states(6, None, &[])).iter().any(|t| t == EXIT_KEYS));
-        assert!(!texts(&with_saves(5, None, &[])).iter().any(|t| t == STATES_ROW));
+        assert!(said.iter().any(|t| t == STATES_HINT), "{said:?}");
+        assert!(said.iter().any(|t| t == TILE_KEYS), "{said:?}");
+        assert!(
+            texts(&with_states(8, None, &[]))
+                .iter()
+                .any(|t| t == EXIT_GAME_HINT)
+        );
+        assert!(!texts(&with_saves(6, None, &[])).iter().any(|t| t == STATES_ROW));
     }
 
     #[test]
@@ -2751,8 +2776,7 @@ mod tests {
             confirming: false,
             states: true,
         };
-        let mut scene = with_states(5, Some(browse), &lines);
-        scene.menu.as_mut().expect("a menu").a_fill = 0.5;
+        let scene = with_states(5, Some(browse), &lines);
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);
         let said: Vec<&str> = drawing.labels.iter().map(|l| l.text.as_str()).collect();
@@ -2760,7 +2784,6 @@ mod tests {
         assert!(said.contains(&"usa.zelda"));
         assert!(said.contains(&"Slot 2   empty"));
         assert!(said.contains(&SLOTS_KEYS));
-        assert!(!drawing.over.vertices.is_empty(), "the hold's ring fills");
         for (listed, want) in [
             (Listed::Loading, SLOTS_LOADING),
             (Listed::Failed, SLOTS_FAILED),
@@ -2779,7 +2802,7 @@ mod tests {
     }
 
     fn configure_scene(listed: bool, inherited: bool) -> Scene<'static> {
-        let mut scene = menu(0, 0.0);
+        let mut scene = menu(0);
         let frame = scene.menu.as_mut().expect("a menu");
         let mut inputs = [0; crate::frame::CONFIGURE_VISIBLE];
         // The Game Boy's A on the pad's own B, and its B on button 9 and its own A.
@@ -2843,16 +2866,13 @@ mod tests {
         );
     }
     #[test]
-    fn a_game_with_its_own_saves_has_a_row_to_load_one() {
-        // Three seats: the tester is 3, the saves 4, Exit 5.
-        let said = texts(&with_saves(4, None, &[]));
+    fn a_game_with_its_own_saves_has_a_tile_to_load_one() {
+        // Three seats and the tester: Bindings 4, Try 5, the saves 6, Exit 7.
+        let said = texts(&with_saves(6, None, &[]));
         assert!(said.iter().any(|t| t == LOAD_ROW), "{said:?}");
-        assert!(said.iter().any(|t| t == SAVES_ROW_KEYS), "{said:?}");
+        assert!(said.iter().any(|t| t == SAVES_HINT), "{said:?}");
         assert!(said.iter().any(|t| t == "Exit game"));
-        assert!(
-            !texts(&menu(0, 0.0)).iter().any(|t| t == LOAD_ROW),
-            "and none without"
-        );
+        assert!(!texts(&menu(0)).iter().any(|t| t == LOAD_ROW), "and none without");
     }
 
     fn stream_live() -> &'static Live {
@@ -2878,7 +2898,7 @@ mod tests {
         ))
     }
 
-    /// Three seats: the tester is 3, the Stream section 4, Exit 5. `open`:
+    /// Three seats and the tester: Bindings 4, Try 5, the Stream section 6, Exit 7. `open`:
     /// the section open on this line; `picked`, each line's choice.
     fn streaming(
         focus: u32,
@@ -2890,7 +2910,7 @@ mod tests {
             crate::settings::Table::default()
                 .with_rows(stream::rows(stream_live(), &stream::fps_choices(None))),
         ));
-        let mut scene = menu(focus, 0.0);
+        let mut scene = menu(focus);
         if let Some(frame) = scene.menu.as_mut() {
             frame.stream = crate::frame::StreamWords { suggested, stamp: 1 };
             let mut lines = [(0, 0, crate::settings_menu::State::Set); crate::settings_menu::LINES_MAX];
@@ -2919,9 +2939,9 @@ mod tests {
         })
     }
 
-    /// Three seats: the tester is 3, Video 4, Exit 5.
+    /// Three seats and the tester: Bindings 4, Try 5, Video 6, Exit 7.
     fn with_video(focus: u32, open: Option<(u32, u32)>) -> Scene<'static> {
-        let mut scene = menu(focus, 0.0);
+        let mut scene = menu(focus);
         if let Some(frame) = scene.menu.as_mut() {
             let mut lines = [(0, 0, crate::settings_menu::State::Set); crate::settings_menu::LINES_MAX];
             lines[0] = (4, 0, crate::settings_menu::State::Applying);
@@ -2940,11 +2960,14 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_section_is_a_row_and_opens_into_its_lines() {
-        let said = texts(&with_video(4, None));
+    fn a_settings_section_is_a_tile_and_opens_into_its_lines() {
+        let said = texts(&with_video(6, None));
         assert!(said.iter().any(|t| t == "Video"), "{said:?}");
-        assert!(said.iter().any(|t| t == SECTION_ROW_KEYS), "{said:?}");
-        let open = texts(&with_video(4, Some((0, 0))));
+        assert!(
+            said.iter().any(|t| t == "Change the game's video settings"),
+            "{said:?}"
+        );
+        let open = texts(&with_video(6, Some((0, 0))));
         for word in [
             "Scaling",
             "‹   Stretch   ›",
@@ -2958,30 +2981,30 @@ mod tests {
         }
         let unnamed = texts(&Scene {
             settings: None,
-            ..with_video(4, None)
+            ..with_video(6, None)
         });
         assert!(unnamed.iter().any(|t| t == SECTION_UNNAMED), "{unnamed:?}");
     }
 
     #[test]
-    fn a_streamed_game_has_a_stream_section_above_exit() {
-        let said = texts(&streaming(4, None, [1, 0, 0], None));
+    fn a_streamed_game_has_a_stream_section_before_exit() {
+        let said = texts(&streaming(6, None, [1, 0, 0], None));
         assert!(said.iter().any(|t| t == STREAM_SECTION), "{said:?}");
-        assert!(said.iter().any(|t| t == SECTION_ROW_KEYS), "{said:?}");
+        assert!(said.iter().any(|t| t == TILE_KEYS), "{said:?}");
         assert!(
-            !texts(&menu(0, 0.0)).iter().any(|t| t == STREAM_SECTION),
+            !texts(&menu(0)).iter().any(|t| t == STREAM_SECTION),
             "and none without"
         );
-        let on_exit = texts(&streaming(5, None, [1, 0, 0], None));
+        let on_exit = texts(&streaming(7, None, [1, 0, 0], None));
         assert!(
-            on_exit.iter().any(|t| t == EXIT_KEYS),
-            "Exit is one row further down: {on_exit:?}"
+            on_exit.iter().any(|t| t == EXIT_GAME_HINT),
+            "Exit is one tile further on: {on_exit:?}"
         );
     }
 
     #[test]
     fn the_stream_section_says_what_is_in_effect_and_its_three_rows() {
-        let said = texts(&streaming(4, Some(0), [1, 0, 0], None));
+        let said = texts(&streaming(6, Some(0), [1, 0, 0], None));
         for word in [
             "From desk:  1920x1080 @ 60 fps  ·  20 Mbps  ·  HEVC  ·  12 ms  ·  0.5% loss",
             "‹   Balanced (1920x1080)   ›",
@@ -2997,7 +3020,7 @@ mod tests {
 
     #[test]
     fn going_sharper_than_the_game_started_says_it_waits_for_the_next_stream() {
-        let said = texts(&streaming(4, Some(2), [2, 4, 4], None));
+        let said = texts(&streaming(6, Some(2), [2, 4, 4], None));
         for word in [
             "Sharper from the next stream: this game was started at 1920x1080.",
             "120 fps",
@@ -3006,7 +3029,7 @@ mod tests {
             assert!(said.iter().any(|t| t == word), "{word} in {said:?}");
         }
         let said = texts(&streaming(
-            4,
+            6,
             Some(0),
             [0, 0, 0],
             Some(crate::stream::Preset::Low),
@@ -3028,13 +3051,13 @@ mod tests {
             ),
             (Saying::StreamSlow(Preset::Balanced), "The stream is struggling"),
         ] {
-            let said = texts(&Scene { saying, ..down(0.0) });
+            let said = texts(&Scene { saying, ..down() });
             assert!(said.iter().any(|t| t == first), "{said:?}");
         }
     }
 
-    fn with_back(focus: u32, a_fill: f32) -> Scene<'static> {
-        let mut scene = menu(focus, a_fill);
+    fn with_back(focus: u32) -> Scene<'static> {
+        let mut scene = menu(focus);
         if let Some(frame) = scene.menu.as_mut() {
             frame.flags = crate::frame::FLAG_BACK;
         }
@@ -3042,26 +3065,34 @@ mod tests {
     }
 
     #[test]
-    fn a_picker_waiting_puts_back_to_gotg_above_an_exit_that_says_gotg() {
-        // Three seats: the tester is 3, Back 4, Exit 5.
-        let said = texts(&with_back(4, 0.0));
+    fn a_picker_waiting_puts_back_to_gotg_before_an_exit_that_says_gotg() {
+        // Three seats and the tester: Bindings 4, Try 5, Back 6, Exit 7.
+        let said = texts(&with_back(6));
         assert!(said.iter().any(|t| t == BACK_ROW), "{said:?}");
-        assert!(said.iter().any(|t| t == BACK_KEYS), "{said:?}");
+        assert!(said.iter().any(|t| t == BACK_HINT), "{said:?}");
         assert!(said.iter().any(|t| t == EXIT_GOTG));
         assert!(!said.iter().any(|t| t == EXIT_GAME));
-        assert!(texts(&with_back(5, 0.0)).iter().any(|t| t == EXIT_KEYS));
-        let plain = texts(&menu(4, 0.0));
+        assert!(texts(&with_back(7)).iter().any(|t| t == EXIT_GOTG_HINT));
+        let plain = texts(&menu(6));
         assert!(!plain.iter().any(|t| t == BACK_ROW), "no picker, no Back");
         assert!(plain.iter().any(|t| t == EXIT_GAME));
     }
 
     #[test]
-    fn back_held_fills_its_ring() {
-        let mut idle = Drawing::default();
-        build(&with_back(4, 0.0), &mut idle);
-        let mut held = Drawing::default();
-        build(&with_back(4, 0.5), &mut held);
-        assert!(held.over.vertices.len() > idle.over.vertices.len());
+    fn exit_asked_says_so_in_red_and_what_answers_it() {
+        let mut scene = with_back(7);
+        if let Some(frame) = scene.menu.as_mut() {
+            frame.flags |= crate::frame::FLAG_CONFIRM;
+        }
+        let mut drawing = Drawing::default();
+        build(&scene, &mut drawing);
+        let asked = drawing
+            .labels
+            .iter()
+            .find(|l| l.text == "Exit GOTG? Press A again to be sure")
+            .expect("the question");
+        assert_eq!(asked.colour, RED);
+        assert_eq!(drawing.labels.last().map(|l| l.text.as_str()), Some(CONFIRM_KEYS));
     }
 
     #[test]
@@ -3073,7 +3104,7 @@ mod tests {
             confirming: false,
             states: false,
         };
-        let said = texts(&with_saves(4, Some(browse), &lines));
+        let said = texts(&with_saves(6, Some(browse), &lines));
         for line in &lines {
             assert!(said.contains(&line.when), "{} missing from {said:?}", line.when);
             assert!(said.contains(&line.detail));
@@ -3094,15 +3125,13 @@ mod tests {
             confirming: true,
             states: false,
         };
-        let mut scene = with_saves(4, Some(browse), &lines);
-        scene.menu.as_mut().expect("a menu").a_fill = 0.5;
+        let scene = with_saves(6, Some(browse), &lines);
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);
         let said: Vec<&str> = drawing.labels.iter().map(|l| l.text.as_str()).collect();
         assert!(said.contains(&"Load the save from Sep 20, 10:00?"), "{said:?}");
         assert!(said.contains(&KEPT));
         assert!(said.contains(&LOAD_KEYS));
-        assert!(!drawing.over.vertices.is_empty(), "the hold's ring fills");
     }
 
     #[test]
@@ -3118,7 +3147,7 @@ mod tests {
                 confirming: false,
                 states: false,
             };
-            let said = texts(&with_saves(4, Some(browse), &[]));
+            let said = texts(&with_saves(6, Some(browse), &[]));
             assert!(said.iter().any(|t| t == want), "{want} missing from {said:?}");
         }
     }
@@ -3127,7 +3156,7 @@ mod tests {
     fn the_bar_says_a_save_is_loading() {
         let scene = Scene {
             saying: Saying::Loading,
-            ..down(0.0)
+            ..down()
         };
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);
@@ -3138,7 +3167,7 @@ mod tests {
     fn a_press_is_marked_by_the_pressers_controller_beside_the_button() {
         let (console, _) = n64();
         let a = CONSOLES[console as usize].control("a").expect("an N64 has A");
-        let mut scene = menu(0, 0.0);
+        let mut scene = menu(0);
         let frame = scene.menu.as_mut().expect("menu");
         frame.console = console;
         // Players one and three both on A; nobody else pressing anything.
@@ -3164,8 +3193,8 @@ mod tests {
         let (near, far) = ((marks[0].cx - label.x).abs(), (marks[1].cx - label.x).abs());
         assert!(near < far, "the second outwards from the first");
         // Nobody pressing: nothing beside any button.
-        build(&menu(0, 0.0), &mut drawing);
-        assert_eq!(drawing.sprites.iter().filter(|s| !s.picture).count(), 2);
+        build(&menu(0), &mut drawing);
+        assert!(super::tests::marks(&drawing).is_empty());
     }
 
     /// Which of the console's controls the drawing names, in label order.
@@ -3183,7 +3212,7 @@ mod tests {
     #[test]
     fn the_menu_names_only_the_buttons_being_pressed() {
         let (console, a) = n64();
-        let mut scene = menu(0, 0.0);
+        let mut scene = menu(0);
         scene.menu.as_mut().expect("menu").console = console;
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);
@@ -3225,12 +3254,18 @@ mod tests {
     }
 
     /// The controllers drawn beside a button: every small pad off the line.
+    /// The pads drawn beside the game's controller: not the line, nor a tile's icon above it.
     fn marks(drawing: &Drawing) -> Vec<&Sprite> {
-        let line_y = drawing.sprites.iter().find(|s| !s.picture).expect("the line").cy;
+        let pad = drawing
+            .sprites
+            .iter()
+            .find(|s| s.picture)
+            .expect("the game's controller");
+        let above = pad.cy - pad.height * 0.75;
         drawing
             .sprites
             .iter()
-            .filter(|s| !s.picture && (s.cy - line_y).abs() > 1.0)
+            .filter(|s| !s.picture && s.cy > above)
             .collect()
     }
 
@@ -3248,7 +3283,7 @@ mod tests {
             });
         }
         let held = focused.held(1);
-        let mut scene = menu(0, 0.0);
+        let mut scene = menu(0);
         let frame = scene.menu.as_mut().expect("menu");
         frame.console = console as u32;
         frame.pressed[0] = held.bits(generic.controls.iter().map(|control| control.id));
@@ -3269,7 +3304,7 @@ mod tests {
         let (console, _) = n64();
         let n64 = &CONSOLES[console as usize];
         let c_up = n64.control("rightstick_up").expect("C-up is the right stick's");
-        let mut scene = menu(0, 0.0);
+        let mut scene = menu(0);
         let frame = scene.menu.as_mut().expect("menu");
         frame.console = console;
         frame.pressed[0] = 1 << c_up;
@@ -3303,18 +3338,51 @@ mod tests {
     }
 
     #[test]
-    fn exit_under_the_cursor_is_red_and_its_hold_fills() {
+    fn the_tiles_stand_three_to_a_row_and_the_box_under_them_says_what_the_lit_one_does() {
+        // Three seats and the tester: Bindings 4, Try 5, saves 6, Exit 7.
         let mut drawing = Drawing::default();
-        build(&menu(4, 0.5), &mut drawing);
+        build(&with_saves(5, None, &[]), &mut drawing);
+        let at = |name: &str| {
+            let label = drawing.labels.iter().find(|l| l.text == name).expect(name);
+            (label.x, label.y)
+        };
+        let (bindings, try_, saves, exit) = (at(BINDINGS_TILE), at(TRY_TILE), at(LOAD_ROW), at(EXIT_GAME));
+        assert!(bindings.0 < try_.0 && try_.0 < saves.0, "one row, left to right");
+        assert!((bindings.1 - saves.1).abs() < 0.01);
+        assert!(
+            exit.1 > bindings.1 && (exit.0 - bindings.0).abs() < 0.01,
+            "Exit starts the next row"
+        );
+        let hint = at(TRY_HINT);
+        let pad = drawing
+            .sprites
+            .iter()
+            .find(|s| s.picture)
+            .expect("the game's controller");
+        assert!(
+            exit.1 < hint.1 && hint.1 < pad.cy,
+            "the box under the tiles, the controller under it"
+        );
+        assert_eq!(drawing.labels.last().map(|l| l.text.as_str()), Some(TILE_KEYS));
+    }
+
+    #[test]
+    fn exit_under_the_cursor_is_red_and_outlined() {
+        let mut drawing = Drawing::default();
+        build(&menu(6), &mut drawing);
         let exit = drawing
             .labels
             .iter()
             .find(|l| l.text == "Exit game")
             .expect("exit");
         assert_eq!(exit.colour, RED);
-        let held = drawing.over.vertices.len();
-        build(&menu(4, 0.0), &mut drawing);
-        assert!(drawing.over.vertices.len() < held, "no hold, no ring");
+        assert!(
+            drawing
+                .lines
+                .vertices
+                .iter()
+                .any(|v| v.colour == RED.with_alpha(0.9))
+        );
     }
 
     #[test]
@@ -3323,7 +3391,7 @@ mod tests {
         build(
             &Scene {
                 saying: Saying::Saving,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3357,39 +3425,44 @@ mod tests {
         )
     }
 
+    fn one_joined() -> Scene<'static> {
+        Scene {
+            joined: &[1],
+            joined_icons: &[0],
+            ..down()
+        }
+    }
+
     #[test]
     fn the_card_is_centred_and_no_wider_than_it_has_to_be() {
         let mut drawing = Drawing::default();
-        build(&down(0.5), &mut drawing);
+        build(&one_joined(), &mut drawing);
         let (left, right) = span_x(&drawing.under);
         assert!(near((left + right) / 2.0, 640.0, 1.0), "centred: {left}..{right}");
         assert!(
             right - left < 400.0,
-            "an exit ring's card, not the screen: {}",
+            "one pad's card, not the screen: {}",
             right - left
         );
     }
 
     #[test]
-    fn the_exit_card_is_smallest_and_a_rebind_card_largest() {
+    fn a_joining_card_grows_with_its_pads_and_a_rebind_card_is_largest() {
         let width_of = |scene: &Scene| {
             let mut drawing = Drawing::default();
             build(scene, &mut drawing);
             let (left, right) = span_x(&drawing.under);
             right - left
         };
-        let exit = width_of(&down(0.5));
+        let one = width_of(&one_joined());
         let joining = width_of(&Scene {
             joined: &[1, 2, 3],
             joined_icons: &[0, 0, 0],
-            ..down(0.0)
+            ..down()
         });
         let (_, a) = n64();
         let rebind = width_of(&rebinding(a as i32, 0));
-        assert!(
-            exit < joining && joining < rebind,
-            "{exit} < {joining} < {rebind}"
-        );
+        assert!(one < joining && joining < rebind, "{one} < {joining} < {rebind}");
     }
 
     #[test]
@@ -3398,8 +3471,8 @@ mod tests {
         assert!(joining_width(bar, 4) > joining_width(bar, 1));
         assert_eq!(
             joining_width(bar, 0),
-            exit_width(bar),
-            "never smaller than the exit's"
+            least_width(bar),
+            "never smaller than the least"
         );
     }
 
@@ -3411,7 +3484,7 @@ mod tests {
                 position: 0.0,
                 joined: &[1],
                 joined_icons: &[0],
-                ..down(0.5)
+                ..down()
             },
             &mut drawing,
         );
@@ -3421,7 +3494,7 @@ mod tests {
     #[test]
     fn the_bar_comes_down_from_the_top_edge() {
         let mut drawing = Drawing::default();
-        build(&down(0.5), &mut drawing);
+        build(&one_joined(), &mut drawing);
         assert!(
             near(lowest_y(&drawing.under), 0.0, 0.01),
             "all the way down, it sits on the top edge"
@@ -3429,7 +3502,7 @@ mod tests {
         build(
             &Scene {
                 position: 0.5,
-                ..down(0.5)
+                ..one_joined()
             },
             &mut drawing,
         );
@@ -3440,39 +3513,13 @@ mod tests {
     }
 
     #[test]
-    fn the_exit_ring_outranks_joining() {
-        let mut drawing = Drawing::default();
-        let scene = Scene {
-            fractions: &[0.5],
-            players: &[2],
-            hold_icons: &[3],
-            ..down(0.5)
-        };
-        build(&scene, &mut drawing);
-        assert!(
-            drawing.sprites.is_empty(),
-            "no pad's drawing while the exit is held"
-        );
-        // Only the exit's card and ring: nothing reaches past it to where a
-        // joining pad would be drawn.
-        let reach = exit_width(bar_height(800)) / 2.0 + FEATHER + 0.5;
-        assert!(
-            drawing
-                .under
-                .vertices
-                .iter()
-                .all(|v| (v.x - 640.0).abs() <= reach)
-        );
-    }
-
-    #[test]
     fn a_hold_is_its_pad_s_drawing_revealed_in_its_seat_s_colour() {
         let mut drawing = Drawing::default();
         let scene = Scene {
             fractions: &[0.4],
             players: &[2],
             hold_icons: &[7],
-            ..down(0.0)
+            ..down()
         };
         build(&scene, &mut drawing);
         let [sprite] = drawing.sprites[..] else {
@@ -3500,7 +3547,7 @@ mod tests {
                 joined: &[1],
                 joined_icons: &[4],
                 joined_fresh: 1,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3522,7 +3569,7 @@ mod tests {
                 joined: &[1, 2, 3],
                 joined_icons: &[4, 4, 5],
                 joined_fresh: 0b100,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3538,7 +3585,7 @@ mod tests {
                 joined: &[1, 2, 3],
                 joined_icons: &[4, 4, 5],
                 joined_fresh: 0b111,
-                ..down(0.0)
+                ..down()
             },
             &mut drawing,
         );
@@ -3597,7 +3644,7 @@ mod tests {
             hold_icons: &icons,
             joined: &joined,
             joined_icons: &joined_icons,
-            ..down(0.0)
+            ..down()
         };
         let mut drawing = Drawing::default();
         build(&scene, &mut drawing);

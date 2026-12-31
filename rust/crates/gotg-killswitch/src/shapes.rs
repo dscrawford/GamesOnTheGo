@@ -49,7 +49,7 @@ pub struct Vertex {
 }
 
 /// Room for a frame of the bar's flat shapes -- background, hairline, the
-/// exit ring, ticks -- with margin to spare. One number, so what a test says
+/// tiles, ticks -- with margin to spare. One number, so what a test says
 /// fits is what the painter can draw.
 pub const MESH_VERTICES: usize = 16384;
 pub const MESH_INDICES: usize = MESH_VERTICES * 3;

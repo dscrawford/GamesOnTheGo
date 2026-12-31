@@ -553,9 +553,9 @@ stub_ssh() {
 
 # --- the overlay ---
 #
-# Frames the way gotg-killswitch draws over a game while the chord is held:
-# one card at the top centre (8.5% of 720 is 61 px tall, exit_width 1.6 bars
-# wide) with the exit ring part way closed in it. Translucent, as a real
+# Frames the way gotg-killswitch draws over a game with the menu down: a
+# panel at the top centre (55% of 720 is 396 px tall), tiles in it and a red
+# Exit among them. Translucent, as a real
 # capture shows it -- the game through it -- over a game that keeps moving
 # between the two frames graded, so nothing absolute about the card is there
 # to read.
@@ -563,9 +563,9 @@ stub_ssh() {
 overlay_card() {
   local over="$1" alpha="$2" out="$3"
   magick "$over" \
-    -fill "rgba(18,18,20,$alpha)" -draw 'rectangle 591,0 688,47' -draw 'roundrectangle 591,30 688,60 13,13' \
-    -fill none -stroke 'rgb(230,40,40)' -strokewidth 5 -draw 'arc 622,12 658,48 -90,90' \
-    -stroke 'rgb(156,32,32)' -strokewidth 5 -draw 'line 632,22 648,38' -draw 'line 648,22 632,38' \
+    -fill "rgba(18,18,20,$alpha)" -draw 'roundrectangle 290,-30 990,396 28,28' \
+    -fill 'rgba(255,255,255,0.08)' -draw 'rectangle 400,80 620,120' -draw 'rectangle 630,80 850,120' \
+    -fill 'rgba(230,40,40,0.3)' -draw 'rectangle 400,130 620,170' \
     "$out"
 }
 
@@ -576,54 +576,39 @@ overlay_frames() {
   magick "$dir/game.png" -modulate 112 "$dir/later.png"
   overlay_card "$dir/later.png" 0.88 "$dir/with-card.png"
   overlay_card "$dir/later.png" 0.45 "$dir/see-through.png"
-  # The scene going dark all over, with no card in it.
+  # The scene going dark all over, with no menu in it.
   magick "$dir/game.png" -modulate 60 "$dir/darker.png"
-  # A game that is red all over, and red where the card goes.
-  magick -size 1280x720 xc:'rgb(230,30,30)' "$dir/red.png"
-  overlay_card "$dir/red.png" 0.88 "$dir/red-with-card.png"
 }
 
 judge() {
   qa_overlay_judge "$(qa_overlay_signature "$1")" "$(qa_overlay_signature "$2")"
 }
 
-@test "overlay: the card and its ring over a moving game pass" {
+@test "overlay: the menu over a moving game passes" {
   overlay_frames "$TEST_TMP"
   run -0 judge "$TEST_TMP/game.png" "$TEST_TMP/with-card.png"
   [ "$(jq .pass <<<"$output")" = "true" ]
 }
 
-@test "overlay: a card the game shows through still passes" {
-  # usa.donkey_kong_country: ring found, card_dark 0.44 after and 0.49
-  # before -- the absolute check failed a card that was there.
+@test "overlay: a menu the game shows through still passes" {
+  # usa.donkey_kong_country: card_dark 0.44 after and 0.49 before -- an
+  # absolute check failed a card that was there.
   overlay_frames "$TEST_TMP"
   run -0 judge "$TEST_TMP/game.png" "$TEST_TMP/see-through.png"
   [ "$(jq .pass <<<"$output")" = "true" ]
 }
 
-@test "overlay: a game with no card fails" {
+@test "overlay: a game with no menu fails" {
   overlay_frames "$TEST_TMP"
   run -0 judge "$TEST_TMP/game.png" "$TEST_TMP/later.png"
   [ "$(jq .pass <<<"$output")" = "false" ]
 }
 
-@test "overlay: a scene going dark is not mistaken for the card" {
+@test "overlay: a scene going dark is not mistaken for the menu" {
   overlay_frames "$TEST_TMP"
   run -0 judge "$TEST_TMP/game.png" "$TEST_TMP/darker.png"
   [ "$(jq .pass <<<"$output")" = "false" ]
   [ "$(jq '.dimmed < 0.02' <<<"$output")" = "true" ]
-}
-
-@test "overlay: red gained everywhere is not a ring" {
-  overlay_frames "$TEST_TMP"
-  run -0 judge "$TEST_TMP/game.png" "$TEST_TMP/red.png"
-  [ "$(jq .pass <<<"$output")" = "false" ]
-}
-
-@test "overlay: over a game already red there, nothing is gained, and it fails" {
-  overlay_frames "$TEST_TMP"
-  run -0 judge "$TEST_TMP/red.png" "$TEST_TMP/red-with-card.png"
-  [ "$(jq .pass <<<"$output")" = "false" ]
 }
 
 @test "overlay: the verdict grades it only for a run that asked" {
