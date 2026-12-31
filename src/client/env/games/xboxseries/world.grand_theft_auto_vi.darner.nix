@@ -71,12 +71,9 @@ base
         ;;
       *) export DARNER_UPSCALER="''${DARNER_UPSCALER:-fsr}" ;;
     esac
-    # Darner's FAQ: Proton Experimental on NVIDIA. AMD on Linux is untested
-    # there, and GE carries the FSR 4 and RADV fixes for RDNA 4.
-    case "$_vendor" in
-      amd | intel) gotg_proton_pick ge ;;
-      *) gotg_proton_pick experimental ;;
-    esac
+    # GE on every card, despite Darner's FAQ: on a 3080 Ti, Experimental
+    # crashed after its compile and then stalled black (2026-12-31).
+    gotg_proton_pick ge
     # Controllers only: TrueKeys reads the X server's raw keys and mouse from
     # every window and drops the pad for them. Set either to opt back in.
     export DARNER_PC_CONTROLS="''${DARNER_PC_CONTROLS:-darner}"

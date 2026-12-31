@@ -1,5 +1,5 @@
-# Xbox Series: Darner runs on Steam's Proton Experimental when a Steam library
-# has it and on the pinned GE otherwise; larp stays on GE; GOTG_PROTON wins.
+# Xbox Series: Darner and larp run on the pinned GE even beside Steam's Proton
+# Experimental, which GOTG_PROTON=experimental picks from any Steam library.
 { pkgs }:
 let
   darner = import ../../src/client/env/games/xboxseries/world.grand_theft_auto_vi.darner.nix {
@@ -62,11 +62,13 @@ pkgs.runCommand "check-xboxseries-proton" { } ''
   }
 
   unset GOTG_PROTON
-  expect ${darnerLaunch} "$exp" "darner, Experimental in a second library"
-  grep -q "gotg: Proton: Proton Experimental, $exp (version 1766400000 experimental-11.0-20261214)" $TMPDIR/log \
-    || fail "darner's log: $(cat $TMPDIR/log)"
+  expect ${darnerLaunch} /nonexistent/ge "darner keeps GE beside Experimental"
+  grep -q "gotg: Proton: GE-Proton (pinned), /nonexistent/ge" $TMPDIR/log || fail "darner's log: $(cat $TMPDIR/log)"
   expect ${larpLaunch} /nonexistent/ge "larp keeps GE beside Experimental"
   grep -q "gotg: Proton: GE-Proton (pinned), /nonexistent/ge" $TMPDIR/log || fail "larp's log: $(cat $TMPDIR/log)"
+  GOTG_PROTON=experimental expect ${darnerLaunch} "$exp" "darner, GOTG_PROTON=experimental, a second library"
+  grep -q "gotg: Proton: Proton Experimental, $exp (version 1766400000 experimental-11.0-20261214)" $TMPDIR/log \
+    || fail "darner's Experimental log: $(cat $TMPDIR/log)"
 
   # The override wins, either way.
   GOTG_PROTON=ge expect ${darnerLaunch} /nonexistent/ge "darner, GOTG_PROTON=ge"
@@ -84,11 +86,11 @@ pkgs.runCommand "check-xboxseries-proton" { } ''
   rm $steam/steamapps/libraryfolders.vdf
   mkdir -p "$steam/steamapps/common/Proton - Experimental"
   touch "$steam/steamapps/common/Proton - Experimental/proton"
-  expect ${darnerLaunch} "$steam/steamapps/common/Proton - Experimental" "darner, Experimental in Steam's root"
+  GOTG_PROTON=experimental expect ${darnerLaunch} "$steam/steamapps/common/Proton - Experimental" "darner, Experimental in Steam's root"
 
   # No Steam at all: GE, and the log says why.
   rm -rf $HOME/.local/share/Steam
-  expect ${darnerLaunch} /nonexistent/ge "darner, no Steam"
+  GOTG_PROTON=experimental expect ${darnerLaunch} /nonexistent/ge "darner, GOTG_PROTON=experimental, no Steam"
   grep -q "no Proton Experimental in Steam's libraries" $TMPDIR/log || fail "fallback log: $(cat $TMPDIR/log)"
   GOTG_PROTON=experimental expect ${larpLaunch} /nonexistent/ge "larp, GOTG_PROTON=experimental, no Steam"
   touch $out
