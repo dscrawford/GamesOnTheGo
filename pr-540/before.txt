@@ -1,0 +1,23 @@
+$ danstick status   # seat 1 = Steam Controller (hidraw2); keyboard not seated
+$ grep -v "^#" $SMS_BINDINGS   # SMS_BINDINGS={state}/bindings.txt
+A = MOUSE_LEFT
+B = MOUSE_RIGHT
+X = Q
+Y = E
+Z = TAB
+L = LSHIFT
+R = SPACE
+R_SOFT = MOUSE_MIDDLE
+START = ENTER
+DPAD_UP = 1 KP_8
+DPAD_DOWN = 2 KP_2
+DPAD_LEFT = 3 KP_4
+DPAD_RIGHT = 4 KP_6
+STICK_UP = W UP
+STICK_DOWN = S DOWN
+STICK_LEFT = A LEFT
+  ... (11 more key lines, 27 in all)
+
+mouse_camera = on (default)   button_prompts = gamecube (default)
+=> first click (A = MOUSE_LEFT) makes the keyboard player 1;
+   the pad is a guest, offered Start "to play as player 2"

@@ -1,0 +1,13 @@
+$ danstick status   # seat 1 = Steam Controller (hidraw2); keyboard not seated
+$ gotg-sms-controls  # exports, from the preLaunch
+SMS_BINDINGS={state}/bindings.gotg.txt
+SMS_MOUSE_CAMERA=0
+SMS_BUTTON_PROMPT_DIR=/nix/store/…-sms-prompts
+$ grep -v "^#" $SMS_BINDINGS
+A = B = X = Y = Z = L = R = START = DPAD_UP = DPAD_DOWN = DPAD_LEFT = 
+DPAD_RIGHT = 
+  ... every one of the port's 30 controls cleared of keys; no key line left
+$ grep -E "^(button_prompts|background_input)" settings.txt
+button_prompts = xbox
+background_input = on
+=> no key is bound, so the first pad pressed (seat 1) is player 1
