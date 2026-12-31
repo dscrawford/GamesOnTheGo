@@ -203,7 +203,7 @@ def test_a_game_whose_plain_build_does_not_run_offers_its_mods_and_starts_on_the
     offered = js(
         STATIC / "js" / "stream.js", f"m.builds({json.dumps(said['available'])}, {json.dumps(said['plain_runs'])})"
     )
-    assert offered == ["larp", "vodka"]
+    assert offered == ["darner", "larp", "vodka"]
     assert first_build(offered, plainRuns=False, defaultVariant=said["default_variant"]) == "vodka"
 
 
