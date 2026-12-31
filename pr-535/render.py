@@ -1,29 +1,42 @@
-"""Before/after PNG of what a Steam-launched game's environment holds (PR 535)."""
+"""Before/after PNG of what a Steam-launched game sees (PR 535), from capture.sh's output."""
 import html, subprocess, sys
-def panel(title, legend, lines, x, w, colour):
-    out = [f'<rect x="{x}" y="0" width="{w}" height="100%" fill="#1e1e1e"/>',
-           f'<text x="{x+16}" y="34" font-size="22" font-weight="bold" fill="{colour}">{html.escape(title)}</text>',
-           f'<text x="{x+16}" y="60" font-size="14" fill="#aaa">{html.escape(legend)}</text>']
-    for i, line in enumerate(lines):
-        fill = "#e6e6e6"
-        if line.startswith("$"):
-            out.append(f'<text x="{x+16}" y="{100+i*24}" font-size="15" font-family="DejaVu Sans Mono" fill="#9da5b4">{html.escape(line)}</text>')
-            continue
-        if "(unset)" in line and "IGNORE" in line or "PROTON" in line and "unset" in line or "=1" in line and "ALLOW" in line or "/tmp/vgp" in line:
-            fill = "#ff7b72"
-        if "0x28de/0x11ff" in line or "PROTON_DISABLE_HIDRAW=1" in line or "no Steam virtual pad" in line or ("ALLOW" in line and "(unset)" in line) or ("Info=(unset)" in line):
-            fill = "#7ee787"
-        out.append(f'<text x="{x+16}" y="{100+i*24}" font-size="15" font-family="DejaVu Sans Mono" fill="{fill}">{html.escape(line)}</text>')
+
+BAD, GOOD, DIM = "#ff7b72", "#7ee787", "#9da5b4"
+
+
+def colour(line):
+    if "no Steam virtual pad" in line or "0x28de/0x11ff" in line or "HIDRAW=1" in line or "=(unset)" in line and "IGNORE" not in line and "HIDRAW" not in line:
+        return GOOD
+    if line.startswith("#"):
+        return DIM
+    return BAD
+
+
+def lines(path):
+    out = []
+    for l in open(path).read().splitlines():
+        if l.startswith("$ #"):
+            out += ["", "# 30 s in" + (": gotg checks the game's /dev" if "reads" in l else ": nothing is checked")]
+        elif l.startswith("game sees "):
+            out.append(l.removeprefix("game sees "))
+        elif l.startswith("gotg: "):
+            out.append(l.removeprefix("gotg: ").split("; Valve")[0])
     return out
-before = open("before.txt").read().splitlines(); after = open("after.txt").read().splitlines()
-import textwrap
-wrap = lambda ls: [s for l in ls for s in (textwrap.wrap(l, 95, subsequent_indent="      ") or [""])]
-before, after = wrap(before), wrap(after)
-w, h = 980, 100 + 24 * max(len(before), len(after)) + 20
-svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{2*w+10}" height="{h}" font-family="DejaVu Sans">',
-       '<rect width="100%" height="100%" fill="#111"/>']
-svg += panel("Before: development", "A game from Steam keeps Steam's 11ff hint; winebus may open hidraw", before, 0, w, "#ff7b72")
-svg += panel("After: this PR", "Red: lets Steam Input's pad or hidraw in. Green: keeps them out", after, w + 10, w, "#7ee787")
-svg.append("</svg>")
+
+
+def panel(y, title, sub, body, tint):
+    out = [f'<text x="24" y="{y+36}" font-size="26" font-weight="bold" fill="{tint}">{html.escape(title)}</text>',
+           f'<text x="24" y="{y+64}" font-size="17" fill="#ccc">{html.escape(sub)}</text>']
+    for i, l in enumerate(body):
+        out.append(f'<text x="24" y="{y+104+i*28}" font-size="18" font-family="DejaVu Sans Mono" fill="{colour(l)}">{html.escape(l)}</text>')
+    return out, y + 104 + len(body) * 28 + 8
+
+
+before, after = lines("before.txt"), lines("after.txt")
+w = 900
+svg_b, y = panel(0, "Before", "The game is told to use Steam Input's pad, and may open the raw device", before, BAD)
+svg_a, y2 = panel(y + 20, "After", "Steam Input's pad and raw devices are hidden; only danstick's pads remain", after, GOOD)
+svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{y2+12}" font-family="DejaVu Sans">',
+       f'<rect width="100%" height="100%" fill="#1e1e1e"/><rect y="{y+4}" width="100%" height="4" fill="#111"/>'] + svg_b + svg_a + ["</svg>"]
 open("steam-env.svg", "w").write("\n".join(svg))
 subprocess.run(["rsvg-convert", "steam-env.svg", "-o", sys.argv[1]], check=True)
