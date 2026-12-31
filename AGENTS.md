@@ -157,7 +157,7 @@ src/gotg/indexer     catalog builder; rules.yaml                  (pyyaml extra)
 src/client/bin,lib   `gotg`: install/play/steam/controllers       (bash, bats)
 src/client/env       one Nix environment per platform/game; mods/ per-game overrides
 src/client/qa        the QA harness and its synthetic pad         (runs locally, in the session)
-rust/crates          gotg-pads (what SDL sees) and gotg-killswitch (the exit chord,
+rust/crates          gotg-pads (what SDL sees) and gotg-killswitch (the menu chord,
                      the overlay: joining, pairing, rebinding; pure models +
                      overlay/painter)                                  (cargo)
 src/ui/gotg_ui       the picker: app.py loop; models in menu/filters/browser/nav;
@@ -200,21 +200,36 @@ from Steam or from a terminal -- and it keeps danstick's `seating` open
 (`seating.rs`: on each connection, and again when a `state` says danstick
 stopped listening with a seat free and no session open). A hold on any pad
 takes a seat and the bar draws it filling; a seat danstick has no buttons for
-is walked over the game (`rebind.rs` `due`); L+R+Select held half a second brings the
-menu down for that player alone (`menu.rs`): the seats as one line of
-controller icons, whose order is the player number; the game's controller
-under them with its buttons named, where each press puts the presser's own
-icon in their colour beside the button's name and each stick is a dot per
-player in its ring (an N64's C buttons stay buttons), so everybody can try
-their controls, the owner included (A on it stops the owner's presses from
-also moving the menu, until Select is held half a second); a rebind (A; the panel
-lights each control as it is pressed), a reorder (A held, then left/right --
-danstick's `move`), a controller taken out of its seat (X -- `unseat`), a
-seat's game port off or on (Y -- `port`, leased), for a game with an environment of
-its own a save to load (`loading.rs`: the wrapper starts the game again on it as
-the same process, so the danstick session and every seat survive), and a held Exit that pushes the saves on the way out --
-over a game the picker started, a held Back to GOTG above it, and Exit leaves GOTG
-too (`leaving.rs`, `gotg_ui/leaving.py`); B held closes it. Every hold in the menu is half a second. While it is open danstick is asked to hold that pad back from
+is walked over the game (`rebind.rs` `due`); L+R+Select held half a second -- the only chord, its Exit the only way
+to stop a game from a pad -- brings the menu down for that player alone; on a
+pad danstick has not seated, for that pad, drawn as itself in the first free
+seat, where A seats it (`seat_pad`) (`menu.rs`). At the top, the seats as one
+line of controller icons, whose order is the player number: on a seat, a
+rebind (A), a move one seat over (L/R -- danstick's `move`), a controller taken
+out of its seat (X -- `unseat`), its game port off or on (Y -- `port`, leased),
+its Configure screen (Start -- `configure.rs`: every control of the game's
+beside what that seat's pad has bound to it, from danstick's `bindings`; A, Y
+and X walk, add to and reset one, a shoulder files them for this game alone,
+`--attr`). Under them, tiles three to a row (`menu::tiles`), with a box saying
+what the lit one does: Change bindings puts a cursor on the game's controller
+drawn below (`hover.rs`) -- on the whole of it A walks every button of the
+owner's pad again and X resets the walk; on one button A walks it alone
+(danstick's `bind`), Y adds a second input (`bind` with `add`), X resets it
+(`forget`, `forgetting.rs`). Try buttons gives the owner's presses to the
+drawing until any one control is held a second. Then, as the game has them, a
+save to load (`loading.rs`: the wrapper starts the game again on it as the
+same process, so the danstick session and every seat survive), save-state
+slots (`states.rs`: A saves, Y loads -- the emulator's own hotkey, pressed on a
+uinput keyboard of the overlay's, `keyboard.rs`), a settings section each;
+over a game the picker started, Back to GOTG; and Exit, which pushes the saves
+on the way out -- and leaves GOTG too where Back is offered (`leaving.rs`,
+`gotg_ui/leaving.py`). Back and Exit ask once more: A again does it. The
+game's controller shows every seated player's presses, each the presser's own
+icon in their colour beside the button's name and each stick a dot per player
+in its ring (an N64's C buttons stay buttons). Walks are filed per console, or
+per game for a port played as the generic pad (`--game`, `scope_for`). Nothing
+in the menu is held: B closes it, or steps back out of what a tile opened.
+While it is open danstick is asked to hold that pad back from
 the game (`focus`). A pad that goes away (switched off, a flat battery) gives
 up its seat: danstick keeps it for the pad's return, so the overlay asks for
 it back on the `controller` `removed` event (`departures.rs`), and a menu
@@ -349,21 +364,21 @@ name-CRC, because SDL renames clones) and `keys.py`.
   renderer's window does not have. Cover art decodes on a worker
   (`decode.py`): ten covers in one frame was 13.5 ms.
 - **The overlay over a game is the kill switch's painter.** `gotg-killswitch`
-  (launched beside every game) watches the exit chord and danstick's socket;
-  a bar comes down for a pad joining and for the exit hold, and further --
-  the game's controller drawn, the asked-for button ringed -- for a rebind
-  from the menu (L + R + Select held 0.5 s), which has danstick walk that pad's
+  (launched beside every game) watches the menu chord and danstick's socket;
+  a bar comes down for a pad joining, and a panel for the menu (L + R +
+  Select held 0.5 s) and for a rebind from it -- the game's controller drawn,
+  the asked-for button ringed -- which has danstick walk that pad's
   buttons again (`map`, no session: only that pad is grabbed, its clone held
   back from the game). Drawing is a
   separate process -- `gotg-killswitch --paint`, fed ~100-byte frames over a
   non-blocking pipe -- because a display call that stalls (a round trip, a
-  vsynced present, a connect) in the chord's own loop was a kill switch that
-  did nothing. Three ways over a game: gamescope's `GAMESCOPE_EXTERNAL_OVERLAY`
+  vsynced present, a connect) in the chord's own loop was a menu, and a
+  way out, that did nothing. Three ways over a game: gamescope's `GAMESCOPE_EXTERNAL_OVERLAY`
   (one slot, shared with mangoapp), layer-shell's overlay layer (sway draws
   it above fullscreen), and an override-redirect X11 window (cage, which QA
   uses, has no layer-shell). `gotg qa <id> --overlay-at N` has a pad
-  join (a stand-in danstick socket) and the virtual pad hold the chord short of
-  the kill, N seconds in, and grades the recording for it; headless sway and cage
+  join (a stand-in danstick socket) and the virtual pad hold the menu chord, N
+  seconds in, and grades the recording for the menu; headless sway and cage
   with `grim` check it locally without a window on anybody's screen.
 - When the picker does something on a real machine the tests do not show:
   `GOTG_UI_TRACE=/tmp/gotg-trace.log gotg-ui`, ask the person to press the

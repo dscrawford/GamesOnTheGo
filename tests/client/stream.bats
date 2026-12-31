@@ -2415,11 +2415,11 @@ real_killswitch() {
   wait_for 30 request_is "$id" playing
   # A kill switch whose command line names no game, as on the desktop.
   fake_killswitch "g$id" "" "true"
-  printf '%s\0' /nix/store/x-gotg-killswitch/libexec/gotg-killswitch --hold-ms 300 >"$GOTG_PROC/$KS_FAKE/cmdline"
+  printf '%s\0' /nix/store/x-gotg-killswitch/libexec/gotg-killswitch --grace-ms 300 >"$GOTG_PROC/$KS_FAKE/cmdline"
   kill -TERM "$game_pid"
   wait_for 15 gone "$game_pid"
   [ -e "$FLUSHED" ]
-  grep -q "g$id: the kill switch's command line names no game: .*gotg-killswitch --hold-ms 300" "$TEST_TMP/game.err"
+  grep -q "g$id: the kill switch's command line names no game: .*gotg-killswitch --grace-ms 300" "$TEST_TMP/game.err"
   grep -q "g$id: asked the game to quit: [0-9]* python3" "$TEST_TMP/game.err"
   grep -q "g$id: the game exited [0-9.]* s after being asked" "$TEST_TMP/game.err"
   ! grep -q "stopping gamescope" "$TEST_TMP/game.err"

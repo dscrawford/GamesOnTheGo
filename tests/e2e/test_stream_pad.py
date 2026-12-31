@@ -357,7 +357,7 @@ def test_a_press_on_the_clients_pad_reaches_the_hosts_game(room, tmp_path, capsy
             # A game of its own: the entrypoint execs pytest, and the relay refuses to watch pid 1.
             game = host.spawn(["sleep", "600"], "game.log")
             host.spawn(
-                ["gotg-killswitch", "--pid", str(game.pid), "--hold-ms", "3000", "--relay", "--platform", "n64"],
+                ["gotg-killswitch", "--pid", str(game.pid), "--relay", "--platform", "n64"],
                 "relay.log",
             )
             relaying = _until(lambda: "relaying for" in _tail(host.root / "relay.log"), 10)

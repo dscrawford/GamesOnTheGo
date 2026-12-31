@@ -29,9 +29,9 @@ fi
 # The overlay, asked for with --overlay-at N, driven the way a room drives
 # it: at N a pad holds to join on a stand-in danstick socket (qa/danstick.py) and
 # takes seat two at N+1.5, its badge up until N+3; at N+3 the virtual pad
-# holds both shoulders and Start (qa/pad.py, told by the chord file) for three
-# seconds of a four-second hold, so the exit ring is on screen from about N+3
-# to N+6 and nothing is stopped. qa_overlay_verdict samples N+4.8 and N+5.4:
+# holds both shoulders and Select (qa/pad.py, told by the chord file) for three
+# seconds, so the menu is down for it from about N+3.5 and stays while the pad
+# holds still. qa_overlay_verdict samples N+4.8 and N+5.4:
 # change one side and change the other. The kill switch watches this shell,
 # so it goes when the session does.
 helpers=()
@@ -46,7 +46,7 @@ if [ -n "${GOTG_QA_OVERLAY_AT:-}" ]; then
     sleep 0.1
   done
   GOTG_OVERLAY_DANSTICK_SOCKET="$socket" DANSTICK_HOLD_SECONDS=1.5 \
-    "$GOTG_QA_KILLSWITCH" --pid "$$" --hold-ms 4000 >"$GOTG_QA_DIR/overlay.log" 2>&1 &
+    "$GOTG_QA_KILLSWITCH" --pid "$$" >"$GOTG_QA_DIR/overlay.log" 2>&1 &
   (sleep "$((at + 3))" && touch "$GOTG_QA_DIR/chord") &
   helpers+=($!)
 fi

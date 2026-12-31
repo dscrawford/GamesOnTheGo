@@ -98,7 +98,7 @@ Keep the design; make it one Wayland path wherever there is a Wayland compositor
    shown).
 2. A Wayland session with `zwlr_layer_shell_v1` → layer-shell `overlay`.
 3. `DISPLAY` → X11 override-redirect, empty input shape (GNOME via Xwayland, X11).
-4. Otherwise say so and draw nothing. The exit chord never depends on any of it.
+4. Otherwise say so and draw nothing.
 
 Then test the gamescope case where the bar went missing, without the Deck: run
 the QA harness's game inside **gamescope's headless backend** and grade the

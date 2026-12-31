@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 # The controller's way out of a running game.
 #
-# The combination itself — both shoulders and Start, held for three seconds —
-# is decided in C and tested on a clock the test owns (killswitch_test.c, run
-# by the killswitch flake check). What is tested here is the wiring: that every
-# launch starts the watcher, that it is told the pid that becomes the emulator,
-# and that a machine without one still plays games.
+# The menu chord itself -- both shoulders and Select, held half a second -- is
+# decided in Rust and tested there (chords.rs, killswitch.rs). What is tested
+# here is the wiring: that every launch starts the watcher, that it is told
+# the pid that becomes the emulator, and that a machine without one still
+# plays games.
 
 bats_require_minimum_version 1.5.0
 
@@ -36,7 +36,7 @@ teardown() {
 }
 
 # A stand-in watcher: records how it was called and leaves. The real one is
-# SDL, a controller and three seconds, none of which a build sandbox has.
+# SDL, a controller and a held chord, none of which a build sandbox has.
 fake_watcher() {
   local script="$TEST_TMP/fake-killswitch"
   {
@@ -171,40 +171,6 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   [[ "$(cat "$WATCHER_LOG")" != *"--leave"* ]]
 }
 
-@test "it holds the combo for three seconds by default" {
-  fake_watcher
-  gotg play usa.zelda
-  wait_for_watcher
-  [[ "$(cat "$WATCHER_LOG")" == *"--hold-ms 3000"* ]]
-}
-
-@test "the hold can be retuned without touching the launch" {
-  fake_watcher
-  GOTG_KILLSWITCH_HOLD_MS=5000 gotg play usa.zelda
-  wait_for_watcher
-  [[ "$(cat "$WATCHER_LOG")" == *"--hold-ms 5000"* ]]
-}
-
-@test "a hold time that is not a number falls back rather than disarming" {
-  # The watcher refuses an unparseable --hold-ms and exits, which would leave a
-  # launch that announced a kill switch it does not have.
-  fake_watcher
-  GOTG_KILLSWITCH_HOLD_MS="banana" gotg play usa.zelda
-  wait_for_watcher
-  [[ "$(cat "$WATCHER_LOG")" == *"--hold-ms 3000"* ]]
-  [[ "$stderr" == *"not a number of milliseconds"* ]]
-}
-
-@test "a hold time cannot smuggle a command into the launch" {
-  # $(( )) evaluates array subscripts, and an array subscript runs command
-  # substitution — so this reaches arithmetic only after it has been checked.
-  fake_watcher
-  GOTG_KILLSWITCH_HOLD_MS="x[\$(touch $TEST_TMP/ran-a-command)]" gotg play usa.zelda
-  wait_for_watcher
-  [ ! -e "$TEST_TMP/ran-a-command" ]
-  [[ "$(cat "$WATCHER_LOG")" == *"--hold-ms 3000"* ]]
-}
-
 @test "the overlay can be turned off for a display that will not float it" {
   fake_watcher
   GOTG_KILLSWITCH_OVERLAY=0 gotg play usa.zelda
@@ -231,7 +197,6 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   fake_watcher
   gotg play usa.zelda
   [[ "$stderr" == *"L + R and Select for half a second for the menu"* ]]
-  [[ "$stderr" == *"L + R and Start for 3s stops the game"* ]]
 }
 
 @test "the watcher is told whose saves to push when the menu stops the game" {
@@ -325,7 +290,7 @@ have_killswitch() {
   run "$KS" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"shoulders"* ]]
-  [[ "$output" == *"Start"* ]]
+  [[ "$output" == *"Select"* ]]
 }
 
 @test "it refuses to run without something to watch" {
@@ -341,16 +306,15 @@ have_killswitch() {
   [ "$status" -eq 2 ]
   run "$KS" --pid 0
   [ "$status" -eq 2 ]
-  run "$KS" --hold-ms
+  run "$KS" --grace-ms
   [ "$status" -eq 2 ]
 }
 
-@test "a negative hold is refused, not turned into forever" {
-  # strtoull takes a leading minus and hands back the wraparound, so without
-  # an explicit check this is a hold of 584 million years: a launch that
-  # announces a kill switch which can never fire.
+@test "a negative grace is refused, not turned into forever" {
+  # A leading minus parsed as the wraparound is a grace of 584 million years:
+  # a game asked to stop and never killed.
   have_killswitch
-  run "$KS" --hold-ms -1 --pid "$$"
+  run "$KS" --grace-ms -1 --pid "$$"
   [ "$status" -eq 2 ]
 }
 
@@ -433,24 +397,9 @@ have_killswitch() {
   # the arguments the launch actually sends are ones the real watcher accepts,
   # which no stub can tell us.
   have_killswitch
-  GOTG_KILLSWITCH_BIN="$KS" GOTG_KILLSWITCH_HOLD_MS=banana gotg play usa.zelda
+  GOTG_KILLSWITCH_BIN="$KS" gotg play usa.zelda
   [ "$status" -eq 0 ]
   [[ "$output" == *"env-n64 launched with"* ]]
-  [[ "$stderr" == *"not a number of milliseconds"* ]]
-}
-
-@test "the combination really stops a real game on a real pad" {
-  # The only test that proves the three halves together: SDL seeing a pad, the
-  # combination as a controller actually reports it, and the signal landing on
-  # the game. Needs a virtual controller, so it skips where one cannot be made
-  # — which includes the build sandbox this normally runs in.
-  have_killswitch
-  python3 -c 'import evdev' 2>/dev/null || skip "python-evdev is not here"
-  [[ -w /dev/uinput ]] || skip "/dev/uinput is not writable here"
-
-  run timeout 120 python3 "$BATS_TEST_DIRNAME/killswitch_e2e.py" "$KS"
-  [ "$status" -eq 0 ]
-  [[ "$output" != *"not ok"* ]]
 }
 
 # --- a session for picking a save from the overlay --------------------------

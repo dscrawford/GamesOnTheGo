@@ -27,7 +27,7 @@ picks this up next:
 6. **UI controls can never be unbound; the game's can be changed.**
    (2026-12-21.) The picker and the overlay menu always answer a seated pad's
    own standard layout: d-pad and left stick to move, A to confirm, B for
-   back, the shoulders, L+R+Select for the menu and L+R+Start to stop the game.
+   back, the shoulders, and L+R+Select for the menu (whose Exit stops the game).
    Walks, second inputs (Y), resets (X) and forgets apply to game scopes only,
    per console or per game. A broken, partial or missing game profile never
    costs the menu, so the menu is always there to fix it. Why: on 2026-12-20 a

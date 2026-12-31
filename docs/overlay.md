@@ -18,28 +18,39 @@ gets it back on return.
 
 ## The menu: L + R + Select, held half a second
 
-Comes down for that player alone. Every hold in it is half a second.
+Comes down for that player alone. It is the only chord: the game is stopped
+from the menu's Exit. Nothing inside it is held: the d-pad moves, A opens, B
+closes or steps back.
 
-| On | Does |
+At the top, the seats, in player order:
+
+| On a seat | Does |
 |---|---|
-| the row of seats | each controller icon in player order |
-| the game's controller | every press puts the presser's icon beside the button it hit; A starts a button test for you alone (your presses stop moving the menu), Select held ends it |
-| A on a seat | rebind that controller: danstick walks its buttons again, lighting each as it is pressed |
-| A held, then left/right | carry it to another seat, swapping with whoever is there |
+| A | rebind that controller: danstick walks its buttons again, lighting each as it is pressed |
+| L / R | carry it one seat left or right, swapping with whoever is there |
 | X | take it out of its seat |
 | Y | its game port off or on |
-| a save (games with saves of their own) | A lists them, A on one asks, A held loads it: the game restarts on it with every seat kept |
-| **Save states** (ares, Dolphin) | A lists the emulator's slots and when each was written; A held saves into the one chosen, Y held loads it. The overlay presses the emulator's own hotkey on a keyboard it makes through `/dev/uinput` (ares: F5/F7, bound at launch; Dolphin: Shift+F*n* / F*n*, its defaults). States never sync: they are tied to the emulator that wrote them |
-| **Exit**, A held | stop the game and push its saves |
-| B held | close the menu |
+| Start | its Configure screen: every control beside what that pad has bound to it |
+
+Under them, tiles three to a row, with a box saying what the lit one does;
+the game's controller is drawn below, and every press puts the presser's icon
+beside the button it hit:
+
+| Tile | Does |
+|---|---|
+| Change bindings | the cursor goes onto the controller: A on the whole of it walks every button, moved onto one button A walks it alone, Y adds a second input, X resets; B goes back up |
+| Try buttons | your presses are only yours to try until any one button is held for a second |
+| Load a save (games with saves of their own) | A on one asks, A again loads it: the game restarts on it with every seat kept |
+| Save states (ares, Dolphin) | the emulator's slots and when each was written; A saves into the one chosen, Y loads it. The overlay presses the emulator's own hotkey on a keyboard it makes through `/dev/uinput` (ares: F5/F7, bound at launch; Dolphin: Shift+F*n* / F*n*, its defaults). States never sync: they are tied to the emulator that wrote them |
+| a settings section (Video, Stream) | its rows: left/right change, A applies |
+| Back to GOTG (a game the picker started) | asks, and A again stops the game, pushes its saves and brings the picker back |
+| **Exit** | asks, and A again stops the game and pushes its saves |
 
 While it is open, danstick holds that pad back from the game.
+`GOTG_KILLSWITCH=0` turns the overlay off, and `GOTG_KILLSWITCH_OVERLAY=0` its
+drawing -- with no drawing there is no menu, so no way out from a pad.
 
-## Stopping and the ports' own menus
-
-**L + R + Start** held three seconds stops any game (`GOTG_KILLSWITCH_HOLD_MS`,
-default 3000; `GOTG_KILLSWITCH=0` disables the chord, `GOTG_KILLSWITCH_OVERLAY=0`
-its drawing).
+## The ports' own menus
 
 In the libultraship ports (Paper Mario, Ocarina of Time, Majora's Mask, Smash)
 **Select** opens the port's own menu -- settings, enhancements, controller

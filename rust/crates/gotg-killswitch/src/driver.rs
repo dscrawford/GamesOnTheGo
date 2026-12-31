@@ -1076,6 +1076,8 @@ mod tests {
         let drive = |driver: &mut MenuDriver, names: &[&str], now: f64| {
             driver.drive(|| seated(2), |_| false, |_| held(names), "", "", Surface::Up, now)
         };
+        drive(&mut driver, &["dpup"], 0.05);
+        drive(&mut driver, &[], 0.07);
         drive(&mut driver, &["dpright"], 0.1);
         drive(&mut driver, &[], 0.15);
         assert_eq!(

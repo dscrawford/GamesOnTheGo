@@ -1,5 +1,5 @@
-//! Rebinding a controller in the middle of a game: both shoulders and Select,
-//! held for three seconds, and danstick walks that pad's buttons again.
+//! Rebinding a controller in the middle of a game: from the menu's Change
+//! bindings or A on a seat, danstick walks that pad's buttons again.
 //!
 //! The binding is danstick's, not the game's: the emulator reads a clone whose
 //! buttons danstick decides, so remapping there changes every game at once and
