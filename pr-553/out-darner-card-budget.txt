@@ -1,0 +1,2 @@
+darner: video memory limit 8192 MB (DARNER_CARD_BUDGET_MB)
+DARNER_CARD_BUDGET_MB=8192
