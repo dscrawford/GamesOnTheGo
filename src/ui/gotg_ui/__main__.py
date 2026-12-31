@@ -57,6 +57,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    import os
+
+    from .restart import RESTARTED_ENV
+
+    if os.environ.pop(RESTARTED_ENV, "") == "1":
+        from . import uilog
+
+        uilog.say(f"gotg-ui: restarted as {os.environ.get('GOTG_UI_SELF') or 'a checkout'}")
+
     try:
         games = load(args.catalog)
     except CatalogError as error:
@@ -121,7 +130,9 @@ def main(argv: list[str] | None = None) -> int:
         if chosen is None:
             return 0
         if isinstance(chosen, Restart):
-            return _restart(chosen)
+            # Back only when it could not happen: the grid again, saying so.
+            told = _restart(chosen)
+            continue
         word, told = _play_and_wait(*chosen)
         if word == EXIT:
             return 0
@@ -144,12 +155,14 @@ def _choose(game) -> int:
     from .app import run
     from .restart import Restart
 
-    chosen = run(Library([game]), choose=game)
-    if chosen is None:
-        return 0
-    if isinstance(chosen, Restart):
-        return _restart(chosen)
-    return _play(*chosen)
+    told = None
+    while True:
+        chosen = run(Library([game]), choose=game, told=told)
+        if chosen is None:
+            return 0
+        if not isinstance(chosen, Restart):
+            return _play(*chosen)
+        told = _restart(chosen)
 
 
 def _play_default(game) -> int:
@@ -177,22 +190,30 @@ def _view(games, args) -> Library:
     return library
 
 
-def _restart(restart) -> int:
+def _restart(restart) -> str:
     """Become the newer picker `gotg update self` left at the root Steam
-    starts; only come back if that cannot happen."""
-    import pygame
+    starts. Comes back only when that cannot happen, with the chip's sentence:
+    from dmenu a picker that exits says nothing to anybody."""
+    import os
 
+    from . import display, plans, uilog
     from .launch import LaunchError
-    from .restart import exec_restart
+    from .restart import RESTARTED_ENV, exec_restart, preflight
 
-    # The new picker opens its own window; this one must not outlive the exec.
-    pygame.quit()
-    try:
-        exec_restart(restart)
-    except LaunchError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
-    return 0  # unreachable: exec_restart() replaced this process
+    why = preflight(restart.root)
+    if why is None:
+        uilog.say(f"gotg-ui: restarting into {restart.root}")
+        # The new picker opens its own window; this one must not outlive the exec.
+        display.close()
+        os.environ[RESTARTED_ENV] = "1"
+        try:
+            exec_restart(restart)
+        except LaunchError as error:
+            why = str(error)
+        os.environ.pop(RESTARTED_ENV, None)
+    failed = plans.plan_restart_failed(restart.root, why)
+    uilog.say(failed.log)
+    return failed.told
 
 
 def _play_and_wait(

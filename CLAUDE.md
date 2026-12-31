@@ -382,6 +382,10 @@ profile and the picker went dead but for the stick
   siblings itself. Over Bluetooth every device's `Phys` is the
   *adapter's* address (the phone's media keys share it with the pad), so
   siblings are matched by `Uniq`, never by `Phys`.
+  The keyboard seat names the node(s) whose space bar took it (danstick's
+  `keyboards`); one taken only by a seated pad's own nodes drives nothing
+  (`keys.heard`, `hush.pads_own`). A Puck join once seated its lizard
+  keyboard as player 2 and every press moved the picker twice (danstick#60).
 - The picker spawns the client and waits (`launch.play_and_wait`), so a game
   can come back to it: the daemon follows the picker's pid, the client's
   `--follow` is that pid too (`danstick_follow_pid`), and the client leads a

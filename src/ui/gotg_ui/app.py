@@ -50,6 +50,7 @@ from . import (
     streaming,
     syncing,
     trace,
+    uilog,
     updates,
 )
 from .art import ArtStore
@@ -524,9 +525,9 @@ def run(
         trace.say("refresh", kind=refresh.kind)
         chip = chip.tell(words, time.monotonic(), refreshing.WORKING_SECONDS)
 
-    def run_update() -> None:
-        """The drop-down's Update row (refreshing.select_action)."""
-        if refreshing.select_action(learned.report, updates.self_root()) == refreshing.UPDATE:
+    def run_update(said: str) -> None:
+        """The drop-down's Update row, doing what it said when it opened."""
+        if said == refreshing.UPDATE:
             self_update()
         else:
             start_refresh(None, refreshing.CHECKING)
@@ -572,9 +573,9 @@ def run(
         final = done_pending.pop()
         landed = final.catalog.result()
         if landed is None:
-            words = refreshing.checked_words(final.checked.result(), learned.report)
+            words = refreshing.checked_words(final.checked.result(), learned.report, updates.self_root())
         else:
-            words = refreshing.done_words(landed, refresh_titles, learned.report)
+            words = refreshing.done_words(landed, refresh_titles, learned.report, updates.self_root())
         chip = chip.tell(words, time.monotonic()) if words else ChipState(rect=chip.rect)
 
     def finish_restart(root: str) -> None:
@@ -587,6 +588,7 @@ def run(
             ask_machines()
         elif plan.action == plans.REFUSE:
             trace.say("restart-refused", root=root)
+            uilog.say(plans.plan_restart_failed(root, "not a store path with bin/gotg-ui").log)
             say_chip(plan.chip)
         else:
             trace.say("restart", root=root)
@@ -942,7 +944,7 @@ def run(
             return
         select = None
         if action == SELECT_UPDATE:
-            run_update()
+            run_update(chosen.update)
         elif action == REFRESH_CATALOG:
             refresh_catalog()
         elif action == SYNC_STEAM:
@@ -1416,7 +1418,7 @@ def run(
                 if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT):
                     # The space bar is always heard: a keyboard that cannot
                     # ask for a seat cannot be given one.
-                    drives = keys.drives(danstick.players, danstick.connected)
+                    drives = keys.heard(danstick.players, danstick.connected)
                     if not keyboard_heard(getattr(event, "key", None), drives):
                         trace.say("key-refused", key=getattr(event, "key", None))
                         continue

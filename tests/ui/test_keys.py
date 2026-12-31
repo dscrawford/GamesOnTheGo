@@ -62,6 +62,24 @@ def test_the_keyboards_own_seat_is_findable():
     assert keys.seat_of([]) is None
 
 
+def test_the_keyboard_seat_names_the_nodes_that_took_it():
+    taken = [{"player": 2, "keyboard": True, "keyboards": ["event10", "/dev/input/event13"]}]
+    assert keys.keyboards(taken) == ["event10", "event13"]
+    assert keys.keyboards(SEATED) == [], "asked for, not held for: nothing to name"
+    assert keys.keyboards(A_PAD) == []
+
+
+def test_a_keyboard_seat_a_seated_pads_own_keyboard_took_drives_nothing():
+    """2026-12-30: player 1 a Puck, player 2 "Keyboard and Mouse", taken by
+    the Puck's lizard keyboard; every d-pad press moved the picker twice."""
+    puck = {"player": 1, "name": "Steam Controller", "node": "hidraw2"}
+    lizard = {"player": 2, "keyboard": True, "keyboards": ["event1"]}
+    assert not keys.drives([puck, lizard], pads_own={"event0", "event1"})
+    assert keys.drives([puck, lizard], pads_own={"event0"}), "the desk's keyboard is still the keyboard"
+    asked = {"player": 2, "keyboard": True}
+    assert keys.drives([puck, asked], pads_own={"event1"}), "seat_keyboard names nobody, and drives"
+
+
 # --- the space bar, held ------------------------------------------------------
 
 

@@ -136,6 +136,7 @@ UPDATING = "Updating…"
 UPDATE_FAILED = "Update failed"
 UPDATED_HERE = "Updated — this picker runs the checkout"
 UP_TO_DATE = "Already up to date"
+RESTART_FAILED = "Couldn't restart — open GOTG again"
 AFTER_INSTALLS = "Update after installs finish"
 
 
@@ -144,6 +145,7 @@ PHASES = {
     "failed": UPDATE_FAILED,
     "updated-here": UPDATED_HERE,
     "up-to-date": UP_TO_DATE,
+    "restart-failed": RESTART_FAILED,
     "busy": AFTER_INSTALLS,
 }
 

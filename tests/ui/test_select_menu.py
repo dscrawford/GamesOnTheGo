@@ -69,3 +69,10 @@ def test_a_failed_sync_stays_on_the_loader():
         "steam-sync", False, [], picker=None, restoring=None, starting=None, game=None, variant=None, version=None
     )
     assert done.failed and not done.clear
+
+
+def test_the_update_row_does_what_it_said_when_it_opened():
+    # A report landing while the menu is open must not turn a check into a restart.
+    assert SelectMenu.open(refreshing.CHECK).update == refreshing.CHECK
+    assert SelectMenu.open(refreshing.UPDATE).update == refreshing.UPDATE
+    assert SelectMenu.open(refreshing.CHECK).move(1).move(-1).update == refreshing.CHECK
