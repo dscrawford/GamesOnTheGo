@@ -1,0 +1,7 @@
+$ SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SteamVirtualGamepadInfo=… gotg play  (from Steam)
+game sees SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1
+game sees SteamVirtualGamepadInfo=/tmp/vgp
+game sees SDL_GAMECONTROLLER_IGNORE_DEVICES=(unset)
+game sees PROTON_DISABLE_HIDRAW=(unset)
+
+$ # 30 s in: (no check; the log says nothing about what the game can open)

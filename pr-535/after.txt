@@ -1,0 +1,8 @@
+$ SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SteamVirtualGamepadInfo=… gotg play  (from Steam)
+game sees SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=(unset)
+game sees SteamVirtualGamepadInfo=(unset)
+game sees SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x11ff
+game sees PROTON_DISABLE_HIDRAW=1
+
+$ # 30 s in, gotg reads /proc/<game>/root (through pressure-vessel):
+gotg: the game can open 2 danstick clone(s), and no Steam virtual pad; Valve keyboard/mouse nodes: event0
