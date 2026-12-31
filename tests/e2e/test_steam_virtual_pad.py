@@ -211,17 +211,21 @@ def test_a_hidraw_made_after_the_game_started_is_covered_too(fixed, sdl):
     with FakePad("E2E Late Pad", vendor=0x2DC8, product=0x3106) as pad:
         picker = _seated(fixed, sdl, pad)
         try:
-            late = OPENS.replace("import glob", "import time; time.sleep(3)\nimport glob")
+            # The game looks only once the node is made (by devtmpfs or by UhidPad's mknod), never on a timer.
+            late = OPENS.replace("import glob", "import sys; sys.stdin.readline()\nimport glob")
             game = subprocess.Popen(
                 ["danstick", "exec", "--", sys.executable, "-c", late],
                 env={**os.environ, **fixed.env, **LAUNCH},
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 text=True,
             )
             time.sleep(1)
+            if game.poll() is not None:
+                pytest.fail("the game was gone before the late hidraw was made")
             hid = UhidPad("E2E Late Puck")
             try:
-                out, _ = game.communicate(timeout=60)
+                out, _ = game.communicate("go\n", timeout=60)
             finally:
                 hid.close()
         finally:
