@@ -1,14 +1,18 @@
 """Which releases of a game the importer keeps, and which game each one is.
 
-One retail release per game and region rather than one per game: somebody may
-want the Japanese release, or the European one with their language. The
-browser shows the group as one game and offers the rest (service/catalog_query).
+One retail release per game, region and title rather than one per game: somebody
+may want the Japanese release, or the European one in their language, which
+No-Intro names by its own title ("Pokemon - Blaue Edition"). The browser shows
+the group as one game and offers the rest (service/catalog_query).
 """
 
 from __future__ import annotations
 
 import collections
+import contextlib
+import contextvars
 import re
+from collections.abc import Iterator
 
 from .clones import group_key
 from .slugify import ParsedRom, select_1g1r
@@ -29,17 +33,43 @@ def stamp(op, platform: str, name: str, p: ParsedRom):
     return op
 
 
+# File names in the source being planned whose bytes a catalog entry already
+# names. Set by planner.plan_source, so plan.py's calls need no new argument.
+_HELD: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("held", default=frozenset())
+
+
+@contextlib.contextmanager
+def holding(names: frozenset[str]) -> Iterator[None]:
+    token = _HELD.set(names)
+    try:
+        yield
+    finally:
+        _HELD.reset(token)
+
+
 def select_releases(candidates: list[tuple[str, ParsedRom]]) -> list[ParsedRom]:
-    """One retail release per region. Within a region English wins, then select_1g1r's order
-    (latest revision, fewest variant tags). Empty when nothing is retail."""
-    by_region: dict[str, list[tuple[str, ParsedRom]]] = collections.defaultdict(list)
+    """One retail release per region and title. Empty when nothing is retail.
+
+    A release the catalog already holds is kept as it is: saves and installs are
+    keyed by its id, so a better-ranked dump with the same id merges into it
+    rather than taking the id over. Otherwise English wins, then select_1g1r's
+    order (latest revision, fewest variant tags).
+
+    Keyed by region alone, every European edition but one lost its place, and
+    414 ids already in the catalog fell out of the plan (2026-12-30).
+    """
+    held = _HELD.get()
+    by_title: dict[tuple[str, str], list[tuple[str, ParsedRom]]] = collections.defaultdict(list)
     for name, p in candidates:
-        by_region[p.region].append((name, p))
+        by_title[(p.region, p.slug)].append((name, p))
     kept = []
-    for members in by_region.values():
+    for members in by_title.values():
+        holders = [p for name, p in members if name in held]
         english = [p for name, p in members if not languages(name) or "En" in languages(name)]
         winner = select_1g1r(english) or select_1g1r([p for _, p in members])
-        if winner is not None:
+        kept.extend(holders)
+        # A new revision is a new id beside the held one, not a takeover of it.
+        if winner is not None and winner.entry_id not in {h.entry_id for h in holders}:
             kept.append(winner)
     return kept
 
