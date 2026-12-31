@@ -125,7 +125,7 @@ with sync_playwright() as p:
     assert zipped.value.suggested_filename == "world.grand_theft_auto_vi.zip"
     page.screenshot(path=out / "2a-many-files.png")
     # Its plain build does not run: it starts on its declared default, and desk, with only the plain build, installs it.
-    expect(page.locator("#mod option")).to_have_text(["larp", "vodka"])
+    expect(page.locator("#mod option")).to_have_text(["darner", "larp", "vodka"])
     expect(page.locator("#mod")).to_have_value("vodka")
     expect(page.locator(".installs [data-host=desk] button")).to_have_text("+ Install vodka on desk")
     page.locator("#stream").click()

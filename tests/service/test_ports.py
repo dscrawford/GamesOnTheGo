@@ -342,7 +342,14 @@ def test_a_windows_exe_sits_beside_the_run_and_is_its_own(service, ports):
 def test_the_games_page_has_its_windows_exes_even_for_an_emulator_only_game(service):
     assert send(f"{service}/ports/genesis/usa.sonic_the_hedgehog_3")[0] == 200
     empty = json.loads(send(f"{service}/ports/genesis/usa.sonic_the_hedgehog_3")[2])
-    assert empty == {"version": 1, "available": [], "windows": [], "plain_runs": True, "default_variant": ""}
+    assert empty == {
+        "version": 1,
+        "available": [],
+        "windows": [],
+        "runtimes": {},
+        "plain_runs": True,
+        "default_variant": "",
+    }
 
     sonic = "genesis.usa.sonic_the_hedgehog_3"
     assert send(f"{service}/ports/{sonic}/win", method="PUT", body=bundle(sonic))[0] == 200

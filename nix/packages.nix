@@ -216,9 +216,16 @@ envs
     venv = py.set.mkVirtualEnv "gotg-indexer-env" py.workspace.deps.optionals;
   };
   gotg-art-warm = pkgs.callPackage ./gotg-art-warm.nix { };
+  # The Windows runtimes a game's zip can carry (GOTG_RUNTIMES_DIR).
+  gotg-runtimes = pkgs.callPackage ./windows/runtimes.nix { inherit envs; };
   gotg-proxy = pkgs.callPackage ./gotg-proxy.nix {
     venv = py.set.mkVirtualEnv "gotg-service-env" py.workspace.deps.default;
-    inherit play-patches play-roms play-recipes;
+    inherit
+      play-patches
+      play-roms
+      play-recipes
+      gotg-runtimes
+      ;
   };
   # The UPS patches the browser player applies for a variant (GOTG_PLAY_PATCHES_DIR).
   play-patches = pkgs.callPackage ./play-patches.nix { };

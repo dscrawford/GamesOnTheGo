@@ -16,6 +16,8 @@ import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import runtimes
+from ..ports import available
 from . import gamezip
 
 # A single byte-range request: bytes=N- or bytes=N-M. Multi-range answers 200
@@ -136,7 +138,8 @@ class FileRoutes:
             return
         segments = [urllib.parse.unquote(s) for s in parts.path.strip("/").split("/") if s]
         if len(segments) == 2:
-            self._game_zip(*segments)
+            variant = urllib.parse.parse_qs(parts.query).get("variant", [""])[-1]
+            self._game_zip(segments[0], segments[1], variant)
             return
         if len(segments) < 3:
             self._problem(404, "a file lives at /games/<platform>/<id>/<name>, a whole game at /games/<platform>/<id>")
@@ -144,6 +147,11 @@ class FileRoutes:
         # A member name may nest — a WiiU dump is fetched as its tree.
         platform, game_id = segments[0], segments[1]
         name = "/".join(segments[2:])
+        # A query, not a path segment: a dump may hold a folder named anything.
+        runtime = urllib.parse.parse_qs(parts.query).get("runtime", [""])[-1]
+        if runtime:
+            self._runtime_file(platform, game_id, runtime, name)
+            return
 
         found = self.catalog.open_member(platform, game_id, name)
         if found is None:
@@ -162,34 +170,77 @@ class FileRoutes:
         finally:
             os.close(fd)
 
-    def _game_zip(self, platform: str, game_id: str) -> None:
-        """`GET /games/<platform>/<id>`: every member as one stored zip, under
-        a folder named for the game. The length is exact, so a browser shows
-        progress; there is no Range, because a resume would need the CRC of
-        everything before it (`gamezip`)."""
+    def _game_zip(self, platform: str, game_id: str, variant: str = "") -> None:
+        """`GET /games/<platform>/<id>[?variant=<name>]`: every member as one
+        stored zip, under a folder named for the game, and the variant's
+        Windows runtime beside them when it has one (`runtimes`). The length is
+        exact, so a browser shows progress; there is no Range, because a resume
+        would need the CRC of everything before it (`gamezip`)."""
         listed = self.catalog.members(platform, game_id)
         if not listed:
             self._problem(404, f"no such game: {platform}/{game_id}")
             return
+        runtime = None
+        if variant:
+            if variant not in {e["variant"] for e in available(self.games_dir, platform, game_id)}:
+                self._problem(404, f"no such variant: {platform}/{game_id} {variant}")
+                return
+            runtime = runtimes.find(self.runtimes_dir, platform, game_id, variant)
+        openers = [opener for _, opener in listed]
+        names = [meta["name"] for meta, _ in listed]
+        if runtime is not None:
+            if clash := {f.name for f in runtime.files} & set(names):
+                self._problem(409, f"{variant}'s runtime would overwrite {sorted(clash)[0]} in {game_id}")
+                return
+            root = self.runtimes_dir
+            openers += [lambda path=f.path: open_contained(path, root) for f in runtime.files]
+            names += [f.name for f in runtime.files]
         # One fd at a time: sized now, opened again as each member streams.
         members, seen, missing = [], [], []
-        for meta, opener in listed:
+        for index, (name, opener) in enumerate(zip(names, openers, strict=True)):
             fd = opener()
             if fd is None:
-                missing.append(meta["name"])
+                missing.append(name)
                 continue
             try:
                 st = os.fstat(fd)
             finally:
                 os.close(fd)
-            members.append(gamezip.Member(f"{game_id}/{meta['name']}", st.st_size, st.st_mtime))
+            if index >= len(listed) and st.st_size != runtime.files[index - len(listed)].size:
+                print(f"runtime file is not the size runtime.json says: {name}", file=sys.stderr)
+                self._problem(500, f"{variant}'s runtime is damaged on this server")
+                return
+            members.append(gamezip.Member(f"{game_id}/{name}", st.st_size, st.st_mtime))
             seen.append((st.st_dev, st.st_ino, st.st_size))
         if missing:
             for name in missing:
                 print(f"catalog names a missing file: {platform}/{game_id}/{name}", file=sys.stderr)
             self._problem(404, f"no such file: {platform}/{game_id}/{missing[0]}")
             return
-        self._stream_zip(members, MemberReader([opener for _, opener in listed], seen), f"{game_id}.zip")
+        zip_name = f"{game_id}.{variant}.zip" if runtime is not None else f"{game_id}.zip"
+        self._stream_zip(members, MemberReader(openers, seen), zip_name)
+
+    def _runtime_file(self, platform: str, game_id: str, variant: str, name: str) -> None:
+        """`GET /games/<platform>/<id>/<file>?runtime=<variant>`: one file of a variant's Windows runtime, resumable."""
+        known = {e["variant"] for e in available(self.games_dir, platform, game_id)}
+        if not self.catalog.members(platform, game_id) or variant not in known:
+            self._problem(404, f"no such variant: {platform}/{game_id} {variant}")
+            return
+        runtime = runtimes.find(self.runtimes_dir, platform, game_id, variant)
+        file = next((f for f in runtime.files if f.name == name), None) if runtime else None
+        fd = open_contained(file.path, self.runtimes_dir) if file else None
+        if fd is None:
+            self._problem(404, f"no such file in {variant}'s runtime: {name}")
+            return
+        try:
+            st = os.fstat(fd)
+            if st.st_size != file.size:
+                print(f"runtime file is not the size runtime.json says: {name}", file=sys.stderr)
+                self._problem(500, f"{variant}'s runtime is damaged on this server")
+                return
+            self._stream_fd(fd, name, member_etag(file.sha256, st.st_size, st.st_mtime))
+        finally:
+            os.close(fd)
 
     def _stream_zip(self, members: list[gamezip.Member], reader: MemberReader, name: str) -> None:
         streaming = self.command == "GET"

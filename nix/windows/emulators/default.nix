@@ -17,4 +17,5 @@ named {
   battleship = callPackage ./battleship.nix { };
   vodka = callPackage ./vodka.nix { };
   unrar = callPackage ./unrar.nix { };
+  darner = callPackage ./darner.nix { };
 }

@@ -137,8 +137,18 @@ GTA_PORTS = [
         "description": f"GTA VI on {v}.",
         "build": None,
     }
-    for v in ("larp", "vodka")
+    for v in ("darner", "larp", "vodka")
 ]
+
+# What GTA VI's zip can carry (GOTG_RUNTIMES_DIR): darner on Windows; larp and vodka nothing.
+GTA_RUNTIMES = {
+    "darner": {
+        "name": "Darner",
+        "script": "Start Darner.cmd",
+        "size": 41314762,
+        "files": [{"name": "Start Darner.cmd", "size": 458}, {"name": "darner.exe", "size": 41314304}],
+    }
+}
 
 
 # Who the owner has not given the stream grant: /stream answers them 403.
@@ -399,12 +409,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, PNG, "image/png") if "usa.game_0" in path else self._json(404, {"error": "none"})
         if path == "/ports/n64/usa.game_00":
             return self._json(
-                200, {"version": 1, "available": PORTS, "windows": WINDOWS, "plain_runs": True, "default_variant": ""}
+                200,
+                {
+                    "version": 1,
+                    "available": PORTS,
+                    "windows": WINDOWS,
+                    "runtimes": {},
+                    "plain_runs": True,
+                    "default_variant": "",
+                },
             )
         if path == "/ports/xboxseries/world.grand_theft_auto_vi":
             return self._json(
                 200,
-                {"version": 1, "available": GTA_PORTS, "windows": [], "plain_runs": False, "default_variant": "vodka"},
+                {
+                    "version": 1,
+                    "available": GTA_PORTS,
+                    "windows": [],
+                    "runtimes": GTA_RUNTIMES,
+                    "plain_runs": False,
+                    "default_variant": "vodka",
+                },
             )
         if path.startswith("/ports/") and path.endswith("/win/file"):
             return self._send(200, b"MZ", "application/vnd.microsoft.portable-executable")
