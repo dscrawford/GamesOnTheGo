@@ -363,6 +363,91 @@ danstick_launch_ready() {
   fi
 }
 
+# <config>: once clones stand for the pads, the game reads them and nothing else.
+#
+# Steam hands its games SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD, which
+# lets Steam Input's pad (28de:11ff) past any EXCEPT list. A clone that mirrors
+# Steam's pad (a Deck where it is the only one) wears those ids, and then it
+# stays. And Proton's winebus opens a pad's hidraw beside its evdev node; exec
+# covers hidraw, so this is the second lock: GTA VI on Darner, under Steam, read
+# one Steam Controller as two pads with two layouts.
+danstick_game_env() {
+  local config="$1" line mirrors_steam=0
+  [[ -n "$config" ]] || return 0
+  export PROTON_DISABLE_HIDRAW=1
+  while IFS= read -r line; do
+    [[ "${line:8:4}" != de28 || "${line:16:4}" != ff11 ]] || mirrors_steam=1
+  done <<<"$config"
+  ((mirrors_steam == 0)) || return 0
+  unset SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD SteamVirtualGamepadInfo
+  case ",${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}," in
+    *,0x28de/0x11ff,*) ;;
+    ,,) export SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x11ff ;;
+    *) export SDL_GAMECONTROLLER_IGNORE_DEVICES="$SDL_GAMECONTROLLER_IGNORE_DEVICES,0x28de/0x11ff" ;;
+  esac
+}
+
+# <root> (a game's /proc/<pid>/root): what it can open, one line; fails when a
+# Steam virtual pad or a real hidraw is among it. exec covers hidraw with
+# /dev/null (1:3), so a name alone says nothing; one made after exec is the
+# host's own node (danstick#57).
+danstick_view_of() {
+  local root="$1" sys="${GOTG_SYS:-/sys}/class/input" node name id
+  local -a pads=() steam=() hidraw=() valve=()
+  if [[ ! -d "$root/dev/input" ]]; then
+    printf 'could not look inside the game at %s\n' "$root"
+    return 0
+  fi
+  for node in "$root"/dev/input/event*; do
+    [[ -e "$node" ]] || continue
+    name="${node##*/}"
+    id="$(cat "$sys/$name/device/id/vendor" 2>/dev/null):$(cat "$sys/$name/device/id/product" 2>/dev/null)"
+    if [[ "$id" == 28de:11ff ]] || [[ "$(cat "$sys/$name/device/name" 2>/dev/null)" == "Steam Virtual Gamepad"* ]]; then
+      steam+=("$name")
+    elif [[ "$(cat "$sys/$name/device/name" 2>/dev/null)" == "danstick Player "* ]]; then
+      pads+=("$name")
+    elif [[ "$id" == 28de:* ]]; then
+      valve+=("$name")
+    fi
+  done
+  for node in "$root"/dev/hidraw*; do
+    [[ -e "$node" ]] || continue
+    [[ "$(stat -L -c '%t:%T' "$node" 2>/dev/null)" == 1:3 ]] || hidraw+=("${node##*/}")
+  done
+  local said="the game can open ${#pads[@]} danstick clone(s)"
+  if ((${#steam[@]})); then
+    said+="; Steam's virtual pad too: ${steam[*]}"
+  else
+    said+=", and no Steam virtual pad"
+  fi
+  ((${#hidraw[@]} == 0)) || said+="; hidraw reachable: ${hidraw[*]}"
+  # A seated Valve pad's lizard keyboard and mouse: silent only while held (danstick#58).
+  ((${#valve[@]} == 0)) || said+="; Valve keyboard/mouse nodes: ${valve[*]}"
+  printf '%s\n' "$said"
+  ((${#steam[@]} + ${#hidraw[@]} == 0))
+}
+
+# <pid>: in the background, once the game is up, log what the deepest process
+# under <pid> can open -- through pressure-vessel's container too.
+danstick_view_report() {
+  local pid="$1"
+  [[ "${GOTG_VIEW_CHECK:-1}" != 0 ]] || return 0
+  (
+    sleep "${GOTG_VIEW_CHECK_AFTER:-30}"
+    local leaf="$pid" kids=()
+    while read -r -a kids <"/proc/$leaf/task/$leaf/children" 2>/dev/null && ((${#kids[@]})); do
+      leaf="${kids[-1]}"
+    done
+    kill -0 "$leaf" 2>/dev/null || exit 0
+    local said
+    if said="$(danstick_view_of "/proc/$leaf/root")"; then
+      log "$said"
+    else
+      warn "$said"
+    fi
+  ) &
+}
+
 # Whether every clone in danstick's SDL mapping wears the wired Xbox 360
 # pad's ids. The GUID carries them: bytes 4-5 the vendor, 8-9 the product,
 # little-endian -- `5e04` and `8e02` as the hex reads. Under `mirror` each
@@ -400,6 +485,9 @@ danstick_exec() {
     danstick_no_sandbox_for "${PLAY_ATTR:-}" && export DANSTICK_NO_ISOLATE=1
     local reserve=()
     [[ -z "${PLAY_ATTR:-}" ]] || read -ra reserve <<<"$(danstick_reserve "$PLAY_ATTR")"
+    # The game's alone: the overlay beside it is already running.
+    danstick_game_env "$(danstick_sdl_config 2>/dev/null || true)"
+    [[ -z "${PLAY_ATTR:-}" ]] || danstick_view_report "$$"
     exec "$(danstick_rs_bin)" exec ${reserve[@]+"${reserve[@]}"} -- "$@"
   fi
   exec "$@"

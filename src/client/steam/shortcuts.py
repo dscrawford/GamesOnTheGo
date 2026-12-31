@@ -177,9 +177,10 @@ def cmd_remove(args: argparse.Namespace) -> int:
         print(json.dumps({"action": "absent"}))
         return 0
     name = shortcuts[index].get("AppName", "")
+    appid = shortcuts[index].get("appid", 0)
     del shortcuts[index]
     save(path, shortcuts)
-    print(json.dumps({"action": "removed", "name": name}))
+    print(json.dumps({"action": "removed", "name": name, "appid": appid}))
     return 0
 
 

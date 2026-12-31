@@ -914,3 +914,144 @@ EOF
   danstick_clear_steam_env
   [ "$SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS" = 1 ]
 }
+
+# --- Steam Input's pads, out of the game's sight -----------------------------
+#
+# GTA VI on Darner, from Steam: Steam's `Microsoft X-Box 360 pad 0`
+# (28de:11ff) and danstick's clone, two layouts for one Steam Controller.
+
+clones_360() {
+  export GOTG_DANSTICK_RUNTIME="$TEST_TMP/danstick-rt-game"
+  mkdir -p "$GOTG_DANSTICK_RUNTIME"
+  cat >"$GOTG_DANSTICK_RUNTIME/env.sh" <<'VARS'
+SDL_GAMECONTROLLERCONFIG='0300724d5e0400008e02000001000000,danstick Player 1,a:b0,
+0300324c5e0400008e02000002000000,danstick Player 2,a:b0,'
+export SDL_GAMECONTROLLERCONFIG
+VARS
+}
+
+# [VAR=value...]: what a game exec'd the way play does finds in its environment.
+game_env() {
+  env "$@" bash -c 'source "$GOTG_LIB/common.sh"; source "$GOTG_LIB/danstick.sh"
+    danstick_clear_steam_env; danstick_exec sh -c "
+      echo ignore=\${SDL_GAMECONTROLLER_IGNORE_DEVICES-unset}
+      echo allow=\${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD-unset}
+      echo info=\${SteamVirtualGamepadInfo-unset}
+      echo hidraw=\${PROTON_DISABLE_HIDRAW-unset}"'
+}
+
+@test "a game launched from Steam never sees Steam Input's virtual pad beside the clones" {
+  clones_360
+  run game_env SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x1205 \
+    SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 \
+    SteamVirtualGamepadInfo=/tmp/steam-vgp.txt
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ignore=0x28de/0x11ff"* ]]
+  [[ "$output" == *"allow=unset"* ]]
+  [[ "$output" == *"info=unset"* ]]
+}
+
+@test "a Proton game reads its pads through evdev, where the sandbox holds" {
+  # exec covers every hidraw; winebus opening one beside the clone is the hole.
+  clones_360
+  run game_env
+  [[ "$output" == *"hidraw=1"* ]]
+}
+
+@test "with nothing published, Steam's pad is the pad and stays" {
+  # A Deck where Steam Input is how the controls arrive and no daemon runs.
+  export GOTG_DANSTICK_RUNTIME="$TEST_TMP/danstick-rt-none"
+  mkdir -p "$GOTG_DANSTICK_RUNTIME"
+  run game_env SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1
+  [[ "$output" == *"ignore=unset"* ]]
+  [[ "$output" == *"allow=1"* ]]
+  [[ "$output" == *"hidraw=unset"* ]]
+}
+
+@test "a clone that mirrors Steam's own pad is not hidden with it" {
+  export GOTG_DANSTICK_RUNTIME="$TEST_TMP/danstick-rt-mirror-steam"
+  mkdir -p "$GOTG_DANSTICK_RUNTIME"
+  echo "export SDL_GAMECONTROLLERCONFIG=03000000de280000ff11000001000000,danstick Player 1,a:b0," \
+    >"$GOTG_DANSTICK_RUNTIME/env.sh"
+  run game_env SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1
+  [[ "$output" == *"ignore=unset"* ]]
+  [[ "$output" == *"allow=1"* ]]
+}
+
+@test "the Steam route's launch hides 28de:11ff from the game" {
+  add_game n64 "usa.zelda.z64" "rom" "Zelda"
+  gotg refresh
+  export GOTG_ENV_DIR="$TEST_TMP/env"
+  mkdir -p "$GOTG_ENV_DIR"
+  : >"$GOTG_ENV_DIR/n64.nix"
+  fake_env env-n64
+  {
+    printf '#!%s\n' "$(command -v bash)"
+    printf 'echo "ignore=${SDL_GAMECONTROLLER_IGNORE_DEVICES-unset} allow=${SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD-unset}" >>"$SEAT_LOG"\n'
+  } >"$GOTG_ROOTS_DIR/env-n64/bin/gotg-play"
+  chmod +x "$GOTG_ROOTS_DIR/env-n64/bin/gotg-play"
+  clones_360
+  export GOTG_STEAM_SHORTCUTS="$TEST_TMP/shortcuts.vdf" GOTG_STEAM_INPUT=keep GOTG_VIEW_CHECK=0
+  gotg steam add usa.zelda
+  local xdg="$TEST_TMP/steam-xdg"
+  mkdir -p "$xdg/gotg/app/bin"
+  ln -s "$GOTG_BIN" "$xdg/gotg/app/bin/gotg"
+
+  run env XDG_STATE_HOME="$xdg" \
+    SDL_GAMECONTROLLER_IGNORE_DEVICES="0x28de/0x1142,0x045e/0x028e" \
+    SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 \
+    bash "$GOTG_GAMES_DIR/n64/play-usa.zelda.sh"
+  [ "$status" -eq 0 ]
+  grep -q "ignore=0x28de/0x11ff allow=unset" "$SEAT_LOG"
+}
+
+# A game's /dev and the /sys behind it, as /proc/<pid>/root shows them.
+fake_view() {
+  export GOTG_SYS="$TEST_TMP/sys" VIEW="$TEST_TMP/view"
+  mkdir -p "$VIEW/dev/input"
+  local node name id
+  while IFS='|' read -r node name id; do
+    mkdir -p "$GOTG_SYS/class/input/$node/device/id"
+    printf '%s\n' "$name" >"$GOTG_SYS/class/input/$node/device/name"
+    printf '%s\n' "${id%:*}" >"$GOTG_SYS/class/input/$node/device/id/vendor"
+    printf '%s\n' "${id#*:}" >"$GOTG_SYS/class/input/$node/device/id/product"
+    : >"$VIEW/dev/input/$node"
+  done
+}
+
+@test "the launch says what the game can open, and a covered hidraw is not a hole" {
+  fake_view <<'NODES'
+event0|Valve Software Steam Controller Puck Mouse|28de:1304
+event257|danstick Player 1|045e:028e
+event258|danstick Player 2|045e:028e
+NODES
+  # exec binds /dev/null over each hidraw: the name is still there.
+  ln -s /dev/null "$VIEW/dev/hidraw2"
+  run danstick_view_of "$VIEW"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 danstick clone(s), and no Steam virtual pad"* ]]
+  [[ "$output" != *"hidraw reachable"* ]]
+  [[ "$output" == *"Valve keyboard/mouse nodes: event0"* ]]
+}
+
+@test "Steam's virtual pad or a real hidraw inside the game is a warning" {
+  fake_view <<'NODES'
+event256|Microsoft X-Box 360 pad 0|28de:11ff
+event257|danstick Player 1|045e:028e
+NODES
+  ln -s /dev/zero "$VIEW/dev/hidraw2"
+  run danstick_view_of "$VIEW"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Steam's virtual pad too: event256"* ]]
+  [[ "$output" == *"hidraw reachable: hidraw2"* ]]
+}
+
+@test "a Proton environment is never launched outside danstick's sandbox" {
+  # owns-session skips exec's bwrap, and with it the masking of 28de:11ff and hidraw.
+  local file found=0
+  while IFS= read -r file; do
+    found=1
+    ! grep -q ownsSession "$file" || { echo "$file runs Proton outside the sandbox"; false; }
+  done < <(grep -rlE 'umu-run|umu-launcher|PROTONPATH' "$GOTG_ROOT/env")
+  ((found))
+}

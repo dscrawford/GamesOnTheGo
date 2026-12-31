@@ -339,6 +339,50 @@ steam_helper() {
   python3 "${GOTG_STEAM_HELPER:-$GOTG_ROOT/steam/shortcuts.py}" "$@"
 }
 
+steam_localconfig_helper() {
+  python3 "${GOTG_STEAM_LOCALCONFIG_HELPER:-$GOTG_ROOT/steam/localconfig.py}" "$@"
+}
+
+# Steam's per-game settings, beside the shortcuts: Steam Input among them.
+steam_localconfig_file() {
+  printf '%s' "${GOTG_STEAM_LOCALCONFIG:-$(dirname "$(steam_shortcuts_file)")/localconfig.vdf}"
+}
+
+# Whether gotg turns Steam Input off for its shortcuts here. Not on a Deck:
+# there Steam Input is how the built-in controls reach anything until
+# danstick seats them, and that is unchecked with it off. GOTG_STEAM_INPUT=keep
+# leaves Steam's setting alone anywhere.
+steam_input_managed() {
+  [[ "${GOTG_STEAM_INPUT:-off}" != keep ]] && [[ "$(logs_machine)" != deck ]]
+}
+
+# <off|forget> [--dry-run] <appid>...: Steam Input for gotg's shortcuts, with
+# Steam closed. Steam's virtual pad (28de:11ff) carries the shortcut's
+# controller config, so a game would read it beside danstick's clone. Turning
+# it off does not take the pad away (exec hides it); it stops Steam driving it.
+# Prints how many entries it changed (or would change).
+steam_input() {
+  local op="$1" dry=()
+  shift
+  [[ "${1:-}" != --dry-run ]] || {
+    dry=(--dry-run)
+    shift
+  }
+  local id ids=()
+  for id in "$@"; do
+    [[ -z "$id" ]] || ids+=("$id")
+  done
+  ((${#ids[@]})) || { printf 0; return 0; }
+  [[ "$op" == forget ]] || steam_input_managed || { printf 0; return 0; }
+  local said
+  said="$(steam_localconfig_helper --file "$(steam_localconfig_file)" ${dry[@]+"${dry[@]}"} "$op" "${ids[@]}")" || {
+    warn "could not change Steam Input in $(steam_localconfig_file)"
+    printf 0
+    return 0
+  }
+  jq -r '[.apps[] | select(. == "set" or . == "forgot")] | length' <<<"$said"
+}
+
 steam_artwork_helper() {
   python3 "${GOTG_STEAM_ARTWORK:-$GOTG_ROOT/steam/artwork.py}" "$@"
 }
@@ -968,6 +1012,7 @@ _steam_add_one() {
   new_appid="$(jq -r '.appid' <<<"$result")"
   steam_fetch_artwork "$name" "$new_appid" "$game"
   steam_attach_icon "$launcher" "$(steam_icon_path "$new_appid")"
+  [[ "$(steam_input off "$new_appid")" == 0 ]] || log "  Steam Input: off for this game"
 }
 
 steam_remove() {
@@ -1000,6 +1045,7 @@ steam_remove() {
   result="$(steam_helper --file "$(steam_shortcuts_file)" remove --exe "$launcher")" ||
     die "could not rewrite the Steam shortcuts"
   steam_remove_picker_art "$picker_appid"
+  steam_input forget "$(jq -r '.appid // empty' <<<"$result")" >/dev/null
 
   case "$(jq -r '.action' <<<"$result")" in
     removed) log "removed: $(jq -r '.name' <<<"$result")" ;;
@@ -1089,7 +1135,7 @@ steam_sync() {
   manifest_ensure
 
   local file listing key exe name build game title
-  local -A wanted=() names=() taken=() kept=() games=()
+  local -A wanted=() names=() taken=() kept=() games=() appids=()
   local missing=() stale=() renamed=()
   file="$(steam_shortcuts_file)"
   while IFS=$'\t' read -r key build; do
@@ -1117,8 +1163,9 @@ steam_sync() {
 
   if [[ -s "$file" ]]; then
     listing="$(steam_helper --file "$file" list)" || die "could not read $file"
-    while IFS=$'\t' read -r exe name; do
+    while IFS=$'\t' read -r exe name appid; do
       key="$(steam_launcher_key "$exe")" || continue
+      appids[$exe]="$appid"
       if [[ -z "${wanted[$exe]:-}" ]]; then
         stale+=("$exe")
         continue
@@ -1132,22 +1179,32 @@ steam_sync() {
       else
         taken[$name]=1
       fi
-    done < <(jq -r '.[] | [.exe, .name] | @tsv' <<<"$listing")
+    done < <(jq -r '.[] | [.exe, .name, .appid] | @tsv' <<<"$listing")
   fi
   while IFS= read -r exe; do
     [[ -n "$exe" && -z "${kept[$exe]:-}" ]] && missing+=("$exe")
   done < <(printf '%s\n' "${!wanted[@]}" | LC_ALL=C sort)
   missing+=("${renamed[@]+"${renamed[@]}"}")
 
+  # Entries Steam already has keep Steam Input off too; a new one gets it on add.
+  local -a kept_ids=()
+  for exe in "${!kept[@]}"; do
+    [[ -z "${appids[$exe]:-}" ]] || kept_ids+=("${appids[$exe]}")
+  done
+  local inputs
+  inputs="$(steam_input off --dry-run ${kept_ids[@]+"${kept_ids[@]}"})"
+
   local entries=${#wanted[@]}
-  if ((${#missing[@]} + ${#stale[@]} == 0)); then
+  if ((${#missing[@]} + ${#stale[@]} + inputs == 0)); then
     log "Steam sync: already matches the $(steam_entries "$entries") installed."
     return 0
   fi
 
   if steam_running; then
     steam_queue sync all ""
-    log "Steam sync: $(steam_entries "${#missing[@]}") to add, ${#stale[@]} to remove, once Steam closes."
+    local also=""
+    ((inputs == 0)) || also=", Steam Input off for $(steam_entries "$inputs")"
+    log "Steam sync: $(steam_entries "${#missing[@]}") to add, ${#stale[@]} to remove$also, once Steam closes."
     log ""
     log "Steam rewrites its shortcut file when it exits, so the sync waits for"
     log "that. Close Steam and run any gotg steam command, then start Steam."
@@ -1155,10 +1212,12 @@ steam_sync() {
   fi
 
   local added=0 removed=0 failed=0 result code
+  ((inputs == 0)) || log "Steam Input: off for $(steam_entries "$(steam_input off ${kept_ids[@]+"${kept_ids[@]}"})") already in Steam"
   # Out first, so an entry going frees its name for the one replacing it.
   for exe in "${stale[@]+"${stale[@]}"}"; do
     if result="$(steam_helper --file "$file" remove --exe "$exe")"; then
       [[ "$(jq -r '.action' <<<"$result")" != removed ]] || log "removed: $(jq -r '.name' <<<"$result")"
+      steam_input forget "$(jq -r '.appid // empty' <<<"$result")" >/dev/null
       removed=$((removed + 1))
     else
       warn "could not remove $exe from Steam"
