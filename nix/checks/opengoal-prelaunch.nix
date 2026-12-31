@@ -34,7 +34,9 @@ let
     emulator = fake;
     game = "jak2";
   };
-  launch = pkgs.writeText "opengoal-prelaunch.sh" env.preLaunch;
+  # The launcher's helpers a preLaunch calls (lib.nix embeds the file before it).
+  starting = builtins.readFile ../../src/client/env/starting.sh;
+  launch = pkgs.writeText "opengoal-prelaunch.sh" (starting + env.preLaunch);
 
   real = packages.opengoal;
   games = {

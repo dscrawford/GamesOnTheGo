@@ -54,6 +54,7 @@ in
   emulator = launcher;
   bin = "gotg-wwhd";
   nativePort = true;
+  firstRunSetup = true;
   configurable = false;
   isolate = true;
   # wwhd-controls.sh seeds its Settings shortcut off GOTG's chord.
@@ -94,7 +95,8 @@ in
     gotg_tree=${tree}
     mkdir -p "$(dirname "$gotg_tree")"
     exec 8>"$gotg_tree.lock"
-    flock 8
+    # Another launch may hold it for a whole setup.
+    flock -n 8 || { gotg_preparing "Waiting for another setup of the game"; flock 8; }
     if [ ! -f "$gotg_tree/.gotg-wwhd" ]; then
       gotg_keys="$state/keys/keys.txt"
       if [ ! -s "$gotg_keys" ]; then
@@ -104,11 +106,14 @@ in
       echo "first run: extracting and compiling The Wind Waker HD (${port.version}, ${flavour}): several minutes, once per release" >&2
       chmod -R u+w "$gotg_tree" 2>/dev/null || true
       rm -rf "''${gotg_tree:?}"
-      # Its start check runs the new game, which loads these.
-      if ! LD_LIBRARY_PATH="${port.runtimeLibs}" WWHD_TOOLCHAIN_DIR=${port.zig} WWHD_SETUP_NO_DIALOGS=1 \
+      gotg_preparing "Setting up the game (several minutes, once)"
+      # Its start check runs the new game, which loads these. Its steps go to
+      # GOTG's window; every line still reaches the log.
+      # pipefail here, whatever runs this: the filter's status would hide a failed setup.
+      if ! (set -o pipefail; LD_LIBRARY_PATH="${port.runtimeLibs}" WWHD_TOOLCHAIN_DIR=${port.zig} WWHD_SETUP_NO_DIALOGS=1 \
         python3 -I ${release}/tools/installer/setup.py --yes --no-launch --no-shortcuts --no-desktop-entry \
           --image "$target" --disc-key "$gotg_keys" --common-key "$gotg_keys" \
-          --data-dir "$gotg_tree" ${if decomp then "--decomp" else "--recomp"}; then
+          --data-dir "$gotg_tree" ${if decomp then "--decomp" else "--recomp"} 2>&1 | gotg_setup_steps); then
         mv -f "$gotg_tree/setup.log" "$gotg_tree.setup.log" 2>/dev/null || true
         chmod -R u+w "$gotg_tree" 2>/dev/null || true
         rm -rf "''${gotg_tree:?}"

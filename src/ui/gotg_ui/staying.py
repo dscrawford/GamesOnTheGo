@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from . import starting
 from .starting import ACK_SECONDS, STARTED
 
 # The overlay's own grace for a stop (gotg-killswitch DEFAULT_GRACE_MS): time
@@ -89,10 +90,18 @@ class Stay:
 
     def words(self, now: float) -> tuple[str, str]:
         phase = self.phase(now)
+        step = starting.step(self.word)
         if phase == STOPPING:
+            if step is not None:
+                return f"Stopping {self.title}", "Its setup starts over next time."
             return f"Stopping {self.title}", "Giving it a moment to save."
+        if phase == ASKING and step is not None:
+            return f"Stop {self.title}?", "Are you sure?   A  Stop the setup     B  Keep going"
         if phase == ASKING:
             return f"Stop {self.title}?", "Are you sure?   A  Stop the game     B  Keep playing"
         if phase == RUNNING:
             return f"{self.title} is running", "B  Stop the game"
+        if step is not None:
+            # Minutes of it on a first launch: say the way out too.
+            return f"Starting {self.title}", f"{step}     B  Stop"
         return f"Starting {self.title}", "Getting it ready. The game opens next."

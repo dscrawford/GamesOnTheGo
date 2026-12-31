@@ -61,7 +61,8 @@ cmd_install() {
 
 # The picker keeps a window up until this says `started` (starting.py): in Game
 # Mode Steam shows its own screen while GOTG has none. `preparing` tells it this
-# client will say so at all.
+# client will say so at all. An environment with a first-run setup says
+# `started` itself, after the setup (firstRunSetup in env/machinery/lib.nix).
 play_starting() {
   [[ "${GOTG_STARTING:-}" == /* && -d "${GOTG_STARTING%/*}" ]] || return 0
   printf '%s\n' "$1" >"$GOTG_STARTING" 2>/dev/null || true
@@ -206,7 +207,7 @@ play_launch() {
   game_contain "$$" "$(manifest_field "$PLAY_GAME" title)"
   # After the watchers start, so only the game holds it.
   machines_hold_playing
-  play_starting started
+  [[ -e "$(env_root "$PLAY_ATTR")/share/gotg/first-run-setup" ]] || play_starting started
   danstick_exec "$(env_bin "$PLAY_ATTR")" "$PLAY_TARGET" "$@"
 }
 

@@ -31,9 +31,11 @@ let
       gotgPkgs.sms-pc-port = builder;
     };
   fakeEnv = envOf fake;
+  # The launcher's helpers a preLaunch calls (lib.nix embeds the file before it).
+  starting = builtins.readFile ../../src/client/env/starting.sh;
   realEnv = envOf real;
-  launch = pkgs.writeText "sms-prelaunch.sh" fakeEnv.preLaunch;
-  realLaunch = pkgs.writeText "sms-real-prelaunch.sh" realEnv.preLaunch;
+  launch = pkgs.writeText "sms-prelaunch.sh" (starting + fakeEnv.preLaunch);
+  realLaunch = pkgs.writeText "sms-real-prelaunch.sh" (starting + realEnv.preLaunch);
   # The launcher's own arguments and variables, {state} filled in as it would be.
   fill = lib.replaceStrings [ "{state}" ] [ "$state" ];
   realGame = pkgs.writeText "sms-real-game.sh" (

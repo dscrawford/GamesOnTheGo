@@ -156,6 +156,29 @@ wait_for_watcher() { wait_for 5 test -s "$WATCHER_LOG"; }
   [[ ! -e "$TEST_TMP/no-such-dir" ]]
 }
 
+# The wrapper, standing in: records what the window had been told when it ran.
+starting_env() {
+  local play="$GOTG_ROOTS_DIR/env-n64/bin/gotg-play"
+  {
+    printf '#!%s\n' "$(command -v bash)"
+    printf 'cat "$GOTG_STARTING" >"%s"\n' "$TEST_TMP/told"
+  } >"$play"
+  chmod +x "$play"
+}
+
+@test "a launcher with a first-run setup is left to say started itself" {
+  fake_watcher
+  starting_env
+  GOTG_STARTING="$TEST_TMP/starting" gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$TEST_TMP/told")" == started ]]
+  touch "$GOTG_ROOTS_DIR/env-n64/share/gotg/first-run-setup"
+  GOTG_STARTING="$TEST_TMP/starting" gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  # The client's last word is preparing; its setup and `started` are the launcher's.
+  [[ "$(cat "$TEST_TMP/told")" == preparing ]]
+}
+
 @test "with no picker waiting, or a leave file nowhere, there is no Back" {
   fake_watcher
   gotg play usa.zelda
