@@ -1,0 +1,3 @@
+stored : /data/Games/nds/eur.bakugan_battle_brawlers.zip
+PUT    : /data/Games/nds/eur.bakugan_battle_brawlers.zip
+catalog: 200 (same path)
