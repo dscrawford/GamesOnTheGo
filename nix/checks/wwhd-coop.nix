@@ -33,6 +33,20 @@ let
         source "${gen}" )
       python3 ${./wwhd-coop-session.py} "${state}/splitscreen/session.json" ${toString players}
 
+      # No cache under the saves (coop/**): fontconfig's links there stopped every push.
+      jq -e --arg coop "${state}/coop/" '[.instances[].env | .XDG_CACHE_HOME, .GOTG_WWHD_LIVE | startswith($coop) | not] | all' \
+        "${state}/splitscreen/session.json" >/dev/null ||
+        { echo "${name}: a copy's cache is under the saves" >&2; exit 1; }
+      jq -e '.excludes | index("coop/*/user/cache/**") and index("coop/*/user/shader-prebuild/**")' \
+        ${env}/share/gotg/saves.json >/dev/null ||
+        { echo "${name}: older launches' caches under coop/ are not excluded" >&2; exit 1; }
+      # Every copy reads its pad without the focus, and no Select hold opens its Settings.
+      for p in $(seq 1 ${toString players}); do
+        jq -e '.options.background_controllers == true and .shortcuts.ShowHud.hold == "Options"' \
+          "${state}/coop/p$p/user/controls.json" >/dev/null ||
+          { echo "${name}: p$p's controls.json: $(cat "${state}/coop/p$p/user/controls.json")" >&2; exit 1; }
+      done
+
       # Only player one's copy plays music; every other volume, and a host's own choice, stays.
       inis=()
       for p in $(seq 1 ${toString players}); do inis+=("${state}/coop/p$p/user/settings.ini"); done

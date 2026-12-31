@@ -143,6 +143,39 @@ vodka_behind_a_link() {
   [ "$(remote_generation env-n64)" = 1 ]
 }
 
+# What bit: Wind Waker HD's split copies kept fontconfig's cache under
+# coop/p*/user/cache, whose files are links; the 2-player push was refused.
+@test "links under an excluded cache do not stop a push, and are not bundled" {
+  fake_env env-wwhd-2p '["coop/**"]' '["coop/*/user/states/**", "coop/*/user/cache/**"]'
+  local state
+  state="$(state_of env-wwhd-2p)"
+  mkdir -p "$state/coop/p1/save" "$state/coop/p1/user/cache/fontconfig" "$state/coop/p2/user/cache/fontconfig"
+  printf 'quest log' >"$state/coop/p1/save/game.bin"
+  printf 'x' >"$state/coop/p1/user/cache/fontconfig/abc-x86_64.cache-12"
+  ln -s abc-x86_64.cache-12 "$state/coop/p1/user/cache/fontconfig/abc-x86_64.cache-10"
+  ln -s abc-x86_64.cache-12 "$state/coop/p2/user/cache/fontconfig/abc-x86_64.cache-10"
+  gotg saves push env-wwhd-2p
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"cross a symlink"* ]]
+  [ "$(remote_generation env-wwhd-2p)" = 1 ]
+  curl -gfsS -H "Authorization: Bearer test-token" "$GOTG_SERVICE_URL/saves/env-wwhd-2p" -o "$TEST_TMP/b.tar.zst"
+  tar --zstd -tf "$TEST_TMP/b.tar.zst" >"$TEST_TMP/b.list"
+  grep -q 'coop/p1/save/game.bin' "$TEST_TMP/b.list"
+  ! grep -q 'cache' "$TEST_TMP/b.list"
+}
+
+@test "the same links with no exclude still refuse the push" {
+  fake_env env-wwhd-2p '["coop/**"]' '["coop/*/user/states/**"]'
+  local state
+  state="$(state_of env-wwhd-2p)"
+  mkdir -p "$state/coop/p1/save" "$state/coop/p1/user/cache/fontconfig"
+  printf 'quest log' >"$state/coop/p1/save/game.bin"
+  ln -s abc-x86_64.cache-12 "$state/coop/p1/user/cache/fontconfig/abc-x86_64.cache-10"
+  gotg saves push env-wwhd-2p
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"coop/p1/user/cache/fontconfig/abc-x86_64.cache-10 -> abc-x86_64.cache-12"* ]]
+}
+
 @test "a set holding only settings is not pushed, and says so" {
   fake_env_full "$LARP" '["larp/data/*/saves/**"]' '["larp/data/settings.ini"]'
   local state
