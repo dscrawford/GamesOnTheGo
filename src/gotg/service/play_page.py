@@ -123,6 +123,11 @@ CORES: dict[str, Core] = {
 }
 UNSUPPORTED: dict[str, str] = dict(_SYSTEMS["unsupported"])
 
+# Player 1's keyboard per EmulatorJS system: EJS_defaultControls and the Keys
+# panel (static/play/keys.js) are both read from this one file.
+KEYS_FILE = Path(__file__).with_name("play_keys.json")
+KEYS = json.loads(KEYS_FILE.read_text())
+
 
 def save_attr(platform: str, game_id: str) -> str:
     """The saves-store attr for a game played in the browser. Per game, because
@@ -226,6 +231,7 @@ PAGE = """<!doctype html>
 <script src="patch.js" defer></script>
 <script src="offline.js" defer></script>
 <script src="update.js" defer></script>
+<script src="keys.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -263,6 +269,12 @@ PAGE = """<!doctype html>
   </dialog>
   <p id="error" class="error" hidden></p>
   <div id="game"></div>
+  <details id="keys" open hidden>
+    <summary>Keys</summary>
+    <dl class="keys-list"></dl>
+    <p class="keys-note" hidden></p>
+    <p class="dim">Change them in the player's menu, under Controls. Your own keys are kept for this game.</p>
+  </details>
 </main>
 </body>
 </html>
@@ -286,6 +298,19 @@ dialog .actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: f
 button.primary { background: #2d6cdf; color: #fff; border: 1px solid #2d6cdf; border-radius: 4px; }
 button.primary:disabled { opacity: .5; }
 #game { width: 100%; max-width: 960px; aspect-ratio: 4 / 3; margin: 0 auto; }
+#keys { max-width: 960px; margin: .75rem auto 0; }
+#keys summary { cursor: pointer; color: #bbb; }
+#keys .keys-list { display: grid; grid-template-columns: max-content max-content; gap: .3rem .6rem; margin: .5rem 0;
+  align-items: center; }
+@media (min-width: 640px) {
+  #keys .keys-list { grid-template-columns: repeat(3, max-content max-content); column-gap: .6rem; }
+  #keys .keys-list dt:nth-of-type(3n + 2), #keys .keys-list dt:nth-of-type(3n + 3) { margin-left: 1.5rem; }
+}
+#keys dt { color: #bbb; text-align: right; }
+#keys dd { margin: 0; display: flex; gap: .2rem; }
+#keys kbd { min-width: 1.1em; padding: .05rem .35rem; border: 1px solid #555; border-bottom-width: 3px;
+  border-radius: 4px; background: #222; color: #eee; font: 600 .8rem ui-monospace, monospace; text-align: center; }
+#keys p { margin: .25rem 0; font-size: .85rem; }
 /* A DS's two screens stack into a 2:3 frame, small enough to leave room under it. */
 #game[data-system="nds"] { aspect-ratio: 2 / 3; max-width: min(100%, calc((100dvh - 3rem) * 2 / 3)); }
 /* Upright on a touch screen, the on-screen buttons get a strip of their own: over
@@ -332,6 +357,12 @@ def stamped(script: bytes, revision: str) -> bytes:
     return script.replace(b'"__GOTG_REVISION__"', json.dumps(revision).encode())
 
 
+def keys_script() -> bytes:
+    """keys.js with the key table in it."""
+    table = json.dumps(KEYS, separators=(",", ":"))
+    return _load_script("keys.js").replace('"__GOTG_KEYS__"', table).encode()
+
+
 def routes() -> dict[str, tuple[bytes, str]]:
     """`path -> (body, content type)` for the page's static parts."""
     html = "text/html; charset=utf-8"
@@ -343,6 +374,7 @@ def routes() -> dict[str, tuple[bytes, str]]:
         "play/patch.js": (_load_script("patch.js").encode(), js),
         "play/offline.js": (_load_script("offline.js").encode(), js),
         "play/update.js": (_load_script("update.js").encode(), js),
+        "play/keys.js": (keys_script(), js),
         "play/app.css": (STYLE.encode(), "text/css; charset=utf-8"),
     }
 
