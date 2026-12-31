@@ -135,3 +135,59 @@ def test_a_pad_whose_own_node_is_also_kbd_is_not_held():
     names = {n.name for n in hush.a_controllers(hush.parse(DECK.read_text()))}
     assert "Xbox Wireless Controller" not in names
     assert "Valve Software Steam Controller" in names, "the Deck's lizard nodes still are"
+
+
+# --- the nodes a seated pad owns ----------------------------------------------
+
+PUCK_SEAT = {"player": 1, "name": "Steam Controller", "node": "hidraw2"}
+XBOX_SEAT = {"player": 1, "name": "Xbox Wireless Controller", "node": "event256"}
+KEYBOARD_SEAT = {"player": 2, "keyboard": True, "keyboards": ["event1"]}
+
+
+def _hidraw(root, name, hid_id, usb, interface):
+    device = root / "devices" / usb / interface
+    device.mkdir(parents=True)
+    (device / "uevent").write_text(f"HID_ID={hid_id}\nHID_UNIQ=\n")
+    (root / "class" / "hidraw" / name).mkdir(parents=True)
+    (root / "class" / "hidraw" / name / "device").symlink_to(device)
+
+
+def _usb(root, usb):
+    (root / "devices" / usb).mkdir(parents=True, exist_ok=True)
+    (root / "devices" / usb / "idVendor").write_text("1234\n")
+    (root / "devices" / usb / "busnum").write_text("1\n")
+
+
+def test_a_seated_pucks_lizard_nodes_are_its_own_and_the_desks_are_not(tmp_path):
+    _hidraw(tmp_path, "hidraw2", "0003:000028DE:00001304", "usb1/1-2", "1-2:1.2/0003:28DE:1304.0007")
+    owned = hush.pads_own([PUCK_SEAT, KEYBOARD_SEAT], FIXTURE.read_text(), str(tmp_path))
+    assert {f"event{n}" for n in range(8)} <= owned, owned
+    assert not owned & {"event9", "event10", "event259"}, "a desk keyboard or another pad's"
+
+
+def test_a_seated_bluetooth_pads_collections_are_its_own_by_uniq():
+    owned = hush.pads_own([XBOX_SEAT], FIXTURE.read_text())
+    assert owned == {"event259", "event260"}, "consumer control types nothing; the joystick is the pad"
+
+
+def test_a_hidraw_pads_keyboard_on_its_usb_device_is_its_own(tmp_path):
+    _usb(tmp_path, "usb1/1-4")
+    _hidraw(tmp_path, "hidraw5", "0003:00001234:00005678", "usb1/1-4", "1-4:1.1/0003:1234:5678.0009")
+    lizard = tmp_path / "devices/usb1/1-4/1-4:1.0/0003:1234:5678.0008/input/input40"
+    lizard.mkdir(parents=True)
+    (tmp_path / "class/input/event40").mkdir(parents=True)
+    (tmp_path / "class/input/event40/device").symlink_to(lizard)
+    (tmp_path / "class/input/event41").mkdir(parents=True)
+    text = (
+        'I: Bus=0003 Vendor=1234 Product=5678 Version=0111\nN: Name="Raw Pad Keyboard"\n'
+        "P: Phys=usb-1-4/input0\nU: Uniq=\nH: Handlers=sysrq kbd event40\n\n"
+        'I: Bus=0003 Vendor=1234 Product=5678 Version=0111\nN: Name="Desk Keyboard"\n'
+        "P: Phys=usb-1-5/input0\nU: Uniq=\nH: Handlers=sysrq kbd event41\n"
+    )
+    seat = {"player": 1, "name": "Raw Pad", "node": "hidraw5"}
+    assert hush.pads_own([seat], text, str(tmp_path)) == {"event40"}
+
+
+def test_nobody_seated_owns_nothing():
+    assert hush.pads_own([], FIXTURE.read_text()) == set()
+    assert hush.pads_own([KEYBOARD_SEAT], FIXTURE.read_text()) == set()

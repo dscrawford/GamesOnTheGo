@@ -1416,7 +1416,7 @@ def run(
                 if event.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT):
                     # The space bar is always heard: a keyboard that cannot
                     # ask for a seat cannot be given one.
-                    drives = keys.drives(danstick.players, danstick.connected)
+                    drives = keys.heard(danstick.players, danstick.connected)
                     if not keyboard_heard(getattr(event, "key", None), drives):
                         trace.say("key-refused", key=getattr(event, "key", None))
                         continue
