@@ -22,7 +22,9 @@ let
     pkgs.writeText "${name}.svg" ''
       <svg xmlns="http://www.w3.org/2000/svg" width="512" height="64" viewBox="0 0 512 64"
            font-family="DejaVu Sans" font-weight="bold" text-anchor="middle" dominant-baseline="central">
-      ${lib.concatImapStrings (i: c: ''<g transform="translate(${toString ((i - 1) * 64)} 0)">${c}</g>'') cells}
+      ${lib.concatImapStrings (
+        i: c: ''<g transform="translate(${toString ((i - 1) * 64)} 0)">${c}</g>''
+      ) cells}
       </svg>
     '';
   styles = {
