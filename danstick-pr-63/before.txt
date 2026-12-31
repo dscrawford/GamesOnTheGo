@@ -1,0 +1,3 @@
+panicked at crates/danstick-input/tests/triton_protocol.rs:647:5:
+300 rumble writes in 337.107374ms, cap 18
+test result: FAILED. 0 passed; 1 failed
