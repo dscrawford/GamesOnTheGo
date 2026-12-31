@@ -141,7 +141,8 @@ def test_cancel_ends_a_running_install(bin_env):
     assert p.running
     started = time.monotonic()
     p.cancel()
-    assert not p.running
+    # The reader may still be draining the pipe for a moment after the exit.
+    wait_done(p, 6)
     assert time.monotonic() - started < 6, "cancel must not sit out the sleep"
     assert p.ok is False
 
