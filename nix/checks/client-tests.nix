@@ -69,6 +69,9 @@ let
     GOTG_PLAY_ANYWHERE = ../../src/client/play-anywhere.sh;
     # pads.bats holds ares to the controllers the overlay draws, outside the package too.
     GOTG_CONTROLLERS = ../../config/controllers;
+    # stream.bats checks the stream host's units for ordering cycles against systemd's own targets.
+    GOTG_SYSTEMD_ANALYZE = "${pkgs.systemd}/bin/systemd-analyze";
+    GOTG_SYSTEMD_USER_UNITS = "${pkgs.systemd}/example/systemd/user";
   };
   # bats with what this check gives it, outside the build sandbox: CI's stress
   # gate runs a PR's changed tests with it many times over

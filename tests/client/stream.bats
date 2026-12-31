@@ -150,7 +150,70 @@ hosts_json() {
   grep -q '^PartOf=graphical-session.target$' "$unit"
   grep -q '^WantedBy=graphical-session.target$' "$unit"
   grep -q "^Environment=GOTG_CONFIG_DIR=$GOTG_CONFIG_DIR$" "$unit"
-  grep -q '^WantedBy=graphical-session.target$' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  ! grep -q 'graphical-session.target$' <(sed -n '/^\[Install\]/,$p' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service")
+  grep -qx -- "--user reenable gotg-stream-heartbeat.service" "$TEST_TMP/systemctl.log"
+}
+
+# The written units enabled as systemctl would, beside systemd's own, and the
+# target's start job checked by systemd-analyze. $1 is the target.
+verify_units() {
+  local target="$1" dir="$TEST_TMP/verify" unit wanted
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  cp "$XDG_CONFIG_HOME"/systemd/user/*.service "$dir/"
+  for unit in "$dir"/*.service; do
+    while read -r wanted; do
+      mkdir -p "$dir/$wanted.wants"
+      ln -sf "../${unit##*/}" "$dir/$wanted.wants/"
+    done < <(sed -n 's/^WantedBy=//p' "$unit")
+  done
+  # The link an older client left behind: `host` reenables it away, but must not cycle with it.
+  mkdir -p "$dir/$target.wants"
+  ln -sf ../gotg-stream-heartbeat.service "$dir/$target.wants/"
+  local u
+  for u in "$target" "$dir"/*.service; do
+    SYSTEMD_UNIT_PATH="$dir:$GOTG_SYSTEMD_USER_UNITS" XDG_RUNTIME_DIR="$TEST_TMP" \
+      "$GOTG_SYSTEMD_ANALYZE" --user --man=no verify "$u" 2>&1 || true
+  done
+}
+
+# 2026-12-30: the desktop booted, systemd found backend -> target -> heartbeat ->
+# backend and deleted the backend's start job, so the host stayed down.
+@test "the units a Sunshine host writes start with the graphical session, with no ordering cycle" {
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  local units="$XDG_CONFIG_HOME/systemd/user" unit
+  [ -f "$units/gotg-stream-bridge.service" ]
+  for unit in gotg-stream-backend gotg-stream-heartbeat gotg-stream-bridge; do
+    grep -qx 'After=graphical-session.target' "$units/$unit.service"
+    grep -qx 'PartOf=graphical-session.target' "$units/$unit.service"
+    ! grep -q '^Before=' "$units/$unit.service"
+  done
+  [ "$(grep -l '^WantedBy=graphical-session.target$' "$units"/*.service)" = "$units/gotg-stream-backend.service" ]
+  grep -qx 'After=gotg-stream-backend.service' "$units/gotg-stream-heartbeat.service"
+  run verify_units graphical-session.target
+  echo "$output"
+  [[ "$output" != *"ordering cycle"* ]]
+  [[ "$output" != *"deleted to break"* ]]
+  [[ "$output" != *"not found"* ]]
+}
+
+@test "the units a Wolf host writes have no ordering cycle through default.target" {
+  gotg stream host --backend wolf --name desk
+  [ "$status" -eq 0 ]
+  run verify_units default.target
+  echo "$output"
+  [[ "$output" != *"ordering cycle"* ]]
+  [[ "$output" != *"not found"* ]]
+}
+
+# The check above must see the cycle the desktop saw, or it proves nothing.
+@test "verify_units reports the cycle the old heartbeat unit made" {
+  gotg stream host --name desk
+  [ "$status" -eq 0 ]
+  sed -i '/^After=graphical-session.target$/d' "$XDG_CONFIG_HOME/systemd/user/gotg-stream-heartbeat.service"
+  run verify_units graphical-session.target
+  [[ "$output" == *"ordering cycle"* ]]
 }
 
 # 2026-12-21: Sunshine was OOM-killed and restarted; BindsTo stopped the

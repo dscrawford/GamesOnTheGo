@@ -398,6 +398,8 @@ stream_host() {
   stream_write_units "$backend" "$keep_awake"
   stream_owner_check_dropins
   stream_systemctl daemon-reload
+  # Drops the target's .wants link an older client made for the heartbeat.
+  stream_systemctl reenable gotg-stream-heartbeat.service
   stream_systemctl enable --now gotg-stream-backend.service gotg-stream-heartbeat.service
   stream_switch_backend "$running" "$conf_changed"
   stream_session_target_hint
@@ -779,6 +781,9 @@ EOF
 Description=GOTG stream host heartbeat
 BindsTo=gotg-stream-backend.service
 After=gotg-stream-backend.service
+# A target orders itself after what it wants unless told otherwise: wanted by
+# the target and after the backend, this was a cycle that dropped the host at login.
+After=$target
 PartOf=$target
 
 [Service]
@@ -791,8 +796,7 @@ RestartSec=10
 RestartPreventExitStatus=$STREAM_REFUSED
 
 [Install]
-WantedBy=$target
-# BindsTo stops it with the backend; only this starts it again when systemd restarts the backend.
+# BindsTo stops it with the backend; this starts it with the backend, at login and on a restart.
 WantedBy=gotg-stream-backend.service
 EOF
 }
