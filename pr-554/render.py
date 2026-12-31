@@ -14,7 +14,7 @@ def shot(word, t=1.3, **kw):
     draw_staying.draw(s, Stay(TITLE, 10_000.0, word=word, **kw).words(10_000.0), t)
     return s
 panels = [
-    ("Before: still compiling, yet it says "is running"", shot("started")),
+    ('Before: still compiling, yet it says "is running"', shot("started")),
     ("After: says Starting, with the step", shot("preparing Compiling the game code 10%")),
     ("After: B stops the setup, after asking", shot("preparing Compiling the game code 10%", asking=True)),
 ]
