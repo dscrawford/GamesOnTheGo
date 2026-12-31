@@ -41,6 +41,7 @@ clientTests.shards
   n64PortPads = import ./n64-port-pads.nix { inherit pkgs; };
   dkrrControls = import ./dkr-r-controls.nix { inherit pkgs; };
   cemuKeys = import ./cemu-keys.nix { inherit pkgs; };
+  darnerPcControls = import ./darner-pc-controls.nix { inherit pkgs; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };

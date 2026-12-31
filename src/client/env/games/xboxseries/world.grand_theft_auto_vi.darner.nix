@@ -61,6 +61,10 @@ base
   # Darner needs no native d3dcompiler_47. A real folder where a link to
   # larp's saves belongs is a split-off set: stop rather than pick one.
   preLaunch = ''
+    # Controllers only: TrueKeys reads the X server's raw keys and mouse from
+    # every window and drops the pad for them. Set either to opt back in.
+    export DARNER_PC_CONTROLS="''${DARNER_PC_CONTROLS:-darner}"
+    export DARNER_MNK="''${DARNER_MNK:-0}"
     _title="$DARNER_DATA_DIR/7952987A"
     mkdir -p "$_title"
     for _d in saves storage; do
