@@ -491,3 +491,15 @@ profile and the picker went dead but for the stick
   running, the Deck's controls arrive instead as an anonymous
   `Microsoft X-Box 360 pad 0` (28de:11ff) with no phys or uniq -- there is
   nothing there to tell it from a real Xbox pad, and it draws as one.
+- **What a game can open is in its launch log.** About 30 s in, `gotg play`
+  reads `/proc/<game>/root/dev`, through umu's pressure-vessel too, and logs
+  the clones it can open. It warns about Steam Input's pad (28de:11ff) and any
+  hidraw that isn't exec's `/dev/null` cover (`danstick_view_of`). Listing
+  `/dev/hidraw*` inside the game shows every name either way: check
+  `stat -L -c %t:%T`, where `1:3` means covered. Under Steam a game used to
+  get `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD`, which lets 28de:11ff
+  past any EXCEPT list. With clones published, `danstick_game_env` drops it,
+  ignores 0x28de/0x11ff and sets `PROTON_DISABLE_HIDRAW=1`. `gotg steam
+  add`/`sync` also turn Steam Input off per shortcut
+  (`UseSteamControllerConfig "0"` in `localconfig.vdf`), except on a Deck.
+  That stops Steam driving its pad, but the pad is still there.

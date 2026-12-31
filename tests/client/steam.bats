@@ -1032,6 +1032,8 @@ default_variant_here() {
 
 @test "sync leaves a name somebody gave the entry in Steam" {
   export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  # The stand-in rename below gives the entry a new appid, which Steam's does not.
+  export GOTG_STEAM_INPUT=keep
   export GOTG_ENV_DIR="$TEST_TMP/env"
   mkdir -p "$GOTG_ENV_DIR/games/gamecube"
   : >"$GOTG_ENV_DIR/games/gamecube/usa.super_mario_sunshine.nix"
@@ -1063,4 +1065,98 @@ default_variant_here() {
   [ "$status" -eq 0 ]
   [ "$(helper list | jq 'length')" -eq 2 ]
   [ ! -f "$(pending_file)" ]
+}
+
+# --- Steam Input, off for gotg's own shortcuts ------------------------------
+#
+# GTA VI under Steam read Steam Input's pad (28de:11ff, the shortcut's
+# controller config) beside danstick's clone. The value is what Steam wrote
+# when the owner ticked "Disable Steam Input": apps/<unsigned appid>.
+
+localconfig() { printf '%s/localconfig.vdf' "$(dirname "$SHORTCUTS")"; }
+steam_input_of() {
+  python3 -c 'import sys, vdf
+c = vdf.load(open(sys.argv[1]))["UserLocalConfigStore"]["apps"]
+print(c.get(sys.argv[2], {}).get("UseSteamControllerConfig", "unset"))' "$(localconfig)" "$1"
+}
+appid_of() { helper list | jq -r --arg n "$1" '.[] | select(.name == $n) | .appid'; }
+unsigned() { local a="$1"; ((a < 0)) && a=$((a + 4294967296)); printf '%s' "$a"; }
+
+@test "an added game has Steam Input off, under its unsigned appid" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS" GOTG_MACHINE=desktop
+  cat >"$(localconfig)" <<'VDF'
+"UserLocalConfigStore"
+{
+	"friends"
+	{
+		"PersonaName"		"dan"
+	}
+}
+VDF
+  gotg steam add usa.legend_of_zelda_majoras_mask
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Steam Input: off for this game"* ]]
+  [ "$(steam_input_of "$(unsigned "$(appid_of "Majora's Mask")")")" = 0 ]
+  # The rest of the file is the person's.
+  grep -q '"PersonaName" "dan"' "$(localconfig)"
+  [ -f "$(localconfig).gotg-bak" ]
+}
+
+@test "a Steam Input setting somebody chose in Steam is theirs" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS" GOTG_MACHINE=desktop
+  gotg steam add usa.legend_of_zelda_majoras_mask
+  local id
+  id="$(unsigned "$(appid_of "Majora's Mask")")"
+  printf '"UserLocalConfigStore"\n{\n"apps"\n{\n"%s"\n{\n"UseSteamControllerConfig" "2"\n}\n}\n}\n' "$id" >"$(localconfig)"
+  gotg steam add usa.legend_of_zelda_majoras_mask
+  [ "$(steam_input_of "$id")" = 2 ]
+}
+
+@test "a Deck keeps Steam Input: its built-in controls arrive through it" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS" GOTG_MACHINE=deck
+  gotg steam add usa.legend_of_zelda_majoras_mask
+  [ "$status" -eq 0 ]
+  [ ! -f "$(localconfig)" ]
+}
+
+@test "GOTG_STEAM_INPUT=keep leaves Steam's setting alone" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS" GOTG_MACHINE=desktop GOTG_STEAM_INPUT=keep
+  gotg steam add usa.legend_of_zelda_majoras_mask
+  [ ! -f "$(localconfig)" ]
+}
+
+@test "while Steam runs Steam Input waits in the queue with the add" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS" GOTG_MACHINE=desktop
+  GOTG_STEAM_RUNNING=1 gotg steam add usa.legend_of_zelda_majoras_mask
+  [ ! -f "$(localconfig)" ]
+  GOTG_STEAM_RUNNING=0 gotg steam list
+  [ "$(steam_input_of "$(unsigned "$(appid_of "Majora's Mask")")")" = 0 ]
+}
+
+@test "sync turns Steam Input off for a game added before it did, once Steam is closed" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS" GOTG_MACHINE=desktop
+  install_here n64 usa.legend_of_zelda_majoras_mask.z64
+  GOTG_STEAM_INPUT=keep gotg steam add usa.legend_of_zelda_majoras_mask
+  [ ! -f "$(localconfig)" ]
+
+  GOTG_STEAM_RUNNING=1 gotg steam sync
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Steam Input off for 1 entry, once Steam closes"* ]]
+  [ ! -f "$(localconfig)" ]
+
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  [ "$(steam_input_of "$(unsigned "$(appid_of "Majora's Mask")")")" = 0 ]
+  gotg steam sync
+  [[ "$stderr" == *"already matches"* ]]
+}
+
+@test "removing a game takes gotg's Steam Input setting with it" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS" GOTG_MACHINE=desktop
+  gotg steam add usa.legend_of_zelda_majoras_mask
+  local id
+  id="$(unsigned "$(appid_of "Majora's Mask")")"
+  gotg steam remove usa.legend_of_zelda_majoras_mask
+  [ "$status" -eq 0 ]
+  [ "$(steam_input_of "$id")" = unset ]
 }
