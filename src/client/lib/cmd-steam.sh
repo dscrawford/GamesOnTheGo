@@ -431,7 +431,7 @@ steam_display_name() {
   [[ -n "$title" ]] && name="$(sanitize_title "$title")"
   # Already named for this mod — "(rando)" — is left alone, so a title that
   # says it in its own words does not end up saying it twice.
-  # Case aside: vodka's own title says "(Vodka)".
+  # Case aside: Darner's own title says "(Darner)".
   case "${name,,}" in
     *"(${variant,,})"*) printf '%s' "$name" ;;
     *) printf '%s (%s)' "$name" "$variant" ;;
@@ -973,6 +973,8 @@ _steam_add_one() {
   local game launcher
   game="$(manifest_find "$want")"
   variant="$(steam_entry_build "$game" "$(game_variant "$game" "$variant")")"
+  ! env_variant_hidden "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)" "$variant" ||
+    die "$(sanitize_title "$(manifest_field "$game" title)")'s $variant is kept for its saves, not offered in Steam; play it by name: gotg play $(manifest_field "$game" id) $variant"
   # env_attr validates the variant, so a typo is caught here rather than
   # becoming a Steam entry that fails at launch.
   local attr
@@ -1109,7 +1111,8 @@ steam_entry_build() {
 }
 
 # The builds here, one "<platform>/<id>\t<build>" per root under games/
-# ("plain" the game's own), each of a game the catalog still has.
+# ("plain" the game's own), each of a game the catalog still has; a hidden
+# build is left out though rooted (GTA VI's larp, there for its saves).
 steam_rooted_builds() {
   local attr platform rest id variant
   while IFS= read -r attr; do
@@ -1120,6 +1123,7 @@ steam_rooted_builds() {
     variant="${rest#"$id"}"
     variant="${variant#.}"
     manifest_find "$platform/$id" >/dev/null 2>&1 || continue
+    ! env_variant_hidden "$platform" "$id" "$variant" || continue
     printf '%s/%s\t%s\n' "$platform" "$id" "${variant:-plain}"
   done < <(library_root_attrs)
 }

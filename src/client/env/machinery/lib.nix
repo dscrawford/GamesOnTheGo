@@ -73,6 +73,9 @@
   # replaced is there something to swap back to, and that is what `gotg play
   # <id> emulate` offers.
   nativePort ? false,
+  # preLaunch builds the game on a first run (minutes): the launcher, not the
+  # client, says `started`, after it. Steps: gotg_preparing (../starting.sh).
+  firstRunSetup ? false,
   # What is worth carrying between machines: globs under {state}, and what to
   # leave out of them. These live here rather than in data/overrides.json
   # because the glob and the emulator flag that *creates* the path it matches
@@ -530,9 +533,12 @@ let
       gotg_machine_detect
       ${lib.optionalString (lib.elem "{machine}" args) machineCase}
 
+      ${builtins.readFile ../starting.sh}
+
       ${checkRequires}
       ${preLaunch}
       unset GOTG_CONTROL_DEFAULTS
+      ${lib.optionalString firstRunSetup "gotg_started"}
 
       # Out of the store, or from anything but `gotg play`, the game simply
       # becomes this process, as it always did.
@@ -656,7 +662,7 @@ let
       let
         winConfig = windows.configFiles or { };
         # The emulator is a tool in gotg.exe's shared store, a zip of its
-        # Windows build; `tools` adds what else it runs from (vodka's runtimes).
+        # Windows build; `tools` adds what else it runs from (Darner's NVIDIA and AMD files).
         # A zip's hash is its build's, so bundle.nix fills in sha256 and size.
         emulatorTool = {
           name = windows.emulator.toolName or (lib.getName windows.emulator);
@@ -684,7 +690,7 @@ let
           saves_of = savesOf;
           emulator = emulatorTool.name;
           tools = map (t: removeAttrs t [ "dir" ]) tools;
-          # {emulator} unless the facet names its tool itself ({tool:vodka-play}/vodka.exe).
+          # {emulator} unless the facet names its tool itself ({tool:<name>}/<exe>).
           exe = if lib.hasPrefix "{" windows.exe then windows.exe else "{emulator}/${windows.exe}";
           args = windows.args or args;
           fullscreen_flag = windows.fullscreenFlag or fullscreenFlag;
@@ -756,6 +762,9 @@ pkgs.runCommand "gotg-env-${name}"
     ''}
     ${lib.optionalString nativePort ''
       touch $out/share/gotg/native-port
+    ''}
+    ${lib.optionalString firstRunSetup ''
+      touch $out/share/gotg/first-run-setup
     ''}
     ${lib.optionalString (keys != null) ''
       cp ${pkgs.writeText "keys.json" (builtins.toJSON keys)} $out/share/gotg/keys.json

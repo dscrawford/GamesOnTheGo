@@ -52,6 +52,20 @@ def test_variants_are_the_second_component_of_the_file_name(env):
     assert variants_for(game()) == ("hd", "rando")
 
 
+def test_a_hidden_variant_is_not_listed(env):
+    for name in ("usa.zelda.rando.nix", "usa.zelda.larp.nix"):
+        (env / name).touch()
+    (env / "usa.zelda.json").write_text(json.dumps({"plain_runs": False, "hidden_variants": ["larp", 3]}))
+    assert variants_for(game()) == ("rando",)
+    assert plain_and_default(game(), variants_for(game())) == (False, "rando")
+
+
+def test_a_game_whose_only_variant_is_hidden_has_none_to_offer(env):
+    (env / "usa.zelda.larp.nix").touch()
+    (env / "usa.zelda.json").write_text(json.dumps({"hidden_variants": ["larp"]}))
+    assert listed(game()) == ((), False)
+
+
 def test_another_game_is_not_this_game(env):
     # A prefix match would make usa.zelda_2's variants show up under usa.zelda.
     (env / "usa.zelda_2.rando.nix").touch()
@@ -226,7 +240,8 @@ def test_the_real_gta_vi_starts_on_darner(monkeypatch):
 
     monkeypatch.setenv("GOTG_UI_ENV", str(Path(__file__).resolve().parents[2] / "src" / "client" / "env"))
     gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
-    assert plain_and_default(gta, ("darner", "larp", "vodka")) == (False, "darner")
+    assert listed(gta)[0] == ("darner",), "larp is kept for its saves, vodka is gone"
+    assert plain_and_default(gta, ("darner",)) == (False, "darner")
 
 
 def test_listing_reads_the_files_and_never_asks(env, tmp_path, monkeypatch):

@@ -197,8 +197,6 @@ in
     larp = pkgs.callPackage ../pkgs/larp { };
     # Another Xbox Series layer forked from larp: its release exe.
     darner = pkgs.callPackage ../pkgs/darner { };
-    # An alternative Xbox Series compatibility layer, forked from larp.
-    vodka = pkgs.callPackage ../pkgs/vodka { };
     # nixpkgs pins GE-Proton11-7, and larp's own notes have a GE-Proton 11
     # before 11-16 crashing RADV once host ray tracing starts.
     proton-ge = pkgs.proton-ge-bin.overrideAttrs (

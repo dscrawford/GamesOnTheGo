@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 
 from .. import runtimes
-from ..ports import OUTPUT_RE, TOOL_RE, Incomplete, TooLarge, available, plain_runs_and_default
+from ..ports import OUTPUT_RE, TOOL_RE, Incomplete, TooLarge, available, offered, plain_runs_and_default
 from .routes_saves import clean_device
 
 
@@ -137,7 +137,7 @@ class PortsRoutes:
         if target is None or target[0] != "game":
             return False
         _, platform, game_id = target
-        listed = [{**entry, "build": None} for entry in available(self.games_dir, platform, game_id)]
+        listed = [{**entry, "build": None} for entry in offered(self.games_dir, platform, game_id)]
         plain, default = plain_runs_and_default(self.games_dir, platform, game_id)
         # store: false -- nothing can be pushed here, so the page offers no port downloads.
         self._json(

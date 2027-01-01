@@ -14,6 +14,7 @@
       inherit emulator;
       bin = "gk";
       nativePort = true;
+      firstRunSetup = true;
       configurable = false;
       # Saves and settings land in {state}/config/OpenGOAL/<game>, not ~/.config.
       isolate = true;
@@ -60,6 +61,7 @@
         stamp="$assets/.gotg-opengoal"
         if [ "$(cat "$stamp" 2>/dev/null)" != ${emulator.version} ]; then
           echo "first run: extracting, decompiling and compiling ${game} from $target (minutes, once per release)" >&2
+          gotg_preparing "Extracting and compiling the game (minutes, once)"
           rm -rf "''${assets:?}"
           mkdir -p "$assets"
           # `gotg uninstall` removes a tree carrying this; saves live in config/.

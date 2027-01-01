@@ -108,6 +108,7 @@ in
 {
   emulator = launcher;
   bin = "gotg-sm64coopdx";
+  firstRunSetup = true;
   configurable = false;
   isolate = true;
   controlDefaults = true;
@@ -125,11 +126,12 @@ in
     # Held across the whole build: four players is four launches of this, at
     # once, and two compiles into one directory is neither of them.
     exec 8>"$gotg_port.lock"
-    flock 8
+    flock -n 8 || { gotg_preparing "Waiting for another build of the game"; flock 8; }
     # No adopting a tree compiled under another key: it was compiled against
     # other libraries, which is the one thing the key is for.
     if [ ! -x "$gotg_port/sm64coopdx" ]; then
       echo "first run: compiling sm64coopdx against this ROM — a few minutes, once" >&2
+      gotg_preparing "Compiling the game (a few minutes, once)"
       chmod -R u+w "$gotg_port" 2>/dev/null || true
       rm -rf "$gotg_port" "$state/.build"
       mkdir -p "$state/.build"

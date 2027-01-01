@@ -108,3 +108,37 @@ def test_a_game_that_never_took_the_focus_is_stuck_after_a_moment():
 
 def test_nothing_is_stuck_while_the_game_is_starting():
     assert not stay(word="preparing").focus(True, NOW).stuck(True, NOW + 3600)
+
+
+SETUP = "preparing Compiling the game code 10%"
+
+
+def test_a_setup_that_keeps_saying_preparing_stays_at_starting():
+    """WWHD's first launch: minutes of setup said `preparing <step>`, then `started`."""
+    state = stay()
+    for later, word in enumerate(("preparing", "preparing Extracting the game files", SETUP), start=1):
+        state = state.heard(word)
+        assert state.phase(NOW + 600 * later) == STARTING
+    assert not state.focus(True, NOW).stuck(True, NOW + 3600)
+    assert state.heard("started").phase(NOW + 3600) == RUNNING
+
+
+def test_the_setup_s_step_is_shown_under_starting_with_the_way_out():
+    title, line = stay(word=SETUP).words(NOW)
+    assert title == "Starting A Game"
+    assert line.startswith("Compiling the game code 10%")
+    assert "B  Stop" in line
+    assert stay(word="preparing").words(NOW)[1] == "Getting it ready. The game opens next."
+
+
+def test_a_setup_can_be_stopped():
+    state = stay(word=SETUP).focus(True, NOW + 300)
+    assert state.listens(True, NOW + 300)
+    asked = state.press("back", NOW + 300)
+    assert asked.phase(NOW + 300) == ASKING
+    assert "Stop the setup" in asked.words(NOW + 300)[1]
+    assert asked.press("back", NOW + 300).phase(NOW + 300) == STARTING
+    stopping = asked.press("ok", NOW + 301)
+    assert stopping.phase(NOW + 301) == STOPPING
+    assert "setup" in stopping.words(NOW + 301)[1]
+    assert stopping.kill_due(NOW + 301 + GRACE_SECONDS)

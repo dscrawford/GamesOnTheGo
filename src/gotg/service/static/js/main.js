@@ -68,6 +68,12 @@ const pad = padNav({
   change: (on) => { document.getElementById("pad-chip").hidden = !on; },
 });
 
+// The installed Chrome app. Read here, not as a CSS media query, so a test can stand in for it.
+const standalone = matchMedia("(display-mode: standalone)");
+const asApp = () => document.body.classList.toggle("app", standalone.matches);
+standalone.addEventListener("change", asApp);
+asApp();
+
 // WebHID needs one click per controller; after that it is a pad on every visit.
 const steamButton = document.getElementById("steam-connect");
 if (steam) {

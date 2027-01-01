@@ -1,6 +1,7 @@
 # The Wind Waker HD's first launch, on a stub port: missing keys or a failed
-# setup keep nothing; a good setup gets the server's keys.txt for both keys, is
-# stamped and not redone, and the launcher starts what it installed.
+# setup keep nothing; a good setup gets the server's keys.txt for both keys,
+# shows its steps in GOTG's window, is stamped and not redone, and the
+# launcher starts what it installed.
 { pkgs }:
 let
   port = import ./wwhd-stub-port.nix { inherit pkgs; };
@@ -11,8 +12,10 @@ let
       gotgPkgs.wwhd = port;
     };
   game = gameOf false;
-  launch = pkgs.writeText "wwhd-prelaunch.sh" game.preLaunch;
-  launchDecomp = pkgs.writeText "wwhd-prelaunch-decomp.sh" (gameOf true).preLaunch;
+  # The launcher's helpers a preLaunch calls (lib.nix embeds the file before it).
+  starting = builtins.readFile ../../src/client/env/starting.sh;
+  launch = pkgs.writeText "wwhd-prelaunch.sh" (starting + game.preLaunch);
+  launchDecomp = pkgs.writeText "wwhd-prelaunch-decomp.sh" (starting + (gameOf true).preLaunch);
 in
 pkgs.runCommand "check-wwhd-prelaunch"
   {
@@ -45,7 +48,12 @@ pkgs.runCommand "check-wwhd-prelaunch"
     grep -q 'setup failed' fail.log || fail "no word about the failed setup: $(cat fail.log)"
     [ -z "$(trees)" ] || fail "kept a failed setup's tree: $(trees)"
 
-    (export state target; bash ${launch}) >ok.log 2>&1 || fail "setup: $(cat ok.log)"
+    mkdir -p picker
+    (export state target GOTG_STARTING=$PWD/picker/starting; bash ${launch}) >ok.log 2>&1 || fail "setup: $(cat ok.log)"
+    grep -q 'compiling 10% 8 of 80 files' ok.log || fail "setup's progress left the log: $(cat ok.log)"
+    # `started` is the launcher's, after this (launcher-starting.nix).
+    [ "$(cat picker/starting)" = "preparing Compiling the game code 10%" ] ||
+      fail "GOTG's window was told: $(cat picker/starting)"
     grep -q -- "--image $target --disc-key $state/keys/keys.txt --common-key $state/keys/keys.txt" "$FAKE_RUNS" ||
       fail "setup was not given the server's keys: $(cat "$FAKE_RUNS")"
     grep -q -- '--recomp' "$FAKE_RUNS" || fail "pc did not ask for the recompiled build"

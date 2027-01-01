@@ -18,7 +18,7 @@ let
     # It would run nv-profile elevated, which means nothing under Proton.
     DARNER_NV_HEAP_OFFER = "0";
     DARNER_DLSS_PATH = "${gotgPkgs.larp}/share/larp/bin/dlss";
-    # Darner fetches FSR only when asked; borrow larp's, as vodka does.
+    # Darner fetches FSR only when asked; borrow larp's.
     DARNER_FSR_PATH = "${gotgPkgs.larp}/share/larp/bin/fsr";
     # Unset, this release's DLSS default is native (DLAA), every pixel drawn.
     DARNER_UPSCALER_SCALE = "performance";
@@ -26,7 +26,6 @@ let
     # display once. A size there isn't (3440x1440 on a 2560x1440 primary)
     # renders past the window, and one the title doesn't list draws in full.
     DARNER_DISPLAY_MODE = "borderless";
-    # What vodka runs with, so the two compare.
     DARNER_FRAME_RATE = "60";
     DARNER_FRAME_GENERATION = "2x";
     DARNER_FRAME_GENERATOR = "fsr";
@@ -78,34 +77,6 @@ base
     # every window and drops the pad for them. Set either to opt back in.
     export DARNER_PC_CONTROLS="''${DARNER_PC_CONTROLS:-darner}"
     export DARNER_MNK="''${DARNER_MNK:-0}"
-    # Darner's Auto limit is the card's whole room over 8 GB: filled, the queue
-    # stalled (2026-12-31). Its largest menu value 1 GB under the free memory.
-    _card_budget() {
-      local smi free mb
-      case "$_vendor" in
-        amd) free=$(gotg_gpu_amd_free_mb) ;;
-        nvidia | unknown)
-          # Steam's runtime may leave NixOS' system path off PATH.
-          smi=''${GOTG_NVIDIA_SMI:-$(command -v nvidia-smi || echo /run/current-system/sw/bin/nvidia-smi)}
-          free=$("$smi" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | sort -n | tail -n 1) || return 0
-          ;;
-        *) return 0 ;;
-      esac
-      case "$free" in "" | *[!0-9]*) return 0 ;; esac
-      for mb in 22528 20480 18432 16384 14336 12288 11264 10240 9216 8192 7168 6144 5120 4096; do
-        if [ "$free" -ge $((mb + 1024)) ]; then
-          echo "$mb"
-          return 0
-        fi
-      done
-    }
-    export DARNER_CARD_BUDGET_MB="''${DARNER_CARD_BUDGET_MB:-$(_card_budget)}"
-    # Nothing fits (no card that says, or one too small): Darner's own Auto.
-    if [ -n "$DARNER_CARD_BUDGET_MB" ]; then
-      printf 'darner: video memory limit %s MB (DARNER_CARD_BUDGET_MB)\n' "$DARNER_CARD_BUDGET_MB" >&2
-    else
-      unset DARNER_CARD_BUDGET_MB
-    fi
     _title="$DARNER_DATA_DIR/7952987A"
     mkdir -p "$_title"
     for _d in saves storage; do
@@ -120,28 +91,52 @@ base
     done
   '';
   savesOf = "env-xboxseries-world_grand_theft_auto_vi-larp";
-  # Linux's settings minus Proton, store paths, data dir and pad readers
-  # (no danstick there); `download` puts it in the website's zip.
-  windows = {
-    emulator = helpers.windowsEmulators.darner;
-    exe = "darner.exe";
-    env = {
+  # Linux's settings minus Proton, store paths and pad readers (no danstick
+  # there). gotg.exe runs it as the bundle; `download` is the website's zip.
+  windows =
+    let
       # The NVIDIA defaults; Darner itself takes FSR on a card without DLSS.
-      DARNER_UPSCALER = "dlss";
-      DARNER_REFLEX = "boost";
-      inherit (linuxEnv)
-        DARNER_UPDATE_CHECK
-        DARNER_UPSCALER_SCALE
-        DARNER_DISPLAY_MODE
-        DARNER_FRAME_RATE
-        DARNER_FRAME_GENERATION
-        DARNER_FRAME_GENERATOR
-        DARNER_TEXTURE_DETAIL
-        ;
+      settings = {
+        DARNER_UPSCALER = "dlss";
+        DARNER_REFLEX = "boost";
+        inherit (linuxEnv)
+          DARNER_UPDATE_CHECK
+          DARNER_UPSCALER_SCALE
+          DARNER_DISPLAY_MODE
+          DARNER_FRAME_RATE
+          DARNER_FRAME_GENERATION
+          DARNER_FRAME_GENERATOR
+          DARNER_TEXTURE_DETAIL
+          ;
+      };
+      # larp's DLLs are store paths, and NVIDIA's and AMD's are not ours to ship:
+      # Darner's own get-dlss/get-fsr fetch them once, where it looks for them.
+      fetch = what: {
+        name = "darner-${what}";
+        version = "1";
+        kind = "script";
+        exe = "{tool:darner}/darner.exe";
+        args = [ "get-${what}" ];
+      };
+    in
+    {
+      emulator = helpers.windowsEmulators.darner;
+      exe = "darner.exe";
+      tools = [
+        (fetch "dlss")
+        (fetch "fsr")
+      ];
+      env = settings // {
+        # gotg.exe makes no links, so Darner keeps its data in larp's folder
+        # of the set itself: larp/data/7952987A/saves, as on Linux.
+        DARNER_DATA_DIR = "{saves}/larp/data";
+        DARNER_CACHE_DIR = "{state}/darner/cache";
+      };
+      download = {
+        name = "Darner";
+        script = "Start Darner.cmd";
+        # A .cmd beside the game knows no {saves} or {state}.
+        env = settings;
+      };
     };
-    download = {
-      name = "Darner";
-      script = "Start Darner.cmd";
-    };
-  };
 }

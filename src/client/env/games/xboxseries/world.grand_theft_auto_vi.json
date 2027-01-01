@@ -1,4 +1,5 @@
 {
   "plain_runs": false,
-  "default_variant": "darner"
+  "default_variant": "darner",
+  "hidden_variants": ["larp"]
 }

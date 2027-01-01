@@ -2,8 +2,15 @@
 
 A game can have more than one build: the plain game, and each
 `src/client/env/games/<platform>/<id>.<variant>.nix` (a mod, a port, a split
-screen), plus `emulate` for a native port. GTA VI has larp and vodka, Diddy
+screen), plus `emulate` for a native port. GTA VI has darner, Diddy
 Kong Racing has native and online, Sunshine has bse and bsmso.
+
+`<id>.json`'s `hidden_variants` lists builds kept only because another
+build plays their save set: GTA VI's `larp`, whose environment owns
+`env-xboxseries-world_grand_theft_auto_vi-larp` (Darner's `savesOf`). A hidden
+build is not in the picker, `gotg builds`, Steam or `/ports`, is never a
+default or a star, and `gotg star`/`steam add` refuse it. `gotg play <id>
+<variant>` still runs it, for debugging.
 
 ## What a launch that names no build runs
 
@@ -71,9 +78,9 @@ save stay. The picker offers "Uninstall <build> only" for a build that is here.
 - `gotg builds <platform>/<id> --json` lists the builds:
 
   ```json
-  {"game": "xboxseries/world.grand_theft_auto_vi", "current": "vodka", "star": null,
-   "default": "vodka",
-   "builds": [{"variant": "vodka", "label": "vodka", "installed": true,
+  {"game": "xboxseries/world.grand_theft_auto_vi", "current": "darner", "star": null,
+   "default": "darner",
+   "builds": [{"variant": "darner", "label": "darner", "installed": true,
                "needs_download_bytes": null, "starred": false, "default": true}]}
   ```
 
