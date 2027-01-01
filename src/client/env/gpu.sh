@@ -1,5 +1,6 @@
-# The launch's graphics card vendor, from DRM's PCI ids (embedded by Darner's
-# preLaunch). GOTG_GPU_VENDOR wins; GOTG_DRM_DIR points a test at a fake sysfs.
+# The launch's graphics card vendor, from DRM's PCI ids (embedded by Darner's and
+# PengVIn's preLaunch, sourced by the client; gotg_ui/gpu.py reads it the same way).
+# GOTG_GPU_VENDOR wins; GOTG_DRM_DIR points a test at a fake sysfs.
 
 # nvidia | amd | intel | unknown. An NVIDIA card wins over a Ryzen or Intel
 # iGPU beside it, and an AMD card over an Intel iGPU.

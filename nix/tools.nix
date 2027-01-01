@@ -197,6 +197,8 @@ in
     larp = pkgs.callPackage ../pkgs/larp { };
     # Another Xbox Series layer forked from larp: its release exe.
     darner = pkgs.callPackage ../pkgs/darner { };
+    # GTA VI natively, over its own patched RADV; built on upstream's nixpkgs.
+    pengvin = import ../pkgs/pengvin;
     # nixpkgs pins GE-Proton11-7, and larp's own notes have a GE-Proton 11
     # before 11-16 crashing RADV once host ray tracing starts.
     proton-ge = pkgs.proton-ge-bin.overrideAttrs (
