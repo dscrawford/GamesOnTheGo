@@ -119,7 +119,7 @@ def parse_variant(value: object) -> str:
     if value is None or value == "":
         return ""
     if not isinstance(value, str) or not VARIANT_RE.match(value):
-        raise ValueError("a variant is lowercase letters, digits, - and _, as vodka")
+        raise ValueError("a variant is lowercase letters, digits, - and _, as darner")
     return value
 
 
@@ -135,7 +135,7 @@ def parse_build(value: object) -> str:
     except ValueError:
         raise ValueError(
             "a build is <platform>/<catalog id>[.<variant>], as n64/usa.the_legend_of_zelda"
-            " or xboxseries/world.grand_theft_auto_vi.vodka"
+            " or xboxseries/world.grand_theft_auto_vi.darner"
         ) from None
 
 

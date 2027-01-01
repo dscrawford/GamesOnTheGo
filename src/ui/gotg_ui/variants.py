@@ -82,7 +82,18 @@ def listed(game: Game, where: Path | None = None) -> tuple[tuple[str, ...], bool
         return (), False
     names = {file.name[len(game.id) + 1 : -len(".nix")] for file in files}
     names = {name for name in names if NAME.match(name)}
+    names -= hidden(game, where)
     return tuple(sorted(names | emulate_for(game, where))), bool(names)
+
+
+def hidden(game: Game, where: Path) -> frozenset[str]:
+    """`<id>.json`'s hidden_variants: builds kept for the save set they own, played only by name (env.sh)."""
+    try:
+        said = json.loads((where / "games" / game.platform / f"{game.id}.json").read_text())
+    except (OSError, ValueError):
+        return frozenset()
+    names = said.get("hidden_variants") if isinstance(said, dict) else None
+    return frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else frozenset()
 
 
 def variants_for(game: Game, where: Path | None = None) -> tuple[str, ...]:

@@ -1,5 +1,5 @@
-# GTA VI on Darner by graphics card: DLSS and Reflex on NVIDIA; FSR, no
-# Reflex and a limit from amdgpu's sysfs on AMD; GE on both.
+# GTA VI on Darner by graphics card: DLSS and Reflex on NVIDIA; FSR and no
+# Reflex elsewhere; GE on both; Darner's own video memory limit everywhere.
 { pkgs }:
 let
   game = import ../../src/client/env/games/xboxseries/world.grand_theft_auto_vi.darner.nix {
@@ -21,9 +21,10 @@ pkgs.runCommand "check-darner-gpu-vendor" { } ''
   export HOME=$TMPDIR/home
   exp="$HOME/.local/share/Steam/steamapps/common/Proton - Experimental"
   mkdir -p "$exp" && touch "$exp/proton"
-  # nvidia-smi answering 9400 MB free, for NVIDIA.
+  # An nvidia-smi that records being asked: nothing should ask it (#553's
+  # limit filled the card anyway, so Darner's Auto is back).
   smi=$TMPDIR/nvidia-smi
-  printf '#!${pkgs.bash}/bin/bash\necho 9400\n' >$smi && chmod +x $smi
+  printf '#!${pkgs.bash}/bin/bash\ntouch %s/asked\necho 9400\n' "$TMPDIR" >$smi && chmod +x $smi
   export GOTG_NVIDIA_SMI=$smi
 
   # A fake /sys/class/drm: card <n> <vendor> [vram total MiB, used MiB].
@@ -49,31 +50,33 @@ pkgs.runCommand "check-darner-gpu-vendor" { } ''
 
   # The owner's: an RTX card beside a Ryzen's iGPU.
   machine nvidia; card 0 0x1002 512 100; card 1 0x10de
-  expect "dlss boost /nonexistent/ge 8192" "NVIDIA beside an AMD iGPU"
+  expect "dlss boost /nonexistent/ge unset" "NVIDIA beside an AMD iGPU"
   grep -q "darner: graphics card nvidia" $TMPDIR/log || fail "log: $(cat $TMPDIR/log)"
 
   # The second player's: an RX 9070 XT (16 GiB), 2 GiB in use.
   machine amd; card 0 0x1002 16304 2048
-  expect "fsr unset /nonexistent/ge 12288" "RX 9070 XT"
+  expect "fsr unset /nonexistent/ge unset" "RX 9070 XT"
   grep -q "darner: graphics card amd" $TMPDIR/log || fail "log: $(cat $TMPDIR/log)"
-  # Beside an Intel iGPU, and an AMD iGPU with little memory: the large card.
+  # Beside an Intel iGPU and an AMD iGPU.
   machine amd2; card 0 0x8086; card 1 0x1002 512 300; card 2 0x1002 16304 2048
-  expect "fsr unset /nonexistent/ge 12288" "RX 9070 XT beside iGPUs"
-  # An amdgpu card that does not say its memory: Darner's own Auto.
-  machine amd3; card 0 0x1002
-  expect "fsr unset /nonexistent/ge unset" "AMD without mem_info"
-  # Intel alone: FSR and GE, and nvidia-smi is not believed.
+  expect "fsr unset /nonexistent/ge unset" "RX 9070 XT beside iGPUs"
+  # Intel alone: FSR and GE.
   machine intel; card 0 0x8086
   expect "fsr unset /nonexistent/ge unset" "Intel"
-  # No card the kernel names: as NVIDIA (DLSS, Reflex, nvidia-smi).
+  # No card the kernel names: as NVIDIA (DLSS, Reflex).
   machine none
-  expect "dlss boost /nonexistent/ge 8192" "no DRM cards"
+  expect "dlss boost /nonexistent/ge unset" "no DRM cards"
+  [ ! -e $TMPDIR/asked ] || fail "nvidia-smi was asked"
 
-  # The player's own values win over every default.
+  # The player's own values win over every default, and a limit of their
+  # own reaches Darner as they set it.
   machine amd; card 0 0x1002 16304 2048
   got=$(DARNER_UPSCALER=dlss DARNER_REFLEX=on GOTG_PROTON=experimental DARNER_CARD_BUDGET_MB=4096 seen)
   [ "$got" = "dlss on $exp 4096" ] || fail "overrides on AMD: $got"
+  machine nvidia; card 0 0x10de
+  got=$(DARNER_CARD_BUDGET_MB=7168 seen)
+  [ "$got" = "dlss boost /nonexistent/ge 7168" ] || fail "own limit on NVIDIA: $got"
   got=$(GOTG_GPU_VENDOR=nvidia seen)
-  [ "$got" = "dlss boost /nonexistent/ge 8192" ] || fail "GOTG_GPU_VENDOR=nvidia on AMD: $got"
+  [ "$got" = "dlss boost /nonexistent/ge unset" ] || fail "GOTG_GPU_VENDOR=nvidia: $got"
   touch $out
 ''

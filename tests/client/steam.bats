@@ -1012,6 +1012,25 @@ default_variant_here() {
   [ "$(jq -r '[.[].name] | join(",")' <<<"$output")" = "Super Mario Sunshine (bse)" ]
 }
 
+# GTA VI's larp: rooted on the desktop for the saves it owns, never an entry.
+@test "a hidden build gets no Steam entry, rooted or asked for" {
+  export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
+  default_variant_here
+  : >"$GOTG_ENV_DIR/games/gamecube/usa.super_mario_sunshine.larp.nix"
+  printf '{"plain_runs": false, "default_variant": "bse", "hidden_variants": ["larp"]}' \
+    >"$GOTG_ENV_DIR/games/gamecube/usa.super_mario_sunshine.json"
+  fake_env env-gamecube-usa_super_mario_sunshine-larp
+  install_here gamecube usa.super_mario_sunshine.rvz
+  root_here gamecube.usa.super_mario_sunshine.larp
+  gotg steam sync
+  [ "$status" -eq 0 ]
+  run helper list
+  [ "$(jq -r '[.[].name] | join(",")' <<<"$output")" = "Super Mario Sunshine (bse)" ]
+  gotg steam add usa.super_mario_sunshine larp
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"larp is kept for its saves, not offered in Steam"* ]]
+}
+
 @test "a native port says so in its Steam name, and sync renames the bare one" {
   export GOTG_STEAM_SHORTCUTS="$SHORTCUTS"
   export GOTG_ENV_DIR="$TEST_TMP/env"
