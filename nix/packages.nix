@@ -331,6 +331,7 @@ envs
     perfect_dark
     dolphin-gba-audio
     darner
+    pengvin
     ;
 
   # What `gotg qa` runs a game inside: headless compositor, recorders,
