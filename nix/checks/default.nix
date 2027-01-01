@@ -109,6 +109,7 @@ clientTests.shards
   wwhdPrelaunch = import ./wwhd-prelaunch.nix { inherit pkgs; };
   wwhdControls = import ./wwhd-controls.nix { inherit pkgs; };
   wwhdShaders = import ./wwhd-shaders.nix { inherit pkgs; };
+  launcherStarting = import ./launcher-starting.nix { inherit pkgs; };
   icoPcPrelaunch = import ./ico-pc-prelaunch.nix { inherit pkgs packages; };
   burnout3Prelaunch = import ./burnout3-prelaunch.nix { inherit pkgs packages; };
   tekkentagPrelaunch = import ./tekkentag-prelaunch.nix { inherit pkgs packages; };

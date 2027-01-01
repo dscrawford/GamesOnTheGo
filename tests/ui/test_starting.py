@@ -78,3 +78,25 @@ def test_without_pygame_a_session_ending_lets_go_at_once(monkeypatch):
     finally:
         child.kill()
         child.wait()
+
+
+def test_a_step_is_what_follows_preparing():
+    assert starting.step("preparing Compiling the game code 10%") == "Compiling the game code 10%"
+    assert starting.step("preparing") is None
+    assert starting.step("preparing   ") is None
+    assert starting.step("started") is None
+    assert starting.step(None) is None
+    assert starting.step("preparingX") is None
+
+
+def test_a_step_is_printable_and_fits():
+    assert starting.step("preparing a\x1b[0mb\tc") == "a[0mbc"
+    long = starting.step("preparing " + "x" * 500)
+    assert long is not None and len(long) == starting.STEP_CHARS and long.endswith("…")
+
+
+def test_a_step_written_by_a_setup_reaches_the_window(tmp_path, monkeypatch):
+    seen = stays(monkeypatch)
+    monkeypatch.setenv("GOTG_BIN", client(tmp_path, 'echo "preparing Compiling the game code 10%" >"$GOTG_STARTING"'))
+    launch.run_and_wait(GAME)
+    assert seen[0][1] == "preparing Compiling the game code 10%"

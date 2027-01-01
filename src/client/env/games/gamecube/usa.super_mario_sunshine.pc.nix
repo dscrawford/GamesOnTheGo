@@ -25,6 +25,7 @@ in
   emulator = launcher;
   bin = "gotg-sms";
   nativePort = true;
+  firstRunSetup = true;
   configurable = false;
   isolate = true;
   # The overlay's reset puts the port's bindings back and reseeds the settings.
@@ -62,6 +63,7 @@ in
     port="$assets/port"
     if [ "$(cat "$port/.gotg-sms" 2>/dev/null)" != ${key} ]; then
       echo "first run: compiling Super Mario Sunshine (sms-pc-port ${builder.version}): several minutes, once per release" >&2
+      gotg_preparing "Compiling the game (several minutes, once)"
       rm -rf "''${port:?}" "''${port:?}.new"
       if ! gotg-build-sms "$port.new"; then
         rm -rf "''${port:?}.new"
@@ -77,6 +79,7 @@ in
     want="$(stat -Lc '%s %Y' "$target") $target"
     if [ "$(cat "$disc.gotg" 2>/dev/null)" != "$want" ] || [ ! -f "$disc" ]; then
       echo "first run: converting $target to ISO" >&2
+      gotg_preparing "Converting the disc image"
       rm -f "''${disc:?}" "''${disc:?}.new" "''${disc:?}.gotg"
       if ! dolphin-tool convert -f iso -i "$target" -o "$disc.new"; then
         rm -f "''${disc:?}.new"
