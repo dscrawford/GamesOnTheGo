@@ -5,8 +5,8 @@
 
 # The builds the picker offers, one a line, "plain" for the plain game: the
 # plain one where it runs, each <id>.<variant>.nix and `emulate` where it would
-# do something (gotg_ui/variants.py `listed`). Mods no version here can run are
-# left out.
+# do something (gotg_ui/variants.py `listed`). Hidden mods (hidden_variants)
+# and mods no version here can run are left out.
 builds_offered() {
   local game="$1" platform id name attr
   platform="$(manifest_field "$game" platform)"
@@ -15,6 +15,7 @@ builds_offered() {
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
     [[ "$name" == emulate || -f "$GOTG_ENV_DIR/games/$platform/$id.$name.nix" ]] || continue
+    ! env_variant_hidden "$platform" "$id" "$name" || continue
     attr="$(env_attr "$game" "$name" 2>/dev/null)" || continue
     versions_variant_runnable "$game" "$attr" 2>/dev/null || continue
     printf '%s\n' "$name"

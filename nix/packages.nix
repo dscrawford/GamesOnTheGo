@@ -323,7 +323,6 @@ envs
     snowboardkids2recomp
     snowboardkidsrecomp
     waverace64recomp
-    vodka
     wiimms-szs-tools
     pyisotools
     shipwright

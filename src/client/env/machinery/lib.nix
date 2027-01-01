@@ -662,7 +662,7 @@ let
       let
         winConfig = windows.configFiles or { };
         # The emulator is a tool in gotg.exe's shared store, a zip of its
-        # Windows build; `tools` adds what else it runs from (vodka's runtimes).
+        # Windows build; `tools` adds what else it runs from (Darner's NVIDIA and AMD files).
         # A zip's hash is its build's, so bundle.nix fills in sha256 and size.
         emulatorTool = {
           name = windows.emulator.toolName or (lib.getName windows.emulator);
@@ -690,7 +690,7 @@ let
           saves_of = savesOf;
           emulator = emulatorTool.name;
           tools = map (t: removeAttrs t [ "dir" ]) tools;
-          # {emulator} unless the facet names its tool itself ({tool:vodka-play}/vodka.exe).
+          # {emulator} unless the facet names its tool itself ({tool:<name>}/<exe>).
           exe = if lib.hasPrefix "{" windows.exe then windows.exe else "{emulator}/${windows.exe}";
           args = windows.args or args;
           fullscreen_flag = windows.fullscreenFlag or fullscreenFlag;

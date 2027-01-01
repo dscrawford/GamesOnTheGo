@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from harness import send, serve
 
-from gotg.ports import PortsStore, TooLarge, available, plain_runs_and_default
+from gotg.ports import PortsStore, TooLarge, available, offered, plain_runs_and_default
 from gotg.service.app import Config
 from gotg.service.routes_ports import ports_target
 from gotg.tokens import TokenStore
@@ -202,12 +202,24 @@ def test_a_default_must_name_a_variant_file(tmp_path, said, want):
     assert plain_runs_and_default(tmp_path, "n64", "usa.zelda") == want
 
 
+def test_a_hidden_variant_is_not_offered_nor_the_default(tmp_path):
+    (tmp_path / "n64").mkdir()
+    for name in ("usa.zelda.hd.nix", "usa.zelda.larp.nix"):
+        (tmp_path / "n64" / name).touch()
+    said = {"plain_runs": False, "default_variant": "larp", "hidden_variants": ["larp"]}
+    (tmp_path / "n64" / "usa.zelda.json").write_text(json.dumps(said))
+    assert [b["variant"] for b in offered(tmp_path, "n64", "usa.zelda")] == ["hd"]
+    assert [b["variant"] for b in available(tmp_path, "n64", "usa.zelda")] == ["hd", "larp"]
+    assert plain_runs_and_default(tmp_path, "n64", "usa.zelda") == (False, "")
+
+
 def test_every_games_json_names_variants_that_exist():
     for path in GAMES.glob("*/*.json"):
         said = json.loads(path.read_text())
-        assert set(said) <= {"plain_runs", "default_variant", "names", "groups"}, path
+        assert set(said) <= {"plain_runs", "default_variant", "hidden_variants", "names", "groups"}, path
         named = [said.get("default_variant")] if "default_variant" in said else []
         named += list(said.get("names", {})) + [v for members in said.get("groups", {}).values() for v in members]
+        named += said.get("hidden_variants", [])
         for variant in named:
             assert (path.parent / f"{path.stem}.{variant}.nix").is_file(), (path, variant)
         # A name is typed as a variant is, and must not be one already.
@@ -220,7 +232,9 @@ def test_the_game_route_carries_plain_runs_and_the_default(service):
     assert status == 200
     answer = json.loads(body)
     assert (answer["plain_runs"], answer["default_variant"]) == (False, "darner")
-    assert [e["variant"] for e in answer["available"]] == ["darner", "larp", "vodka"]
+    assert [e["variant"] for e in answer["available"]] == ["darner"]
+    # Hidden from the list, larp is still a build the flake has.
+    assert "larp" in [e["variant"] for e in available(GAMES, "xboxseries", "world.grand_theft_auto_vi")]
 
 
 def test_a_build_in_a_drop_down_carries_its_group_and_what_it_is_within_it():

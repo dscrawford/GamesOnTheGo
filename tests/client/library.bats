@@ -262,6 +262,64 @@ with_mod() {
   [ "$(jq -c .current <<<"$output")" = null ]
 }
 
+# GTA VI's larp owns the save set Darner plays, and is no longer played:
+# hidden_variants keeps it out of every list and default, not out of `play`.
+with_hidden() {
+  with_mod
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.larp.nix"
+  printf '{"plain_runs": false, "hidden_variants": ["larp"]}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+}
+
+@test "a hidden build is not offered, defaulted or asked about" {
+  with_hidden
+  gotg builds n64/usa.zelda --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.builds[].variant]' <<<"$output")" = '["rando"]' ]
+  [ "$(jq -r .default <<<"$output")" = rando ]
+  # larp sorts first, so the first-mod default would have been it.
+  gotg play usa.zelda --ask
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* && "$output" != *chooser* ]]
+  printf '{"plain_runs": false, "default_variant": "larp", "hidden_variants": ["larp"]}' \
+    >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+}
+
+@test "a hidden build still plays when named" {
+  with_hidden
+  gotg play usa.zelda larp
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"n64.usa.zelda.larp ran with:"* ]]
+}
+
+@test "the default of a game with a hidden build is still its default" {
+  with_hidden
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.darner.nix"
+  printf '{"plain_runs": false, "default_variant": "darner", "hidden_variants": ["larp"]}' \
+    >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.darner ran with:"* ]]
+  gotg builds n64/usa.zelda --json
+  [ "$(jq -c '[.default, [.builds[].variant]]' <<<"$output")" = '["darner",["darner","rando"]]' ]
+}
+
+@test "a hidden build cannot be starred, and a star it had is passed over" {
+  with_mod
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.larp.nix"
+  printf '{"plain_runs": false, "default_variant": "rando"}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg star usa.zelda larp
+  [ "$status" -eq 0 ]
+  printf '{"plain_runs": false, "default_variant": "rando", "hidden_variants": ["larp"]}' \
+    >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+  gotg builds n64/usa.zelda --json
+  [ "$(jq -c '[.builds[] | select(.starred)] | length' <<<"$output")" = 0 ]
+  gotg star usa.zelda larp
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"larp is kept for its saves"* ]]
+}
+
 @test "a game the library's pin does not have yet updates the catalog, once, and runs" {
   export LIBRARY_LACKS=n64.usa.zelda TEST_TMP
   gotg play usa.zelda

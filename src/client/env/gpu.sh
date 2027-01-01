@@ -21,19 +21,3 @@ gotg_gpu_vendor() {
     *) echo unknown ;;
   esac
 }
-
-# The most free video memory, in MiB, on any amdgpu card; nothing if none says.
-gotg_gpu_amd_free_mb() {
-  local drm="${GOTG_DRM_DIR:-/sys/class/drm}" dev id total used free best=""
-  for dev in "$drm"/card*/device; do
-    [ -f "$dev/vendor" ] && [ -f "$dev/mem_info_vram_total" ] && [ -f "$dev/mem_info_vram_used" ] || continue
-    read -r id <"$dev/vendor" || true
-    [ "$id" = 0x1002 ] || continue
-    read -r total <"$dev/mem_info_vram_total" || true
-    read -r used <"$dev/mem_info_vram_used" || true
-    case "$total$used" in "" | *[!0-9]*) continue ;; esac
-    free=$(((total - used) / 1048576))
-    if [ -z "$best" ] || [ "$free" -gt "$best" ]; then best=$free; fi
-  done
-  [ -z "$best" ] || echo "$best"
-}

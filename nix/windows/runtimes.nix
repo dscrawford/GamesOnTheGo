@@ -42,8 +42,9 @@ let
       f = facetOf v;
       facet = writeText "runtime-${v.platform}-${v.id}-${v.variant}.json" (
         builtins.toJSON {
-          inherit (f.manifest) exe args env;
-          inherit (f) download;
+          inherit (f.manifest) exe args;
+          env = f.download.env or f.manifest.env;
+          download = removeAttrs f.download [ "env" ];
           title = f.manifest.title or "${v.id} (${v.variant})";
         }
       );

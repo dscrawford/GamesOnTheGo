@@ -5,7 +5,7 @@ name: Windows
 # login, resumable downloads, the tool store and gc, the self-update's rename
 # and re-run, a console break, saves between two machines. Wine runs the
 # same flow in checks.windowsLauncher; this is the OS itself. No GPU, so no
-# vodka and no game is shown. Only when a path windows-paths.sh names moved.
+# Darner and no game is shown. Only when a path windows-paths.sh names moved.
 on:
   pull_request:
   push:

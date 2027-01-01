@@ -42,7 +42,6 @@ clientTests.shards
   dkrrControls = import ./dkr-r-controls.nix { inherit pkgs; };
   cemuKeys = import ./cemu-keys.nix { inherit pkgs; };
   darnerPcControls = import ./darner-pc-controls.nix { inherit pkgs; };
-  darnerCardBudget = import ./darner-card-budget.nix { inherit pkgs; };
   xboxseriesProton = import ./xboxseries-proton.nix { inherit pkgs; };
   darnerGpuVendor = import ./darner-gpu-vendor.nix { inherit pkgs; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
@@ -155,7 +154,7 @@ clientTests.shards
   windowsFacet = import ./windows-facet.nix { inherit pkgs; };
   windowsPlatforms = import ./windows-platforms.nix { inherit pkgs packages; };
   windowsDolphin = import ./windows-dolphin.nix { inherit pkgs packages; };
-  windowsVodka = import ./windows-vodka.nix { inherit pkgs packages; };
+  windowsDarner = import ./windows-darner.nix { inherit pkgs packages; };
   windowsHarkinian = import ./windows-harkinian.nix { inherit pkgs packages; };
   windowsLauncher = import ./windows-launcher.nix { inherit pkgs packages; };
   windowsBundle = import ./windows-bundle.nix { inherit pkgs packages flake; };

@@ -64,6 +64,14 @@ env_plain_runs() {
   [[ "$(jq -r '.plain_runs != false' "$json" 2>/dev/null || echo true)" == true ]]
 }
 
+# <id>.json's hidden_variants: kept for the save set it owns (GTA VI's larp),
+# played only when named.
+env_variant_hidden() {
+  local json="$GOTG_ENV_DIR/games/$1/$2.json"
+  [[ -n "$3" && -f "$json" ]] || return 1
+  [[ "$(jq -r --arg v "$3" '(.hidden_variants // []) | index($v) != null' "$json" 2>/dev/null)" == true ]]
+}
+
 # Whether <variant> is a build of the game that can be asked for by name.
 env_variant_exists() {
   local platform="$1" id="$2" variant="$3"
@@ -75,7 +83,7 @@ env_variant_exists() {
 # The variant a game plays when none is asked for: the user's star (stars.sh),
 # else its <id>.json's default_variant when plain_runs is false (the picker's
 # and /ports' rule, gotg_ui/variants.py), else none. A star or default naming
-# a build that is not here is passed over. GOTG_PLAIN_ASKED (set by --plain,
+# a build that is not here or is hidden is passed over. GOTG_PLAIN_ASKED (set by --plain,
 # never exported) passes over the star alone: a plain build that does not run
 # still gets the default.
 env_default_variant() {
@@ -83,7 +91,7 @@ env_default_variant() {
   if [[ -z "${GOTG_PLAIN_ASKED:-}" ]] && star="$(star_of "$platform" "$id")"; then
     if [[ -z "$star" ]]; then
       env_plain_runs "$platform" "$id" && return 0
-    elif env_variant_exists "$platform" "$id" "$star"; then
+    elif env_variant_exists "$platform" "$id" "$star" && ! env_variant_hidden "$platform" "$id" "$star"; then
       printf '%s' "$star"
       return 0
     fi
@@ -91,7 +99,8 @@ env_default_variant() {
   json="$GOTG_ENV_DIR/games/$platform/$id.json"
   [[ -f "$json" ]] || return 0
   default="$(jq -r 'if .plain_runs == false then .default_variant // "" else "" end' "$json" 2>/dev/null || true)"
-  if [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$default.nix" ]]; then
+  if [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$default.nix" ]] &&
+    ! env_variant_hidden "$platform" "$id" "$default"; then
     printf '%s' "$default"
   elif ! env_plain_runs "$platform" "$id"; then
     # No default declared: the first mod by name, where the picker starts too.
@@ -102,6 +111,7 @@ env_default_variant() {
       default="${default#"$id".}"
       default="${default%.nix}"
       [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || continue
+      ! env_variant_hidden "$platform" "$id" "$default" || continue
       printf '%s' "$default"
       return 0
     done

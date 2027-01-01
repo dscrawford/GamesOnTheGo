@@ -281,6 +281,21 @@ def native_ids(games_dir: Path | None) -> frozenset[tuple[str, str]]:
 _ID_OF_FILE = re.compile(r"^(?P<id>[a-z]{3,5}\.[a-z0-9][a-z0-9_]*)(?:\.[a-z0-9][a-z0-9_-]*)?\.nix$")
 
 
+def offered(games_dir: Path | None, platform: str, game_id: str) -> list[dict]:
+    """`available` less `<id>.json`'s hidden_variants: what /ports lists. A hidden build (GTA VI's
+    larp, kept for the save set it owns) is still one the flake has, so requests may name it."""
+    builds = available(games_dir, platform, game_id)
+    if not builds:
+        return builds
+    gone = _hidden(_said(games_dir / platform, game_id))
+    return [b for b in builds if b["variant"] not in gone]
+
+
+def _hidden(said: dict) -> frozenset[str]:
+    names = said.get("hidden_variants")
+    return frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else frozenset()
+
+
 def plain_runs_and_default(games_dir: Path | None, platform: str, game_id: str) -> tuple[bool, str]:
     """`<id>.json` beside a game's variants: whether the plain game runs, and the build to offer first.
 
@@ -299,6 +314,7 @@ def plain_runs_and_default(games_dir: Path | None, platform: str, game_id: str) 
     plain = said.get("plain_runs") is not False
     default = said.get("default_variant")
     ok = isinstance(default, str) and VARIANT_RE.match(default) and (directory / f"{game_id}.{default}.nix").is_file()
+    ok = ok and default not in _hidden(said)
     return plain, default if ok else ""
 
 
@@ -358,8 +374,7 @@ class PortsStore:
     def for_game(self, user: str, platform: str, game_id: str) -> list[dict]:
         """What the flake can build for a game, each with its pushed build or None."""
         return [
-            {**entry, "build": self.meta(user, entry["output"])}
-            for entry in available(self.games_dir, platform, game_id)
+            {**entry, "build": self.meta(user, entry["output"])} for entry in offered(self.games_dir, platform, game_id)
         ]
 
     def builds_of(self, platform: str, game_id: str) -> dict:
