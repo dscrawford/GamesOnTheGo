@@ -282,7 +282,7 @@ def draw_prepare(
 
     Verbatim so a build failure reads on the TV, not only in a log file. The
     bar and the running clock are there because a 30 GB download and a
-    first emulator build are minutes of a screen that otherwise looks frozen.
+    first build are minutes of a screen that otherwise looks frozen.
     """
     width, height = screen.get_size()
     screen.fill(BACKGROUND)
@@ -305,7 +305,7 @@ def draw_prepare(
         hint = "B / Escape — back to the grid   ·   full log: gotg install " + f"{game.platform}/{game.id}"
         colour = (224, 96, 96)
     else:
-        heading = f"preparing {game.title[:80]} — a first launch builds its emulator"
+        heading = f"preparing {game.title[:80]} — a first launch downloads it and builds what runs it"
         hint = "B / Escape — cancel and go back"
         colour = TEXT
 
@@ -317,7 +317,7 @@ def draw_prepare(
         screen.blit(clock, (width - margin - clock.get_width(), margin + 6))
 
     y = margin + font_at(30).get_height() + margin // 2
-    # The download and the emulator's build run at once, so each has a bar; nix's first.
+    # The download and the build run at once, so each has a bar; nix's first.
     for shown in (stage, progress):
         if shown is not None and not failed:
             y = _draw_progress_bar(screen, font_at, y, margin, shown.fraction, shown.describe(), shown.what)
