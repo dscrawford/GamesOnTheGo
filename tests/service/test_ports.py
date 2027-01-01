@@ -216,8 +216,11 @@ def test_a_hidden_variant_is_not_offered_nor_the_default(tmp_path):
 def test_every_games_json_names_variants_that_exist():
     for path in GAMES.glob("*/*.json"):
         said = json.loads(path.read_text())
-        assert set(said) <= {"plain_runs", "default_variant", "hidden_variants", "names", "groups"}, path
+        assert set(said) <= {"plain_runs", "default_variant", "default_variant_by_gpu", "hidden_variants", "names", "groups"}, path
         named = [said.get("default_variant")] if "default_variant" in said else []
+        # By the card the client and the picker read (env/gpu.sh); /ports knows no card.
+        assert set(said.get("default_variant_by_gpu", {})) <= {"nvidia", "amd", "intel", "unknown"}, path
+        named += list(said.get("default_variant_by_gpu", {}).values())
         named += list(said.get("names", {})) + [v for members in said.get("groups", {}).values() for v in members]
         named += said.get("hidden_variants", [])
         for variant in named:
@@ -232,7 +235,7 @@ def test_the_game_route_carries_plain_runs_and_the_default(service):
     assert status == 200
     answer = json.loads(body)
     assert (answer["plain_runs"], answer["default_variant"]) == (False, "darner")
-    assert [e["variant"] for e in answer["available"]] == ["darner"]
+    assert [e["variant"] for e in answer["available"]] == ["darner", "pengvin"]
     # Hidden from the list, larp is still a build the flake has.
     assert "larp" in [e["variant"] for e in available(GAMES, "xboxseries", "world.grand_theft_auto_vi")]
 

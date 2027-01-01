@@ -44,6 +44,8 @@ clientTests.shards
   darnerPcControls = import ./darner-pc-controls.nix { inherit pkgs; };
   xboxseriesProton = import ./xboxseries-proton.nix { inherit pkgs; };
   darnerGpuVendor = import ./darner-gpu-vendor.nix { inherit pkgs; };
+  pengvin-prelaunch = import ./pengvin-prelaunch.nix { inherit pkgs; };
+  pengvin = import ./pengvin.nix { inherit pkgs packages; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };

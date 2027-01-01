@@ -156,7 +156,8 @@ let
       windows = windowsOf base patch;
     }
     // lib.optionalAttrs (base ? env || patch ? env) {
-      env = (base.env or { }) // (patch.env or { });
+      # A null takes the platform's variable out (a port that runs no Proton).
+      env = lib.filterAttrs (_: v: v != null) ((base.env or { }) // (patch.env or { }));
     }
     // lib.optionalAttrs (base ? configFiles || patch ? configFiles) {
       configFiles = (base.configFiles or { }) // (patch.configFiles or { });

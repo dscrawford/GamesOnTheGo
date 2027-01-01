@@ -1,0 +1,5 @@
+# env-xboxseries-world_grand_theft_auto_vi-pengvin {"identity":"xbox360","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log
