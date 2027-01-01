@@ -43,6 +43,7 @@ pkgs.stdenv.mkDerivation {
   ];
   # Upstream flake.nix's mesaLibs.
   buildInputs = with pkgs; [
+    elfutils
     expat
     libdrm
     libx11

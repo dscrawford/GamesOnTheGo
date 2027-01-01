@@ -1,15 +1,20 @@
-# PengVIn's own flake at a fixed rev of the maintainer's main, with the inputs
-# its flake.lock pins: pengvin is built as upstream builds it. fetchTree, not a
+# PengVIn's own flake at a fixed rev of the maintainer's unstable branch, with the
+# inputs its flake.lock pins: pengvin is built as upstream builds it. fetchTree, not a
 # flake input, so nix/tools.nix stays { pkgs }; not IFD, so CI's plan evaluates it.
 let
+  # The pin, and all a bump touches. rev is what the maintainer's signed
+  # rad/sigrefs names for refs/heads/<branch> (check it as get-pengvin.sh does).
+  pin = {
+    branch = "unstable";
+    rev = "1188c08fb99caebf284a2c0707f519e188a2c83e";
+    narHash = "sha256-ExOD66avdZfXj4/qK60h9K/zkyi75Iv+yLIebJtW6FY=";
+  };
   system = "x86_64-linux";
-  # The commit rad/sigrefs (signed by the maintainer's key) names for main.
   src = builtins.fetchTree {
     type = "git";
     url = "https://oak.radicle.garden/z2K8fticzSEZb5PF9YDFk2GHY3V3b.git";
-    ref = "refs/namespaces/z6MkkqggdCL9gzKmDcrEYVjT4NW5TbB8E6jmkrnW34sj9oih/refs/heads/main";
-    rev = "e1b8efeffa02154986cac5d945c3082b4cb82fde";
-    narHash = "sha256-3ZU90nLfIxoAEY+Ozsa2pkj4yHXsLYxWs0dOSaDiKrI=";
+    ref = "refs/namespaces/z6MkkqggdCL9gzKmDcrEYVjT4NW5TbB8E6jmkrnW34sj9oih/refs/heads/${pin.branch}";
+    inherit (pin) rev narHash;
     shallow = true;
   };
   lock = builtins.fromJSON (builtins.readFile "${src}/flake.lock");
