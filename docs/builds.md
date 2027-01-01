@@ -18,6 +18,12 @@ default or a star, and `gotg star`/`steam add` refuse it. `gotg play <id>
 star** if the game has one, else `<id>.json`'s `default_variant` when
 `plain_runs` is false, else the plain game. It never asks.
 
+`default_variant_by_gpu` picks by this machine's graphics card before
+`default_variant` does: GTA VI's `{"amd": "pengvin"}` plays PengVIn on an AMD
+card and Darner elsewhere. The card is `env/gpu.sh`'s (`nvidia`, `amd`, `intel`,
+`unknown`; `GOTG_GPU_VENDOR` overrides). The picker and the chooser start on the
+same build; `/ports` knows no card and keeps `default_variant`.
+
 A star is "don't ask again" for that game. It is per user and lives on the
 service (`GET /stars`, `PUT/DELETE /stars/<platform>/<id>` with
 `{"variant": "<name>"}`, `""` for the plain game). The client keeps a copy in

@@ -159,6 +159,71 @@ SHIM
   [[ "$output" == *"n64.usa.zelda ran with:"* ]]
 }
 
+# GTA VI plays PengVIn on an AMD card and Darner elsewhere (default_variant_by_gpu).
+by_gpu() {
+  mkdir -p "$GOTG_ENV_DIR/games/n64"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.rando.nix"
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.radeon.nix"
+  printf '{"plain_runs": false, "default_variant": "rando", "default_variant_by_gpu": {"amd": "radeon"}}' \
+    >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  unset GOTG_GPU_VENDOR
+  export GOTG_DRM_DIR="$TEST_TMP/drm"
+  mkdir -p "$GOTG_DRM_DIR/card0/device"
+  echo "$1" >"$GOTG_DRM_DIR/card0/device/vendor"
+}
+
+@test "an AMD card plays the game's AMD default" {
+  by_gpu 0x1002
+  gotg play usa.zelda
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"n64.usa.zelda.radeon ran with:"* ]]
+  # The shim builds no spec, so install stops after it has named the build.
+  : >"$NIX_LOG"
+  gotg install usa.zelda
+  grep -qF "build $GOTG_LIBRARY#n64.usa.zelda.radeon" "$NIX_LOG"
+  gotg builds n64/usa.zelda --json
+  [ "$(jq -r .default <<<"$output")" = radeon ]
+}
+
+@test "an NVIDIA card, or none the kernel names, plays the default" {
+  by_gpu 0x10de
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+  rm -r "$GOTG_DRM_DIR/card0"
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+  GOTG_GPU_VENDOR=amd gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.radeon ran with:"* ]]
+}
+
+@test "a named variant and a star win over the card's default" {
+  by_gpu 0x1002
+  gotg play usa.zelda rando
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+  gotg star usa.zelda rando
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+}
+
+@test "a card default naming no variant file falls back to the default" {
+  by_gpu 0x1002
+  rm "$GOTG_ENV_DIR/games/n64/usa.zelda.radeon.nix"
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+}
+
+@test "a hidden build is not the card's default, and the card's default is not hidden" {
+  by_gpu 0x1002
+  jq '.hidden_variants = ["radeon"]' "$GOTG_ENV_DIR/games/n64/usa.zelda.json" >"$TEST_TMP/j"
+  mv "$TEST_TMP/j" "$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+  jq '.hidden_variants = ["rando"]' "$GOTG_ENV_DIR/games/n64/usa.zelda.json" >"$TEST_TMP/j"
+  mv "$TEST_TMP/j" "$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.radeon ran with:"* ]]
+}
+
 # A game with two or more builds, from its Steam entry (--ask): it asks which,
 # unless the star says (docs/builds.md).
 with_mod() {
