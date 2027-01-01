@@ -152,6 +152,8 @@ header nav { overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
 /* Install GOTG: the header's way to the app or the Linux installer, on every page. */
 .chip.install { white-space:nowrap; text-decoration:none; color:var(--bg); background:var(--ok); }
 .chip.install.active { background:var(--selected); color:var(--fg); }
+/* The installed app is already installed, and a Steam Controller is granted from the browser tab. */
+body.app #install-gotg, body.app #steam-connect { display:none; }
 #install-linux .copy, #install-made .copy { display:flex; gap:.5rem; margin:.4rem 0; }
 #install-linux .copy button { align-self:flex-start; }
 #install-linux .command { resize:none; word-break:break-all; flex:1; min-width:0; font:13px/1.4 ui-monospace, monospace; background:var(--bg); color:var(--fg);

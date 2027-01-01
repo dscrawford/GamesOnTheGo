@@ -177,6 +177,24 @@ def test_nobody_signed_in_sees_install_gotg_but_not_admin(browser, base):
     context.close()
 
 
+@pytest.mark.parametrize("app", [False, True])
+def test_the_installed_app_offers_neither_install_nor_a_steam_controller(page, base, app):
+    if app:
+        # Chromium cannot emulate display-mode, so the page's one question about it is answered here.
+        page.add_init_script(
+            "const mm = matchMedia.bind(window);"
+            "window.matchMedia = (q) => q === '(display-mode: standalone)'"
+            " ? Object.assign(new EventTarget(), { matches: true, media: q }) : mm(q);"
+        )
+    page.goto(f"{base}/ui/")
+    playwright.expect(page.locator(".tile").first).to_be_visible()
+    assert page.evaluate("matchMedia('(display-mode: standalone)').matches") is app
+    # Headless Chromium has WebHID, so the tab offers the Steam Controller as a desktop Chrome does.
+    for chip in ("#install-gotg", "#steam-connect"):
+        shown = playwright.expect(page.locator(chip))
+        shown.to_be_hidden() if app else shown.to_be_visible()
+
+
 @pytest.mark.parametrize(
     ("agent", "first"),
     [
