@@ -337,12 +337,32 @@ REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "clie
             ("120fps", "60fps"),
             {None: "emulate", "120fps": "120 fps", "60fps": "60 fps"},
         ),
+        # PengVIn is a native runtime, but GTA's builds are told apart by name.
+        (
+            "xboxseries",
+            "world.grand_theft_auto_vi",
+            ("darner", "pengvin"),
+            {None: "emulate", "darner": "darner", "pengvin": "pengvin"},
+        ),
     ],
 )
 def test_labels_for_the_real_environments(platform, id, names, said):
     from gotg_ui.variants import labels_for
 
     assert labels_for(Game(id=id, platform=platform, title="", handler="single_file"), names, REAL) == said
+
+
+def test_a_native_build_keeps_the_name_its_json_gives_it():
+    from gotg_ui.variants import arrange
+
+    shown = arrange(("darner", "pengvin"), {"names": {"pengvin": "pengvin"}}, False, frozenset({"pengvin"}))
+    assert shown["pengvin"].label == "pengvin"
+
+
+def test_a_native_build_with_no_name_of_its_own_is_still_native():
+    from gotg_ui.variants import arrange
+
+    assert arrange(("paperboat",), {}, False, frozenset({"paperboat"}))["paperboat"].label == "native"
 
 
 def test_the_website_labels_every_build_as_the_picker_does():

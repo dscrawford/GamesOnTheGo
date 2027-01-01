@@ -282,11 +282,14 @@ def arrange(
         for v, text in members.items()
     }
     labels: dict[str | None, str] = {None: NATIVE if plain_native else EMULATE}
+    names = said.get("names") if isinstance(said.get("names"), dict) else {}
     for name in variants:
         shown = name_of(said, name)
+        # GTA VI's PengVIn is native too, yet it is one runtime beside Darner, not "the port".
+        unnamed_port = name in native and name not in names
         if name == EMULATE:
             labels[name] = EMULATE
-        elif (shown == NATIVE or name in native) and NATIVE not in labels.values() and split_of(name) is None:
+        elif (shown == NATIVE or unnamed_port) and NATIVE not in labels.values() and split_of(name) is None:
             labels[name] = NATIVE
         else:
             labels[name] = shown

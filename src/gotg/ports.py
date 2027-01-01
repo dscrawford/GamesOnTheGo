@@ -228,10 +228,12 @@ def _label(directory: Path, game_id: str, builds: list[dict]) -> None:
         v: (str(h), str(t)) for h, members in declared.items() if isinstance(members, dict) for v, t in members.items()
     }
     labels: dict[str, str] = {}
+    names = said.get("names") if isinstance(said.get("names"), dict) else {}
     for entry in builds:
         variant = entry["variant"]
         path = directory / (f"{game_id}.nix" if not variant else f"{game_id}.{variant}.nix")
-        native = _native(path) or (bool(variant) and _name(said, variant) == "native")
+        # As the picker: a variant the json names keeps that name, native or not (GTA VI's PengVIn).
+        native = (_native(path) and variant not in names) or (bool(variant) and _name(said, variant) == "native")
         if not variant:
             labels[""] = "native" if native else "emulate"
         elif variant == "emulate":
