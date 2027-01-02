@@ -154,6 +154,10 @@ in
     bluewake = pkgs.callPackage ../pkgs/bluewake { };
     # The Wind Waker HD -- ZeldaWWHDRecomp's runtime and setup; the game compiles on first launch.
     wwhd = pkgs.callPackage ../pkgs/wwhd { sdl3 = sdl3s.game; };
+    # Breath of the Wild -- Savage Wind; the game compiles on first launch.
+    savagewind = pkgs.callPackage ../pkgs/savagewind { sdl3 = sdl3s.game; };
+    # hactool with the BKTR fixes newer cumulative updates need; the recomps' first-launch extraction.
+    hactool = pkgs.callPackage ../pkgs/hactool { };
     # Super Mario Sunshine -- sms-pc-port's source and its first-launch builder.
     sms-pc-port = pkgs.callPackage ../pkgs/sms-pc-port { };
     # Star Fox Adventures -- Foxhollow, the native port off SFA-Decomp.

@@ -293,6 +293,8 @@ envs
     project-midas
     bluewake
     wwhd
+    savagewind
+    hactool
     sms-pc-port
     foxhollow
     open-nectar
