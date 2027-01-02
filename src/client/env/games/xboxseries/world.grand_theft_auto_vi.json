@@ -6,5 +6,6 @@
     "amd": "pengvin"
   },
   "hidden_variants": ["larp"],
-  "variants_for_gpus": { "pengvin": ["amd"] }
+  "variants_for_gpus": { "pengvin": ["amd"] },
+  "groups": { "Vodka Continued": { "vodka-continued": "Series X", "vodka-continued-series-s": "Series S" } }
 }
