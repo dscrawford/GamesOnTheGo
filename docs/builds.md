@@ -28,9 +28,13 @@ same build; `/ports` knows no card and keeps `default_variant`.
 
 GTA VI's `vodka-continued` (Vodka Continued 1.1.5, `pkgs/vodka-continued`) is
 never a default, only picked: upstream's `linux/run.sh` under the pinned
-GE-Proton, always `--console series-x`, the Legacy renderer (`run`; Native is
+GE-Proton, `--console series-x`, the Legacy renderer (`run`; Native is
 its `--native` command, with saves of its own). Settings are its F10 menu.
 Controllers only, as Darner: `LARP_MNK=1` brings the keyboard and mouse back.
+`vodka-continued-series-s` is the same build as a Series S (`--console series-s`),
+for a card the Series X fills: 3977 MB of streamed textures and geometry, not
+6236. Its settings, prefix and pipeline cache are its own, so its first launch
+compiles again; the saves are the same larp ones.
 
 A star is "don't ask again" for that game. It is per user and lives on the
 service (`GET /stars`, `PUT/DELETE /stars/<platform>/<id>` with
