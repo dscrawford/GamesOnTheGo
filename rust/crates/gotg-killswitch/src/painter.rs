@@ -14,12 +14,18 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
+use crate::contain;
 use crate::frame::{self, Frame};
+use crate::loading;
 use crate::loading::{SaveLine, Session};
 use crate::menu::Listed;
-use crate::overlay::Overlay;
+use crate::overlay::{self, Kind, NoOverlay, Overlay};
+use crate::placement::{self, Place};
 use crate::scene::{self, Drawing, Scene};
 use crate::states::StateLine;
+use crate::sway::{self, Sway};
+use std::collections::BTreeSet;
+use std::time::Instant;
 
 /// Whether to say a painter's comings and goings even when quiet: a streamed
 /// session has no screen to look at from where its log is read.
@@ -87,9 +93,16 @@ pub struct Painter {
     /// So an unchanged picture is not sent again: a joined seat's badge sits
     /// still for a second and a half, and the painter draws only what is new.
     last_sent: Option<[u8; frame::SIZE]>,
+    /// The game whose window the bar goes over, where the compositor says where that is.
+    game: Option<i32>,
 }
 
 impl Painter {
+    /// Over this game's window rather than across the top (`placement`).
+    pub fn over_game(&mut self, pid: i32) {
+        self.game = Some(pid);
+    }
+
     /// Whether a painter has its pipe open.
     pub fn open(&self) -> bool {
         self.pipe.is_some()
@@ -131,6 +144,10 @@ impl Painter {
     fn command(&self) -> Command {
         let mut command = Command::new("/proc/self/exe");
         command.arg("--paint");
+        match self.game {
+            Some(pid) => command.env(GAME_ENV, pid.to_string()),
+            None => command.env_remove(GAME_ENV),
+        };
         if self.software {
             command.env("SDL_RENDER_DRIVER", "software");
         }
@@ -300,12 +317,105 @@ fn newest(mut source: impl Read, pending: &mut Vec<u8>, latest: &mut Option<Fram
     }
 }
 
+/// The game's pid, from the kill switch to its painter.
+const GAME_ENV: &str = "GOTG_OVERLAY_GAME";
+
+/// How often the painter reads sway's tree again with no event: sway says
+/// nothing when a tiled window is resized by its neighbour.
+const RESCAN: Duration = Duration::from_millis(500);
+
+/// The game's window, followed over sway's IPC: `placement`'s edge.
+struct Following {
+    sway: Sway,
+    game: i32,
+    /// The game's `gotg-game-<pid>.scope`; without one, its process tree.
+    scope: Option<String>,
+    scanned: Instant,
+}
+
+impl Following {
+    fn start(kind: Kind) -> Option<Self> {
+        let sock = std::env::var("SWAYSOCK").ok();
+        let game = std::env::var(GAME_ENV).ok().and_then(|pid| pid.parse().ok());
+        if !overlay::follows(kind, sock.as_deref(), game) {
+            return None;
+        }
+        let sway = Sway::connect(sock.as_deref()?)
+            .map_err(|why| say!("sway's IPC: {why}; the bar stays across the top"))
+            .ok()?;
+        let game = game?;
+        let scope = std::fs::read_to_string(format!("/proc/{game}/cgroup"))
+            .ok()
+            .and_then(|file| contain::scope_path(&file).map(str::to_owned));
+        Some(Self {
+            sway,
+            game,
+            scope,
+            scanned: Instant::now(),
+        })
+    }
+
+    /// Where the bar goes now; across the top where sway cannot say.
+    fn place(&mut self) -> Place {
+        self.scanned = Instant::now();
+        let tree = match self.sway.tree() {
+            Ok(tree) => tree,
+            Err(why) => {
+                say!("sway's tree: {why}");
+                return Place::Anywhere;
+            }
+        };
+        let windows = sway::windows(&tree);
+        match &self.scope {
+            Some(scope) => placement::choose(&windows, |pid| {
+                std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
+                    .is_ok_and(|file| placement::in_scope(&file, scope))
+            }),
+            None => {
+                let tree: BTreeSet<i32> = loading::descendants(self.game, &loading::processes())
+                    .into_iter()
+                    .collect();
+                placement::choose(&windows, |pid| tree.contains(&pid))
+            }
+        }
+    }
+}
+
+/// The window over `place`, or across the top where that cannot be had.
+fn open_over(kind: Kind, place: &Place) -> Result<Overlay, NoOverlay> {
+    match Overlay::open_as(kind, place) {
+        Err(why) if matches!(place, Place::Over(_)) => {
+            say!("{why}; across the top instead");
+            Overlay::open_as(kind, &Place::Anywhere)
+        }
+        opened => opened,
+    }
+}
+
+fn say_place(place: &Place) {
+    match place {
+        Place::Over(spot) => say!(
+            "over the game's window on {} at {},{} {}x{}",
+            spot.output,
+            spot.rect.x,
+            spot.rect.y,
+            spot.rect.w,
+            spot.rect.h
+        ),
+        Place::Hidden => say!("the game's window is out of sight; so is the bar"),
+        Place::Anywhere => say!("no window of the game's; the bar is across the top"),
+    }
+}
+
 /// The painter's own side: open a window, draw every new frame that arrives
 /// on stdin, exit when stdin closes. The process's exit status.
 pub fn paint() -> i32 {
     let mut stdin = std::io::stdin();
     nonblocking(&stdin);
-    let mut overlay = match Overlay::open() {
+    let kind = overlay::choose();
+    let mut following = Following::start(kind);
+    let mut place = following.as_mut().map_or(Place::Anywhere, Following::place);
+    let mut overlay = match open_over(kind, &place) {
         Ok(overlay) => overlay,
         Err(why) => {
             say!("{why}");
@@ -322,6 +432,9 @@ pub fn paint() -> i32 {
     );
     let mut report = std::io::stdout();
     let _ = report.write_all(UP).and_then(|()| report.flush());
+    if following.is_some() {
+        say_place(&place);
+    }
 
     let mut drawing = Drawing::default();
     let mut pending = Vec::with_capacity(frame::SIZE * 8);
@@ -337,21 +450,72 @@ pub fn paint() -> i32 {
     let fps = crate::stream::fps_choices(crate::stream::display_refresh(std::path::Path::new(
         &std::env::var_os("GOTG_SYS").unwrap_or_else(|| "/sys".into()),
     )));
+    let mut last: Option<Frame> = None;
     loop {
         // Asleep until the kill switch sends something new: it sends only
         // when the picture changed, so an unchanged bar costs no redraws.
-        let mut wait = libc::pollfd {
-            fd: stdin.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one pollfd, owned here, for the length of the call.
-        unsafe { libc::poll(&mut wait, 1, -1) };
+        // Following a window, sway's events wake it too, and a rescan is due
+        // every RESCAN.
+        let mut waits = [
+            libc::pollfd {
+                fd: stdin.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: following.as_ref().map_or(-1, |f| f.sway.events_fd()),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let timeout = following.as_ref().map_or(-1, |f| {
+            RESCAN.saturating_sub(f.scanned.elapsed()).as_millis() as libc::c_int
+        });
+        // SAFETY: two pollfds, owned here, for the length of the call; a
+        // negative fd is skipped.
+        unsafe { libc::poll(waits.as_mut_ptr(), 2, timeout) };
+        let mut moved = false;
+        if let Some(f) = following.as_mut() {
+            let evented = waits[1].revents != 0;
+            let alive = !evented || f.sway.drain();
+            let wanted = if !alive {
+                say!("sway's IPC closed");
+                following = None;
+                Place::Anywhere
+            } else if evented || f.scanned.elapsed() >= RESCAN {
+                f.place()
+            } else {
+                place.clone()
+            };
+            if wanted != place {
+                say_place(&wanted);
+                let in_place =
+                    matches!(&wanted, Place::Over(spot) if overlay.follow(spot)) || wanted == Place::Hidden;
+                if !in_place {
+                    // A layer surface's output is fixed when it is made.
+                    drop(overlay);
+                    overlay = match open_over(kind, &wanted) {
+                        Ok(overlay) => overlay,
+                        Err(why) => {
+                            say!("{why}");
+                            return 1;
+                        }
+                    };
+                }
+                place = wanted;
+                moved = true;
+            }
+        }
         let mut latest = None;
-        if !newest(&mut stdin, &mut pending, &mut latest) {
+        if waits[0].revents != 0 && !newest(&mut stdin, &mut pending, &mut latest) {
             break;
         }
-        let Some(frame) = latest else { continue };
+        let frame = match (latest, last) {
+            (Some(frame), _) => frame,
+            (None, Some(frame)) if moved => frame,
+            _ => continue,
+        };
+        last = Some(frame);
         // The saves' words, from the session the client listed them into:
         // read once a list is ready, again only when another one is.
         let browse = frame.menu.and_then(|menu| menu.saves.browse);
@@ -408,7 +572,11 @@ pub fn paint() -> i32 {
             joined_fresh: frame.joined_fresh(),
         };
         scene::build(&scene, &mut drawing);
-        overlay.draw(&drawing);
+        if place == Place::Hidden {
+            overlay.draw(&Drawing::default());
+        } else {
+            overlay.draw(&drawing);
+        }
         if overlay.closed() {
             say!("no overlay ({}): the compositor closed it", overlay.kind());
             return 1;

@@ -17,7 +17,7 @@
 //!   a compositor with layer-shell (sway, Hyprland, KDE)
 //!       A layer-shell surface on the overlay layer, which sway stacks above
 //!       fullscreen windows. No input and no keyboard, so a click lands on
-//!       the game.
+//!       the game. On sway, over the game's window alone (`placement`).
 //!   anything else with X11 (cage, which QA runs games in, has no layer-shell)
 //!       An override-redirect window with an empty input shape: wlroots draws
 //!       unmanaged X11 windows above fullscreen ones, and nothing clicks it.
@@ -38,6 +38,7 @@ use sdl3_sys::everything::*;
 use wayland_client::backend::{Backend, ObjectId};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_buffer::{self, WlBuffer};
+use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_shm::{self, WlShm};
 use wayland_client::protocol::wl_shm_pool::WlShmPool;
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -61,6 +62,7 @@ use std::collections::HashMap;
 use crate::consoles;
 use crate::icons;
 use crate::output;
+use crate::placement::{Place, Spot};
 use crate::scene::{Align, Drawing, Label, Sprite, bar_height, panel_height};
 use crate::shapes::{Colour, Mesh, Vertex, wedge};
 use crate::text;
@@ -237,7 +239,15 @@ pub fn drawable() -> Result<Kind, NoOverlay> {
     }
 }
 
-fn choose() -> Kind {
+/// Only a layer surface on sway, over a game, follows its window: gamescope
+/// already shows the game alone, and KWin has no $SWAYSOCK.
+pub fn follows(kind: Kind, swaysock: Option<&str>, game: Option<i32>) -> bool {
+    kind == Kind::LayerShell
+        && swaysock.is_some_and(|sock| !sock.is_empty())
+        && game.is_some_and(|pid| pid > 0)
+}
+
+pub fn choose() -> Kind {
     // Inside gamescope, Xwayland rather than its wayland socket: the overlay
     // property is an X11 one, and a native wayland surface there is a second
     // window gamescope will not put over the game.
@@ -257,8 +267,60 @@ fn choose() -> Kind {
 #[derive(Debug, Default)]
 struct LayerState {
     width: u32,
+    height: u32,
     configured: bool,
     closed: bool,
+    /// Each output and the name it said it has (wl_output 4).
+    outputs: Vec<(WlOutput, String)>,
+}
+
+impl Dispatch<WlOutput, ()> for LayerState {
+    fn event(
+        state: &mut Self,
+        output: &WlOutput,
+        event: wl_output::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name } = event {
+            state.outputs.push((output.clone(), name));
+        }
+    }
+}
+
+/// The wl_output named `name`, bound; the others released.
+fn bind_output(
+    globals: &GlobalList,
+    queue: &mut EventQueue<LayerState>,
+    state: &mut LayerState,
+    name: &str,
+) -> Result<WlOutput, String> {
+    let handle = queue.handle();
+    let listed: Vec<(u32, u32)> = globals.contents().with_list(|list| {
+        list.iter()
+            .filter(|global| global.interface == WlOutput::interface().name)
+            .map(|global| (global.name, global.version))
+            .collect()
+    });
+    let bound: Vec<WlOutput> = listed
+        .iter()
+        .filter(|&&(_, version)| version >= 4)
+        .map(|&(id, _)| globals.registry().bind::<WlOutput, _, _>(id, 4, &handle, ()))
+        .collect();
+    queue.roundtrip(state).map_err(|e| e.to_string())?;
+    let chosen = state
+        .outputs
+        .iter()
+        .find(|(_, said)| said == name)
+        .map(|(output, _)| output.clone());
+    for output in bound {
+        if chosen.as_ref() != Some(&output) {
+            output.release();
+        }
+    }
+    state.outputs.clear();
+    chosen.ok_or_else(|| format!("no output named {name}"))
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for LayerState {
@@ -319,9 +381,14 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for LayerState {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            zwlr_layer_surface_v1::Event::Configure { serial, width, .. } => {
+            zwlr_layer_surface_v1::Event::Configure {
+                serial,
+                width,
+                height,
+            } => {
                 layer.ack_configure(serial);
                 state.width = width;
+                state.height = height;
                 state.configured = true;
             }
             zwlr_layer_surface_v1::Event::Closed => state.closed = true,
@@ -338,21 +405,30 @@ struct LayerSurface {
     state: LayerState,
     shell: ZwlrLayerShellV1,
     layer: ZwlrLayerSurfaceV1,
+    surface: WlSurface,
     /// The surface, when it is ours rather than SDL's.
     own: Option<WlSurface>,
-    /// The width SDL was last told: a custom surface is told nothing about
+    /// The size SDL was last told: a custom surface is told nothing about
     /// its size by the compositor, so SDL has to be.
-    width: u32,
+    size: (u32, u32),
+    /// Over the game's window, on its output; None is the whole top.
+    spot: Option<Spot>,
+    output: Option<WlOutput>,
 }
 
 impl LayerSurface {
-    /// Make SDL's surface a layer surface on the overlay layer, anchored to
-    /// the top edge, `bar` pixels tall.
+    /// Make SDL's surface a layer surface on the overlay layer, `panel`
+    /// pixels tall: across the top of the compositor's output, or over `spot`.
     ///
     /// # Safety
     /// `display` and `surface` are SDL's live wl_display and wl_surface, and
     /// outlive what this returns.
-    unsafe fn new(display: *mut c_void, surface: *mut c_void, bar: u32) -> Result<Self, String> {
+    unsafe fn new(
+        display: *mut c_void,
+        surface: *mut c_void,
+        panel: u32,
+        spot: Option<&Spot>,
+    ) -> Result<Self, String> {
         // SAFETY: per this function's contract; foreign objects are left to SDL.
         let backend = unsafe { Backend::from_foreign_display(display.cast()) };
         let connection = Connection::from_backend(backend);
@@ -361,19 +437,19 @@ impl LayerSurface {
         let id = unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.cast()) }
             .map_err(|e| e.to_string())?;
         let surface = WlSurface::from_id(&connection, id).map_err(|e| e.to_string())?;
-        Self::on(connection, &globals, queue, surface, false, bar)
+        Self::on(connection, &globals, queue, surface, false, panel, spot)
     }
 
     /// A layer surface of our own, on a connection of our own, and the
     /// compositor's shared memory to fill it from.
-    fn own(bar: u32) -> Result<(Self, WlShm), String> {
+    fn own(panel: u32, spot: Option<&Spot>) -> Result<(Self, WlShm), String> {
         let connection = Connection::connect_to_env().map_err(|e| e.to_string())?;
         let (globals, queue) = registry_queue_init::<LayerState>(&connection).map_err(|e| e.to_string())?;
         let handle = queue.handle();
         let compositor: WlCompositor = globals.bind(&handle, 1..=4, ()).map_err(|e| e.to_string())?;
         let shm: WlShm = globals.bind(&handle, 1..=1, ()).map_err(|e| e.to_string())?;
         let surface = compositor.create_surface(&handle, ());
-        let layer = Self::on(connection, &globals, queue, surface, true, bar)?;
+        let layer = Self::on(connection, &globals, queue, surface, true, panel, spot)?;
         Ok((layer, shm))
     }
 
@@ -383,18 +459,30 @@ impl LayerSurface {
         mut queue: EventQueue<LayerState>,
         surface: WlSurface,
         own: bool,
-        bar: u32,
+        panel: u32,
+        spot: Option<&Spot>,
     ) -> Result<Self, String> {
         let handle = queue.handle();
+        let mut state = LayerState::default();
+        let output = match spot {
+            Some(spot) => Some(bind_output(globals, &mut queue, &mut state, &spot.output)?),
+            None => None,
+        };
         let shell: ZwlrLayerShellV1 = globals.bind(&handle, 1..=4, ()).map_err(|e| e.to_string())?;
         let compositor: WlCompositor = globals.bind(&handle, 1..=1, ()).map_err(|e| e.to_string())?;
 
-        let layer =
-            shell.get_layer_surface(&surface, None, Layer::Overlay, "gotg-overlay".into(), &handle, ());
-        layer.set_anchor(Anchor::Top | Anchor::Left | Anchor::Right);
-        layer.set_size(0, bar);
+        let layer = shell.get_layer_surface(
+            &surface,
+            output.as_ref(),
+            Layer::Overlay,
+            "gotg-overlay".into(),
+            &handle,
+            (),
+        );
+        place_layer(&layer, spot, panel);
         // -1: neither reserve room nor be pushed aside by a panel's
-        // reservation. The bar goes over the game, not beside it.
+        // reservation. The bar goes over the game, not beside it -- and so
+        // margins count from the output's corner, as a window's rect does.
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         // An empty input region: the pointer goes through to the game.
@@ -403,13 +491,15 @@ impl LayerSurface {
         nothing.destroy();
         surface.commit();
 
-        let mut state = LayerState::default();
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
         if !state.configured || state.closed {
             layer.destroy();
             shell.destroy();
             if own {
                 surface.destroy();
+            }
+            if let Some(output) = output {
+                output.release();
             }
             return Err("the compositor did not configure the layer surface".into());
         }
@@ -419,13 +509,26 @@ impl LayerSurface {
             state,
             shell,
             layer,
+            surface: surface.clone(),
             own: own.then_some(surface),
-            width: 0,
+            size: (0, 0),
+            spot: spot.cloned(),
+            output,
         })
     }
 
-    /// Whatever the compositor has said since: a new width to pass on to SDL.
-    fn pump(&mut self) -> Option<u32> {
+    /// Over another spot on the same output, in place: the compositor
+    /// configures the new size, which `pump` passes on.
+    fn follow(&mut self, spot: &Spot, panel: u32) -> Result<(), String> {
+        place_layer(&self.layer, Some(spot), panel);
+        self.surface.commit();
+        self.queue.roundtrip(&mut self.state).map_err(|e| e.to_string())?;
+        self.spot = Some(spot.clone());
+        Ok(())
+    }
+
+    /// Whatever the compositor has said since: a new size to pass on to SDL.
+    fn pump(&mut self) -> Option<(u32, u32)> {
         // SDL reads its own connection; ours, nobody else will.
         if self.own.is_some() {
             let _ = self.connection.flush();
@@ -434,10 +537,26 @@ impl LayerSurface {
             }
         }
         let _ = self.queue.dispatch_pending(&mut self.state);
-        (self.state.width > 0 && self.state.width != self.width).then(|| {
-            self.width = self.state.width;
-            self.width
+        let size = (self.state.width, self.state.height);
+        (size.0 > 0 && size != self.size).then(|| {
+            self.size = size;
+            size
         })
+    }
+}
+
+/// Across the top of the output, or at a window's corner and its width.
+fn place_layer(layer: &ZwlrLayerSurfaceV1, spot: Option<&Spot>, panel: u32) {
+    match spot {
+        Some(spot) => {
+            layer.set_anchor(Anchor::Top | Anchor::Left);
+            layer.set_margin(spot.rect.y, 0, 0, spot.rect.x);
+            layer.set_size(spot.rect.w.max(1) as u32, panel);
+        }
+        None => {
+            layer.set_anchor(Anchor::Top | Anchor::Left | Anchor::Right);
+            layer.set_size(0, panel);
+        }
     }
 }
 
@@ -448,6 +567,9 @@ impl Drop for LayerSurface {
         self.shell.destroy();
         if let Some(surface) = &self.own {
             surface.destroy();
+        }
+        if let Some(output) = &self.output {
+            output.release();
         }
         let _ = self.connection.flush();
     }
@@ -593,8 +715,8 @@ struct Shm {
 }
 
 impl Shm {
-    fn new(panel: u32) -> Result<Self, String> {
-        let (layer, shm) = LayerSurface::own(panel)?;
+    fn new(panel: u32, spot: Option<&Spot>) -> Result<Self, String> {
+        let (layer, shm) = LayerSurface::own(panel, spot)?;
         Ok(Self {
             layer,
             shm,
@@ -842,7 +964,16 @@ impl Overlay {
     /// The window, or why there is none -- in which case the painter exits
     /// and the kill switch carries on without a bar.
     pub fn open() -> Result<Self, NoOverlay> {
-        let kind = choose();
+        Self::open_as(choose(), &Place::Anywhere)
+    }
+
+    /// [`open`](Self::open), the way in already chosen, over the game's
+    /// window where `place` says and this is a layer surface.
+    pub fn open_as(kind: Kind, place: &Place) -> Result<Self, NoOverlay> {
+        let spot = match place {
+            Place::Over(spot) if kind == Kind::LayerShell => Some(spot),
+            _ => None,
+        };
         let fail = |why: String| NoOverlay { kind, why };
         if kind == Kind::Gamescope {
             let display = gamescope_display();
@@ -902,6 +1033,15 @@ impl Overlay {
             SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &mut screen);
             if kind == Kind::Gamescope {
                 screen = gamescope_screen(screen);
+            }
+            // The window is the screen the bar and the panel are sized for.
+            if let Some(spot) = spot {
+                screen = SDL_Rect {
+                    x: 0,
+                    y: 0,
+                    w: spot.rect.w,
+                    h: spot.rect.h,
+                };
             }
             overlay.screen_height = screen.h;
             let bar = bar_height(screen.h) as i64;
@@ -971,7 +1111,7 @@ impl Overlay {
                 say!("no renderer for the window ({why}); drawing in software on shared memory");
                 SDL_DestroyWindow(overlay.window);
                 overlay.window = std::ptr::null_mut();
-                let shm = Shm::new(panel as u32)
+                let shm = Shm::new(panel as u32, spot)
                     .map_err(|e| fail(format!("{why}; and no shared-memory surface: {e}")))?;
                 overlay.shm = Some(shm);
                 overlay.follow_the_compositor();
@@ -1020,7 +1160,7 @@ impl Overlay {
                     if display.is_null() || surface.is_null() {
                         return Err(fail("SDL gave no Wayland surface".into()));
                     }
-                    let layer = LayerSurface::new(display, surface, panel as u32).map_err(fail)?;
+                    let layer = LayerSurface::new(display, surface, panel as u32, spot).map_err(fail)?;
                     overlay.layer = Some(layer);
                     overlay.follow_the_compositor();
                 }
@@ -1075,7 +1215,7 @@ impl Overlay {
     /// surface is told nothing about it: SDL is told here.
     fn follow_the_compositor(&mut self) {
         if self.shm.is_some() {
-            let Some(width) = self.shm.as_mut().and_then(|shm| shm.layer.pump()) else {
+            let Some((width, _)) = self.shm.as_mut().and_then(|shm| shm.layer.pump()) else {
                 return;
             };
             let panel = panel_height(self.screen_height) as u32;
@@ -1100,12 +1240,32 @@ impl Overlay {
             }
             return;
         }
-        let Some(width) = self.layer.as_mut().and_then(LayerSurface::pump) else {
+        let Some((width, _)) = self.layer.as_mut().and_then(LayerSurface::pump) else {
             return;
         };
         let panel = panel_height(self.screen_height) as c_int;
         // SAFETY: the window is live.
         unsafe { SDL_SetWindowSize(self.window, width as c_int, panel) };
+    }
+
+    /// Follow the game's window in place; false on another output (a layer
+    /// surface's is fixed) or off a window, where the painter reopens.
+    pub fn follow(&mut self, spot: &Spot) -> bool {
+        let layer = match (&mut self.layer, &mut self.shm) {
+            (Some(layer), _) => layer,
+            (None, Some(shm)) => &mut shm.layer,
+            (None, None) => return false,
+        };
+        if layer.spot.as_ref().is_none_or(|now| now.output != spot.output) {
+            return false;
+        }
+        if let Err(why) = layer.follow(spot, panel_height(spot.rect.h) as u32) {
+            say!("could not follow the game's window: {why}");
+            return false;
+        }
+        self.screen_height = spot.rect.h;
+        self.follow_the_compositor();
+        true
     }
 
     /// The surface's width in pixels, and the bar's and a rebind's panel's
@@ -1396,6 +1556,23 @@ impl Drop for Overlay {
 
 #[cfg(test)]
 mod tests {
+    use super::{Kind, follows};
+
+    #[test]
+    fn only_a_layer_surface_on_sway_over_a_game_follows_its_window() {
+        let sock = Some("/run/user/1000/sway-ipc.sock");
+        assert!(follows(Kind::LayerShell, sock, Some(42)));
+        // A Deck's Game Mode and cage: as they always were, sway or not.
+        for kind in [Kind::Gamescope, Kind::X11] {
+            assert!(!follows(kind, sock, Some(42)), "{kind}");
+        }
+        // KWin, Hyprland: no sway socket.
+        assert!(!follows(Kind::LayerShell, None, Some(42)));
+        assert!(!follows(Kind::LayerShell, Some(""), Some(42)));
+        // Beside the picker: no game.
+        assert!(!follows(Kind::LayerShell, sock, None));
+    }
+
     #[test]
     fn a_streamed_gamescope_takes_its_own_display() {
         let steam = || ":0".to_owned();

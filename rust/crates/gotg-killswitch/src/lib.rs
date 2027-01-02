@@ -35,6 +35,7 @@ pub mod paddles;
 pub mod padlink;
 pub mod painter;
 pub mod pairing;
+pub mod placement;
 pub mod pressing;
 pub mod procstat;
 pub mod rebind;
@@ -52,6 +53,7 @@ pub mod states;
 pub mod steam_overlay;
 pub mod steam_overlay_x11;
 pub mod stream;
+pub mod sway;
 pub mod text;
 pub mod views;
 
