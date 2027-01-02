@@ -241,12 +241,12 @@ def test_the_real_gta_vi_starts_on_pengvin_on_amd_and_darner_elsewhere(monkeypat
     monkeypatch.setenv("GOTG_UI_ENV", str(Path(__file__).resolve().parents[2] / "src" / "client" / "env"))
     gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
     builds = listed(gta, card="amd")[0]
-    assert builds == ("darner", "pengvin", "vodka-continued"), "larp is kept for its saves"
+    assert builds == ("darner", "pengvin", "vodka-continued", "vodka-continued-series-s"), "larp is kept for its saves"
     assert plain_and_default(gta, builds, card="amd") == (False, "pengvin")
     for card in ("nvidia", "intel", "unknown"):
         # PengVIn is offered on AMD cards only: it crashed NVIDIA's driver.
-        assert listed(gta, card=card)[0] == ("darner", "vodka-continued")
-        assert plain_and_default(gta, ("darner", "vodka-continued"), card=card) == (False, "darner")
+        assert listed(gta, card=card)[0] == ("darner", "vodka-continued", "vodka-continued-series-s")
+        assert plain_and_default(gta, listed(gta, card=card)[0], card=card) == (False, "darner")
 
 
 def test_the_cards_default_comes_before_the_declared_one(env):
