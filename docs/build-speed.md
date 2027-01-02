@@ -40,8 +40,12 @@ Status: implemented in #173 (GOTG), danstick#18 and KubeServer#181. The cache is
    `inputs.crane.follows = "crane"` with the pin bump that brings it.
 2. **Attic on the cluster** (`nix-cache.dcraw.net`, KubeServer
    `config/nix-cache`). It is private, so pulls and pushes need a token. It
-   runs on a Longhorn PVC with a six-month retention GC. CI pushes everything
-   each job builds and pulls everything it can. The desktop, the Deck and the
+   runs on a Longhorn PVC with a six-month retention GC. CI pushes what each job
+   builds and pulls everything it can. A check job pushes in a step of its own
+   with 12 minutes to do it (`.github/scripts/attic-push.sh`): the closures of
+   what the check is built from first, then the rest. attic-action pushing
+   everything in its post step held `pengvin` past its timeout on 780
+   crate and toolchain paths. The desktop, the Deck and the
    nodes substitute from it. Paths signed by cache.nixos.org are never
    stored twice.
 3. **CI** (`.github/actions/nix`): `fallback = true`, so no cache problem

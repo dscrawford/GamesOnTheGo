@@ -31,6 +31,7 @@ takes as long as its slowest job plus `plan`.
 | client-tests-1/2/3 (shards) | ✓ | ✓ | 8.8 / 12.4 / 12.3 (one run; ~7 of each is compiling danstick, SDL3 and the overlay) |
 | client | ✓ | ✓ | 8.3 |
 | rust | ✓ | ✓ | 3.7 |
+| pengvin (its Rust crates, toolchain and Mesa, when the pin moves; Attic after) | ✓ | ✓ | 23 cold (run 53210598945) |
 | recipes, stream-host | ✓ | ✓ | 3.8, 3.5 |
 | python-tests, n64LiveSaves | ✓ | ✓ | 2.1 |
 | retroarchConfig, marioPartyCombo, sm64Coop, aresSystem, aresMachine, n64AresTwin, importer, shellcheck | ✓ | ✓ | 1.2–1.7 |
