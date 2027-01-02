@@ -248,10 +248,10 @@ def test_the_game_route_carries_plain_runs_and_the_default(service):
         "vodka-continued-series-s",
         "vodka-continued",
     ]
-    # Vodka Continued, Series X or S, is offered by its own name and is never a default.
+    # Vodka Continued is one drop-down, Series X and Series S, and never a default.
     labels = {e["variant"]: e["label"] for e in answer["available"]}
-    assert labels["vodka-continued"] == "vodka-continued"
-    assert labels["vodka-continued-series-s"] == "vodka-continued-series-s"
+    assert labels["vodka-continued"] == "Vodka Continued · Series X"
+    assert labels["vodka-continued-series-s"] == "Vodka Continued · Series S"
     # Hidden from the list, larp is still a build the flake has.
     assert "larp" in [e["variant"] for e in available(GAMES, "xboxseries", "world.grand_theft_auto_vi")]
 

@@ -385,11 +385,14 @@ def test_the_website_labels_every_build_as_the_picker_does():
             assert website == picker, entry
 
 
-def test_gta_vis_vodka_continued_is_offered_by_its_name_and_is_no_default():
+def test_gta_vis_vodka_continued_is_one_drop_down_of_series_x_and_s_and_no_default():
     from gotg_ui.variants import describe
 
     gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
     builds = listed(gta, REAL)[0]
-    assert describe(gta, builds, REAL)["vodka-continued"].label == "vodka-continued"
+    shown = describe(gta, builds, REAL)
+    assert shown["vodka-continued"].label == "Vodka Continued · Series X"
+    assert shown["vodka-continued-series-s"].label == "Vodka Continued · Series S"
+    assert shown["vodka-continued-series-s"].group == "Vodka Continued"
     for card in ("nvidia", "amd", "intel", "unknown"):
         assert plain_and_default(gta, builds, REAL, card=card)[1] != "vodka-continued"
