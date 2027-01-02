@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Push what a job built to Attic within a deadline, and never fail the job.
-# attic-action's post step pushed every new path with no limit: the pengvin
-# check's ~780 crate and toolchain paths held its job past the timeout after a
-# green build (run 53216634374). So first the closures of what the check is
-# built from, which is what lets the next run substitute instead of build, and
-# then the rest of what this job added, while time is left.
+# Push what a job built to Attic within a deadline, never failing the job:
+# first the closures of what the check is built from (what the next run
+# substitutes), then the rest. attic-action pushed all of it with no limit and
+# held pengvin past its timeout (run 53216634374).
 #
 #   attic-push.sh snapshot <file>                          before the build
 #   attic-push.sh push <file> <seconds> <installable>...   after it
