@@ -216,7 +216,8 @@ def test_a_hidden_variant_is_not_offered_nor_the_default(tmp_path):
 def test_every_games_json_names_variants_that_exist():
     for path in GAMES.glob("*/*.json"):
         said = json.loads(path.read_text())
-        keys = {"plain_runs", "default_variant", "default_variant_by_gpu", "hidden_variants", "names", "groups"}
+        keys = {"plain_runs", "default_variant", "default_variant_by_gpu", "hidden_variants", "variants_for_gpus"}
+        keys |= {"names", "groups"}
         assert set(said) <= keys, path
         named = [said.get("default_variant")] if "default_variant" in said else []
         # By the card the client and the picker read (env/gpu.sh); /ports knows no card.
@@ -224,6 +225,9 @@ def test_every_games_json_names_variants_that_exist():
         named += list(said.get("default_variant_by_gpu", {}).values())
         named += list(said.get("names", {})) + [v for members in said.get("groups", {}).values() for v in members]
         named += said.get("hidden_variants", [])
+        for variant, cards in said.get("variants_for_gpus", {}).items():
+            assert cards and set(cards) <= {"nvidia", "amd", "intel", "unknown"}, (path, variant)
+            named.append(variant)
         for variant in named:
             assert (path.parent / f"{path.stem}.{variant}.nix").is_file(), (path, variant)
         # A name is typed as a variant is, and must not be another one already; its own name

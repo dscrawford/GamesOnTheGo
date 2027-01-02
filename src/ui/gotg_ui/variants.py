@@ -68,7 +68,7 @@ def disabled_for(game: Game) -> frozenset[str]:
     return frozenset(line.strip() for line in out.splitlines() if line.strip())
 
 
-def listed(game: Game, where: Path | None = None) -> tuple[tuple[str, ...], bool]:
+def listed(game: Game, where: Path | None = None, card: str | None = None) -> tuple[tuple[str, ...], bool]:
     """Every variant the files name, sorted, and whether the client must still be asked which cannot run.
 
     Sorted rather than in directory order: the list is a menu somebody learns
@@ -83,18 +83,26 @@ def listed(game: Game, where: Path | None = None) -> tuple[tuple[str, ...], bool
         return (), False
     names = {file.name[len(game.id) + 1 : -len(".nix")] for file in files}
     names = {name for name in names if NAME.match(name)}
-    names -= hidden(game, where)
+    names -= hidden(game, where, card)
     return tuple(sorted(names | emulate_for(game, where))), bool(names)
 
 
-def hidden(game: Game, where: Path) -> frozenset[str]:
-    """`<id>.json`'s hidden_variants: builds kept for the save set they own, played only by name (env.sh)."""
+def hidden(game: Game, where: Path, card: str | None = None) -> frozenset[str]:
+    """Builds played only by name (env.sh env_variant_hidden): `<id>.json`'s hidden_variants, kept for the
+    save set they own, and its variants_for_gpus whose cards this machine's is not."""
     try:
         said = json.loads((where / "games" / game.platform / f"{game.id}.json").read_text())
     except (OSError, ValueError):
         return frozenset()
-    names = said.get("hidden_variants") if isinstance(said, dict) else None
-    return frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else frozenset()
+    if not isinstance(said, dict):
+        return frozenset()
+    names = said.get("hidden_variants")
+    out = {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
+    for_gpus = said.get("variants_for_gpus")
+    if isinstance(for_gpus, dict) and for_gpus:
+        here = card if card is not None else gpu.vendor()
+        out |= {n for n, cards in for_gpus.items() if isinstance(cards, list) and here not in cards}
+    return frozenset(out)
 
 
 def variants_for(game: Game, where: Path | None = None) -> tuple[str, ...]:
