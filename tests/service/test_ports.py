@@ -236,7 +236,9 @@ def test_the_game_route_carries_plain_runs_and_the_default(service):
     assert status == 200
     answer = json.loads(body)
     assert (answer["plain_runs"], answer["default_variant"]) == (False, "darner")
-    assert [e["variant"] for e in answer["available"]] == ["darner", "pengvin"]
+    assert [e["variant"] for e in answer["available"]] == ["darner", "pengvin", "vodka-continued"]
+    # Vodka Continued is offered by its own name and is never a default.
+    assert {e["variant"]: e["label"] for e in answer["available"]}["vodka-continued"] == "vodka-continued"
     # Hidden from the list, larp is still a build the flake has.
     assert "larp" in [e["variant"] for e in available(GAMES, "xboxseries", "world.grand_theft_auto_vi")]
 
