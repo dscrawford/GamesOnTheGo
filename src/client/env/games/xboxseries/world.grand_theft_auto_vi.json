@@ -1,5 +1,6 @@
 {
   "plain_runs": false,
+  "names": { "pengvin": "pengvin" },
   "default_variant": "darner",
   "default_variant_by_gpu": {
     "amd": "pengvin"

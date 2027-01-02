@@ -226,9 +226,11 @@ def test_every_games_json_names_variants_that_exist():
         named += said.get("hidden_variants", [])
         for variant in named:
             assert (path.parent / f"{path.stem}.{variant}.nix").is_file(), (path, variant)
-        # A name is typed as a variant is, and must not be one already.
-        for name in said.get("names", {}).values():
-            assert re.match(r"^[a-z0-9][a-z0-9_-]*$", name) and not (path.parent / f"{path.stem}.{name}.nix").exists()
+        # A name is typed as a variant is, and must not be another one already; its own name
+        # keeps a native build from being shown as "native" (GTA VI's pengvin).
+        for variant, name in said.get("names", {}).items():
+            assert re.match(r"^[a-z0-9][a-z0-9_-]*$", name), (path, name)
+            assert name == variant or not (path.parent / f"{path.stem}.{name}.nix").exists(), (path, name)
 
 
 def test_the_game_route_carries_plain_runs_and_the_default(service):
