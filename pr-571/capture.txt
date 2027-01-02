@@ -1,0 +1,16 @@
+## Before: PATH=/usr/bin:/bin on an Ubuntu runner (mkdir there)
+$ env -i HOME=~ PATH=/usr/bin:/bin bash gotg-ui.sh
+exit 127, the terminal shows:
+  (nothing)
+and the log file got it:
+  2027-01-02T00:56:27: launched by Steam
+  2027-01-02T00:56:27: no gotg-ui on PATH (/tmp/tmp.1sWraky8xt/ubuntu-usr-bin) or in any Nix profile.
+  Install it with: nix profile add github:dscrawford/GamesOnTheGo#gotg-ui
+
+## After: PATH is an empty folder, on any machine
+$ env -i HOME=~ PATH=<empty folder> bash gotg-ui.sh
+exit 127, the terminal shows:
+  2027-01-02T00:56:27: launched by Steam
+  2027-01-02T00:56:27: no gotg-ui on PATH (/tmp/tmp.1sWraky8xt/empty-path) or in any Nix profile.
+  Install it with: nix profile add github:dscrawford/GamesOnTheGo#gotg-ui
+
