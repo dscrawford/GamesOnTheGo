@@ -389,10 +389,14 @@ def test_evaluation_has_no_end_so_it_counts_and_sweeps():
 def test_fetching_and_building_say_how_far_along():
     fetch = prepare.Stage(kind="fetch", done=3, total=12, what="mesa-26.1")
     assert fetch.fraction == 0.25
-    assert fetch.describe() == "fetching the emulator · 3 of 12"
+    assert fetch.describe() == "fetching what runs it · 3 of 12"
     build = prepare.Stage(kind="build", done=0, total=2, what="ares-148")
     assert build.fraction == 0.0
-    assert build.describe() == "building the emulator · 0 of 2"
+    assert build.describe() == "building what runs it · 0 of 2"
+
+
+def test_evaluating_with_nothing_named_says_what_for():
+    assert prepare.Stage(kind="eval", done=5, total=0, what="").describe() == "evaluating what runs it · 5 files read"
 
 
 def test_the_loader_keeps_the_download_and_the_build_apart(bin_env):

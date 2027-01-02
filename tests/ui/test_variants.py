@@ -235,13 +235,41 @@ def test_with_no_mod_left_plain_is_all_there_is(env):
     assert plain_and_default(game(), ()) == (True, None)
 
 
-def test_the_real_gta_vi_starts_on_darner(monkeypatch):
+def test_the_real_gta_vi_starts_on_pengvin_on_amd_and_darner_elsewhere(monkeypatch):
     from pathlib import Path
 
     monkeypatch.setenv("GOTG_UI_ENV", str(Path(__file__).resolve().parents[2] / "src" / "client" / "env"))
     gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
-    assert listed(gta)[0] == ("darner",), "larp is kept for its saves, vodka is gone"
-    assert plain_and_default(gta, ("darner",)) == (False, "darner")
+    builds = listed(gta)[0]
+    assert builds == ("darner", "pengvin", "vodka-continued"), "larp is kept for its saves"
+    assert plain_and_default(gta, builds, card="amd") == (False, "pengvin")
+    for card in ("nvidia", "intel", "unknown"):
+        assert plain_and_default(gta, builds, card=card) == (False, "darner")
+
+
+def test_the_cards_default_comes_before_the_declared_one(env):
+    said = {"plain_runs": False, "default_variant": "rando", "default_variant_by_gpu": {"amd": "hd"}}
+    (env / "usa.zelda.json").write_text(json.dumps(said))
+    assert plain_and_default(game(), ("hd", "rando"), card="amd") == (False, "hd")
+    assert plain_and_default(game(), ("hd", "rando"), card="nvidia") == (False, "rando")
+    # A card default that is not a build here, or a game whose plain build runs: the declared one.
+    assert plain_and_default(game(), ("rando",), card="amd") == (False, "rando")
+    (env / "usa.zelda.json").write_text(json.dumps({**said, "plain_runs": True}))
+    assert plain_and_default(game(), ("hd", "rando"), card="amd") == (True, "rando")
+
+
+def test_the_card_is_read_as_the_client_reads_it(env, tmp_path, monkeypatch):
+    (env / "usa.zelda.json").write_text(
+        json.dumps({"plain_runs": False, "default_variant": "rando", "default_variant_by_gpu": {"amd": "hd"}})
+    )
+    drm = tmp_path / "drm"
+    (drm / "card0" / "device").mkdir(parents=True)
+    (drm / "card0" / "device" / "vendor").write_text("0x1002\n")
+    monkeypatch.delenv("GOTG_GPU_VENDOR", raising=False)
+    monkeypatch.setenv("GOTG_DRM_DIR", str(drm))
+    assert plain_and_default(game(), ("hd", "rando")) == (False, "hd")
+    monkeypatch.setenv("GOTG_GPU_VENDOR", "nvidia")
+    assert plain_and_default(game(), ("hd", "rando")) == (False, "rando")
 
 
 def test_listing_reads_the_files_and_never_asks(env, tmp_path, monkeypatch):
@@ -309,12 +337,32 @@ REAL = __import__("pathlib").Path(__file__).resolve().parents[2] / "src" / "clie
             ("120fps", "60fps"),
             {None: "emulate", "120fps": "120 fps", "60fps": "60 fps"},
         ),
+        # PengVIn is a native runtime, but GTA's builds are told apart by name.
+        (
+            "xboxseries",
+            "world.grand_theft_auto_vi",
+            ("darner", "pengvin"),
+            {None: "emulate", "darner": "darner", "pengvin": "pengvin"},
+        ),
     ],
 )
 def test_labels_for_the_real_environments(platform, id, names, said):
     from gotg_ui.variants import labels_for
 
     assert labels_for(Game(id=id, platform=platform, title="", handler="single_file"), names, REAL) == said
+
+
+def test_a_native_build_keeps_the_name_its_json_gives_it():
+    from gotg_ui.variants import arrange
+
+    shown = arrange(("darner", "pengvin"), {"names": {"pengvin": "pengvin"}}, False, frozenset({"pengvin"}))
+    assert shown["pengvin"].label == "pengvin"
+
+
+def test_a_native_build_with_no_name_of_its_own_is_still_native():
+    from gotg_ui.variants import arrange
+
+    assert arrange(("paperboat",), {}, False, frozenset({"paperboat"}))["paperboat"].label == "native"
 
 
 def test_the_website_labels_every_build_as_the_picker_does():
@@ -333,3 +381,13 @@ def test_the_website_labels_every_build_as_the_picker_does():
             if None not in website:  # no file of its own: the page falls back to the same "emulate"
                 picker.pop(None)
             assert website == picker, entry
+
+
+def test_gta_vis_vodka_continued_is_offered_by_its_name_and_is_no_default():
+    from gotg_ui.variants import describe
+
+    gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
+    builds = listed(gta, REAL)[0]
+    assert describe(gta, builds, REAL)["vodka-continued"].label == "vodka-continued"
+    for card in ("nvidia", "amd", "intel", "unknown"):
+        assert plain_and_default(gta, builds, REAL, card=card)[1] != "vodka-continued"

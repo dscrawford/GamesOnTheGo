@@ -72,6 +72,15 @@ env_variant_hidden() {
   [[ "$(jq -r --arg v "$3" '(.hidden_variants // []) | index($v) != null' "$json" 2>/dev/null)" == true ]]
 }
 
+# This machine's graphics card vendor, by the rule the launchers embed (env/gpu.sh).
+env_gpu_vendor() {
+  (
+    # shellcheck source=env/gpu.sh
+    source "$GOTG_ROOT/env/gpu.sh"
+    gotg_gpu_vendor
+  )
+}
+
 # Whether <variant> is a build of the game that can be asked for by name.
 env_variant_exists() {
   local platform="$1" id="$2" variant="$3"
@@ -81,8 +90,9 @@ env_variant_exists() {
 }
 
 # The variant a game plays when none is asked for: the user's star (stars.sh),
-# else its <id>.json's default_variant when plain_runs is false (the picker's
-# and /ports' rule, gotg_ui/variants.py), else none. A star or default naming
+# else its <id>.json's default_variant_by_gpu for this machine's card, then its
+# default_variant, when plain_runs is false (the picker's rule, gotg_ui/variants.py;
+# /ports knows no card and keeps default_variant), else none. A star or default naming
 # a build that is not here or is hidden is passed over. GOTG_PLAIN_ASKED (set by --plain,
 # never exported) passes over the star alone: a plain build that does not run
 # still gets the default.
@@ -98,8 +108,15 @@ env_default_variant() {
   fi
   json="$GOTG_ENV_DIR/games/$platform/$id.json"
   [[ -f "$json" ]] || return 0
+  local by_gpu=""
+  if [[ "$(jq -r '.plain_runs == false and (.default_variant_by_gpu | type) == "object"' "$json" 2>/dev/null)" == true ]]; then
+    by_gpu="$(jq -r --arg v "$(env_gpu_vendor)" '.default_variant_by_gpu[$v] // "" | strings' "$json" 2>/dev/null || true)"
+  fi
   default="$(jq -r 'if .plain_runs == false then .default_variant // "" else "" end' "$json" 2>/dev/null || true)"
-  if [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$default.nix" ]] &&
+  if [[ "$by_gpu" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$by_gpu.nix" ]] &&
+    ! env_variant_hidden "$platform" "$id" "$by_gpu"; then
+    printf '%s' "$by_gpu"
+  elif [[ "$default" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$GOTG_ENV_DIR/games/$platform/$id.$default.nix" ]] &&
     ! env_variant_hidden "$platform" "$id" "$default"; then
     printf '%s' "$default"
   elif ! env_plain_runs "$platform" "$id"; then

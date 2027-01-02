@@ -1,11 +1,12 @@
 """Getting a game ready before the exec, with the UI as the screen.
 
-The first launch of a platform builds its emulator, and under Steam that build
-used to hide behind a zenity dialog — an X11 window gamescope in game mode may
-never composite, leaving a black screen indistinguishable from a hang, with
-the errors in a log file nobody is reading. The UI is an SDL window gamescope
-does show, so it becomes the progress surface: run `gotg install`, stream its
-output into a loader view, and only then do the usual quit-and-exec.
+A first launch builds what runs the game (its emulator, port or runtime), and
+under Steam that build used to hide behind a zenity dialog — an X11 window
+gamescope in game mode may never composite, leaving a black screen
+indistinguishable from a hang, with the errors in a log file nobody is
+reading. The UI is an SDL window gamescope does show, so it becomes the
+progress surface: run `gotg install`, stream its output into a loader view,
+and only then do the usual quit-and-exec.
 
 Nothing here decides *how* to prepare a game — `gotg install` owns downloads,
 builds and recipes, and `gotg complete ready` owns knowing whether any of that
@@ -128,9 +129,9 @@ class Stage:
 
     def describe(self) -> str:
         if self.kind == "eval":
-            return f"evaluating {self.what or 'the emulator'} · {self.done} files read"
+            return f"evaluating {self.what or 'what runs it'} · {self.done} files read"
         verb = "fetching" if self.kind == "fetch" else "building"
-        return f"{verb} the emulator · {self.done} of {self.total}"
+        return f"{verb} what runs it · {self.done} of {self.total}"
 
 
 def parse_stage(line: str) -> Stage | None:

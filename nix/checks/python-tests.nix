@@ -49,6 +49,8 @@ pkgs.runCommand "check-python-tests" {
   cp -r ${../../src/client/env/games} src/client/env/games
   cp -r ${../../src/client/env/roms} src/client/env/roms
   cp ${platformEnvs}/*.nix src/client/env/
+  # test_gpu holds the picker to the client's card rule.
+  cp ${../../src/client/env/gpu.sh} src/client/env/gpu.sh
   cp ${../../pyproject.toml} pyproject.toml
   chmod -R u+w tests src config nix
   # Random order; the seed comes from $out, so the same inputs replay it.

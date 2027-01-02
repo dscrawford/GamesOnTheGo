@@ -698,8 +698,11 @@ pending_file() { printf '%s/steam-pending.json' "$GOTG_STATE_DIR"; }
   gotg steam picker
   local launcher="$GOTG_STATE_DIR/launchers/gotg-ui.sh"
 
+  # An empty directory, not /usr/bin:/bin: an Ubuntu host has mkdir there, so
+  # the reason went to the log instead of the terminal.
+  mkdir -p "$TEST_TMP/empty-path"
   # 127, as a shell says of a command it cannot find.
-  run -127 env -i HOME="$TEST_TMP/empty-home" PATH=/usr/bin:/bin "$BASH" "$launcher"
+  run -127 env -i HOME="$TEST_TMP/empty-home" PATH="$TEST_TMP/empty-path" "$BASH" "$launcher"
   [[ "$output" == *"no gotg-ui"* ]]
   [[ "$output" == *"nix profile add"* ]]
 }

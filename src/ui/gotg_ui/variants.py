@@ -27,6 +27,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import gpu
 from .catalog import Game
 from .client import ask
 
@@ -105,12 +106,16 @@ def variants_for(game: Game, where: Path | None = None) -> tuple[str, ...]:
     return tuple(name for name in names if name not in disabled)
 
 
-def plain_and_default(game: Game, variants: tuple[str, ...], where: Path | None = None) -> tuple[bool, str | None]:
+def plain_and_default(
+    game: Game, variants: tuple[str, ...], where: Path | None = None, card: str | None = None
+) -> tuple[bool, str | None]:
     """`<id>.json` beside the variant files: whether the plain game runs, and the mod the menu starts on.
 
     The service's /ports reads the same file (gotg.ports.plain_runs_and_default),
     so the website's Mods: choice starts where this one does. A game whose plain
-    build does not run starts on its declared default, else its first mod."""
+    build does not run starts on its default for this machine's card
+    (default_variant_by_gpu, as env_default_variant), else its declared default,
+    else its first mod."""
     where = where if where is not None else env_dir()
     said = {}
     if where is not None:
@@ -120,6 +125,11 @@ def plain_and_default(game: Game, variants: tuple[str, ...], where: Path | None 
             said = {}
     said = said if isinstance(said, dict) else {}
     plain = said.get("plain_runs") is not False or not variants
+    by_gpu = said.get("default_variant_by_gpu")
+    if isinstance(by_gpu, dict) and not plain:
+        default = by_gpu.get(card if card is not None else gpu.vendor())
+        if isinstance(default, str) and default in variants:
+            return plain, default
     default = said.get("default_variant")
     if isinstance(default, str) and default in variants:
         return plain, default
@@ -272,11 +282,14 @@ def arrange(
         for v, text in members.items()
     }
     labels: dict[str | None, str] = {None: NATIVE if plain_native else EMULATE}
+    names = said.get("names") if isinstance(said.get("names"), dict) else {}
     for name in variants:
         shown = name_of(said, name)
+        # GTA VI's PengVIn is native too, yet it is one runtime beside Darner, not "the port".
+        unnamed_port = name in native and name not in names
         if name == EMULATE:
             labels[name] = EMULATE
-        elif (shown == NATIVE or name in native) and NATIVE not in labels.values() and split_of(name) is None:
+        elif (shown == NATIVE or unnamed_port) and NATIVE not in labels.values() and split_of(name) is None:
             labels[name] = NATIVE
         else:
             labels[name] = shown

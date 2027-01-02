@@ -2,21 +2,35 @@
 
 A game can have more than one build: the plain game, and each
 `src/client/env/games/<platform>/<id>.<variant>.nix` (a mod, a port, a split
-screen), plus `emulate` for a native port. GTA VI has darner, Diddy
-Kong Racing has native and online, Sunshine has bse and bsmso.
+screen), plus `emulate` for a native port. GTA VI has darner,
+pengvin and vodka-continued, Diddy Kong Racing has native and online, Sunshine
+has bse and bsmso.
 
 `<id>.json`'s `hidden_variants` lists builds kept only because another
 build plays their save set: GTA VI's `larp`, whose environment owns
-`env-xboxseries-world_grand_theft_auto_vi-larp` (Darner's `savesOf`). A hidden
-build is not in the picker, `gotg builds`, Steam or `/ports`, is never a
-default or a star, and `gotg star`/`steam add` refuse it. `gotg play <id>
-<variant>` still runs it, for debugging.
+`env-xboxseries-world_grand_theft_auto_vi-larp` (the `savesOf` of Darner,
+PengVIn and Vodka Continued). A hidden build is not in the picker, `gotg
+builds`, Steam or `/ports`, is never a default or a star, and `gotg
+star`/`steam add` refuse it. `gotg play <id> <variant>` still runs it, for
+debugging.
 
 ## What a launch that names no build runs
 
 `gotg play <id>` with no build (a terminal, the website's host) runs **the
 star** if the game has one, else `<id>.json`'s `default_variant` when
 `plain_runs` is false, else the plain game. It never asks.
+
+`default_variant_by_gpu` picks by this machine's graphics card before
+`default_variant` does: GTA VI's `{"amd": "pengvin"}` plays PengVIn on an AMD
+card and Darner elsewhere. The card is `env/gpu.sh`'s (`nvidia`, `amd`, `intel`,
+`unknown`; `GOTG_GPU_VENDOR` overrides). The picker and the chooser start on the
+same build; `/ports` knows no card and keeps `default_variant`.
+
+GTA VI's `vodka-continued` (Vodka Continued 1.1.5, `pkgs/vodka-continued`) is
+never a default, only picked: upstream's `linux/run.sh` under the pinned
+GE-Proton, always `--console series-x`, the Legacy renderer (`run`; Native is
+its `--native` command, with saves of its own). Settings are its F10 menu.
+Controllers only, as Darner: `LARP_MNK=1` brings the keyboard and mouse back.
 
 A star is "don't ask again" for that game. It is per user and lives on the
 service (`GET /stars`, `PUT/DELETE /stars/<platform>/<id>` with

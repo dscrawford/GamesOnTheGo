@@ -824,6 +824,9 @@ fn watch(options: &Options, game: &Game, pads: &mut Pads) {
     let mut ordering = gotg_killswitch::ordering::Ordering::default();
     let mut bar = Bar::new(SLIDE_SECONDS);
     let mut painter = Painter::default();
+    if !options.overlay_only {
+        painter.over_game(options.pid);
+    }
     // Asked once: without a window there is no walking a pad's buttons, and a
     // walk holds the pad back from the game until it ends.
     let walkable = !options.draw

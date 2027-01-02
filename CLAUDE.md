@@ -461,7 +461,9 @@ profile and the picker went dead but for the stick
   vsynced present, a connect) in the chord's own loop was a menu, and a
   way out, that did nothing. Three ways over a game: gamescope's `GAMESCOPE_EXTERNAL_OVERLAY`
   (one slot, shared with mangoapp), layer-shell's overlay layer (sway draws
-  it above fullscreen), and an override-redirect X11 window (cage, which QA
+  it above fullscreen) -- on sway over the game's window alone, the one
+  in its `gotg-game-<pid>.scope` that is fullscreen, focused or largest
+  (`placement.rs`, `sway.rs`; `nix/checks/overlay-placement.sh`), and an override-redirect X11 window (cage, which QA
   uses, has no layer-shell). `gotg qa <id> --overlay-at N` has a pad
   join (a stand-in danstick socket) and the virtual pad hold the menu chord, N
   seconds in, and grades the recording for the menu; headless sway and cage

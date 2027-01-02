@@ -44,6 +44,9 @@ clientTests.shards
   darnerPcControls = import ./darner-pc-controls.nix { inherit pkgs; };
   xboxseriesProton = import ./xboxseries-proton.nix { inherit pkgs; };
   darnerGpuVendor = import ./darner-gpu-vendor.nix { inherit pkgs; };
+  pengvin-prelaunch = import ./pengvin-prelaunch.nix { inherit pkgs; };
+  pengvin = import ./pengvin.nix { inherit pkgs packages; };
+  vodka-continued = import ./vodka-continued.nix { inherit pkgs packages; };
   recompQuit = import ./recomp-quit.nix { inherit pkgs; };
   n64LiveSaves = import ./n64-live-saves.nix { inherit pkgs packages; };
   n64AresTwin = import ./n64-ares-twin.nix { inherit pkgs packages; };
@@ -58,6 +61,7 @@ clientTests.shards
   hmModule = import ./hm-module.nix { inherit pkgs flake; };
   fullscreen = import ./fullscreen.nix { inherit pkgs; };
   overlay-software = import ./overlay-software.nix { inherit pkgs packages; };
+  overlay-placement = import ./overlay-placement.nix { inherit pkgs packages; };
   aresSystem = import ./ares-system.nix { inherit pkgs; };
   aresMachine = import ./ares-machine.nix { inherit pkgs packages; };
   retroarchConfig = import ./retroarch-config.nix { inherit pkgs packages; };
