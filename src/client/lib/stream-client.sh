@@ -68,9 +68,11 @@ stream_client_ensure() {
 }
 
 # Run in the background; env execs, so $! is Moonlight itself, or the bwrap it runs
-# under (stream_moonlight_term).
+# under (stream_moonlight_term). No screen keyboard: under Steam, SDL opens Steam's
+# whenever text input is on, and sdl2-compat leaves it on for the whole stream.
 stream_run_moonlight() {
-  env ${STREAM_MOONLIGHT_ENV[@]+"${STREAM_MOONLIGHT_ENV[@]}"} XDG_CONFIG_HOME="$(stream_moonlight_home)" \
+  env ${STREAM_MOONLIGHT_ENV[@]+"${STREAM_MOONLIGHT_ENV[@]}"} SDL_ENABLE_SCREEN_KEYBOARD=0 \
+    XDG_CONFIG_HOME="$(stream_moonlight_home)" \
     ${STREAM_MOONLIGHT_WRAP[@]+"${STREAM_MOONLIGHT_WRAP[@]}"} "$(stream_moonlight)" "$@" >>"$(stream_client_log)" 2>&1 &
 }
 
