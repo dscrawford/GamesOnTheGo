@@ -143,18 +143,22 @@ jobs:
     environment: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && 'attic-push' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && vars.ATTIC_ENDPOINT != '' }}
     strategy:
       fail-fast: false
       matrix:
         check: ${{ fromJSON(needs.plan.outputs.checks) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Pull only here: "Push to Attic" pushes, within a deadline.
       - uses: ./.github/actions/nix
         with:
           attic-endpoint: ${{ vars.ATTIC_ENDPOINT }}
           attic-cache: ${{ vars.ATTIC_CACHE || 'gotg' }}
           attic-token: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') && secrets.ATTIC_TOKEN || secrets.ATTIC_PULL_TOKEN }}
-          attic-push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/development') }}
+      - if: env.PUSH == 'true'
+        run: .github/scripts/attic-push.sh snapshot "$RUNNER_TEMP/store-before"
       - env:
           CHECK: ${{ matrix.check }}
         shell: bash   # -o pipefail, so the tee keeps nix's failure
@@ -162,6 +166,16 @@ jobs:
           # shellcheck disable=SC2086 # NIX_FLAGS is a list
           nix build ".#checks.x86_64-linux.$CHECK" $NIX_FLAGS 2>&1 | tee build.log ||
             { .github/scripts/nix-verdict.sh build.log; exit 1; }
+      # 12 min: a cold pengvin build is ~23 of the job's 45, and what the check
+      # is built from (what the next run substitutes) goes first.
+      - name: Push to Attic
+        if: env.PUSH == 'true'
+        continue-on-error: true
+        timeout-minutes: 13
+        env:
+          CHECK: ${{ matrix.check }}
+          ATTIC_CACHE: ${{ vars.ATTIC_CACHE || 'gotg' }}
+        run: .github/scripts/attic-push.sh push "$RUNNER_TEMP/store-before" 720 ".#checks.x86_64-linux.$CHECK"
 
   # checks.environments builds all ~80 launchers; a change touches a few. A
   # manual run builds all. A runner per platform (and per 8 launchers), capped

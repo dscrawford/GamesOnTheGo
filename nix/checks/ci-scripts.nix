@@ -1,4 +1,4 @@
-# CI's own decisions (tests/ci): on the files real PRs changed, and gone-sources.
+# CI's own decisions (tests/ci): on the files real PRs changed, gone-sources and attic-push.
 { pkgs }:
 let
   # What e2e-paths.sh reads to trace the suite, so the tests trace the real tree.
@@ -46,7 +46,7 @@ pkgs.runCommand "check-ci-scripts"
     cp -r ${../../tests/ci} $TMPDIR/tree/tests/ci
     chmod -R u+w $TMPDIR/tree/tests/ci
     patchShebangs --build $TMPDIR/tree/tests/ci >/dev/null
-    shellcheck $TMPDIR/tree/.github/scripts/gone-sources.sh $TMPDIR/tree/tests/ci/stub-nix
+    shellcheck $TMPDIR/tree/.github/scripts/{gone-sources,attic-push}.sh $TMPDIR/tree/tests/ci/stub-nix
     bats --print-output-on-failure $TMPDIR/tree/tests/ci
     touch $out
   ''
