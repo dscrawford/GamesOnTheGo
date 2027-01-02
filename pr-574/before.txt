@@ -1,0 +1,2 @@
+env-switch-world_legend_of_zelda_breath_of_the_wild-120fps
+env-switch-world_legend_of_zelda_breath_of_the_wild-60fps
