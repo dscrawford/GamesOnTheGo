@@ -402,6 +402,45 @@ with_hidden() {
   [[ "$stderr" == *"larp is kept for its saves"* ]]
 }
 
+# GTA VI's PengVIn crashes NVIDIA's driver: variants_for_gpus offers a build only
+# on the cards it names, and otherwise treats it as hidden -- played when named.
+with_gpu_only() {
+  with_mod
+  : >"$GOTG_ENV_DIR/games/n64/usa.zelda.pengvin.nix"
+  printf '%s' '{"plain_runs": false, "default_variant": "rando", "default_variant_by_gpu": {"amd": "pengvin"},
+    "variants_for_gpus": {"pengvin": ["amd"]}}' >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+}
+
+@test "a build for other cards is not offered or defaulted, and plays when named" {
+  with_gpu_only
+  export GOTG_GPU_VENDOR=nvidia
+  gotg builds n64/usa.zelda --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.default, [.builds[].variant]]' <<<"$output")" = '["rando",["rando"]]' ]
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.rando ran with:"* ]]
+  gotg play usa.zelda pengvin
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"n64.usa.zelda.pengvin ran with:"* ]]
+}
+
+@test "on a card it names, the build is offered and that card's default" {
+  with_gpu_only
+  export GOTG_GPU_VENDOR=amd
+  gotg builds n64/usa.zelda --json
+  [ "$(jq -c '[.default, [.builds[].variant]]' <<<"$output")" = '["pengvin",["pengvin","rando"]]' ]
+  gotg play usa.zelda
+  [[ "$output" == *"n64.usa.zelda.pengvin ran with:"* ]]
+}
+
+@test "a build for other cards cannot be starred here, and says which cards it is for" {
+  with_gpu_only
+  export GOTG_GPU_VENDOR=nvidia
+  gotg star usa.zelda pengvin
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"pengvin is offered on amd cards only"* ]]
+}
+
 @test "a game the library's pin does not have yet updates the catalog, once, and runs" {
   export LIBRARY_LACKS=n64.usa.zelda TEST_TMP
   gotg play usa.zelda
