@@ -111,6 +111,7 @@ clientTests.shards
   bluewakePrelaunch = import ./bluewake-prelaunch.nix { inherit pkgs packages; };
   wwhdPrelaunch = import ./wwhd-prelaunch.nix { inherit pkgs; };
   savagewindPrelaunch = import ./savagewind-prelaunch.nix { inherit pkgs; };
+  ultratearsPrelaunch = import ./ultratears-prelaunch.nix { inherit pkgs; };
   wwhdControls = import ./wwhd-controls.nix { inherit pkgs; };
   wwhdShaders = import ./wwhd-shaders.nix { inherit pkgs; };
   launcherStarting = import ./launcher-starting.nix { inherit pkgs; };

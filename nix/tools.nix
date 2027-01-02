@@ -158,6 +158,8 @@ in
     savagewind = pkgs.callPackage ../pkgs/savagewind { sdl3 = sdl3s.game; };
     # hactool with the BKTR fixes newer cumulative updates need; the recomps' first-launch extraction.
     hactool = pkgs.callPackage ../pkgs/hactool { };
+    # Tears of the Kingdom -- UltraTears; the game compiles on first launch.
+    ultratears = pkgs.callPackage ../pkgs/ultratears { sdl3 = sdl3s.game; };
     # Super Mario Sunshine -- sms-pc-port's source and its first-launch builder.
     sms-pc-port = pkgs.callPackage ../pkgs/sms-pc-port { };
     # Star Fox Adventures -- Foxhollow, the native port off SFA-Decomp.

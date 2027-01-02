@@ -1,0 +1,5 @@
+# env-switch-world_legend_of_zelda_tears_of_the_kingdom-pc {"identity":"xbox360","isolate":true,"nativePort":true}
+### 1 player(s)
+## log
+### 4 player(s)
+## log

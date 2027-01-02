@@ -295,6 +295,7 @@ envs
     wwhd
     savagewind
     hactool
+    ultratears
     sms-pc-port
     foxhollow
     open-nectar
