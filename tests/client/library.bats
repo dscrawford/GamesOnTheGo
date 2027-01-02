@@ -368,6 +368,23 @@ with_hidden() {
   [ "$(jq -c '[.default, [.builds[].variant]]' <<<"$output")" = '["darner",["darner","rando"]]' ]
 }
 
+# GTA VI's <id>.json, on the fixture game.
+@test "GTA VI's builds: vodka-continued listed by name, darner and pengvin still the defaults" {
+  with_hidden
+  for b in darner pengvin vodka-continued; do : >"$GOTG_ENV_DIR/games/n64/usa.zelda.$b.nix"; done
+  rm "$GOTG_ENV_DIR/games/n64/usa.zelda.rando.nix"
+  printf '{"plain_runs": false, "default_variant": "darner", "default_variant_by_gpu": {"amd": "pengvin"}, "hidden_variants": ["larp"]}' \
+    >"$GOTG_ENV_DIR/games/n64/usa.zelda.json"
+  GOTG_GPU_VENDOR=nvidia gotg builds n64/usa.zelda --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.default, [.builds[] | [.variant, .label]]]' <<<"$output")" = \
+    '["darner",[["darner","darner"],["pengvin","pengvin"],["vodka-continued","vodka-continued"]]]' ]
+  GOTG_GPU_VENDOR=amd gotg builds n64/usa.zelda --json
+  [ "$(jq -r .default <<<"$output")" = pengvin ]
+  gotg play usa.zelda vodka-continued
+  [[ "$output" == *"n64.usa.zelda.vodka-continued ran with:"* ]]
+}
+
 @test "a hidden build cannot be starred, and a star it had is passed over" {
   with_mod
   : >"$GOTG_ENV_DIR/games/n64/usa.zelda.larp.nix"

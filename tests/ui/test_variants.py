@@ -241,7 +241,7 @@ def test_the_real_gta_vi_starts_on_pengvin_on_amd_and_darner_elsewhere(monkeypat
     monkeypatch.setenv("GOTG_UI_ENV", str(Path(__file__).resolve().parents[2] / "src" / "client" / "env"))
     gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
     builds = listed(gta)[0]
-    assert builds == ("darner", "pengvin"), "larp is kept for its saves, vodka is gone"
+    assert builds == ("darner", "pengvin", "vodka-continued"), "larp is kept for its saves"
     assert plain_and_default(gta, builds, card="amd") == (False, "pengvin")
     for card in ("nvidia", "intel", "unknown"):
         assert plain_and_default(gta, builds, card=card) == (False, "darner")
@@ -381,3 +381,13 @@ def test_the_website_labels_every_build_as_the_picker_does():
             if None not in website:  # no file of its own: the page falls back to the same "emulate"
                 picker.pop(None)
             assert website == picker, entry
+
+
+def test_gta_vis_vodka_continued_is_offered_by_its_name_and_is_no_default():
+    from gotg_ui.variants import describe
+
+    gta = Game(id="world.grand_theft_auto_vi", platform="xboxseries", title="GTA VI", handler="directory")
+    builds = listed(gta, REAL)[0]
+    assert describe(gta, builds, REAL)["vodka-continued"].label == "vodka-continued"
+    for card in ("nvidia", "amd", "intel", "unknown"):
+        assert plain_and_default(gta, builds, REAL, card=card)[1] != "vodka-continued"
