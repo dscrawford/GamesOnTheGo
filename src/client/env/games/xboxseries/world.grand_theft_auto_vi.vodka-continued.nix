@@ -6,7 +6,8 @@ base
   emulator = gotgPkgs.vodka-continued;
   bin = "vodka-continued";
   # run.sh turns this into `vodka-continued.exe run <dump>\game_scarlett_master.exe
-  # --execute --console series-x`. Series X always: its textures are the owner's choice.
+  # --execute --console series-x`. Series X: its textures are the owner's choice
+  # (vodka-continued-series-s is the same build as a Series S).
   args = [
     "{target}"
     "--"

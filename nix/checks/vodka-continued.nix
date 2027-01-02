@@ -1,4 +1,4 @@
-# GTA VI on Vodka Continued: Series X always, larp's saves linked in, pads
+# GTA VI on Vodka Continued: Series X (series-s the one other), larp's saves linked in, pads
 # only, no card budget, and upstream's run.sh handing umu-run the exe's CLI.
 # Nothing runs the game; umu-run is a recorder.
 { pkgs, packages }:
@@ -19,6 +19,9 @@ let
     helpers = { };
   };
   game = import ../../src/client/env/games/xboxseries/world.grand_theft_auto_vi.vodka-continued.nix {
+    inherit base gotgPkgs;
+  };
+  seriesS = import ../../src/client/env/games/xboxseries/world.grand_theft_auto_vi.vodka-continued-series-s.nix {
     inherit base gotgPkgs;
   };
   # The launcher's own substitution, for the two placeholders this build uses.
@@ -49,6 +52,26 @@ let
     testLarpSaves = {
       expr = game.savesOf;
       expected = "env-xboxseries-world_grand_theft_auto_vi-larp";
+    };
+    testSeriesSIsOnlyItsConsole = {
+      expr = {
+        args = seriesS.args;
+        rest = lib.all (f: seriesS.${f} == game.${f}) [
+          "bin"
+          "env"
+          "preLaunch"
+          "savesOf"
+        ];
+      };
+      expected = {
+        args = [
+          "{target}"
+          "--"
+          "--console"
+          "series-s"
+        ];
+        rest = true;
+      };
     };
   };
 in
