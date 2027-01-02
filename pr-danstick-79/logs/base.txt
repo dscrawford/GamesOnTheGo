@@ -1,0 +1,12 @@
+RUMBLEFRAMES churn=5 forwarded=287
+RUMBLEFRAMES upload: n=360 p50=0.086 p99=22.473 max=80.296 over4=16 over16=9
+RUMBLEFRAMES play: n=360 p50=0.007 p99=0.020 max=0.023 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.59s
+RUMBLEFRAMES churn=5 forwarded=288
+RUMBLEFRAMES upload: n=360 p50=0.094 p99=12.820 max=71.565 over4=12 over16=4
+RUMBLEFRAMES play: n=360 p50=0.007 p99=0.023 max=0.036 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.58s
+RUMBLEFRAMES churn=5 forwarded=291
+RUMBLEFRAMES upload: n=360 p50=0.103 p99=12.756 max=45.573 over4=12 over16=4
+RUMBLEFRAMES play: n=360 p50=0.008 p99=0.019 max=0.024 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.60s

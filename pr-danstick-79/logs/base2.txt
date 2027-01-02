@@ -1,0 +1,21 @@
+RUMBLEFRAMES upload: n=360 p50=0.120 p99=18.310 max=45.920 over4=12 over16=7
+RUMBLEFRAMES play: n=360 p50=0.011 p99=0.032 max=0.131 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.58s
+RUMBLEFRAMES upload: n=360 p50=0.109 p99=21.450 max=45.717 over4=12 over16=6
+RUMBLEFRAMES play: n=360 p50=0.011 p99=0.032 max=0.047 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.64s
+RUMBLEFRAMES upload: n=360 p50=0.124 p99=20.488 max=42.658 over4=11 over16=6
+RUMBLEFRAMES play: n=360 p50=0.011 p99=0.039 max=0.058 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.63s
+RUMBLEFRAMES upload: n=360 p50=0.116 p99=20.483 max=57.164 over4=14 over16=7
+RUMBLEFRAMES play: n=360 p50=0.012 p99=0.039 max=0.045 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.60s
+RUMBLEFRAMES upload: n=360 p50=0.109 p99=23.885 max=41.583 over4=12 over16=7
+RUMBLEFRAMES play: n=360 p50=0.011 p99=0.038 max=0.071 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.60s
+RUMBLEFRAMES upload: n=360 p50=0.120 p99=25.474 max=60.153 over4=12 over16=7
+RUMBLEFRAMES play: n=360 p50=0.011 p99=0.038 max=0.100 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.60s
+RUMBLEFRAMES upload: n=360 p50=0.117 p99=22.864 max=45.598 over4=13 over16=7
+RUMBLEFRAMES play: n=360 p50=0.012 p99=0.044 max=0.071 over4=0 over16=0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.63s

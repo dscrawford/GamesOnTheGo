@@ -1,0 +1,60 @@
+RUMBLEFRAMES upload: n=360 p50=0.121 p99=0.578 max=2.217 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.013 p99=0.035 max=0.062 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(2.2172009999999998, SystemTime { tv_sec: 1798875027, tv_nsec: 490156139 })]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.59s
+RUMBLEFRAMES upload: n=360 p50=0.138 p99=0.457 max=1.045 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.013 p99=0.033 max=0.060 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(1.044571, SystemTime { tv_sec: 1798875040, tv_nsec: 164387159 })]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.62s
+RUMBLEFRAMES upload: n=360 p50=0.140 p99=0.272 max=0.739 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.014 p99=0.039 max=0.051 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.62s
+RUMBLEFRAMES upload: n=360 p50=0.155 p99=0.251 max=1.120 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.033 max=0.042 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(1.120137, SystemTime { tv_sec: 1798875065, tv_nsec: 426999743 })]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.62s
+RUMBLEFRAMES upload: n=360 p50=0.151 p99=0.298 max=1.993 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.034 max=0.037 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(1.587962, SystemTime { tv_sec: 1798875080, tv_nsec: 277096009 }), (1.9930709999999998, SystemTime { tv_sec: 1798875080, tv_nsec: 427244216 }), (1.5327570000000001, SystemTime { tv_sec: 1798875082, tv_nsec: 93474001 })]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.64s
+RUMBLEFRAMES upload: n=360 p50=0.152 p99=0.266 max=0.399 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.043 max=0.067 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.62s
+RUMBLEFRAMES upload: n=360 p50=0.142 p99=0.524 max=1.854 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.014 p99=0.035 max=0.129 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(1.823786, SystemTime { tv_sec: 1798875104, tv_nsec: 441755148 }), (1.853565, SystemTime { tv_sec: 1798875105, tv_nsec: 91786735 }), (1.3582869999999998, SystemTime { tv_sec: 1798875106, tv_nsec: 224639838 })]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.64s
+RUMBLEFRAMES upload: n=360 p50=0.144 p99=0.533 max=1.600 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.037 max=0.448 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(1.6003040000000002, SystemTime { tv_sec: 1798875119, tv_nsec: 523605663 }), (1.201147, SystemTime { tv_sec: 1798875121, tv_nsec: 6940038 })]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.68s
+RUMBLEFRAMES upload: n=360 p50=0.152 p99=0.267 max=0.485 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.014 p99=0.035 max=0.303 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.64s
+RUMBLEFRAMES upload: n=360 p50=0.147 p99=0.285 max=1.507 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.028 max=0.038 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(1.507354, SystemTime { tv_sec: 1798875142, tv_nsec: 551407413 })]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.61s
+RUMBLEFRAMES upload: n=360 p50=0.145 p99=0.647 max=0.915 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.113 max=2.207 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.65s
+RUMBLEFRAMES upload: n=360 p50=0.156 p99=0.534 max=0.926 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.038 max=0.386 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.65s
+RUMBLEFRAMES upload: n=360 p50=0.147 p99=0.279 max=0.389 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.014 p99=0.043 max=0.063 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.68s
+RUMBLEFRAMES upload: n=360 p50=0.143 p99=0.267 max=0.982 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.035 max=0.047 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.61s
+RUMBLEFRAMES upload: n=360 p50=0.137 p99=1.212 max=2.592 over4=0 over16=0
+RUMBLEFRAMES play: n=360 p50=0.015 p99=0.036 max=0.437 over4=0 over16=0
+RUMBLEFRAMES uploads over 1 ms at [(1.441784, SystemTime { tv_sec: 1798875206, tv_nsec: 681138801 }), (2.399904, SystemTime { tv_sec: 1798875206, tv_nsec: 798751953 }), (1.211897, SystemTime { tv_sec: 1798875209, tv_nsec: 197595951 }), (1.475061, SystemTime { tv_sec: 1798875209, tv_nsec: 497869348 }), (2.592159, SystemTime { tv_sec: 1798875209, tv_nsec: 749004464 })]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 68 filtered out; finished in 12.68s
