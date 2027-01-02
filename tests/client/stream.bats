@@ -632,6 +632,25 @@ playing_request() {
   stop_watcher
 }
 
+@test "a session that ends with only its undo takes its clients with it, so a later client's leaving ends the session" {
+  # 2027-01-01 (#576): a session ended on Undo Cmd alone (no DISCONNECTED, no
+  # App exited), the count stayed one high, and the Deck's leaving kept GTA VI.
+  fake_sunshine_api
+  gotg stream host --name desk --end-after 2
+  live_session s1 game
+  start_watcher
+  sunshine_says "CLIENT CONNECTED"
+  sunshine_says "Executing Undo Cmd: [gotg stream undo]"
+  sunshine_says "CLIENT CONNECTED"
+  wait_for 3 grep -q '"clients": 1' "$GOTG_STATE_DIR/stream-clients.json"
+  sunshine_says "CLIENT DISCONNECTED"
+  wait_for 3 grep -q '"end_at": "[0-9]' "$GOTG_STATE_DIR/stream-clients.json"
+  [ "$(jq -r .clients "$GOTG_STATE_DIR/stream-clients.json")" = 0 ]
+  wait_for 10 gone "$SESSION_PID"
+  [ "$(cat "$TEST_TMP/ks.log")" = usr1 ]
+  stop_watcher
+}
+
 @test "a picker playing nothing ends as its client leaves, so the owner's next launch is not refused" {
   # 2026-12-18: closing the picker stream left the desktop "busy: streaming"
   # and Sunshine running the app; a game chosen within 30 s could not start.

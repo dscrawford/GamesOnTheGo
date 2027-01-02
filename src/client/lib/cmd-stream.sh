@@ -1066,9 +1066,10 @@ stream_watch() {
           clients=$((clients + 1)) since="" deadline="" lonely=0
           stream_clients_record "$clients" "" ""
           ;;
-        *"App exited with code ["* | *"Process terminated"*)
+        *"App exited with code ["* | *"Process terminated"* | *"Executing Undo Cmd"*)
           # Sunshine drops every client with the app and logs no DISCONNECTED
           # for them: counted on, three such exits kept a crashed client's game alive.
+          # Its undo runs once the app's session is over, sometimes with neither line (#576).
           clients=0 since="" deadline="" lonely=0
           stream_clients_record 0 "" ""
           ;;
