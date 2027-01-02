@@ -64,12 +64,24 @@ env_plain_runs() {
   [[ "$(jq -r '.plain_runs != false' "$json" 2>/dev/null || echo true)" == true ]]
 }
 
-# <id>.json's hidden_variants: kept for the save set it owns (GTA VI's larp),
-# played only when named.
+# A build played only when named: <id>.json's hidden_variants, kept for the
+# save set it owns (GTA VI's larp), or variants_for_gpus naming other cards
+# than this one (GTA VI's PengVIn, which crashed NVIDIA's driver).
 env_variant_hidden() {
-  local json="$GOTG_ENV_DIR/games/$1/$2.json"
-  [[ -n "$3" && -f "$json" ]] || return 1
-  [[ "$(jq -r --arg v "$3" '(.hidden_variants // []) | index($v) != null' "$json" 2>/dev/null)" == true ]]
+  [[ -n "$(env_variant_hidden_why "$@")" ]]
+}
+
+# Why env_variant_hidden holds, as the end of a sentence about the build; nothing when it doesn't.
+env_variant_hidden_why() {
+  local json="$GOTG_ENV_DIR/games/$1/$2.json" cards
+  [[ -n "$3" && -f "$json" ]] || return 0
+  if [[ "$(jq -r --arg v "$3" '(.hidden_variants // []) | index($v) != null' "$json" 2>/dev/null)" == true ]]; then
+    printf 'is kept for its saves'
+    return 0
+  fi
+  cards="$(jq -r --arg v "$3" '.variants_for_gpus[$v] // empty | join(" ")' "$json" 2>/dev/null || true)"
+  [[ -n "$cards" && " $cards " != *" $(env_gpu_vendor) "* ]] || return 0
+  printf 'is offered on %s cards only' "${cards// / or }"
 }
 
 # This machine's graphics card vendor, by the rule the launchers embed (env/gpu.sh).

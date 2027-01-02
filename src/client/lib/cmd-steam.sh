@@ -973,8 +973,10 @@ _steam_add_one() {
   local game launcher
   game="$(manifest_find "$want")"
   variant="$(steam_entry_build "$game" "$(game_variant "$game" "$variant")")"
-  ! env_variant_hidden "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)" "$variant" ||
-    die "$(sanitize_title "$(manifest_field "$game" title)")'s $variant is kept for its saves, not offered in Steam; play it by name: gotg play $(manifest_field "$game" id) $variant"
+  local why
+  why="$(env_variant_hidden_why "$(manifest_field "$game" platform)" "$(manifest_field "$game" id)" "$variant")"
+  [[ -z "$why" ]] ||
+    die "$(sanitize_title "$(manifest_field "$game" title)")'s $variant $why, not offered in Steam; play it by name: gotg play $(manifest_field "$game" id) $variant"
   # env_attr validates the variant, so a typo is caught here rather than
   # becoming a Steam entry that fails at launch.
   local attr

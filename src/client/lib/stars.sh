@@ -131,8 +131,10 @@ cmd_star() {
     variant=""
   else
     variant="$(game_variant "$game" "$variant")"
-    ! env_variant_hidden "$platform" "$id" "$variant" ||
-      die "$(sanitize_title "$(manifest_field "$game" title)")'s $variant is kept for its saves, not offered; star another build"
+    local why
+    why="$(env_variant_hidden_why "$platform" "$id" "$variant")"
+    [[ -z "$why" ]] ||
+      die "$(sanitize_title "$(manifest_field "$game" title)")'s $variant $why, not offered; star another build"
     # env_attr knows every variant, emulate included, and dies naming a typo.
     env_attr "$game" "$variant" >/dev/null
   fi
